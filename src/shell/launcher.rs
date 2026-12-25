@@ -1,0 +1,566 @@
+//! The start menu: pinned apps, all apps, and a search over apps, settings and files.
+use super::{FOUND, REDRAW, bar, dock, forget_icons, icon, menu, search, sh};
+use crate::{config::cfg, sys::{self, apps, kinds}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
+use windows::Win32::{Foundation::*, System::{DataExchange::COPYDATASTRUCT, WindowsProgramming::GetUserNameW}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
+
+const W: f32 = 700.0;
+const H: f32 = 580.0;
+const EDGE: f32 = 26.0;
+const HEAD: f32 = 60.0;
+const FOOT: f32 = 52.0;
+const COLS: usize = 6;
+const ICON: f32 = 34.0;
+
+#[derive(Clone, PartialEq)]
+enum What { App(String), Setting(String), File(String) }
+#[derive(Clone)]
+struct Row { what: What, name: String, more: String }
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hit { Item(usize), Field, Gear, Lock, Power, Clear }
+
+struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** The Linux template, and in it: apps and files side by side. */ linux: bool, find: bool, /** Where the letters stand. */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** How many of the rows are in the left list. */ split: usize, side: Glide, /** Files that fit, also those not in the list. */ found: usize, dirty: bool, opened: Option<std::time::Instant>, user: String }
+
+pub fn open(screen: Screen) -> windows::core::Result<HWND> {
+    let mut style = win::floating("AntiBloat.Launcher");
+    style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    style.title = "Start";
+    let mut b = [0u16; 257];
+    let mut n = 257;
+    let user = unsafe { GetUserNameW(Some(windows::core::PWSTR(b.as_mut_ptr())), &mut n) }.map(|_| String::from_utf16_lossy(&b[..n as usize - 1])).unwrap_or_default();
+    let user = if crate::DRY { "Robin".into() } else { user };
+    let l = Launcher { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, query: Field::default(), files_only: false, rows: vec![], at: 0, hover: None, hots: vec![], scroll: Glide::at(0.0), tall: 0.0, files: vec![], linux: cfg().linux(), find: false, heads: vec![], cells: vec![], split: 0, side: Glide::at(0.0), found: 0, dirty: true, opened: None, user };
+    let (h, v) = win::open(l, style)?;
+    v.borrow_mut().me = h;
+    Ok(h)
+}
+/// Opens it or closes it again. `files`: looks only for files.
+pub fn toggle(files: bool) { win::post(sh(|s| s.launcher), super::LAUNCHER, files as usize, 0); }
+
+impl Launcher {
+    fn begin(&mut self, files: bool) {
+        self.open = true;
+        self.opened = Some(std::time::Instant::now());
+        self.files_only = files && !self.linux;
+        self.find = files && self.linux;
+        self.side.jump(0.0);
+        self.query.clear();
+        self.files.clear();
+        self.scroll.jump(0.0);
+        self.hover = None;
+        self.screen = win::screen_at(win::pointer());
+        let (w, h) = self.measure();
+        self.surface.size(((w + 2.0 * EDGE) * self.screen.scale) as i32, ((h + 2.0 * EDGE) * self.screen.scale) as i32);
+        self.look();
+        self.shown.go(1.0, if self.linux { 180.0 } else { 200.0 });
+        self.paint();
+        unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
+        win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
+        win::focus(self.me);
+        win::animate(self.me);
+        Field::beat(self.me, true);
+        super::read_apps(sh(|s| s.hub.0 as isize)); // something may have been installed
+    }
+    fn end(&mut self) {
+        if !self.open { return; }
+        self.open = false;
+        self.query.up();
+        Field::beat(self.me, false);
+        search::cancel();
+        self.shown.go(0.0, 130.0);
+        win::animate(self.me);
+        win::post(sh(|s| s.dock), REDRAW, 0, 0);
+    }
+    fn measure(&self) -> (f32, f32) { if self.linux { (646.0, 478.0) } else { (W, H) } }
+    /// Apps, the best first, with pages of the Windows settings between them.
+    fn hits(&self, q: &str) -> Vec<Row> {
+        let list = sh(|s| s.apps.clone());
+        let mut hits = found(&list, q);
+        if cfg().on("find_settings") {
+            hits.extend(search::SETTINGS.iter().map(|(n, u, more)| {
+                let s = search::score(n, q).max(if more.split(' ').any(|w| q.len() > 2 && w.starts_with(q)) { 300 } else { 0 });
+                (s.saturating_sub(40), Row { what: What::Setting(format!("ms-settings:{u}")), name: n.to_string(), more: "Windows settings".into() })
+            }));
+            hits.extend(search::tools(q).into_iter().map(|(s, name, path)| (s, Row { what: What::File(path), name: name.into(), more: "Windows tool".into() })));
+        }
+        hits.retain(|h| h.0 > 0);
+        hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+        hits.truncate(if self.linux { 30 } else { 12 });
+        hits.into_iter().map(|h| h.1).collect()
+    }
+    /// What was started last, then the dock, then what is open.
+    fn suggested(&self) -> Vec<Row> {
+        let (list, open) = sh(|s| (s.apps.clone(), s.windows.clone()));
+        let c = cfg();
+        let mut ids: Vec<String> = c.recent.clone();
+        ids.extend(c.pins.iter().flatten().cloned());
+        ids.extend(open.iter().map(|w| super::app_id(w, &list)));
+        let mut l: Vec<Row> = vec![];
+        for i in ids { if let Some(a) = list.iter().find(|a| a.id == i) && !l.iter().any(|r| r.what == What::App(i.clone())) { l.push(app(a)); } }
+        l.truncate(9);
+        l
+    }
+    fn look_linux(&mut self) {
+        let q = self.query.trim().to_lowercase();
+        self.heads.clear();
+        self.cells.clear();
+        if self.find || !q.is_empty() {
+            self.rows = if q.is_empty() { self.suggested() } else { self.hits(&q) };
+            self.split = self.rows.len();
+            self.rows.extend(self.files.iter().cloned());
+            let at = |i: usize, x: f32, w: f32| rect(x, 4.0 + i as f32 * 48.0, w, 46.0);
+            self.cells = (0..self.rows.len()).map(|n| if n < self.split { at(n, 18.0, 236.0) } else { at(n - self.split, 271.0, 358.0) }).collect();
+        } else {
+            let c = cfg();
+            self.shelves(c.start.as_ref().or(c.pins.as_ref()));
+        }
+        self.at = self.at.min(self.rows.len().saturating_sub(1));
+        self.dirty = true;
+    }
+    /// The view without a search: what the user keeps at the top, then all apps in groups.
+    fn shelves(&mut self, top: Option<&Vec<String>>) {
+        let (list, c) = (sh(|s| s.apps.clone()), cfg());
+        let pins: Vec<Row> = top.into_iter().flatten().filter_map(|p| list.iter().find(|a| a.id == *p)).map(app).collect();
+        let all = c.on("start_all");
+        let shown = list.iter().filter_map(|a| { let k = kinds::of(a); (all || k != kinds::HIDDEN).then_some((k.min(kinds::OTHER), a)) });
+        let mut groups: Vec<(usize, String, Vec<Row>)> = vec![];
+        for (k, a) in shown {
+            let (at, name) = if c.get("start_sort") == "kind" { (k, kinds::KINDS[k].1.to_string()) } else { let l = a.name.chars().next().filter(|c| c.is_alphabetic()).map_or("#".to_string(), |c| c.to_uppercase().collect()); (l.chars().next().map_or(0, |c| c as usize), l) };
+            match groups.iter_mut().find(|g| g.1 == name) { Some(g) => g.2.push(app(a)), None => groups.push((at, name, vec![app(a)])) }
+        }
+        groups.sort_by_key(|g| g.0);
+        let (x, w, h, head, gap) = if self.linux { (32.0, 96.0, 88.0, 49.0, 0.0) } else { (18.0, (W - 36.0) / COLS as f32, 92.0, 34.0, 8.0) };
+        let mut y = if self.linux { 34.0 } else { 0.0 };
+        self.heads.clear();
+        self.cells.clear();
+        self.rows.clear();
+        let first = (if self.linux { String::new() } else { "Pinned".into() }, pins);
+        for (n, (name, rows)) in std::iter::once(first).chain(groups.into_iter().map(|g| (g.1, g.2))).enumerate() {
+            if rows.is_empty() { continue; }
+            if !name.is_empty() { self.heads.push((name, y)); y += head; }
+            for i in 0..rows.len() { self.cells.push(rect(x + (i % COLS) as f32 * w, y + (i / COLS) as f32 * h, w, h - gap / 4.0)); }
+            y += rows.len().div_ceil(COLS) as f32 * h + if self.linux && n == 0 { 9.0 } else { gap };
+            self.rows.extend(rows);
+        }
+    }
+    /// The item above or below: groups end in the middle of a row, so counting does not help.
+    fn beside(&self, down: bool) -> isize {
+        if !self.grid() { return self.at as isize + if down { 1 } else { -1 }; }
+        let Some(me) = self.cells.get(self.at) else { return 0 };
+        let next = self.cells.iter().filter(|c| if down { c.y > me.y + 1.0 } else { c.y < me.y - 1.0 }).map(|c| c.y).fold(None, |a: Option<f32>, y| Some(a.map_or(y, |a| if down { a.min(y) } else { a.max(y) })));
+        let Some(y) = next else { return self.at as isize };
+        self.cells.iter().enumerate().filter(|c| c.1.y == y).min_by(|a, b| (a.1.x - me.x).abs().total_cmp(&(b.1.x - me.x).abs())).map_or(0, |c| c.0 as isize)
+    }
+    /// Where the rows can be seen, for the item `n`.
+    fn body(&self, n: usize) -> Rect {
+        if !self.linux { return rect(0.0, HEAD, W, H - HEAD - FOOT); }
+        if self.grid() { rect(1.0, 62.0, 644.0, 415.0) } else if n < self.split { rect(16.0, 108.0, 240.0, 330.0) } else { rect(268.0, 108.0, 364.0, 330.0) }
+    }
+    fn roll(&self, n: usize) -> Glide { if self.linux && !self.grid() && n >= self.split { self.side } else { self.scroll } }
+    /// Height of everything in the list that `n` is in.
+    fn long(&self, n: usize) -> f32 {
+        if !self.linux { return self.tall; }
+        let last = if self.grid() { self.cells.len() } else if n < self.split { self.split } else { self.cells.len() };
+        let first = if self.grid() || n < self.split { 0 } else { self.split };
+        if last > first { self.cells[last - 1].bottom() + if self.grid() { 16.0 } else { 6.0 } } else { 0.0 }
+    }
+
+    /// Puts together what is to be seen.
+    fn look(&mut self) {
+        if self.linux { return self.look_linux(); }
+        let q = self.query.trim().to_lowercase();
+        if q.is_empty() && !self.files_only { self.shelves(cfg().pins.as_ref()); } else {
+            let hits = if self.files_only { vec![] } else { self.hits(&q) };
+            self.rows = hits.into_iter().chain(self.files.iter().cloned()).collect();
+        }
+        self.at = self.at.min(self.rows.len().saturating_sub(1));
+        self.dirty = true;
+    }
+    fn typed(&mut self) {
+        self.at = 0;
+        self.scroll.jump(0.0);
+        self.side.jump(0.0);
+        self.files.clear();
+        self.found = 0;
+        if self.files_only || self.find || cfg().on("find_files") { search::files(self.me, self.query.trim()); }
+        self.look();
+        self.paint();
+    }
+    fn edited(&mut self, d: Did) { match d { Did::Changed => self.typed(), Did::Moved => self.paint(), Did::No => {} } }
+    fn grid(&self) -> bool { self.query.trim().is_empty() && !self.files_only && !self.find }
+    /// Place of an item, before scrolling.
+    fn place(&self, n: usize) -> Rect {
+        if self.linux || self.grid() { return self.cells.get(n).copied().unwrap_or_default(); }
+        rect(12.0, 6.0 + n as f32 * 50.0, W - 24.0, 48.0)
+    }
+    fn pixels(&self) -> i32 { (if self.linux { 32.0 } else { ICON } * self.screen.scale).round() as i32 }
+
+    fn paint_linux(&mut self) {
+        let (t, sc) = (theme(), self.screen.scale);
+        let (w, h) = self.measure();
+        let hover = self.hover;
+        let mut hots = vec![];
+        let grid = self.grid();
+        let k = |v: f32| v * t.corner / 14.0;
+        self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
+            let all = rect(0.0, 0.0, w, h);
+            c.shadow(all, k(22.0), 18.0, t.shade(0.35));
+            c.round(all, k(22.0), t.back.a(1.0));
+            c.lit(all, k(22.0), &t.light());
+            // The field
+            let f = Font(Face::Mono, 14.0, 400);
+            let r = rect(15.0, 15.0, w - 31.0, 40.0);
+            c.round(r, k(12.0), t.fold);
+            self.query.draw(c, &t, rect(33.0, 15.0, w - 100.0, 40.0), f, "Search", self.open);
+            hots.push((rect(15.0, 15.0, w - 68.0, 40.0), Hit::Field));
+            let b = rect(w - 52.0, 19.0, 32.0, 32.0);
+            let id = if self.query.is_empty() { Hit::Power } else { Hit::Clear };
+            if hover == Some(id) { c.round(b, k(9.0), t.over()); }
+            c.glyph(if id == Hit::Power { sign::POWER } else { sign::CLOSE }, b, if id == Hit::Power { 16.0 } else { 9.0 } * t.give(hover == Some(id)), t.text);
+            hots.push((b, id));
+            let picture = |row: &Row, i: Rect| {
+                let address = match &row.what { What::App(id) => Some(apps::address(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 17.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
+            };
+            let bar = |b: Rect, long: f32, at: f32| if long > b.h { let hh = (b.h * b.h / long).max(28.0); c.round(rect(b.right() - 4.0, b.y + at / (long - b.h) * (b.h - hh), 2.5, hh), 1.2, t.faint); };
+            if grid {
+                let b = self.body(0);
+                let scroll = self.scroll.now();
+                c.clipped(b, || {
+                    for (l, y) in &self.heads { let yy = b.y + y - scroll; if yy + 49.0 > b.y && yy < b.bottom() { c.text(l, rect(64.0, yy, 200.0, 49.0), text(14.0), t.text, Align::Left); } }
+                    for (n, row) in self.rows.iter().enumerate() {
+                        let p = self.place(n);
+                        let r = Rect { y: p.y + b.y - scroll, ..p };
+                        if r.bottom() < b.y || r.y > b.bottom() { continue; }
+                        if hover == Some(Hit::Item(n)) || (self.at == n && n > 0 && hover.is_none()) { c.round(rect(r.x + 2.0, r.y, r.w - 4.0, r.h - 2.0), k(10.0), t.fold); }
+                        picture(row, rect(r.x + 32.0, r.y + 12.0, 32.0, 32.0));
+                        names(c, &row.name, rect(r.x + 4.0, r.y + 48.0, r.w - 8.0, 34.0), t.text);
+                        let top = r.y.max(b.y);
+                        hots.push((rect(r.x, top, r.w, r.bottom().min(b.bottom()) - top), Hit::Item(n)));
+                    }
+                });
+                bar(Rect { h: b.h - 20.0, ..b }, self.long(0), scroll);
+                return;
+            }
+            // Apps and files next to each other
+            let (left, right) = (self.split, self.rows.len() - self.split);
+            let typed = !self.query.trim().is_empty();
+            c.fill(rect(263.0, 76.0, 1.0, 355.0), t.fold);
+            let head = |s: &str, name: &str, count: String, x: f32, end: f32| {
+                c.glyph(s, rect(x - 9.0, 78.0, 18.0, 20.0), 12.0, t.text);
+                c.text(name, rect(x + 11.0, 78.0, 150.0, 20.0), medium(12.0), t.text, Align::Left);
+                let cw = width(&count, medium(10.5)) + 16.0;
+                c.round(rect(end - cw, 79.0, cw, 17.0), k(8.5), t.fold);
+                c.text(&count, rect(end - cw, 79.0, cw, 17.0), medium(10.5), t.text, Align::Center);
+            };
+            head("\u{E71D}", if typed { "Apps" } else { "Suggested apps" }, left.to_string(), 41.0, 239.0);
+            head("\u{E8B7}", "Files", format!("{right} / {}", self.found), 295.0, 614.0);
+            let empty = |r: Rect, s: &str, a: &str, b: &str| { c.round(r, k(8.0), t.card); c.edge(r, k(8.0), t.fold, 1.0); c.glyph(s, rect(r.x, r.y + 22.0, r.w, 26.0), 22.0, t.text); c.text(a, rect(r.x, r.y + 52.0, r.w, 20.0), medium(12.0), t.text, Align::Center); c.text(b, rect(r.x, r.y + 69.0, r.w, 18.0), text(11.0), t.text, Align::Center); };
+            if left == 0 { empty(rect(21.0, 121.0, 229.0, 108.0), "\u{E71D}", "No matching applications", "Check files or refine your query"); }
+            if right == 0 { let few = self.query.trim().chars().count() < 2; empty(rect(276.0, 121.0, 350.0, 108.0), "\u{E8B7}", if few { "Type to search files" } else { "No matching files" }, if few { "Files and folders will appear here" } else { "Try fewer or other words" }); }
+            for (from, to) in [(0, left), (left, left + right)] {
+                if to == from { continue; }
+                let (b, scroll) = (self.body(from), self.roll(from).now());
+                c.clipped(b, || for n in from..to {
+                    let p = self.place(n);
+                    let r = Rect { y: p.y + b.y - scroll, ..p };
+                    if r.bottom() < b.y || r.y > b.bottom() { continue; }
+                    if self.at == n { c.round(r, k(6.0), t.raised); c.edge(r, k(6.0), t.faint, 1.0); } else if hover == Some(Hit::Item(n)) { c.round(r, k(6.0), t.fold); }
+                    let row = &self.rows[n];
+                    picture(row, rect(r.x + 10.0, r.y + 10.0, 26.0, 26.0));
+                    let more = if row.more.is_empty() { "App" } else { &row.more };
+                    c.text(&row.name, rect(r.x + 45.0, r.y + 7.0, r.w - 56.0, 20.0), text(13.5), t.text, Align::Left);
+                    c.text(more, rect(r.x + 45.0, r.y + 24.0, r.w - 56.0, 17.0), text(11.0), t.text.a(0.9), Align::Left);
+                    let top = r.y.max(b.y);
+                    hots.push((rect(r.x, top, r.w, r.bottom().min(b.bottom()) - top), Hit::Item(n)));
+                });
+                bar(b, self.long(from), scroll);
+            }
+            c.fill(rect(15.0, 442.0, w - 31.0, 1.0), t.fold);
+            c.glyph("\u{E946}", rect(21.0, 446.0, 18.0, 20.0), 11.5, t.text);
+            let who = if search::everything().is_some() { "Everything" } else { "Your folders" };
+            c.text(&if typed { format!("{who} • Matches: {} (Apps: {left}, Files: {})", left + self.found, self.found) } else { "Suggested apps".into() }, rect(42.0, 446.0, 500.0, 20.0), text(11.0), t.text, Align::Left);
+        }));
+        self.hots = hots;
+        self.dirty = false;
+        self.put();
+    }
+
+    fn paint(&mut self) {
+        if self.linux { return self.paint_linux(); }
+        let (t, sc) = (theme(), self.screen.scale);
+        let body = rect(0.0, HEAD, W, H - HEAD - FOOT);
+        self.tall = self.rows.len().checked_sub(1).map_or(0.0, |n| self.place(n).bottom() + 10.0);
+        let scroll = self.scroll.now();
+        let mut hots = vec![];
+        let hover = self.hover;
+        self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
+            let all = rect(0.0, 0.0, W, H);
+            c.shadow(all, t.corner, 22.0, t.shade(0.5));
+            c.round(all, t.corner, t.back);
+            c.edge(all, t.corner, t.line, 1.0);
+            // Search
+            c.glyph(sign::SEARCH, rect(20.0, 0.0, 26.0, HEAD), 16.0, t.ash);
+            let f = text(17.0);
+            let x = 58.0;
+            self.query.draw(c, &t, rect(x, 0.0, W - 120.0, HEAD), f, if self.files_only { "Find files" } else { "Search apps, settings and files" }, self.open);
+            hots.push((rect(0.0, 0.0, W - 60.0, HEAD), Hit::Field));
+            if !self.query.is_empty() { let r = rect(W - 48.0, HEAD / 2.0 - 15.0, 30.0, 30.0); if hover == Some(Hit::Clear) { c.round(r, 8.0, t.fold); } c.glyph(sign::CLOSE, r, 10.0, t.ash); hots.push((r, Hit::Clear)); }
+            c.fill(rect(1.0, HEAD - 1.0, W - 2.0, 1.0), t.line);
+            // Items
+            c.clipped(body, || {
+                if self.rows.is_empty() { c.text(if self.query.trim().chars().count() < 2 { "Type at least two letters" } else { "Nothing found" }, rect(0.0, body.y, W, 120.0), text(14.0), t.ash, Align::Center); }
+                if self.grid() {
+                    for (l, y) in &self.heads { let yy = body.y + y - scroll; if yy + 34.0 > body.y && yy < body.bottom() { c.text(l, rect(30.0, yy + 10.0, 300.0, 22.0), medium(12.5), t.ash, Align::Left); } }
+                }
+                for (n, row) in self.rows.iter().enumerate() {
+                    let p = self.place(n);
+                    let r = Rect { y: p.y + body.y - scroll, ..p };
+                    if r.bottom() < body.y { continue; }
+                    if r.y > body.bottom() { break; }
+                    let on = n == self.at && (!self.grid() || self.hover == Some(Hit::Item(n)) || self.at > 0);
+                    if on || hover == Some(Hit::Item(n)) { c.round(r.inset(2.0), t.corner.min(10.0), t.fold); }
+                    let i = if self.grid() { rect(r.x + (r.w - ICON) / 2.0, r.y + 14.0, ICON, ICON) } else { rect(r.x + 12.0, r.y + 9.0, 30.0, 30.0) };
+                    let address = match &row.what { What::App(id) => Some(apps::address(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                    match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 19.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
+                    if self.grid() { names(c, &row.name, rect(r.x + 4.0, r.y + 56.0, r.w - 8.0, 34.0), t.text); }
+                    else {
+                        c.text(&row.name, rect(r.x + 56.0, r.y + 6.0, r.w - 70.0, 20.0), medium(14.0), t.strong, Align::Left);
+                        c.text(&row.more, rect(r.x + 56.0, r.y + 25.0, r.w - 70.0, 17.0), text(12.0), t.ash, Align::Left);
+                    }
+                    let top = r.y.max(body.y);
+                    hots.push((rect(r.x, top, r.w, r.bottom().min(body.bottom()) - top), Hit::Item(n)));
+                }
+                if self.tall > body.h { let k = body.h / self.tall; let h = (body.h * k).max(30.0); let y = scroll / (self.tall - body.h) * (body.h - h - 8.0); c.round(rect(W - 7.0, body.y + 4.0 + y, 3.0, h), 1.5, t.faint); }
+            });
+            // Foot
+            c.fill(rect(1.0, H - FOOT, W - 2.0, 1.0), t.line);
+            c.text(&self.user, rect(26.0, H - FOOT, 300.0, FOOT), medium(13.0), t.text, Align::Left);
+            for (n, (s, h)) in [(sign::POWER, Hit::Power), (sign::LOCK, Hit::Lock), (sign::GEAR, Hit::Gear)].into_iter().enumerate() {
+                let r = rect(W - 54.0 - n as f32 * 42.0, H - FOOT + 8.0, 36.0, 36.0);
+                if hover == Some(h) { c.round(r, t.corner.min(10.0), t.fold); }
+                c.glyph(s, r, 15.0, t.text);
+                hots.push((r, h));
+            }
+        }));
+        self.hots = hots;
+        self.dirty = false;
+        self.put();
+    }
+    fn put(&self) {
+        let (p, s, sc) = (self.shown.now(), self.screen, self.screen.scale);
+        let x = (s.all.left + s.all.right - self.surface.w) / 2;
+        let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - ((dock::high() + cfg().num("dock_float") - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
+        self.surface.show(self.me, x, y + ((1.0 - p) * 18.0 * sc) as i32, p);
+    }
+    fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
+    fn move_to(&mut self, n: isize) {
+        if self.rows.is_empty() { return; }
+        self.at = n.clamp(0, self.rows.len() as isize - 1) as usize;
+        self.hover = None;
+        let (r, h, s) = (self.place(self.at), self.body(self.at).h, self.roll(self.at).to);
+        let above = if self.grid() { 49.0 } else { 6.0 };
+        if r.y - above < s { self.scroll_to(self.at, r.y - above) } else if r.bottom() + 8.0 > s + h { self.scroll_to(self.at, r.bottom() + 8.0 - h) }
+        self.paint();
+    }
+    /// Scrolls the list that the item `n` is in.
+    fn scroll_to(&mut self, n: usize, y: f32) {
+        let to = y.clamp(0.0, (self.long(n) - self.body(n).h).max(0.0));
+        if self.linux && !self.grid() && n >= self.split { self.side.go(to, 180.0) } else { self.scroll.go(to, 180.0) }
+        self.dirty = true;
+        win::animate(self.me);
+    }
+    fn run(&mut self, n: usize, admin: bool) { if let Some(r) = self.rows.get(n).cloned() { self.start(r, admin); } }
+    /// Opens something, and Start is gone.
+    fn start(&mut self, r: Row, admin: bool) {
+        self.end();
+        if let What::App(id) = &r.what { let id = id.clone(); crate::config::change(|c| { c.recent.retain(|x| *x != id); c.recent.insert(0, id); c.recent.truncate(9); }); }
+        match r.what {
+            What::App(id) if admin && !crate::DRY => { let a = apps::address(&id); std::thread::spawn(move || unsafe { use windows::Win32::{System::Com::*, UI::Shell::ShellExecuteW}; let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, windows::core::w!("runas"), &hs(&a), None, None, SW_SHOWNORMAL); }); }
+            What::App(id) => super::launch(&id),
+            What::Setting(u) | What::File(u) => sys::start(&u, ""),
+        }
+    }
+    fn options(&mut self, n: usize) {
+        use menu::item;
+        let Some(r) = self.rows.get(n).cloned() else { return };
+        // Whatever opens something closes Start, as a click on the app itself does
+        let me = self.me.0 as isize;
+        let gone = move || win::post(HWND(me as _), super::CLOSE, 0, 0);
+        let mut l = vec![item(sign::OPEN, "Open", { let r = r.clone(); move || with(HWND(me as _), |l| l.start(r, false)) })];
+        match &r.what {
+            What::App(id) => {
+                let on = dock::pinned(id);
+                l.push(item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from dock" } else { "Pin to dock" }, { let id = id.clone(); move || dock::pin(&id, !on) }));
+                if self.linux {
+                    let on = cfg().start.iter().flatten().any(|p| p == id);
+                    let (id, me) = (id.clone(), self.me.0 as isize);
+                    l.push(item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from top" } else { "Pin to top" }, move || { crate::config::change(|c| { let p = c.start.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(HWND(me as _), REDRAW, 0, 0); }));
+                }
+                let (id2, me) = (id.clone(), self.me.0 as isize);
+                l.push(item("\u{E8DE}", "Move to another group", move || move_menu(id2, HWND(me as _))));
+                l.push(item(sign::SHIELD, "Run as administrator", { let r = r.clone(); move || with(HWND(me as _), |l| l.start(r, true)) }));
+                l.push(item(sign::BIN, "Uninstall", move || { gone(); sys::ourselves("--settings apps"); }));
+            }
+            What::File(p) => l.push(item(sign::FOLDER, "Show in folder", { let p = p.clone(); move || { gone(); show_in_folder(&p); } })),
+            What::Setting(_) => {}
+        }
+        menu::show(l, win::pointer(), false);
+    }
+}
+
+/// Up to two lines under an icon, in the middle. Longer names end in dots.
+fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
+    let f = text(12.0);
+    if width(s, f) <= r.w { return c.text(s, Rect { h: 16.0, ..r }, f, color, Align::Center); }
+    let words: Vec<&str> = s.split(' ').collect();
+    let n = (1..words.len()).rev().find(|n| width(&words[..*n].join(" "), f) <= r.w);
+    match n { Some(n) => { c.text(&words[..n].join(" "), Rect { h: 16.0, ..r }, f, color, Align::Center); c.text(&words[n..].join(" "), rect(r.x, r.y + 16.0, r.w, 16.0), f, color, Align::Center); } None => c.text(s, Rect { h: 16.0, ..r }, f, color, Align::Center) }
+}
+
+fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
+
+/// The view of the window, when nobody else holds it.
+fn with(h: HWND, f: impl FnOnce(&mut Launcher)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }); } }
+/// In our own file manager, or in the one of Windows.
+fn show_in_folder(p: &str) { if cfg().on("files_dock") { sys::ourselves(&format!("--files \"{p}\"")); } else { sys::start("explorer.exe", &format!("/select,\"{p}\"")); } }
+
+/// Where an app stands in Start.
+fn move_menu(id: String, me: HWND) {
+    let me = me.0 as isize;
+    let put = move |id: String, k: Option<&'static str>| move || { crate::config::change(|c| match k { Some(k) => { c.kinds.insert(id, k.into()); } None => { c.kinds.remove(&id); } }); win::post(HWND(me as _), REDRAW, 0, 0); };
+    let app = sh(|s| s.apps.iter().find(|a| a.id == id).cloned());
+    let now = app.as_ref().map_or(kinds::OTHER, kinds::of);
+    let mut l: Vec<menu::Item> = kinds::KINDS.iter().enumerate().map(|(n, k)| menu::item(if n == now { sign::CHECK } else { "" }, k.1, put(id.clone(), Some(k.0)))).collect();
+    l.push(menu::line());
+    l.push(menu::item(if now == kinds::HIDDEN { sign::CHECK } else { "" }, "Hide from Start", put(id.clone(), Some("hidden"))));
+    if cfg().kinds.contains_key(&id) { l.push(menu::item(sign::RESTART, "Where AntiBloat puts it", put(id, None))); }
+    menu::show(l, win::pointer(), false);
+}
+
+/// The menu behind the power sign.
+pub fn power_menu(at: POINT, up: bool) {
+    use menu::item;
+    menu::show(vec![
+        item(sign::LOCK, "Lock", || super::power("lock")), item(sign::MOON, "Sleep", || super::power("sleep")), item(sign::LEAVE, "Sign out", || super::power("leave")),
+        item(sign::RESTART, "Restart", || super::power("restart")), item(sign::POWER, "Shut down", || super::power("off")),
+    ], at, up);
+}
+
+impl View for Launcher {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        match m {
+            super::LAUNCHER => if self.open { self.end() } else { self.begin(w.0 == 1) },
+            super::CLOSE => self.end(),
+            REDRAW if self.open => { self.look(); win::animate(self.me); }
+            FOUND => { let f = *unsafe { Box::from_raw(w.0 as *mut search::Found) }; if f.query == self.query.trim() { self.found = f.files.len(); self.files = f.files.into_iter().map(file).collect(); self.look(); self.paint(); } }
+            WM_COPYDATA => {
+                let c = unsafe { &*(l.0 as *const COPYDATASTRUCT) };
+                if c.dwData != search::ANSWER { return None; }
+                (self.files, self.found) = (search::answer(c).into_iter().map(file).collect(), search::total(c));
+                self.look();
+                win::animate(self.me);
+                return Some(LRESULT(1));
+            }
+            WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
+            EDIT => { let d = self.query.command(w.0, self.me); self.edited(d); }
+            WM_TIMER if w.0 == BLINK => if self.open { self.paint(); },
+            WM_IME_STARTCOMPOSITION => { self.query.compose(self.me, self.screen.scale, EDGE); return None; }
+            WM_KEYDOWN => {
+                let (at, cols) = (self.at as isize, if self.grid() { COLS as isize } else { 1 });
+                match VIRTUAL_KEY(w.0 as u16) {
+                    VK_ESCAPE => if self.query.is_empty() { self.end() } else { self.query.clear(); self.typed(); },
+                    VK_DOWN => self.move_to(self.beside(true)), VK_UP => self.move_to(self.beside(false)), VK_TAB => self.move_to(at + if win::held(VK_SHIFT) { -1 } else { 1 }),
+                    VK_RIGHT if self.grid() => self.move_to(at + 1), VK_LEFT if self.grid() => self.move_to(at - 1),
+                    // From one list into the other
+                    VK_RIGHT if self.linux && !self.grid() && self.query.at_end() && !win::held(VK_SHIFT) && self.at < self.split && self.rows.len() > self.split => self.move_to(self.split as isize), VK_LEFT if self.linux && !self.grid() && !win::held(VK_SHIFT) && self.at >= self.split && self.split > 0 => self.move_to(0),
+                    // Everything else that a text field knows. Without text the arrows belong to the icons
+                    k if !(self.query.is_empty() && matches!(k, VK_LEFT | VK_RIGHT | VK_HOME | VK_END)) && { let d = self.query.key(k, self.me); self.edited(d); d != Did::No } => {}
+                    VK_HOME => self.move_to(0), VK_END => self.move_to(isize::MAX / 2),
+                    VK_NEXT => self.move_to(at + 4 * cols), VK_PRIOR => self.move_to(at - 4 * cols),
+                    VK_RETURN => self.run(self.at, win::held(VK_CONTROL) && win::held(VK_SHIFT)),
+                    _ => return None,
+                }
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if self.hit(l) == Some(Hit::Field) { self.query.down(win::spot(l, self.screen.scale).0 - EDGE, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } },
+            WM_MOUSEMOVE if self.query.dragging() => { self.query.drag(win::spot(l, self.screen.scale).0 - EDGE); self.paint(); }
+            WM_LBUTTONUP if self.query.dragging() => { self.query.up(); unsafe { let _ = ReleaseCapture(); } }
+            WM_MOUSEMOVE => { let h = self.hit(l); if h != self.hover { self.hover = h; if let Some(Hit::Item(n)) = h { self.at = n; } self.paint(); } win::tell_when_left(self.me); }
+            win::LEFT => { self.hover = None; self.paint(); }
+            WM_MOUSEWHEEL => { let x = (win::pointer().x - win::rect_of(self.me).left) as f32 / self.screen.scale - EDGE; let n = if self.linux && !self.grid() && x > 263.0 { self.split } else { 0 }; let to = self.roll(n).to - win::wheel(w) * 110.0; self.scroll_to(n, to); }
+            WM_LBUTTONUP => match self.hit(l) {
+                Some(Hit::Item(n)) => self.run(n, false),
+                Some(Hit::Gear) => { self.end(); sys::ourselves("--settings"); }
+                Some(Hit::Lock) => { self.end(); super::power("lock"); }
+                Some(Hit::Power) => power_menu(win::pointer(), true),
+                Some(Hit::Clear) => { self.query.clear(); self.typed(); }
+                Some(Hit::Field) | None => {}
+            },
+            WM_RBUTTONUP => match self.hit(l) { Some(Hit::Item(n)) => self.options(n), Some(Hit::Field) => self.query.menu(self.me, win::pointer()), None => bar::settings_menu(win::pointer(), false), _ => {} },
+            // Another window has the keyboard now. Its own menus do not count
+            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.end(); } return None; }
+            _ => return None,
+        }
+        DONE
+    }
+    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.hit(l) { Some(Hit::Field) => IDC_IBEAM, h => win::hand(h.is_some()) } }
+    fn touched(&mut self) { if self.open { self.paint(); } }
+    fn frame(&mut self) -> bool {
+        if self.dirty || self.scroll.moving() || self.side.moving() { self.paint(); } else { self.put(); }
+        if !self.open && !self.shown.moving() { win::hide(self.me); self.rows = vec![]; self.files = vec![]; self.surface.free(); forget_icons(self.pixels()); crate::trim(); return false; }
+        self.shown.moving() || self.scroll.moving() || self.side.moving()
+    }
+}
+/// Every app with how well it fits. Where a shortcut leads only counts when no app is that program itself: else each console would come up for "cmd".
+fn found(list: &[apps::App], q: &str) -> Vec<(u32, Row)> {
+    let itself = list.iter().any(|a| search::stem(&a.id) == q);
+    list.iter().map(|a| (search::app(&a.name, &a.id, if itself { "" } else { &a.target }, q), app(a))).collect()
+}
+#[cfg(test)]
+pub fn best_names(list: &[apps::App], q: &str) -> Vec<String> { let mut l = found(list, q); l.extend(search::tools(q).into_iter().map(|t| (t.0, Row { what: What::File(t.2), name: t.1.into(), more: String::new() }))); l.retain(|h| h.0 > 0); l.sort_by_key(|h| std::cmp::Reverse(h.0)); l.into_iter().take(4).map(|h| format!("{} {}", h.1.name, h.0)).collect() }
+fn file((name, path, _): (String, String, bool)) -> Row { let more = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); Row { name, more, what: What::File(path) } }
+
+/// For tests: opens it and says where the first app is.
+#[cfg(test)]
+pub fn first_item(h: HWND, open: impl FnOnce()) -> LPARAM_ { open(); let mut at = 0; with(h, |l| { l.paint(); let r = l.hots.iter().find(|x| matches!(x.1, Hit::Item(0))).expect("nothing there").0; at = ((r.x + r.w / 2.0 + EDGE) as isize) | ((r.y + r.h / 2.0 + EDGE) as isize) << 16; }); at }
+#[cfg(test)]
+type LPARAM_ = isize;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn at(x: f32, y: f32) -> LPARAM { LPARAM(((x + EDGE) as isize) | ((y + EDGE) as isize) << 16) }
+    /// Works in the search field with the mouse, as somebody would. Nothing is shown.
+    #[test]
+    fn marking_with_the_mouse() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        crate::config::set_for_test("design", "linux");
+        let h = open(Screen { scale: 1.0, ..win::screens()[0] }).unwrap();
+        let v = win::find(h).unwrap();
+        let mut v = v.borrow_mut();
+        let l = unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) };
+        l.screen.scale = 1.0;
+        l.open = true;
+        l.find = true;
+        l.surface.size((646.0 + 2.0 * EDGE) as i32, (478.0 + 2.0 * EDGE) as i32);
+        l.look();
+        for c in "hello big world".encode_utf16() { l.message(WM_CHAR, WPARAM(c as usize), LPARAM(0)); }
+        l.shown.jump(1.0);
+        l.paint();
+        let f = Font(Face::Mono, 14.0, 400);
+        let x = |n: usize| 33.0 + width(&"hello big world"[..n], f);
+        // From behind "big" back to its beginning
+        l.message(WM_LBUTTONDOWN, WPARAM(0), at(x(9), 35.0));
+        l.message(WM_MOUSEMOVE, WPARAM(0), at(x(6), 35.0));
+        l.message(WM_LBUTTONUP, WPARAM(0), at(x(6), 35.0));
+        l.paint();
+        l.surface.save("field.bmp");
+        l.message(WM_CHAR, WPARAM('X' as usize), LPARAM(0));
+        assert_eq!(&*l.query, "hello X world");
+        l.message(WM_LBUTTONDOWN, WPARAM(0), at(x(1), 35.0));
+        l.message(WM_LBUTTONDBLCLK, WPARAM(0), at(x(1), 35.0));
+        l.message(WM_LBUTTONUP, WPARAM(0), at(x(1), 35.0));
+        l.message(WM_CHAR, WPARAM('Y' as usize), LPARAM(0));
+        assert_eq!(&*l.query, "Y X world");
+        assert!(l.cursor(at(100.0, 35.0)) == IDC_IBEAM && l.cursor(at(2.0, 300.0)) == IDC_ARROW);
+    }
+}

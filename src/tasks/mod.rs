@@ -1,0 +1,602 @@
+//! Task Manager. A program of its own, gone with its memory when it is closed, and without any work while it is minimised.
+mod act;
+mod data;
+pub mod history;
+mod machine;
+mod paint;
+mod services;
+mod table;
+
+use crate::{
+    config::{self, cfg}, debloat::startup::{self, Program}, files::ops,
+    shell::{self, menu::{self, item, line}, sh},
+    sys::{self, apps, procs::Raw},
+    ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, win::{self, DONE, View}},
+};
+use act::{No, Who};
+use data::{Proc, Sampler, Snap};
+use services::{Do, Service};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc, time::Instant};
+use table::{Column, Key, Line, Wish};
+use windows::{
+    Win32::{Foundation::*, Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*}, System::{Ole::OleInitialize, RemoteDesktop::*}, UI::{Controls::{MARGINS, WM_MOUSELEAVE}, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}},
+    core::{HSTRING, PCWSTR, w},
+};
+
+const SNAP: u32 = win::APP + 130; // w: Box<Snap>
+const SERVED: u32 = win::APP + 131; // w: Box<Vec<Service>>
+const SAID: u32 = win::APP + 132; // w: Box<Result<String, No>>, what became of something that took a while
+const TOAST: usize = 1;
+/// How many values a graph remembers.
+const PAST: usize = 61;
+
+pub const PAGES: [(&str, &str, &str); 7] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}")];
+const SPANS: [(&str, usize); 3] = [("Today", 1), ("7 days", 7), ("30 days", 30)];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hit { Min, Max, Close, Page(usize), Vital(usize), Find, FindClear, New, End, More, Row(usize), Fold(usize), Switch(usize), Sort(usize), Bar, Device(usize), Cores, Span(usize), Forget, Rest, Ease, Place, Menu, Serve(u8), Yes, No, Admin, Core(usize), AllCores, Order, Fix, Sheet }
+/// A question in the middle of the window.
+enum Sheet { Ask { title: String, text: String, yes: &'static str, what: Box<dyn FnOnce(&mut Tasks)> }, /** A new program. */ Run { admin: bool }, /** The cores a process may use, and those there are. */ Cores { who: Who, name: String, mask: usize, all: usize } }
+
+struct Tasks {
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, sampler: Option<Sampler>,
+    page: usize, snap: Snap, lines: Vec<Line>, /** Column and direction for each page. */ sort: [(usize, bool); 7], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
+    /** Values of the last minute by name. */ past: HashMap<String, Vec<f32>>, /** The same for each process: load and memory. */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
+    device: usize, span: usize, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
+    sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool,
+}
+
+pub fn run(page: &str) {
+    unsafe { let _ = OleInitialize(None); }
+    let page = PAGES.iter().position(|p| p.0 == page);
+    // As administrator it takes the place of the one without the rights
+    let admin = act::elevated();
+    if !crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok() {
+        if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } win::focus(h); }
+        return;
+    }
+    let Ok((h, _view)) = window(0.0, page).inspect_err(|e| crate::log(&format!("tasks: {e}"))) else { return };
+    unsafe { let _ = ShowWindow(h, if cfg().tasks.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
+    win::focus(h);
+    win::run(|_| false);
+    shell::forget_all();
+    win::forget();
+}
+/// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
+fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<RefCell<Tasks>>)> {
+    let mut s = win::screen_at(win::pointer());
+    if scale > 0.0 { s.scale = scale; }
+    // Paused is for this window only: a new one has to show something
+    if cfg().tasks.pace == Some(0) { keep(|t| t.pace = None); }
+    let c = cfg();
+    let size = c.tasks.size.filter(|_| scale == 0.0).map_or((1040.0, 660.0), |w| ((w.0 as f32).max(560.0), (w.1 as f32).max(400.0)));
+    let (w, h) = (((size.0 * s.scale) as i32).min(s.work.right - s.work.left), ((size.1 * s.scale) as i32).min(s.work.bottom - s.work.top));
+    let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
+    let v = Tasks {
+        me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, sampler: None,
+        page: page.unwrap_or(c.tasks.page.min(6)), snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
+        past: HashMap::new(), each: HashMap::new(), ticks: 0, stepped: Instant::now(),
+        device: 0, span: 0, startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
+        sheet: None, toast: None, admin: act::elevated(),
+    };
+    let style = win::Style { class: "AntiBloat.Tasks", title: "Task Manager", style: WS_OVERLAPPEDWINDOW, ex: if c.tasks.top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let (h, v) = win::open(v, style)?;
+    {
+        let mut v = v.borrow_mut();
+        v.me = h;
+        sh(|s| s.hub = h); // icons come to this window
+        ops::menus_dark(crate::ui::theme().dark);
+        unsafe { let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cyTopHeight: 1, ..Default::default() }); }
+    }
+    win::bare(h);
+    {
+        let mut v = v.borrow_mut();
+        v.resize();
+        v.enter();
+        v.sampler = Some(Sampler::new(h, SNAP, pace()));
+    }
+    Ok((h, v))
+}
+/// Milliseconds between two looks.
+fn pace() -> u32 { cfg().tasks.pace.unwrap_or(1000) }
+fn keep(f: impl FnOnce(&mut config::Tasks)) { config::change(|c| f(&mut c.tasks)); }
+/// A name from the version of a file takes a moment to read, and stays the same.
+fn about(path: &str, what: &'static str) -> String {
+    thread_local!(static KNOWN: RefCell<HashMap<(String, &'static str), String>> = RefCell::default());
+    KNOWN.with_borrow_mut(|k| k.entry((path.to_lowercase(), what)).or_insert_with(|| if what == "name" { data::title(path) } else { apps::told(path, what).unwrap_or_default() }).clone())
+}
+/// Who is signed in.
+fn people() -> Vec<table::Person> {
+    let mut l = vec![];
+    let (mut p, mut n) = (std::ptr::null_mut(), 0);
+    unsafe {
+        if WTSEnumerateSessionsW(None, 0, 1, &mut p, &mut n).is_err() { return l; }
+        for s in std::slice::from_raw_parts(p, n as usize) {
+            let (mut b, mut bytes) = (windows::core::PWSTR::null(), 0);
+            if WTSQuerySessionInformationW(None, s.SessionId, WTSUserName, &mut b, &mut bytes).is_err() { continue; }
+            let name = b.to_string().unwrap_or_default();
+            WTSFreeMemory(b.0 as _);
+            if !name.is_empty() { l.push((s.SessionId, name, s.State == WTSActive)); }
+        }
+        WTSFreeMemory(p as _);
+    }
+    l
+}
+
+impl Tasks {
+    fn resize(&mut self) {
+        let mut r = RECT::default();
+        unsafe { let _ = GetClientRect(self.me, &mut r); }
+        self.scale = win::scale(self.me);
+        (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
+        self.surface.size(r.right, r.bottom);
+    }
+    fn go(&mut self, page: usize) {
+        if page == self.page && page != 2 { return; }
+        self.page = page.min(6);
+        (self.sel, self.hover) = (None, None);
+        self.lines.clear();
+        self.scroll.jump(0.0);
+        self.find.clear();
+        self.type_in(false);
+        self.enter();
+        keep(|t| t.page = page);
+        self.arrange();
+        self.paint();
+    }
+    /// What only this page needs.
+    fn enter(&mut self) {
+        match self.page {
+            2 => {
+                // The desktop writes it down every few minutes. Now somebody wants to see it
+                if !crate::DRY { unsafe { SendMessageTimeoutW(win::hub(), shell::USED, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 400, None); } }
+                self.used = history::sum(&history::read(), SPANS[self.span].1);
+            }
+            3 => self.startup = startup::list(),
+            4 => { self.people = people(); if self.open.is_empty() { for p in &self.people { self.open.insert(format!("session {}", p.0)); } } }
+            6 => self.serve(),
+            _ => {}
+        }
+    }
+    fn serve(&mut self) {
+        if self.serving.is_some_and(|t| t.elapsed().as_millis() < 1800) { return; }
+        self.serving = Some(Instant::now());
+        let (me, last) = (self.me.0 as isize, self.services.clone());
+        std::thread::spawn(move || win::post(HWND(me as _), SERVED, Box::into_raw(Box::new(services::all(&last))) as usize, 0));
+    }
+    fn columns(&self) -> &'static [Column] { match self.page { 0 | 4 => &table::LOAD, 2 => &table::USED, 3 => &table::START, 5 => &table::DETAILS, 6 => &table::SERVICES, _ => &[] } }
+    /// Fills the table anew.
+    fn arrange(&mut self) {
+        let hold = matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && matches!(self.page, 0 | 4 | 5);
+        let old = std::mem::take(&mut self.lines);
+        let w = Wish { find: self.find.trim(), by: self.sort[self.page].0, down: self.sort[self.page].1, open: &self.open, hold: hold.then_some(&old[..]) };
+        let (l, total) = (&self.snap.procs, self.snap.pc.memory.total);
+        self.lines = match self.page {
+            0 => table::processes(l, total, &w), 5 => table::details(l, total, &w), 4 => table::users(l, &self.people, total, &w), 6 => table::services(&self.services, &w),
+            2 => table::used(&self.used, &|p| about(p, "name"), &w), 3 => table::startup(&self.startup, &|c| about(&expand(&crate::settings::split(c).0), "CompanyName"), &w),
+            _ => vec![],
+        };
+        let most = self.most();
+        if self.scroll.to > most { self.scroll.jump(most); }
+    }
+    fn heard(&mut self, s: Snap) {
+        let pc = &s.pc;
+        let mut push = |k: String, v: f32| { let l = self.past.entry(k).or_default(); l.push(v); if l.len() > PAST { l.remove(0); } };
+        push("cpu".into(), pc.cpu);
+        push("memory".into(), pc.memory.used as f32 / pc.memory.total.max(1) as f32);
+        push("disk".into(), pc.disks.iter().fold(0.0, |a, d| a.max(d.busy)));
+        push("net".into(), pc.nets.iter().map(|n| n.down + n.up).sum::<f64>() as f32);
+        push("gpu".into(), pc.cards.iter().fold(0.0, |a, c| a.max(c.load)));
+        for (n, c) in pc.cores.iter().enumerate() { push(format!("core {n}"), *c); }
+        for d in &pc.disks { push(format!("disk {}", d.id), d.busy); push(format!("disk {} read", d.id), d.read as f32); push(format!("disk {} write", d.id), d.written as f32); }
+        for n in &pc.nets { push(format!("net {}", n.id), n.down as f32); push(format!("net {} up", n.id), n.up as f32); }
+        for (n, c) in pc.cards.iter().enumerate() { push(format!("card {n}"), c.load); push(format!("card {n} memory"), c.used as f32 / c.total.max(1) as f32); for e in &c.engines { push(format!("card {n} {}", e.0), e.1); } }
+        let mut old = std::mem::take(&mut self.each);
+        for p in &s.procs { let k = (p.raw.id, p.raw.born); let mut l = old.remove(&k).unwrap_or_default(); l.push((p.cpu, p.raw.memory as f32)); if l.len() > PAST { l.remove(0); } self.each.insert(k, l); }
+        self.snap = s;
+        self.ticks += 1;
+        self.stepped = Instant::now();
+        if self.page == 6 { self.serve(); }
+        if self.page == 4 { self.people = people(); }
+        if matches!(self.page, 0 | 4 | 5) { self.arrange(); }
+        self.paint();
+    }
+    fn say(&mut self, s: impl Into<String>, fix: bool) { self.toast = Some((s.into(), fix)); win::timer(self.me, TOAST, if fix { 7000 } else { 2600 }); self.paint(); }
+    fn told(&mut self, r: Result<(), No>, good: &str) {
+        match r { Ok(()) => if !good.is_empty() { self.say(good, false) }, Err(No::Rights) if !self.admin => self.say("This needs administrator rights", true), Err(No::Rights) => self.say("Windows protects this process", false), Err(No::Gone) => self.say("It has ended already", false), Err(No::Other(e)) => self.say(e, false) }
+    }
+    fn type_in(&mut self, on: bool) { self.typing = on; Field::beat(self.me, on); }
+    fn line(&mut self) -> &mut Field { if matches!(self.sheet, Some(Sheet::Run { .. })) { &mut self.order } else { &mut self.find } }
+    fn edited(&mut self, d: Did) {
+        if d == Did::Changed && self.sheet.is_none() { self.scroll.jump(0.0); self.arrange(); }
+        if d != Did::No { self.paint(); }
+    }
+
+    // ---- what is chosen
+    fn who(&self, k: &Key) -> Vec<&Proc> {
+        match k {
+            Key::Proc(id, born) => self.snap.procs.iter().filter(|p| p.raw.id == *id && p.raw.born == *born).collect(),
+            Key::Group(g) => table::groups(&self.snap.procs).into_iter().find(|x| x.key == *g).map(|x| x.members.iter().map(|n| &self.snap.procs[*n]).collect()).unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+    fn chosen(&self) -> Vec<&Proc> { self.sel.as_ref().map(|k| self.who(k)).unwrap_or_default() }
+    fn explorer(l: &[&Proc]) -> bool { l.first().is_some_and(|p| p.facts.path.to_lowercase() == format!("{}explorer.exe", data::windows_folder())) }
+    fn ids(l: &[&Proc]) -> Vec<Who> { l.iter().map(|p| (p.raw.id, p.raw.born)).collect() }
+    fn end(&mut self, tree: bool) {
+        let l = self.chosen();
+        let Some(first) = l.first() else { return };
+        let (name, system, ids) = (first.facts.title.clone(), l.iter().all(|p| p.facts.system), Self::ids(&l));
+        if Self::explorer(&l) {
+            return self.ask("Restart Windows Explorer?".into(), "The desktop and open folders disappear for a moment and come back.".into(), "Restart", |v| { v.say("Restarting Windows Explorer", false); let me = v.me.0 as isize; if !crate::DRY { std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), SAID, Box::into_raw(Box::new(if ok { Ok("Windows Explorer is back".to_string()) } else { Err(No::Other("Windows Explorer did not come back. Run explorer.exe".into())) })) as usize, 0); }); } });
+        }
+        let ids = if tree { let all: Vec<Raw> = self.snap.procs.iter().map(|p| p.raw.clone()).collect(); ids.iter().flat_map(|w| act::tree(w.0, &all)).collect() } else { ids };
+        if act::critical(&ids) { return self.ask(format!("End {name}?"), "Windows needs this. The PC stops at once with a blue screen, and everything that is not saved is lost.".into(), "End anyway", move |v| { let r = act::end(&ids); v.told(r, "") }); }
+        if system || tree && ids.len() > 1 { return self.ask(format!("End {name}?"), if tree { format!("{} processes end at once. Work that is not saved in them is lost.", ids.len()) } else { "This belongs to Windows. Something may stop working until the next start.".into() }, "End", move |v| { let r = act::end(&ids); v.told(r, "Ended") }); }
+        let r = act::end(&ids);
+        self.told(r, &format!("{name} ended"));
+        if let Some(s) = &self.sampler { s.pace(pace()); }
+    }
+    fn ask(&mut self, title: String, text: String, yes: &'static str, what: impl FnOnce(&mut Tasks) + 'static) { self.sheet = Some(Sheet::Ask { title, text, yes, what: Box::new(what) }); self.paint(); }
+    fn rest(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.raw.asleep); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::rest(*w, on))); self.told(r, if on { "Suspended" } else { "Running again" }); }
+    fn ease(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.eased); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::ease(*w, on))); self.told(r, if on { "Efficiency mode on" } else { "Efficiency mode off" }); }
+    /// The file behind what is chosen.
+    fn file(&self) -> Option<String> {
+        match self.sel.as_ref()? {
+            Key::Used(p) => Some(p.clone()), Key::Start(n) => self.startup.get(*n).map(|p| if p.command.ends_with(".lnk") { p.command.clone() } else { expand(&crate::settings::split(&p.command).0) }),
+            k => self.who(k).first().map(|p| p.facts.path.clone()),
+        }.filter(|p| p.contains(":\\"))
+    }
+    fn serve_do(&mut self, what: Do) {
+        let Some(Key::Service(name)) = self.sel.clone() else { return };
+        let me = self.me.0 as isize;
+        self.say(match what { Do::Start => "Starting", Do::Stop => "Stopping", Do::Restart => "Restarting" }, false);
+        std::thread::spawn(move || match services::act(&name, what) {
+            // Windows asks for the rights, and does it itself
+            Err(true) => services::ask(&name, what),
+            r => win::post(HWND(me as _), SAID, Box::into_raw(Box::new(r.map(|_| "Done".to_string()).map_err(|_| No::Other("Windows did not do it. The service may not allow it".into())))) as usize, 0),
+        });
+        self.serving = None;
+    }
+    fn menu(&mut self) {
+        let me = self.me.0 as isize;
+        let act = move |s: &'static str, t: &str, f: fn(&mut Tasks)| item(s, t, move || with(HWND(me as _), f));
+        let path = self.file();
+        let mut l = vec![];
+        match self.sel.clone() {
+            Some(k @ (Key::Group(_) | Key::Proc(..))) => {
+                let p = self.who(&k);
+                let Some(one) = p.first() else { return };
+                let (asleep, eased, single, host) = (p.iter().all(|p| p.raw.asleep), p.iter().all(|p| p.eased), p.len() == 1, one.facts.services.first().cloned());
+                let who = (one.raw.id, one.raw.born);
+                l.push(act("\u{E711}", if Self::explorer(&p) { "Restart" } else { "End task" }, |v| v.end(false)));
+                l.push(act("\u{E8BB}", "End with everything it started", |v| v.end(true)));
+                l.push(line());
+                l.push(act(if asleep { "\u{E768}" } else { "\u{E769}" }, if asleep { "Resume" } else { "Suspend" }, |v| v.rest()));
+                l.push(act("\u{EC0A}", if eased { "Leave efficiency mode" } else { "Efficiency mode" }, |v| v.ease()));
+                if single {
+                    if let Some(n) = act::level(who) { l.push(item("\u{E9E9}", format!("Priority: {}", act::LEVELS[n].0), move || levels(me, who, n))); }
+                    if let Some((mask, all)) = act::cores(who) { let name = one.facts.title.clone(); l.push(item("\u{E950}", format!("Cores: {}", if mask == all { "all".into() } else { format!("{} of {}", mask.count_ones(), all.count_ones()) }), move || with(HWND(me as _), |v| { v.sheet = Some(Sheet::Cores { who, name, mask, all }); v.paint(); }))); }
+                }
+                l.push(line());
+                if self.page != 5 { let w = who; l.push(item("\u{E8FD}", "Go to details", move || with(HWND(me as _), |v| v.find_in(5, Key::Proc(w.0, w.1))))); }
+                if let Some(s) = host { l.push(item("\u{EA86}", "Go to service", move || with(HWND(me as _), |v| v.find_in(6, Key::Service(s.0))))); }
+                if single { let name = one.raw.name.clone(); l.push(item("\u{E9F9}", "Create memory dump", move || { with(HWND(me as _), |v| v.say("Writing the memory dump", false)); std::thread::spawn(move || { let r = act::dump(who, &name).map(|p| { sys::ourselves(&format!("--files \"{}\"", p.display())); "Memory dump written".to_string() }); win::post(HWND(me as _), SAID, Box::into_raw(Box::new(r)) as usize, 0); }); })); }
+            }
+            Some(Key::Service(n)) => {
+                let Some(s) = self.services.iter().find(|s| s.name == n) else { return };
+                if s.runs { l.extend([act("\u{E71A}", "Stop", |v| v.serve_do(Do::Stop)), act("\u{E72C}", "Restart", |v| v.serve_do(Do::Restart))]); } else if s.start != "Disabled" { l.push(act("\u{E768}", "Start", |v| v.serve_do(Do::Start))); }
+                if let Some(p) = self.snap.procs.iter().find(|p| p.raw.id == s.id && s.id > 0) { let w = (p.raw.id, p.raw.born); l.push(item("\u{E8FD}", "Go to details", move || with(HWND(me as _), |v| v.find_in(5, Key::Proc(w.0, w.1))))); }
+                l.push(item("\u{E8A7}", "Open Windows' list of services", || sys::start("services.msc", "")));
+                let t = format!("{} ({})", s.title, s.name);
+                l.push(item("\u{E721}", "Search online", move || search(&t)));
+            }
+            Some(Key::Start(n)) => { if let Some(p) = self.startup.get(n) { l.push(act("\u{E7E8}", if p.on { "Do not start with Windows" } else { "Start with Windows" }, |v| if let Some(Key::Start(n)) = v.sel.clone() { v.switch(n) })); } }
+            Some(Key::Person(id)) => {
+                l.push(item("\u{E72E}", "Disconnect", move || with(HWND(me as _), |v| v.ask("Disconnect this user?".into(), "Their programs keep running. They sign in again to come back.".into(), "Disconnect", move |_| if !crate::DRY { unsafe { let _ = WTSDisconnectSession(None, id, false); } }))));
+                l.push(item("\u{F3B1}", "Sign out", move || with(HWND(me as _), |v| v.ask("Sign this user out?".into(), "Their programs end. Work that is not saved is lost.".into(), "Sign out", move |v| if !crate::DRY && unsafe { WTSLogoffSession(None, id, false) }.is_err() { v.told(Err(No::Rights), "") }))));
+            }
+            Some(Key::Used(_)) => {}
+            _ => return self.more(),
+        }
+        if let Some(p) = path {
+            let (a, b, name) = (p.clone(), p.clone(), p.rsplit('\\').next().unwrap_or("").to_string());
+            if !l.is_empty() { l.push(line()); }
+            l.push(item("\u{E8B7}", "Open file location", move || sys::ourselves(&format!("--files \"{a}\""))));
+            l.push(item("\u{E721}", "Search online", move || search(&name)));
+            l.push(item("\u{E8C8}", "Copy path", move || with(HWND(me as _), |v| { crate::ui::field::copy(v.me, &b); v.say("Path copied", false); })));
+            l.push(item("\u{E946}", "Properties", move || ops::properties(HWND(me as _), &[p.into()])));
+        }
+        menu::show(l, win::pointer(), false);
+    }
+    /// What concerns the whole window.
+    fn more(&mut self) {
+        let me = self.me.0 as isize;
+        let act = |s: &'static str, t: &str, f: fn(&mut Tasks)| item(s, t, move || with(HWND(me as _), f));
+        let (now, t) = (pace(), cfg().tasks.clone());
+        let mut l = vec![act("\u{E710}", "Run new task", |v| v.act(Hit::New))];
+        if !self.admin { l.push(act("\u{EA18}", "Restart as administrator", |v| v.act(Hit::Fix))); }
+        l.push(line());
+        for (name, ms) in [("Update twice a second", 500u32), ("Update every second", 1000), ("Update every 4 seconds", 4000), ("Pause", 0)] { l.push(item(if now == ms { "\u{E73E}" } else { "" }, name, move || with(HWND(me as _), |v| { keep(|t| t.pace = Some(ms)); if let Some(s) = &v.sampler { s.pace(ms); } }))); }
+        l.push(line());
+        l.push(act(if t.top { "\u{E73E}" } else { "" }, "Always on top", |v| { keep(|t| t.top ^= true); win::place(v.me, RECT::default(), if cfg().tasks.top { HWND_TOPMOST } else { HWND_NOTOPMOST }, SWP_NOMOVE | SWP_NOSIZE); }));
+        l.push(act(if t.pane { "" } else { "\u{E73E}" }, "Details beside the table", |v| { keep(|t| t.pane ^= true); v.paint(); }));
+        l.push(line());
+        l.push(item("\u{E9D9}", "Windows' own Task Manager", || sys::start("taskmgr.exe", "")));
+        menu::show(l, win::pointer(), false);
+    }
+    fn find_in(&mut self, page: usize, k: Key) { self.go(page); self.sel = Some(k); self.arrange(); self.show_chosen(); self.paint(); }
+    fn switch(&mut self, n: usize) {
+        let Some(p) = self.startup.get(n) else { return };
+        let c = startup::Change { name: p.name.clone(), place: p.place, on: !p.on };
+        if crate::DRY { self.startup[n].on ^= true; }
+        // What starts for everybody is changed on the page of the settings, which asks for the rights and writes it down for undo
+        else if p.place.machine() { sys::ourselves("--settings startup"); return self.say("This one starts for all users. The settings can change it", false); }
+        else if let Err(e) = startup::set(&c, &crate::debloat::steps::Whom(None)) { return self.say(e, false); }
+        else { self.startup = startup::list(); }
+        self.arrange();
+        self.paint();
+    }
+
+    // ---- moving about
+    fn most(&self) -> f32 { (self.lines.len() as f32 * paint::ROW + 6.0 - self.room().h).max(0.0) }
+    fn scroll_to(&mut self, y: f32, ms: f32) { self.scroll.go(y.clamp(0.0, self.most()), ms); win::animate(self.me); }
+    fn place_of(&self) -> Option<usize> { self.sel.as_ref().and_then(|k| self.lines.iter().position(|l| l.key == *k)) }
+    fn show_chosen(&mut self) { if let Some(n) = self.place_of() { let (y, r) = (n as f32 * paint::ROW, self.room().h); if y < self.scroll.to { self.scroll_to(y, 120.0); } else if y + paint::ROW > self.scroll.to + r { self.scroll_to(y + paint::ROW - r, 120.0); } } }
+    fn step(&mut self, by: isize) {
+        let n = self.lines.len() as isize;
+        if n == 0 { return; }
+        let mut at = self.place_of().map_or(if by > 0 { -1 } else { n }, |a| a as isize) + by;
+        at = at.clamp(0, n - 1);
+        while matches!(self.lines[at as usize].key, Key::Head(_)) { at += by.signum(); if !(0..n).contains(&at) { return; } }
+        self.sel = Some(self.lines[at as usize].key.clone());
+        self.show_chosen();
+        self.paint();
+    }
+    fn fold(&mut self, n: usize) {
+        let Some(l) = self.lines.get(n) else { return };
+        let k = match &l.key { Key::Group(g) => g.clone(), Key::Person(p) => format!("session {p}"), _ => return };
+        if !self.open.remove(&k) { self.open.insert(k); }
+        self.arrange();
+        self.paint();
+    }
+    fn act(&mut self, h: Hit) {
+        match h {
+            Hit::Min => unsafe { let _ = ShowWindow(self.me, SW_MINIMIZE); },
+            Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
+            Hit::Close => win::post(self.me, WM_CLOSE, 0, 0),
+            Hit::Page(n) => return self.go(n),
+            Hit::Vital(n) => { let l = paint::kinds(&self.snap.pc); self.device = l.iter().position(|k| *k == n).unwrap_or(0); self.go(1); }
+            Hit::Find => self.type_in(true), Hit::FindClear => { self.find.clear(); self.arrange(); }
+            Hit::New => { self.order.clear(); self.sheet = Some(Sheet::Run { admin: self.admin }); self.type_in(true); }
+            Hit::End => self.end(false), Hit::More => return self.more(),
+            Hit::Row(n) => if let Some(l) = self.lines.get(n) && !matches!(l.key, Key::Head(_)) { self.sel = Some(l.key.clone()); self.type_in(false); },
+            Hit::Fold(n) => return self.fold(n), Hit::Switch(n) => { if let Some(Key::Start(i)) = self.lines.get(n).map(|l| l.key.clone()) { self.switch(i); } }
+            Hit::Sort(n) => { let (by, down) = self.sort[self.page]; self.sort[self.page] = if by == n { (n, !down) } else { (n, n != 0 && self.columns()[n - 1].right) }; self.hover = None; self.scroll.jump(0.0); self.arrange(); }
+            Hit::Device(n) => self.device = n, Hit::Cores => keep(|t| t.cores ^= true),
+            Hit::Span(n) => { self.span = n; self.enter(); self.arrange(); }
+            Hit::Forget => return self.ask("Delete the history?".into(), "The times of all apps start again at zero.".into(), "Delete", |v| { win::post(win::hub(), shell::USED, 1, 0); history::forget(); v.used.clear(); v.arrange(); }),
+            Hit::Rest => self.rest(), Hit::Ease => self.ease(), Hit::Menu => return self.menu(),
+            Hit::Place => if let Some(p) = self.file() { sys::ourselves(&format!("--files \"{p}\"")); },
+            Hit::Serve(n) => self.serve_do([Do::Start, Do::Stop, Do::Restart][n as usize]),
+            Hit::Admin => if let Some(Sheet::Run { admin }) = &mut self.sheet { *admin ^= true; },
+            Hit::Core(n) => if let Some(Sheet::Cores { mask, .. }) = &mut self.sheet && *mask != 1 << n { *mask ^= 1 << n; },
+            Hit::AllCores => if let Some(Sheet::Cores { mask, all, .. }) = &mut self.sheet { *mask = *all; },
+            Hit::No => { self.sheet = None; self.type_in(false); }
+            Hit::Yes => match self.sheet.take() {
+                Some(Sheet::Ask { what, .. }) => what(self),
+                Some(Sheet::Cores { who, mask, .. }) => { let r = act::set_cores(who, mask); self.told(r, "Changed until it ends"); }
+                Some(Sheet::Run { admin }) => { self.type_in(false); let (what, args) = crate::settings::split(&expand(self.order.trim())); if !what.is_empty() { if admin && !self.admin { act::as_admin(&what, &args, true); } else { sys::start(&what, &args); } } }
+                None => {}
+            },
+            // Ends when the other one is there
+            Hit::Fix => { self.toast = None; if let Ok(me) = std::env::current_exe() { act::as_admin(&me.to_string_lossy(), &format!("--tasks {}", PAGES[self.page].0), true); } }
+            Hit::Bar | Hit::Order | Hit::Sheet => {}
+        }
+        self.paint();
+    }
+    fn key(&mut self, k: VIRTUAL_KEY) -> bool {
+        let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
+        if self.sheet.is_some() {
+            match k { VK_ESCAPE => self.act(Hit::No), VK_RETURN => { if ctrl && shift && let Some(Sheet::Run { admin }) = &mut self.sheet { *admin = true; } self.act(Hit::Yes) } _ if matches!(self.sheet, Some(Sheet::Run { .. })) => { let me = self.me; let d = self.order.key(k, me); self.edited(d); return d != Did::No; } _ => return false }
+            return true;
+        }
+        match k {
+            VK_TAB if ctrl => self.go((self.page + if shift { 6 } else { 1 }) % 7),
+            VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 if ctrl => self.go((k.0 - VK_1.0) as usize),
+            VK_F if ctrl => { self.type_in(true); self.find.all(); self.paint(); } VK_N if ctrl => self.act(Hit::New), VK_W if ctrl => self.act(Hit::Close),
+            VK_DOWN => self.step(1), VK_UP => self.step(-1), VK_NEXT => self.step(12), VK_PRIOR => self.step(-12),
+            VK_ESCAPE if self.typing || !self.find.is_empty() => { self.find.clear(); self.type_in(false); self.arrange(); self.paint(); }
+            _ if self.typing && k != VK_RETURN => { let me = self.me; let d = self.find.key(k, me); self.edited(d); return d != Did::No; }
+            VK_RETURN if self.typing => { self.type_in(false); if self.sel.is_none() { self.step(1); } self.paint(); }
+            VK_HOME => { self.sel = None; self.step(1); } VK_END => { self.sel = None; self.step(-1); }
+            VK_LEFT | VK_RIGHT => if let Some(n) = self.place_of() && self.lines[n].fold == Some(k == VK_LEFT) { self.fold(n); },
+            VK_RETURN | VK_SPACE => match self.place_of() { Some(n) if self.lines[n].on.is_some() => self.act(Hit::Switch(n)), Some(n) => self.fold(n), None => {} },
+            VK_DELETE => self.end(shift), VK_APPS => self.menu(), VK_F5 => if let Some(s) = &self.sampler { s.pace(1); s.pace(pace()); },
+            _ => return false,
+        }
+        true
+    }
+    fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
+}
+
+/// All of it is done, whatever happens to one of them, and the first reason counts.
+fn first(l: impl Iterator<Item = Result<(), No>>) -> Result<(), No> { l.collect::<Vec<_>>().into_iter().collect() }
+/// The steps of the priority, in a menu of their own.
+fn levels(me: isize, who: Who, now: usize) {
+    let l = act::LEVELS.iter().enumerate().map(|(n, l)| item(if n == now { "\u{E73E}" } else { "" }, l.0, move || with(HWND(me as _), |v| { let r = act::set_level(who, n); v.told(r, "Priority changed until it ends"); }))).collect();
+    menu::show(l, win::pointer(), false);
+}
+fn search(what: &str) { let q: String = what.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect(); sys::start(&format!("https://www.google.com/search?q={q}"), ""); }
+fn expand(s: &str) -> String { let mut b = [0u16; 2048]; let n = unsafe { windows::Win32::System::Environment::ExpandEnvironmentStringsW(&HSTRING::from(s), Some(&mut b)) }; if n == 0 || n > 2048 { s.into() } else { String::from_utf16_lossy(&b[..n as usize - 1]) } }
+fn with(h: HWND, f: impl FnOnce(&mut Tasks)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Tasks) }) } }
+
+impl View for Tasks {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        let at = win::spot(l, self.scale);
+        match m {
+            WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
+            WM_ERASEBKGND => return Some(LRESULT(1)),
+            WM_NCHITTEST => unsafe {
+                let r = DefWindowProcW(self.me, m, w, l);
+                if r.0 != HTCLIENT as isize { return Some(r); }
+                let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };
+                let _ = ScreenToClient(self.me, &mut p);
+                let at = (p.x as f32 / self.scale, p.y as f32 / self.scale);
+                if at.1 < 5.0 && !IsZoomed(self.me).as_bool() { return Some(LRESULT(HTTOP as isize)); }
+                let h = self.hit(at);
+                // Over this one Windows shows its choice of places
+                return Some(LRESULT(if h == Some(Hit::Max) { HTMAXBUTTON } else if at.1 < paint::TOP && h.is_none() { HTCAPTION } else { HTCLIENT } as isize));
+            },
+            WM_NCMOUSEMOVE => { let h = (w.0 as u32 == HTMAXBUTTON).then_some(Hit::Max); if h != self.hover { self.hover = h; self.paint(); }
+                unsafe { let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: self.me, dwHoverTime: 0 }; let _ = TrackMouseEvent(&mut t); } return None; }
+            WM_NCMOUSELEAVE => { if self.hover == Some(Hit::Max) { self.hover = None; self.paint(); } return None; }
+            WM_NCLBUTTONDOWN if w.0 as u32 == HTMAXBUTTON => {}
+            WM_NCLBUTTONUP if w.0 as u32 == HTMAXBUTTON => self.act(Hit::Max),
+            WM_SIZE => { let small = w.0 as u32 == SIZE_MINIMIZED; if let Some(s) = &self.sampler { s.pace(if small { 0 } else { pace() }); }
+                if small { crate::trim(); } else { self.resize(); self.arrange(); self.paint(); } }
+            WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
+            WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (560.0 * self.scale) as i32, y: (400.0 * self.scale) as i32 }; },
+            WM_ACTIVATE => { self.active = w.0 & 0xFFFF != 0; self.paint(); return None; }
+            WM_SETTINGCHANGE | shell::RELOAD => { config::reload(); ops::menus_dark(crate::ui::theme().dark); self.paint(); if m == WM_SETTINGCHANGE { return None; } }
+            shell::ICON => { shell::icon_arrived(w); self.paint(); }
+            SNAP => { let s = *unsafe { Box::from_raw(w.0 as *mut Snap) }; self.heard(s); }
+            SERVED => { self.services = *unsafe { Box::from_raw(w.0 as *mut Vec<Service>) }; if self.page == 6 { self.arrange(); self.paint(); } }
+            SAID => match *unsafe { Box::from_raw(w.0 as *mut Result<String, No>) } { Ok(s) => { self.serving = None; self.say(s, false) } Err(e) => self.told(Err(e), "") },
+            m if m == SAID + 1 => self.go(w.0.min(6)),
+            WM_TIMER => match w.0 { BLINK => if self.typing { self.paint() } else { Field::beat(self.me, false) }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
+            WM_MOUSEMOVE => {
+                if let Some(off) = self.drag { let r = self.room(); let all = self.lines.len() as f32 * paint::ROW + 6.0; self.scroll.jump(((at.1 - off - r.y) / r.h * all).clamp(0.0, self.most())); self.paint(); return DONE; }
+                if self.typing && self.line().dragging() { self.line().drag(at.0); self.paint(); return DONE; }
+                let h = self.hit(at);
+                if h != self.hover { self.hover = h; self.paint(); }
+                win::tell_when_left(self.me);
+            }
+            WM_MOUSELEAVE => if self.hover.is_some() { self.hover = None; self.arrange(); self.paint(); },
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                let h = self.hit(at);
+                match h {
+                    Some(Hit::Bar) => { let r = self.room(); let all = self.lines.len() as f32 * paint::ROW + 6.0; self.drag = Some(at.1 - r.y - self.scroll.now() / all * r.h); unsafe { SetCapture(self.me); } }
+                    Some(Hit::Find | Hit::Order) => { self.type_in(true); self.line().down(at.0, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } }
+                    Some(Hit::Row(n)) if m == WM_LBUTTONDBLCLK => { self.act(Hit::Row(n)); if self.lines.get(n).is_some_and(|l| l.fold.is_some()) { self.fold(n); } }
+                    Some(h @ Hit::Row(_)) => self.act(h),
+                    None if self.sheet.is_none() => { self.sel = None; self.type_in(false); }
+                    _ => {}
+                }
+                self.paint();
+            }
+            WM_LBUTTONUP => {
+                unsafe { let _ = ReleaseCapture(); }
+                if self.drag.take().is_some() { return DONE; }
+                if self.typing && self.line().dragging() { self.line().up(); self.paint(); return DONE; }
+                if let Some(h) = self.hit(at).filter(|h| !matches!(h, Hit::Row(_) | Hit::Find | Hit::Order)) { self.act(h); }
+            }
+            WM_RBUTTONUP => {
+                if self.sheet.is_some() { return DONE; }
+                if let Some(h @ Hit::Row(_)) = self.hit(at) { self.act(h); self.menu(); } else { self.more(); } }
+            WM_MOUSEWHEEL => if self.sheet.is_none() { let y = self.scroll.to - win::wheel(w) * paint::ROW * 3.0; self.scroll_to(y, 140.0); },
+            WM_KEYDOWN => if !self.key(VIRTUAL_KEY(w.0 as u16)) { return None; },
+            WM_CHAR => { let c = w.0 as u32; if self.typing { let d = self.line().char(c); self.edited(d); } else if c > 32 && c != 127 && !win::held(VK_CONTROL) && self.sheet.is_none() && self.page != 1 { self.type_in(true); self.find.clear(); let d = self.find.char(c); self.edited(d); } }
+            EDIT => { let me = self.me; let d = self.line().command(w.0, me); self.edited(d); }
+            WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if self.typing { self.line().compose(me, k, 0.0); } return None; }
+            WM_CLOSE => { if let Some(s) = win::size_to_keep(self.me, &None, self.scale) { keep(|t| t.size = Some(s)); } self.sampler = None; return None; }
+            WM_DESTROY => unsafe { PostQuitMessage(0); },
+            _ => return None,
+        }
+        DONE
+    }
+    fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Order) => IDC_IBEAM, Some(Hit::Row(_) | Hit::Bar | Hit::Sheet) | None => IDC_ARROW, _ => IDC_HAND } }
+    fn touched(&mut self) { self.paint(); }
+    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monkey;
+    /// Until the first numbers are there.
+    fn ready(v: &Rc<RefCell<Tasks>>) { let t = Instant::now(); while v.borrow().ticks < 2 { assert!(t.elapsed().as_secs() < 10, "no numbers"); monkey::pump(20); } }
+    #[test]
+    fn every_page_works() {
+        monkey::apart("tasks");
+        monkey::furnish(true, "dark");
+        let (h, v) = window(1.0, Some(0)).unwrap();
+        ready(&v);
+        let key = |k: VIRTUAL_KEY| unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(k.0 as usize)), Some(LPARAM(0))); };
+        let me = std::process::id();
+        assert!(v.borrow().lines.len() > 10 && v.borrow().lines.iter().any(|l| l.key == Key::Head("Windows")));
+        // Written into the window it searches at once, and what is found can be chosen with the keys
+        for c in me.to_string().chars() { unsafe { SendMessageW(h, WM_CHAR, Some(WPARAM(c as usize)), Some(LPARAM(0))); } }
+// The digits may also be in the path of another program, so this one is looked for among those found
+        let own = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
+        let found = v.borrow().lines.iter().filter(|l| matches!(l.key, Key::Group(_))).count();
+        assert!((1..6).contains(&found) && v.borrow().lines.iter().any(|l| l.key == Key::Group(own.clone())), "{:?}", v.borrow().lines);
+        key(VK_RETURN);
+        v.borrow_mut().sel = Some(Key::Group(own));
+        assert!(v.borrow().chosen().iter().any(|p| p.raw.id == me));
+        assert!(v.borrow().hots.iter().any(|x| x.1 == Hit::End), "it can be ended");
+        // Without rights to anything outside a test only says what it would do
+        key(VK_DELETE);
+        assert!(v.borrow().toast.is_some() || v.borrow().sheet.is_some());
+        key(VK_ESCAPE);
+        for size in [(1500, 900), (560, 400), (1040, 660)] {
+            unsafe { let _ = SetWindowPos(h, None, 0, 0, size.0, size.1, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
+            for p in 0..7 {
+                v.borrow_mut().go(p);
+                monkey::pump(40);
+                if p == 6 { let t = Instant::now(); while v.borrow().services.is_empty() { assert!(t.elapsed().as_secs() < 8, "no services"); monkey::pump(20); } }
+                let l = v.borrow();
+                assert!(matches!(p, 1..=3) || !l.lines.is_empty(), "page {p} is empty");
+                assert!(l.hots.iter().all(|x| x.0.x >= -0.1 && x.0.right() <= l.w + 0.1), "page {p} at {size:?}: {:?}", l.hots.iter().find(|x| x.0.x < -0.1 || x.0.right() > l.w + 0.1));
+            }
+        }
+        // Each device has a page of its own
+        let all = v.borrow().devices().len();
+        for n in 0..all { v.borrow_mut().go(1); v.borrow_mut().act(Hit::Device(n)); assert!(v.borrow().hots.iter().any(|x| x.1 == Hit::Device(n))); }
+        // Minimised, nothing is counted any more
+        unsafe { let _ = ShowWindow(h, SW_SHOWNA); let _ = ShowWindow(h, SW_SHOWMINNOACTIVE); }
+        monkey::pump(1300);
+        let n = v.borrow().ticks;
+        monkey::pump(2300);
+        assert_eq!(v.borrow().ticks, n, "it works while nobody looks");
+        win::close(h);
+    }
+    #[test]
+    #[ignore = "clicks and types at random, only when asked for"]
+    fn tasks_hold() {
+        monkey::apart("taskshold");
+        for (seed, (linux, theme, w, h)) in [(true, "dark", 1040, 660), (false, "light", 560, 400), (true, "light", 1880, 1000), (false, "dark", 900, 500)].into_iter().enumerate() {
+            monkey::furnish(linux, theme);
+            for page in 0..7 {
+                let (me, v) = window(1.0, Some(page)).unwrap();
+                unsafe { let _ = SetWindowPos(me, None, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE); }
+                ready(&v);
+                drop(v);
+                monkey::play(me, (w, h), (seed * 7 + page) as u64 + 301, 160);
+                win::close(me);
+            }
+        }
+    }
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn look() {
+        monkey::apart("taskslook");
+        monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+        let (h, v) = window(1.0, Some(0)).unwrap();
+        ready(&v);
+        let save = |n: &str| { monkey::pump(120); let mut v = v.borrow_mut(); v.paint(); v.surface.save(&format!("tasks-{n}.bmp")); };
+        monkey::pump(12000);
+        { let mut v = v.borrow_mut(); let n = v.lines.iter().position(|l| l.fold == Some(false)).unwrap(); v.fold(n); v.sel = Some(v.lines[n].key.clone()); v.hover = Some(Hit::Row(n + 3)); }
+        save("0-processes");
+        for (p, page) in PAGES.iter().enumerate().skip(1) { v.borrow_mut().go(p); monkey::pump(1500); if p == 6 || p == 5 { v.borrow_mut().step(1); v.borrow_mut().step(1); } save(&format!("{p}-{}", page.0)); }
+        v.borrow_mut().go(1);
+        let l = v.borrow().devices().len();
+        for n in 1..l { v.borrow_mut().device = n; save(&format!("device-{n}")); }
+        v.borrow_mut().device = 0; keep(|t| t.cores = true); save("cores");
+        v.borrow_mut().go(0); v.borrow_mut().act(Hit::New); save("run");
+        v.borrow_mut().sheet = None;
+        { let mut v = v.borrow_mut(); v.toast = Some(("This needs administrator rights".into(), true)); v.ask("End Client Server Runtime Process?".into(), "Windows needs this. The PC stops at once with a blue screen, and everything that is not saved is lost.".into(), "End anyway", |_| {}); }
+        save("ask");
+        win::close(h);
+    }
+}

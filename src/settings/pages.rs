@@ -1,0 +1,584 @@
+//! What each page shows.
+use super::{Act, NAV, PAGES, Settings, State, kit::Kit, options};
+use crate::{
+    config::{Kind, cfg},
+    debloat::{catalog::{CATALOG, Entry, Level, Step}, cleanup, engine::News, facts, measure, special, startup::Place, steps::Was},
+    ui::{draw::*, sign, theme, win},
+};
+use crate::ui::field::Field;
+use std::cell::RefCell;
+
+pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
+fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
+fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Hand => "By hand" } }
+
+/// A step in words a person can check.
+fn words(s: &Step) -> String {
+    match s {
+        Step::Reg { user, path, name, to } => {
+            let v = to.as_ref().map_or("removed".to_string(), |r| r.as_dword().map(|d| d.to_string()).or_else(|| r.as_text().map(|t| if t.is_empty() { "empty".into() } else { t })).unwrap_or_else(|| "bytes".into()));
+            format!("{}\\{path}  {} = {v}", if *user { "HKCU" } else { "HKLM" }, if name.is_empty() { "(Default)" } else { name })
+        }
+        Step::Service { name, start } => format!("Service {name}: {}", if *start == 4 { "off" } else { "only when needed" }),
+        Step::Task(p) => format!("Task {}: off", p.trim_start_matches("\\Microsoft\\Windows\\")),
+        Step::App(n) => format!("App {n}: removed"),
+        Step::Gone(p) => format!("HKLM\\{p}: removed"),
+        Step::Special(n) => special::words(n),
+    }
+}
+fn before(w: &Was) -> String {
+    match w {
+        Was::Reg { value: None, .. } => "was not set".into(),
+        Was::Reg { value: Some(v), .. } => format!("was {}", v.as_dword().map(|d| d.to_string()).or_else(|| v.as_text()).unwrap_or_else(|| "bytes".into())),
+        Was::Service { start, .. } => format!("was {}", match start { 2 => "automatic", 3 => "manual", 4 => "off", _ => "at start" }),
+        Was::Task { on } | Was::Special { on } => if *on { "was on" } else { "was off" }.into(),
+        Was::App { .. } => "was installed".into(),
+        Was::Values { .. } | Was::Files { .. } | Was::Rights { .. } | Was::Key { .. } => "noted".into(),
+    }
+}
+
+impl Settings {
+    pub fn paint(&mut self) {
+        if self.surface.w == 0 { return; }
+        let t = theme();
+        let tall = RefCell::new(0.0f32);
+        let hots = RefCell::new(vec![]);
+        self.surface.draw(self.scale, |c| {
+            c.clear(t.back.a(1.0));
+            c.fill(rect(0.0, 0.0, self.w, self.h), t.back.a(1.0 / t.back.1.max(0.01)));
+            let k = Kit { c, t, hots: RefCell::new(vec![]), s: self, view: std::cell::Cell::new(rect(0.0, 0.0, self.w, self.h)) };
+            self.nav(&k);
+            let pending = self.page == "debloat" && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
+            let foot = if pending { 64.0 } else { 0.0 };
+            let view = rect(NAV, 0.0, self.w - NAV, self.h - foot);
+            k.view.set(view);
+            let w = (view.w - 72.0).min(880.0);
+            let x = NAV + ((view.w - w) / 2.0).clamp(36.0, 60.0);
+            let mut end = 0.0;
+            c.clipped(view, || {
+                let y = 30.0 - self.scroll.now();
+                end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                } + self.scroll.now() + 36.0;
+            });
+            let most = end + foot;
+            if most > self.h + 1.0 { let part = view.h / end; let h = (view.h * part).max(36.0); let y = self.scroll.now() / (most - self.h) * (view.h - h - 8.0); c.round(rect(self.w - 8.0, 4.0 + y, 4.0, h), 2.0, t.faint); }
+            if pending {
+                k.view.set(rect(NAV, self.h - foot, self.w - NAV, foot));
+                c.fill(rect(NAV, self.h - foot, self.w - NAV, 1.0), t.line);
+                let (a, b) = (self.to_make().len(), self.to_undo().len());
+                let s = match (a, b) { (a, 0) => format!("{} to take out", many(a, "part")), (0, b) => format!("{} to bring back", many(b, "part")), (a, b) => format!("{} to take out, {b} to bring back", many(a, "part")) };
+                c.text(&s, rect(x, self.h - foot, 400.0, foot), medium(14.0), t.strong, Align::Left);
+                k.button("Review and start", x + w, self.h - foot + 16.0, true, Act::Review);
+            }
+            *tall.borrow_mut() = most;
+            hots.replace(k.hots.take());
+        });
+        self.tall = tall.into_inner();
+        self.hots = hots.into_inner();
+        self.show();
+    }
+
+    fn nav(&self, k: &Kit) {
+        let (c, t) = (k.c, k.t);
+        c.fill(rect(NAV - 1.0, 0.0, 1.0, self.h), t.line);
+        c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
+        c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
+        let mut y = 64.0;
+        for p in PAGES {
+            if p.0.is_empty() { c.text(p.1, rect(22.0, y + 10.0, 160.0, 20.0), medium(11.5), t.ash, Align::Left); y += 36.0; continue; }
+            let r = rect(10.0, y, NAV - 21.0, 34.0);
+            let a = Act::Page(p.0);
+            let on = self.page == p.0;
+            if on { c.round(r, t.corner.min(9.0), t.fold); } else if k.over(&a) { c.round(r, t.corner.min(9.0), t.card); }
+            let color = if on { t.strong } else { t.ash };
+            if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + 11.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, 34.0), 14.5, color); }
+            c.text(p.1, rect(r.x + 41.0, y, 140.0, 33.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
+            k.hot(r, a);
+            y += 37.0;
+        }
+        c.text(concat!("Version ", env!("CARGO_PKG_VERSION")), rect(22.0, self.h - 34.0, 160.0, 20.0), text(11.5), t.ash, Align::Left);
+    }
+    fn head(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str) -> f32 {
+        k.say(title, x, y, w, bold(25.0), k.t.strong);
+        if about.is_empty() { return y + 56.0; }
+        y + 44.0 + k.c.lines(about, rect(x, y + 42.0, w.min(640.0), 60.0), text(13.5), k.t.ash) + 18.0
+    }
+
+    fn home(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "This PC", &format!("Windows 11 {}, build {}", measure::edition(), facts::exact_build()));
+        let (n, f) = (self.now, self.first);
+        let g = 12.0;
+        let cw = (w - 4.0 * g) / 5.0;
+        for (i, (label, now, was, less)) in [("Processes", n.processes.to_string(), f.processes.to_string(), n.processes < f.processes), ("Services running", n.services.to_string(), f.services.to_string(), n.services < f.services), ("Memory in use", size(n.memory), size(f.memory), n.memory + (200 << 20) < f.memory), ("Startup programs", n.startup.to_string(), f.startup.to_string(), n.startup < f.startup), ("Free on C:", size(n.free), size(f.free), n.free > f.free + (200 << 20))].into_iter().enumerate() {
+            let r = rect(x + i as f32 * (cw + g), y, cw, 92.0);
+            k.card(r);
+            c.text(label, rect(r.x + 14.0, r.y + 12.0, cw - 20.0, 18.0), text(12.0), t.ash, Align::Left);
+            c.text(&now, rect(r.x + 14.0, r.y + 31.0, cw - 20.0, 30.0), bold(21.0), t.strong, Align::Left);
+            c.text(&format!("was {was}"), rect(r.x + 14.0, r.y + 64.0, cw - 20.0, 18.0), text(11.5), if less { t.good } else { t.ash }, Align::Left);
+        }
+        y += 106.0;
+        if measure::uptime() < 5 { k.say("Windows has just started, so these numbers are still high.", x, y, w, text(12.0), t.ash); y += 24.0; }
+        let back = self.returned;
+        if back > 0 {
+            let r = rect(x, y + 6.0, w, 62.0);
+            k.card(r);
+            c.glyph(sign::WARNING, rect(x + 12.0, y + 6.0, 34.0, 62.0), 17.0, t.warn);
+            c.text(&format!("{} came back or could not be removed completely", many(back, "entry")), rect(x + 54.0, y + 6.0, w - 250.0, 62.0), medium(13.5), t.strong, Align::Left);
+            k.button("Remove again", x + w - 18.0, y + 21.0, true, Act::Again);
+            y += 80.0;
+        }
+        y += 18.0;
+        k.say("Remove bloat", x, y, w, bold(16.0), t.strong);
+        k.say("Nothing happens until you have seen the list. Everything can be undone.", x, y + 24.0, w, text(13.0), t.ash);
+        y += 58.0;
+        let cw = (w - 2.0 * g) / 3.0;
+        for (i, (l, about)) in [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use. Read the list.")].into_iter().enumerate() {
+            let r = rect(x + i as f32 * (cw + g), y, cw, 148.0);
+            let a = Act::Level(l);
+            c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+            c.text(level_name(l), rect(r.x + 18.0, r.y + 16.0, cw - 30.0, 24.0), bold(16.0), t.strong, Align::Left);
+            c.lines(about, rect(r.x + 18.0, r.y + 44.0, cw - 36.0, 60.0), text(12.5), t.ash);
+            let left = self.left(l);
+            c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(r.x + 18.0, r.y + 112.0, cw - 30.0, 20.0), medium(13.0), if left == 0 { t.good } else { t.strong }, Align::Left);
+            k.hot(r, a);
+        }
+        y += 172.0;
+        k.say("Desktop", x, y, w, bold(16.0), t.strong);
+        y += 34.0;
+        let on = !win::hub().is_invalid();
+        k.card(rect(x, y, w, 66.0));
+        c.text(if on { "The AntiBloat desktop is running" } else { "The AntiBloat desktop is closed" }, rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
+        c.text(if on { "Closing it brings the Windows taskbar back." } else { "Top bar, dock, launcher and quick panel instead of the Windows taskbar." }, rect(x + 18.0, y + 34.0, w - 200.0, 18.0), text(12.5), t.ash, Align::Left);
+        k.button(if on { "Close" } else { "Start" }, x + w - 18.0, y + 17.0, !on, Act::Shell(!on));
+        y + 66.0
+    }
+
+    fn debloat(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Debloat", "Choose a level, then change what you like. A locked entry stays as it is, whatever level you choose.");
+        let all = |l: Level| CATALOG.entries.iter().all(|e| !self.may(e) || self.kept(e).is_some() || self.taken(e) || e.level == Level::Hand || self.pick.contains(e.id.as_str()) == (e.level <= l));
+        let level = [Level::Light, Level::Recommended, Level::Strong].into_iter().find(|l| self.left(Level::Strong) > 0 && all(*l));
+        k.field(rect(x, y, 260.0, 32.0), "find", &self.find, "Find an entry");
+        k.picks(x + w, y, &[Level::Light, Level::Recommended, Level::Strong].map(|l| (level_name(l), level == Some(l), Act::Level(l))));
+        y += 50.0;
+        let q = self.find.to_lowercase();
+        for (n, g) in CATALOG.groups.iter().enumerate() {
+            let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {}", e.title, e.about, e.loss, g.title).to_lowercase().contains(&q))).collect();
+            // What does not exist here is only shown when somebody looks for it
+            let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).collect();
+            if l.is_empty() { continue; }
+            y += 10.0;
+            k.say(&g.title, x, y, w, bold(16.0), t.strong);
+            k.say(&g.about, x, y + 24.0, w, text(12.5), t.ash);
+            y += 52.0;
+            let (done, todo): (Vec<&Entry>, Vec<&Entry>) = l.into_iter().partition(|e| q.is_empty() && e.one.is_empty() && self.state(&e.id) == State::Already);
+            for l in todo.chunk_by(|a, b| a.against(b)) { y += if l.len() > 1 { self.several(k, l, x, y, w) } else { self.entry(k, l[0], x, y, w) } + 6.0; }
+            if done.is_empty() { continue; }
+            // Nothing to decide here, so it takes one line
+            let id = format!("group:{}", g.id);
+            let (a, open) = (Act::Unfold(id.clone()), self.open.contains(&id));
+            if k.seen(y, 40.0) {
+                c.round(rect(x, y, w, 40.0), t.corner.min(12.0), if k.over(&a) { t.card } else { t.back.a(1.0) });
+                c.edge(rect(x, y, w, 40.0), t.corner.min(12.0), t.line, 1.0);
+                c.glyph(sign::CHECK, rect(x + 12.0, y, 24.0, 40.0), 12.0, t.good);
+                c.text(&format!("{} already set", many(done.len(), "entry")), rect(x + 42.0, y, w - 100.0, 40.0), text(13.0), t.text, Align::Left);
+                c.glyph(if open { sign::UP } else { sign::DOWN }, rect(x + w - 42.0, y, 24.0, 40.0), 11.0, t.ash);
+                k.hot(rect(x, y, w, 40.0), a);
+            }
+            y += 46.0;
+            if open { for e in done { y += self.entry(k, e, x, y, w) + 6.0; } }
+        }
+        y
+    }
+    fn entry(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        let (state, lock, kept) = (self.state(&e.id), self.locked(e), self.kept(e));
+        let tw = w - 250.0;
+        let open = self.open.contains(&e.id);
+        let note = match (kept, state) { (Some(r), State::Open | State::Part) => format!("{r}. Levels leave this alone."), _ if !e.loss.is_empty() => format!("You lose: {}", e.loss), _ => String::new() };
+        let (ha, hb) = (height(&e.about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
+        let h = 38.0 + ha + hb + if open { 16.0 + e.steps.len() as f32 * 19.0 } else { 0.0 } + 10.0;
+        if !k.seen(y, h) { return h; }
+        let unfold = Act::Unfold(e.id.clone());
+        c.round(rect(x, y, w, h), t.corner.min(12.0), t.card);
+        k.hot(rect(x, y, w - 70.0, h), unfold);
+        c.text(&e.title, rect(x + 18.0, y + 10.0, tw, 22.0), medium(14.0), if state == State::NotHere { t.ash } else { t.strong }, Align::Left);
+        c.lines(&e.about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
+        if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
+        // How it stands
+        let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open => (level_name(e.level), t.ash) };
+        let fixed = matches!(state, State::NotHere | State::Already);
+        c.text(label, rect(x + w - if fixed { 138.0 } else { 226.0 }, y + 12.0, if fixed { 120.0 } else { 110.0 }, 20.0), text(12.0), color, Align::Right);
+        if !fixed {
+            k.small(if lock { sign::LOCK } else { "\u{E785}" }, x + w - 104.0, y + 7.0, lock, Act::Lock(e.id.clone()));
+            k.switch(x + w - 58.0, y + 11.0, self.pick.contains(e.id.as_str()), !lock, Act::Pick(e.id.clone()));
+        }
+        if open {
+            c.fill(rect(x + 18.0, y + 44.0 + ha + hb, w - 36.0, 1.0), t.line);
+            for (n, s) in e.steps.iter().enumerate() {
+                let yy = y + 50.0 + ha + hb + n as f32 * 19.0;
+                let was = self.records.iter().find(|r| r.entry == e.id && r.step == *s).map(|r| before(&r.was)).unwrap_or_default();
+                let ww = if was.is_empty() { 0.0 } else { 150.0 };
+                c.text(&words(s), rect(x + 18.0, yy, w - 36.0 - ww, 18.0), Font(Face::Mono, 11.0, 400), t.text, Align::Left);
+                c.text(&was, rect(x + w - 18.0 - ww, yy, ww, 18.0), text(11.5), t.ash, Align::Right);
+            }
+        }
+        h
+    }
+
+    /// Entries of which only one can be chosen, in one card.
+    fn several(&self, k: &Kit, l: &[&'static Entry], x: f32, y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        // What was picked, otherwise what Windows has. After taking one back nobody knows that before it is done
+        let on = l.iter().find(|e| self.pick.contains(e.id.as_str())).or_else(|| l.iter().find(|e| self.state(&e.id) == State::Already));
+        let labels: Vec<(&str, bool, Act)> = l.iter().map(|e| (e.choice().1, on.is_some_and(|o| o.id == e.id), Act::Pick(e.id.clone()))).collect();
+        let pw = labels.iter().map(|p| width(p.0, medium(12.5)) + 24.0).sum::<f32>() + 6.0;
+        // On a narrow window the choices stand below
+        let below = pw > w * 0.6;
+        let tw = if below { w - 36.0 } else { w - pw - 48.0 };
+        let note = on.filter(|e| !e.loss.is_empty()).map(|e| format!("You lose: {}", e.loss)).unwrap_or_default();
+        let (ha, hb) = (height(&l[0].about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
+        let id = format!("one:{}", l[0].one);
+        let open = self.open.contains(&id);
+        let rows: usize = l.iter().map(|e| e.steps.len()).sum();
+        let h = 48.0 + ha + hb + if below { 40.0 } else { 0.0 } + if open { 16.0 + rows as f32 * 19.0 } else { 0.0 };
+        if !k.seen(y, h) { return h; }
+        c.round(rect(x, y, w, h), t.corner.min(12.0), t.card);
+        k.hot(rect(x, y, w, h), Act::Unfold(id));
+        c.text(l[0].choice().0, rect(x + 18.0, y + 10.0, tw, 22.0), medium(14.0), t.strong, Align::Left);
+        c.lines(&l[0].about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
+        if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
+        k.picks(if below { x + 18.0 + pw } else { x + w - 14.0 }, if below { y + 42.0 + ha + hb } else { y + (48.0 + ha + hb - 32.0) / 2.0 }, &labels);
+        if open {
+            let mut yy = y + 44.0 + ha + hb + if below { 40.0 } else { 0.0 };
+            c.fill(rect(x + 18.0, yy, w - 36.0, 1.0), t.line);
+            yy += 6.0;
+            for e in l { for s in &e.steps { c.text(&format!("{}: {}", e.choice().1, words(s)), rect(x + 18.0, yy, w - 36.0, 18.0), Font(Face::Mono, 11.0, 400), t.text, Align::Left); yy += 19.0; } }
+        }
+        h
+    }
+
+    fn reviewing(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        let (make, undo) = (self.to_make(), self.to_undo());
+        y = self.head(k, x, y, w, "Before it starts", "This is everything that will change. Windows asks for administrator rights next.");
+        k.button("Start", x + w, y, true, Act::Apply);
+        let b = width("Start", medium(13.0)) + 40.0;
+        k.button("Back", x + w - b, y, false, Act::Cancel);
+        k.tick(x + 2.0, y + 6.0, self.point, Act::Point);
+        c.text("Make a Windows restore point first", rect(x + 34.0, y, 400.0, 32.0), text(13.5), t.text, Align::Left);
+        y += 54.0;
+        for (title, l) in [("Changed", make), ("As it was before", undo)] {
+            if l.is_empty() { continue; }
+            k.say(title, x, y, w, bold(15.0), t.strong);
+            y += 32.0;
+            for e in l {
+                let note = if title == "Changed" && !e.loss.is_empty() { format!("You lose: {}", e.loss) } else { String::new() };
+                let hn = if note.is_empty() { 0.0 } else { height(&note, text(12.0), w - 160.0) + 3.0 };
+                let h = 40.0 + hn;
+                if k.seen(y, h) {
+                    k.card(rect(x, y, w, h));
+                    c.text(&e.title, rect(x + 18.0, y + 8.0, w - 160.0, 24.0), medium(13.5), t.strong, Align::Left);
+                    if hn > 0.0 { c.lines(&note, rect(x + 18.0, y + 33.0, w - 160.0, 60.0), text(12.0), t.warn.mix(t.ash, 0.25)); }
+                    c.text(&many(e.steps.len(), "change"), rect(x + w - 130.0, y + 8.0, 114.0, 24.0), text(12.0), t.ash, Align::Right);
+                }
+                y += h + 5.0;
+            }
+            y += 16.0;
+        }
+        y
+    }
+
+    fn working(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        let Some(j) = &self.work else { return y };
+        let Some(News::End { made, undone, failed, explorer, pc }) = &j.end else {
+            y = self.head(k, x, y, w, "Working", "You can close this window. The changes will finish on their own.");
+            c.round(rect(x, y, w, 6.0), 3.0, t.fold);
+            c.round(rect(x, y, (w * (j.done as f32 / j.total as f32).min(1.0)).max(6.0), 6.0), 3.0, t.accent);
+            k.say(&j.now, x, y + 18.0, w, medium(14.0), t.strong);
+            y += 56.0;
+            for (good, s) in j.said.iter().rev().take(14) { self.said(k, x, y, w, *good, s); y += 28.0; }
+            return y;
+        };
+        let mut l = vec![];
+        if *made > 0 { l.push(format!("{} made", many(*made, "change"))); }
+        if *undone > 0 { l.push(format!("{undone} taken back")); }
+        if j.freed > 0 { l.push(format!("{} freed", size(j.freed))); }
+        if *failed > 0 { l.push(format!("{failed} not possible")); }
+        let nothing = l.is_empty();
+        y = self.head(k, x, y, w, if nothing { "Nothing was changed" } else if *failed > 0 { "Done, with exceptions" } else { "Done" }, &if nothing { String::new() } else { format!("{}. Each change was read back from Windows to make sure.", l.join(", ")) });
+        let mut r = k.button("Close", x + w, y, !(*pc || *explorer), Act::Close) - 10.0;
+        if *pc { r = k.button("Restart the PC", r, y, true, Act::Pc) - 10.0; } else if *explorer { r = k.button("Restart Explorer", r, y, true, Act::Explorer) - 10.0; }
+        if *pc || *explorer { c.text(if *pc { "Some changes need a restart." } else { "Some changes show after Explorer restarts. Open File Explorer windows will close." }, rect(x, y, r - x, 32.0), text(13.0), t.ash, Align::Left); }
+        y += 52.0;
+        for f in &j.stores {
+            k.card(rect(x, y, w, 50.0));
+            c.text(&format!("{} has to come from the Store", if f.contains('_') { f.split('_').next().unwrap_or(f) } else { "Microsoft Edge" }), rect(x + 18.0, y, w - 160.0, 50.0), medium(13.5), t.strong, Align::Left);
+            k.button("Open Store", x + w - 10.0, y + 9.0, false, Act::Store(f.clone()));
+            y += 56.0;
+        }
+        for (good, s) in j.said.iter().filter(|s| !s.0).chain(j.said.iter().filter(|s| s.0)) { if k.seen(y, 28.0) { self.said(k, x, y, w, *good, s); } y += 28.0; }
+        y
+    }
+    fn said(&self, k: &Kit, x: f32, y: f32, w: f32, good: bool, s: &str) {
+        k.c.glyph(if good { sign::CHECK } else { sign::WARNING }, rect(x, y, 22.0, 24.0), 12.5, if good { k.t.good } else { k.t.warn });
+        k.c.text(s, rect(x + 30.0, y, w - 30.0, 24.0), text(13.0), k.t.text, Align::Left);
+    }
+
+    fn apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Apps", "Everything installed, from the Store or elsewhere. Parts that Windows needs are not listed.");
+        let Some(l) = &self.installed else { k.say("Loading apps", x, y, w, text(13.5), t.ash); return y + 30.0 };
+        k.field(rect(x, y, 260.0, 32.0), "find", &self.find, "Find an app");
+        c.text(&many(l.len(), "app"), rect(x + w - 200.0, y, 200.0, 32.0), text(13.0), t.ash, Align::Right);
+        y += 48.0;
+        let q = self.find.to_lowercase();
+        for (n, i) in l.iter().enumerate().filter(|(_, i)| format!("{} {}", i.title, i.maker).to_lowercase().contains(&q)) {
+            if k.seen(y, 54.0) {
+                k.card(rect(x, y, w, 50.0));
+                c.text(&i.title, rect(x + 18.0, y + 6.0, w - 150.0, 20.0), medium(13.5), t.strong, Align::Left);
+                c.text(&i.maker, rect(x + 18.0, y + 26.0, w - 150.0, 18.0), text(12.0), t.ash, Align::Left);
+                k.button("Uninstall", x + w - 10.0, y + 9.0, false, Act::Uninstall(n));
+            }
+            y += 55.0;
+        }
+        y
+    }
+
+    fn starts(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Startup", "Programs that start when you sign in. Turned off, they still open normally.");
+        if self.startup.is_empty() { k.say("Nothing starts with Windows.", x, y, w, text(13.5), t.ash); return y + 30.0; }
+        for (n, p) in self.startup.iter().enumerate() {
+            if k.seen(y, 60.0) {
+                k.card(rect(x, y, w, 56.0));
+                c.text(&p.title, rect(x + 18.0, y + 8.0, w - 260.0, 20.0), medium(13.5), t.strong, Align::Left);
+                c.text(&p.command, rect(x + 18.0, y + 29.0, w - 260.0, 18.0), text(12.0), t.ash, Align::Left);
+                c.text(if p.place.machine() { "All users" } else if p.place == Place::UserFolder { "Startup folder" } else { "" }, rect(x + w - 200.0, y, 120.0, 56.0), text(12.0), t.ash, Align::Right);
+                k.switch(x + w - 58.0, y + 17.0, p.on, true, Act::Start(n));
+            }
+            y += 61.0;
+        }
+        y
+    }
+
+    fn cleaning(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Clean up", "Files you no longer need. Your own files are never touched, and you can still roll back a Windows update.");
+        for (n, p) in cleanup::PLACES.iter().enumerate() {
+            let a = Act::Clean(n);
+            c.round(rect(x, y, w, 58.0), t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+            k.tick(x + 18.0, y + 19.0, self.clean.contains(&n), a.clone());
+            c.text(p.title, rect(x + 56.0, y + 9.0, w - 200.0, 20.0), medium(13.5), t.strong, Align::Left);
+            c.text(p.about, rect(x + 56.0, y + 30.0, w - 200.0, 18.0), text(12.0), t.ash, Align::Left);
+            c.text(&self.sizes[n].map_or("…".into(), size), rect(x + w - 130.0, y, 112.0, 58.0), medium(13.5), t.text, Align::Right);
+            k.hot(rect(x, y, w, 58.0), a);
+            y += 63.0;
+        }
+        y += 10.0;
+        let sum: u64 = self.clean.iter().filter_map(|n| self.sizes[*n]).sum();
+        if !self.clean.is_empty() { k.button(&format!("Free {}", size(sum)), x + w, y, true, Act::CleanGo); }
+        y + 40.0
+    }
+
+    fn history(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "History and undo", "Every change with its old value. Undo restores exactly that.");
+        if self.records.is_empty() { k.say("Nothing has been changed yet.", x, y, w, text(13.5), t.ash); return y + 30.0; }
+        k.button("Undo everything", x + w, y, false, Act::UndoAll);
+        y += 44.0;
+        let mut runs: Vec<&str> = self.records.iter().map(|r| r.run.as_str()).collect();
+        runs.dedup();
+        for run in runs.into_iter().rev() {
+            k.say(run.get(..16).unwrap_or(run), x, y, w, bold(14.0), t.strong);
+            y += 30.0;
+            let mut ids: Vec<&str> = self.records.iter().filter(|r| r.run == run).map(|r| r.entry.as_str()).collect();
+            ids.dedup();
+            for id in ids {
+                if k.seen(y, 50.0) {
+                    let e = CATALOG.get(id);
+                    let part = self.state(id) == State::Part;
+                    k.card(rect(x, y, w, 46.0));
+                    c.text(e.map_or(id, |e| &e.title), rect(x + 18.0, y, w - 300.0, 46.0), medium(13.5), t.strong, Align::Left);
+                    let n = self.records.iter().filter(|r| r.run == run && r.entry == id).count();
+                    c.text(&if part { "Partly reverted".into() } else { many(n, "change") }, rect(x + w - 270.0, y, 170.0, 46.0), text(12.0), if part { t.warn } else { t.ash }, Align::Right);
+                    k.button("Undo", x + w - 9.0, y + 7.0, false, Act::UndoEntry(id.into()));
+                }
+                y += 51.0;
+            }
+            y += 14.0;
+        }
+        y
+    }
+
+    /// The two looks, each with a small drawing of itself.
+    fn templates(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        k.say("Template", x, y, w, bold(15.0), t.strong);
+        k.say("The whole look at once. Everything can be changed afterwards.", x, y + 23.0, w, text(12.5), t.ash);
+        let (y, cw) = (y + 52.0, (w - 12.0) / 2.0);
+        for (i, (id, name, about, _)) in crate::config::TEMPLATES.iter().enumerate() {
+            let r = rect(x + i as f32 * (cw + 12.0), y, cw, 222.0);
+            let (a, on) = (Act::Opt("design", id.to_string()), cfg().get("design") == *id);
+            c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+            if on { c.edge(r, t.corner.min(12.0), t.accent, 1.5); }
+            // A screen, seen from far away
+            let s = rect(r.x + 14.0, r.y + 14.0, cw - 28.0, 126.0);
+            let (dark, ink) = (Color(if t.dark { 0x000000 } else { 0xFFFFFF }, 1.0), t.strong);
+            c.round(s, 7.0, if t.dark { Color(0x2B2B2B, 1.0) } else { Color(0xD8D8D8, 1.0) });
+            c.fill(rect(s.x, s.y + 4.0, s.w, 7.0), dark);
+            c.round(rect(s.x, s.y, s.w, 11.0), 6.0, dark);
+            c.round(rect(s.x + 7.0, s.y + 4.0, 10.0, 3.0), 1.5, ink);
+            c.round(rect(s.right() - 26.0, s.y + 4.0, 18.0, 3.0), 1.5, t.ash);
+            let mid = s.x + s.w / 2.0;
+            if *id == "linux" {
+                let p = rect(mid - 66.0, s.y + 11.0, 132.0, 50.0);
+                c.fill(Rect { h: 44.0, ..p }, dark);
+                c.round(p, 7.0, dark);
+                for n in 0..3 { c.round(rect(p.x + 8.0 + n as f32 * 40.0, p.y + 8.0, 36.0, 24.0), 4.0, t.fold); }
+                c.ring(p.x + 66.0, p.y + 20.0, 6.0, 0.7, 2.0, t.faint, t.ring);
+                c.round(rect(mid - 14.0, p.y + 37.0, 28.0, 7.0), 3.5, t.fold);
+                let d = rect(mid - 34.0, s.bottom() - 12.0, 68.0, 12.0);
+                c.clipped(s, || c.round(Rect { h: 20.0, ..d }, 4.0, dark));
+                for n in 0..5 { c.round(rect(d.x + 6.0 + n as f32 * 12.0, d.y + 3.0, 6.0, 6.0), 3.0, [t.ash, Color(0x5865F2, 1.0), t.faint, Color(0x1ED760, 1.0), Color(0xF9A62B, 1.0)][n]); }
+                c.clipped(s, || c.round(rect(s.right() - 31.0, d.y, 40.0, 20.0), 4.0, dark));
+                for n in 0..3 { c.round(rect(s.right() - 25.0 + n as f32 * 8.0, d.y + 4.5, 4.0, 3.0), 1.5, ink); }
+            } else {
+                let p = rect(s.right() - 58.0, s.y + 16.0, 50.0, 78.0);
+                c.round(p, 6.0, dark);
+                for n in 0..4 { c.round(rect(p.x + 5.0, p.y + 6.0 + n as f32 * 17.0, 40.0, 13.0), 3.0, t.fold); }
+                let d = rect(mid - 50.0, s.bottom() - 17.0, 100.0, 17.0);
+                c.clipped(s, || c.round(Rect { h: 26.0, ..d }, 5.0, dark));
+                for n in 0..6 { c.round(rect(d.x + 5.5 + n as f32 * 15.6, d.y + 3.0, 11.0, 11.0), 3.5, [ink, Color(0xFFCA45, 1.0), Color(0x5865F2, 1.0), Color(0x1ED760, 1.0), t.ash, Color(0xF9A62B, 1.0)][n]); }
+            }
+            c.text(name, rect(r.x + 18.0, r.y + 150.0, 200.0, 22.0), bold(15.0), t.strong, Align::Left);
+            if on { c.text("In use", rect(r.right() - 118.0, r.y + 150.0, 100.0, 22.0), medium(12.0), t.good, Align::Right); }
+            c.lines(about, rect(r.x + 18.0, r.y + 174.0, cw - 36.0, 40.0), text(12.0), t.ash);
+            k.hot(r, a);
+        }
+        y + 240.0
+    }
+
+    /// Apps that do not ask Windows whether it is light or dark.
+    fn followers(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        use crate::sys::follow::How;
+        let (c, t) = (k.c, k.t);
+        k.say("Apps with their own theme", x, y, w, bold(15.0), t.strong);
+        y += 24.0;
+        y += c.lines("These choose light or dark on their own. Let them follow Windows and they change with everything else. Browsers, Office and most other apps do that already. Spotify and Steam are always dark.", rect(x, y, w, 60.0), text(12.5), t.ash) + 12.0;
+        for (n, a) in self.follow.iter().enumerate() {
+            let r = rect(x, y, w, 62.0);
+            k.card(r);
+            k.say(&a.name, x + 18.0, y + 10.0, w - 260.0, medium(13.5), t.strong);
+            let told = self.told.as_ref().filter(|m| m.0 == a.name).map(|m| &m.1);
+            let (s, ink) = match (told, &a.how, a.on) {
+                (Some(Err(e)), ..) => (e.as_str(), t.warn),
+                (Some(Ok(())), How::Discord(_), _) => ("Follows Windows now", t.good),
+                (_, How::Discord(_), _) => ("Opens its settings and chooses \u{201C}Sync with computer\u{201D} there", t.ash),
+                (.., Some(true)) => ("Follows Windows", t.good),
+                _ => ("Uses its own theme", t.ash),
+            };
+            c.text(s, rect(x + 18.0, y + 32.0, w - 220.0, 18.0), text(12.0), ink, Align::Left);
+            let label = if self.asking { "Working" } else if matches!(a.how, How::Discord(_)) { "Follow Windows" } else if a.on == Some(true) { "Undo" } else { "Follow Windows" };
+            // What was like that before we came has nothing to be put back
+            if a.on != Some(true) || crate::sys::follow::ours(a) { k.button(label, x + w - 16.0, y + 15.0, false, if self.asking { Act::Nothing } else { Act::Follow(n) }); }
+            y += 68.0;
+        }
+        y
+    }
+
+    /// Spotify can tell the panel more than it tells Windows.
+    fn links(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        use crate::sys::spicetify::{self, State as Spice};
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Spotify", "Likes, the queue and lyrics for the page Music of the panel.");
+        let state = spicetify::state();
+        let told = spicetify::told();
+        let (about, button) = match state {
+            Spice::On => ("In Spotify. The panel shows likes, the queue and lyrics", Some(("Take it out", false))),
+            Spice::Plain => ("In Spotify, but without the part that talks to the panel", Some(("Add it", true))),
+            Spice::Lost => ("Not in Spotify. Each update of Spotify throws it out", Some(("Put it in", true))),
+            Spice::Missing => ("Not on this PC yet", Some(("Install", true))),
+            Spice::None => ("Spotify from spotify.com is not on this PC. The one from the Microsoft Store cannot be changed", None),
+        };
+        let r = rect(x, y, w, 128.0);
+        k.card(r);
+        k.say("Spicetify", x + 18.0, y + 13.0, 300.0, medium(14.5), t.strong);
+        let (s, ink) = match &told { Some(Ok(s)) => (s.as_str(), t.strong), Some(Err(e)) => (e.as_str(), t.warn), None => (about, if state == Spice::On { t.good } else { t.ash }) };
+        c.text(s, rect(x + 18.0, y + 36.0, w - 190.0, 20.0), text(12.5), ink, Align::Left);
+        if let Some((s, on)) = button { let busy = matches!(told, Some(Ok(_))); k.button(if busy { "Working" } else { s }, x + w - 16.0, y + 18.0, on && !busy, if busy { Act::Nothing } else { Act::Spice(on) }); }
+        c.lines("Changes the look and the abilities of Spotify, and stays yours to set up in its Marketplace. Spotify restarts for it. If it does not come up as it should, everything is taken back. Spotify itself does not support changed versions.", rect(x + 18.0, y + 64.0, w - 36.0, 56.0), text(12.0), t.ash);
+        y += 142.0;
+        y
+    }
+
+    /// A page of options, drawn from the table.
+    fn choices(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
+        let title = PAGES.iter().find(|p| p.0 == page).map_or("", |p| p.1);
+        y = self.head(k, x, y, w, title, match page { "look" => "Changes show at once.", "keys" => "Shortcuts that work everywhere.", "dock" => "Drag icons to sort them. Right-click for more.", "bar" => "The line at the top of the screen.", "launcher" => "Start and search in one place.", "files" => "The file manager of AntiBloat.", "system" => "The program itself.", _ => "" });
+        if page == "look" { y = self.templates(k, x, y, w); }
+        for o in options(page) {
+            if o.key == "design" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            // Said before the switch is used, not after
+            static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
+            let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
+            let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
+            k.card(rect(x, y, w, h));
+            if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, w - 330.0, h), medium(13.5), t.strong, Align::Left); } else {
+                c.text(o.title, rect(x + 18.0, y + 10.0, w - 330.0, 21.0), medium(13.5), t.strong, Align::Left);
+                c.text(o.about, rect(x + 18.0, y + 32.0, w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 }, 18.0), text(12.0), t.ash, Align::Left);
+                if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
+            }
+            let v = cf.get(o.key);
+            let mid = y + h / 2.0;
+            match o.kind {
+                Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
+                Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
+                Kind::Range(a, b, _, unit) => {
+                    let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
+                    let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);
+                    let p = (n - a as f32) / (b - a) as f32;
+                    let line = rect(r.x + 8.0, mid - 2.0, r.w - 16.0, 4.0);
+                    c.round(line, 2.0, t.faint);
+                    c.round(rect(line.x, line.y, line.w * p, 4.0), 2.0, t.accent);
+                    c.round(rect(line.x + line.w * p - 7.0, mid - 7.0, 14.0, 14.0), 7.0, t.strong);
+                    c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, h), medium(12.5), t.text, Align::Right);
+                    k.hot(r, Act::Slide(o.key));
+                }
+                Kind::Color => {
+                    let mut xx = x + w - 18.0 - 92.0;
+                    let mut shown = Field::default();
+                    shown.put(v);
+                    k.field(rect(xx, mid - 15.0, 92.0, 30.0), "hex", if self.typing == "hex" { &self.hex } else { &shown }, "RRGGBB");
+                    for h in ["FFFFFF", "4C8DFF", "4CC38A", "F2A33A", "F2686B", "B07CFF"].iter().rev() {
+                        xx -= 32.0;
+                        let r = rect(xx, mid - 11.0, 22.0, 22.0);
+                        c.round(r, 11.0, Color(u32::from_str_radix(h, 16).unwrap_or(0), 1.0));
+                        if *h == v { c.edge(r.inset(-3.5), 14.5, t.strong, 1.5); } else { c.edge(r, 11.0, t.faint, 1.0); }
+                        k.hot(r.inset(-4.0), Act::Opt(o.key, h.to_string()));
+                    }
+                }
+            }
+            y += h + 6.0;
+        }
+        y += 8.0;
+        k.button("Reset this page", x + w, y, false, Act::Reset(page));
+        if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
+        if page == "system" {
+            y += 56.0;
+            if !crate::install::installed() {
+                k.card(rect(x, y, w, 66.0));
+                c.text("Install on this PC", rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
+                c.text("Adds AntiBloat to your programs, the Start menu and autostart. Remove it like any other app.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
+                k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
+                y += 90.0;
+            }
+            y += c.lines("AntiBloat sends no data anywhere. Its catalogue was checked against Win11Debloat, WinUtil and Sophia Script, whose authors share their work under the MIT licence.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
+        }
+        y + 40.0
+    }
+}

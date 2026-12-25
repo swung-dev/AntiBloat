@@ -1,0 +1,496 @@
+//! Pinned and running apps at the bottom of the main screen.
+use super::{LAUNCHER, REDRAW, RELOAD, SHOW, app_id, icon, island, menu, preview, sh, tray};
+use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
+use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
+
+struct Entry { id: String, name: String, windows: Vec<isize>, pinned: bool, /** Chat, games and so on, for the order. */ kind: usize, lift: Glide, mark: Glide, /** Its app was started at this moment and has no window yet. */ hop: Option<std::time::Instant> }
+struct Dock { /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ fixed: i32 }
+
+const SIDE: f32 = 24.0; // room at the sides for the shadow
+const GROW: f32 = 0.34; // how much larger the icon under the pointer gets, in a dock that floats
+const REACH: f32 = 2.4; // and how many icons to each side go along
+const HOPS: f32 = 1.9; // seconds an icon jumps while its app starts
+const HIDE: usize = 1;
+const PEEK: usize = 2;
+
+
+/// A line of one pixel at the edge of the screen. Touching it brings the dock, so nobody has to keep looking where the pointer is.
+struct Edge { me: HWND }
+impl View for Edge {
+    fn attach(&mut self, me: HWND) { self.me = me; }
+    fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> {
+        match m { WM_MOUSEMOVE => { win::post(sh(|s| s.dock), SHOW, 0, 0); DONE } WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)), _ => None }
+    }
+}
+
+fn fresh(screen: Screen) -> Dock { Dock { aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0 } }
+pub fn open(screen: Screen) -> windows::core::Result<HWND> {
+    let d = fresh(screen);
+    let (h, v) = win::open(d, win::floating("AntiBloat.Dock"))?;
+    let mut style = win::floating("AntiBloat.Edge");
+    let s = screen.all;
+    style.rect = RECT { top: s.bottom - 1, ..s };
+    let (edge, _) = win::open(Edge { me: HWND::default() }, style)?;
+    let mut d = v.borrow_mut();
+    (d.me, d.edge) = (h, edge);
+    let mut line = Surface::default();
+    line.size(s.right - s.left, 1);
+    line.draw(1.0, |c| c.clear(Color(0, 1.0)));
+    line.show(edge, s.left, s.bottom - 1, 0.005); // one part in 255: not to be seen, but there for the pointer
+    d.refresh();
+    unsafe { let _ = ShowWindow(h, SW_SHOWNA); let _ = ShowWindow(edge, SW_SHOWNA); }
+    d.reserve();
+    d.follow();
+    Ok(h)
+}
+
+/// Of the dock and of the island beside it.
+pub fn high() -> f32 { cfg().num("dock_size") + TOP + MARKS }
+const TOP: f32 = 4.0; // above the icons
+const GAP: f32 = 9.0; // between what is pinned and what is only running
+const MARKS: f32 = 8.0; // below the icons, for the marks of open apps
+
+impl Dock {
+    fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, uCallbackMessage: win::APP + 51, ..Default::default() } }
+    fn size(&self) -> f32 { cfg().num("dock_size") }
+    fn cell(&self) -> f32 { self.size() + 10.0 }
+    fn pad(&self) -> f32 { 3.0 }
+    fn high(&self) -> f32 { high() }
+    /// Room above, for the name and for icons that grow.
+    fn label(&self) -> f32 { (34.0 + self.size() * 0.3).ceil() }
+    /// At the edge of the screen an icon stays inside of the dock.
+    fn grow(&self) -> f32 { if self.float() > 0.0 { GROW } else { (TOP - 1.0) / self.size() } }
+    /// Free space at both sides for the island to grow into.
+    fn more(&self) -> f32 { if cfg().on("dock_zoom") { (self.cell() * self.grow() * REACH).ceil() } else { 0.0 } }
+    /// Where each icon stands right now, and how large it is. The place under the pointer stays where it is; what grows pushes the others outwards.
+    fn spread(&self) -> Vec<(f32, f32, f32)> {
+        let (cell, z) = (self.cell(), if cfg().on("dock_zoom") && self.drag.is_none() { self.grow() * self.near.now() } else { 0.0 });
+        let grown: Vec<f32> = (0..self.list.len()).map(|n| { let d = (self.x - self.x_of(n) - cell / 2.0).abs() / cell / REACH; if d < 1.0 { z * ((d * std::f32::consts::PI).cos() + 1.0) / 2.0 } else { 0.0 } }).collect();
+        let before: f32 = grown.iter().enumerate().map(|(n, g)| g * cell * ((self.x - self.x_of(n)) / cell).clamp(0.0, 1.0)).sum();
+        let mut x = -before;
+        grown.iter().enumerate().map(|(n, g)| { let r = (self.x_of(n) + x, cell * (1.0 + g), 1.0 + g); x += cell * g; r }).collect()
+    }
+    fn float(&self) -> f32 { cfg().num("dock_float") }
+    fn reserve(&mut self) {
+        let h = if cfg().get("dock_hide") == "never" { ((self.high() + 2.0 * self.float()) * self.screen.scale) as i32 } else { 0 };
+        if h == self.fixed { return; }
+        let was = std::mem::replace(&mut self.fixed, h);
+        let mut d = self.data();
+        if h == 0 { tray::ask(ABM_REMOVE, &mut d); return; }
+        if was == 0 { tray::ask(ABM_NEW, &mut d); }
+        d.uEdge = ABE_BOTTOM;
+        d.rc = RECT { top: self.screen.all.bottom - h, ..self.screen.all };
+        tray::ask(ABM_QUERYPOS, &mut d); d.rc.top = d.rc.bottom - h; tray::ask(ABM_SETPOS, &mut d);
+    }
+    /// Puts pins and open windows together.
+    fn refresh(&mut self) {
+        let c = cfg();
+        let (list, wins, front) = sh(|s| (s.apps.clone(), s.windows.clone(), s.front));
+        let mut old = std::mem::take(&mut self.list);
+        let mut entry = |id: &str, pinned: bool| {
+            // Looked up each time: right after the start the list of apps is still empty
+            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", _ => "" }.to_string();
+            let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
+            let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
+            if let Some(n) = old.iter().position(|e| e.id == id) { let e = old.remove(n); return Entry { name, windows: vec![], pinned, kind, ..e }; }
+            Entry { id: id.into(), name, windows: vec![], pinned, kind, lift: Glide::at(0.0), mark: Glide::at(0.0), hop: None }
+        };
+        let mut new: Vec<Entry> = vec![];
+        if c.on("dock_start") { new.push(entry("start", true)); }
+        for p in c.pins.iter().flatten() { new.push(entry(p, true)); }
+        // In the order they were opened: the list of Windows changes with every click
+        let mut sorted: Vec<_> = wins.iter().collect();
+        sorted.sort_by_key(|w| w.h);
+        for w in sorted {
+            let id = app_id(w, &list);
+            match new.iter_mut().find(|e| e.id == id) { Some(e) => e.windows.push(w.h), None if c.on("dock_running") => { let mut e = entry(&id, false); e.windows.push(w.h); new.push(e); } None => {} }
+        }
+        if c.on("dock_sort") { new.sort_by_key(|e| if e.pinned { 0 } else { e.kind + 1 }); }
+        if !self.order.is_empty() {
+            // Moved by hand: those stay in that order, and a new one comes after the last of its kind
+            let from = new.iter().filter(|e| e.pinned).count();
+            let loose = new.split_off(from);
+            let (mut known, rest): (Vec<Entry>, Vec<Entry>) = loose.into_iter().partition(|e| self.order.contains(&e.id));
+            known.sort_by_key(|e| self.order.iter().position(|o| *o == e.id));
+            for e in rest { let at = known.iter().rposition(|k| c.on("dock_sort") && k.kind == e.kind).map_or(known.len(), |n| n + 1); if !self.order.contains(&e.id) { self.order.insert(known.get(at).and_then(|k| self.order.iter().position(|o| *o == k.id)).unwrap_or(self.order.len()), e.id.clone()); } known.insert(at, e); }
+            new.extend(known);
+        }
+        for e in &mut new { e.mark.go(if e.windows.contains(&front) { 1.0 } else if e.windows.is_empty() { 0.0 } else { 0.35 }, 200.0); }
+        self.list = new;
+        let w = self.width();
+        if self.wide.to == 0.0 { self.wide.jump(w) } else { self.wide.go(w, 220.0) }
+    }
+    fn split(&self) -> Option<usize> { let n = self.list.iter().filter(|e| e.pinned).count(); (n > 0 && n < self.list.len()).then_some(n) }
+    fn width(&self) -> f32 { self.list.len() as f32 * self.cell() + 2.0 * self.pad() + if self.split().is_some() { GAP } else { 0.0 } }
+    fn x_of(&self, n: usize) -> f32 { self.pad() + n as f32 * self.cell() + if self.split().is_some_and(|s| n >= s) { GAP } else { 0.0 } }
+    fn state(&self) -> String { format!("{:?}{:?}{:?}{}", self.list.iter().map(|e| (&e.id, e.windows.len(), e.mark.to.to_bits(), { let a = address(&e.id); (icon(&a, self.pixels()).is_some(), super::bare(&a, self.pixels())) })).collect::<Vec<_>>(), self.hover, self.drag.map(f32::to_bits), self.screen.scale) }
+    fn pixels(&self) -> i32 { (self.size() * self.screen.scale).round() as i32 }
+
+    fn paint(&mut self) {
+        let (t, sc) = (theme(), self.screen.scale);
+        let label = self.label();
+        let most = (self.width().max(self.wide.now()) + 2.0 * (SIDE + self.more())).ceil();
+        let (w, h) = ((most * sc) as i32, ((label + self.high() + if self.float() > 0.0 { self.float().max(SIDE) } else { 0.0 }) * sc) as i32);
+        self.surface.size(w, h);
+        let labels = cfg().on("dock_labels") && self.drag.is_none() && !preview::is_open();
+        let places = self.spread();
+        let (size, own) = (self.size(), cfg().on("dock_color"));
+        let large = (size * (1.0 + self.grow()) * sc).round() as i32;
+        self.surface.draw(sc, |c| {
+            let wide = self.wide.now();
+            let left = (most - wide) / 2.0;
+            // The island goes along with what grows on it
+            let (a, b) = places.first().zip(places.last()).map_or((0.0, 0.0), |(f, l)| (f.0 - self.pad(), l.0 + l.1 + self.pad() - self.width()));
+            let all = rect(left + a, label, wide - a + b, self.high());
+            let r = t.corner * 1.36;
+            t.base(c, all, self.float(), false);
+            c.clipped(rect(all.x, 0.0, all.w, all.bottom()), || {
+                if let Some(s) = self.split() { let x = left + places[s].0 - GAP / 2.0; c.blend(rect(x, all.y + 8.0, 1.0, all.h - 16.0), 0.0, (0.0, all.y + 8.0), (0.0, all.bottom() - 8.0), &[(0.0, t.strong.a(0.0)), (0.5, t.strong.a(0.22)), (1.0, t.strong.a(0.0))]); }
+                for (n, e) in self.list.iter().enumerate() {
+                    let (px, pw, grown) = places[n];
+                    let mut x = left + px;
+                    if let (Some(d), Some((p, _))) = (self.drag, self.pressed) && p == n { x += d; }
+                    let up = e.lift.now();
+                    let held = self.pressed.is_some_and(|p| p.0 == n) && self.drag.is_none();
+                    let address = address(&e.id);
+                    let picture = if e.id == "start" { None } else { (if grown > 1.02 { icon(&address, large) } else { None }).or_else(|| icon(&address, self.pixels())) };
+                    let color = if own { picture.as_ref().and_then(|p| color_of(&e.id, p)) } else { None };
+                    // Behind the icon a plate with a touch of its colour. The icon gives way while it is pressed
+                    let plate = rect(x + 1.0, all.y + 2.0, pw - 2.0, TOP + size); // ends above the marks
+                    if up > 0.01 { c.round(plate, r * 0.66, if held { t.raised.mix(t.strong, 0.14) } else { t.raised.mix(color.unwrap_or(t.strong), 0.1) }.a(up)); c.edge(plate, r * 0.66, t.strong.a(0.08 * up), 1.0); }
+                    let zoom = if cfg().on("dock_zoom") { grown } else { 1.0 + self.grow().min(0.12) * up } * if held { 0.9 } else { 1.0 };
+                    let k = size * zoom;
+                    // Icons stand on one line and grow upwards. While its app starts, the icon jumps, lower each time
+                    let hop = e.hop.map_or(0.0, |s| { let p = s.elapsed().as_secs_f32() / HOPS; if p < 1.0 { (p * std::f32::consts::PI * 3.0).sin().abs() * (1.0 - p * 0.55) * size * 0.42 } else { 0.0 } });
+                    let foot = all.y + TOP + size - if held { size * 0.05 } else { 0.0 };
+                    let i = rect(x + (pw - k) / 2.0, foot - k - hop, k, k);
+                    let m = e.mark.now();
+                    let on = ((m - 0.35) / 0.65).clamp(0.0, 1.0);
+                    if on > 0.02 && let Some(g) = color { c.glow(rect(i.x + k * 0.28, i.y + k * 0.42, k * 0.44, k * 0.4), k * 0.2, k * 0.42, g.a(0.3 * on)); }
+                    if e.id == "start" { if t.linux { dots(c, i, t.strong) } else { start_mark(c, i, t.strong, t.ring) } }
+                    else if let Some(p) = picture { c.image(&p, i, 0.0, 1.0); }
+                    else if super::bare(&address, self.pixels()) { super::tile(c, i, &e.name); }
+                    if m > 0.02 {
+                        let several = e.windows.len() > 1;
+                        let w = if several { 9.0 + 9.0 * on } else { 3.0 + 11.0 * on };
+                        let line = rect(x + (pw - w) / 2.0, all.bottom() - 5.0, w, 3.0);
+                        let ink = color.unwrap_or(t.accent);
+                        if on > 0.02 && color.is_some() { c.glow(line, 1.5, 5.0, ink.a(0.5 * on)); }
+                        c.round(line, 1.5, t.ash.mix(ink, on).a((m / 0.35).min(1.0)));
+                    }
+                }
+            });
+            if let Some((n, e)) = self.hover.filter(|_| labels).and_then(|n| self.list.get(n).map(|e| (n, e))) {
+                let name = if e.id == "start" { "Start" } else { &e.name };
+                chip(c, name, left + places[n].0 + places[n].1 / 2.0, label - if self.float() > 0.0 { size * self.grow() } else { 0.0 } - 6.0, most, e.lift.now());
+            }
+        });
+        self.put();
+    }
+    /// Only moves the finished picture.
+    fn put(&self) {
+        let (s, p) = (self.screen.all, self.shown.now());
+        let below = ((self.high() + self.float() + 6.0) * self.screen.scale * (1.0 - p)) as i32;
+        let y = s.bottom - ((self.label() + self.high() + self.float()) * self.screen.scale) as i32 + below;
+        self.surface.show(self.me, (s.left + s.right - self.surface.w) / 2, y, (p * 1.6).min(1.0));
+    }
+    /// Whether a window stands where the dock would be.
+    fn in_the_way(&self) -> bool {
+        let s = self.screen.all;
+        let half = (self.width() * self.screen.scale / 2.0) as i32;
+        let mine = RECT { left: (s.left + s.right) / 2 - half, right: (s.left + s.right) / 2 + half, top: s.bottom - ((self.high() + self.float()) * self.screen.scale) as i32, bottom: s.bottom };
+        sh(|x| x.windows.iter().map(|w| w.h).collect::<Vec<_>>()).into_iter().any(|h| {
+            let h = HWND(h as _);
+            if unsafe { IsIconic(h).as_bool() } { return false; }
+            let r = win::rect_of(h);
+            r.left < mine.right && r.right > mine.left && r.bottom > mine.top && r.top < mine.bottom
+        })
+    }
+    fn wanted(&self) -> bool {
+        if win::covered(&self.screen) { return false; }
+        let p = win::pointer();
+        let r = win::rect_of(self.me);
+        let on_it = self.out && p.x >= r.left && p.x < r.right && p.y >= r.top + ((self.label() - 6.0) * self.screen.scale) as i32 && p.y <= self.screen.all.bottom;
+        if on_it || self.drag.is_some() || menu::is_open() || preview::busy() || island::busy(sh(|s| s.island)) || self.stay_until.is_some_and(|t| t > std::time::Instant::now()) { return true; }
+        match cfg().get("dock_hide") { "never" => true, "cover" => !self.in_the_way(), _ => win::visible(sh(|s| s.launcher)) && cfg().get("launcher_place") == "dock" }
+    }
+    fn follow(&mut self) {
+        let want = self.wanted();
+        if want != self.out { if want { self.refresh(); } self.out = want; let l = cfg().linux(); self.shown.go(want as i32 as f32, if want { if l { 220.0 } else { 260.0 } } else if l { 180.0 } else { 200.0 }); win::post(sh(|s| s.island), SHOW, want as usize, 0); if !want { preview::close(); }
+            if want { win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); } else { self.point(None); } win::animate(self.me); }
+        let game = win::covered(&self.screen);
+        if win::visible(self.edge) == game { unsafe { let _ = ShowWindow(self.edge, if game { SW_HIDE } else { SW_SHOWNA }); } }
+    }
+    fn point(&mut self, n: Option<usize>) {
+        if n == self.hover { return; }
+        self.hover = n;
+        for (i, e) in self.list.iter_mut().enumerate() { e.lift.go((Some(i) == n) as i32 as f32, 140.0); }
+        win::animate(self.me);
+        // The first picture comes after a moment, the next ones at once
+        if n.is_some() { win::timer(self.me, PEEK, if preview::is_open() { 60 } else { 380 }); } else { win::stop(self.me, PEEK); }
+    }
+    fn peek(&mut self) {
+        win::stop(self.me, PEEK);
+        let Some(e) = self.hover.and_then(|n| self.list.get(n)) else { return };
+        if !cfg().on("dock_preview") || e.windows.is_empty() || self.drag.is_some() || menu::is_open() { return preview::close(); }
+        if preview::shows(&e.id) { return; }
+        let (n, id, name, w) = (self.hover.unwrap_or(0), e.id.clone(), e.name.clone(), e.windows.clone());
+        let mut at = self.above(n);
+        at.y -= (2.0 * self.screen.scale) as i32;
+        preview::show(&id, &name, &w, icon(&address(&id), self.pixels()), at);
+        self.paint();
+    }
+    fn at(&self, l: LPARAM) -> Option<usize> {
+        let (x, y) = win::spot(l, self.screen.scale);
+        if y < self.label() - self.size() * self.grow() { return None; }
+        let x = x - (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0;
+        self.spread().iter().position(|p| x >= p.0 && x < p.0 + p.1)
+    }
+    /// The pointer moves along the dock.
+    fn aim(&mut self, l: LPARAM) {
+        self.aim = win::spot(l, self.screen.scale).0 - (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0;
+        // Coming from outside the island swells where the pointer is
+        if self.near.to < 1.0 { if self.near.now() < 0.05 { self.x = self.aim; } self.near.go(1.0, 170.0); }
+        win::animate(self.me);
+    }
+    fn above(&self, n: usize) -> POINT { let r = win::rect_of(self.me); let left = (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0; POINT { x: r.left + ((left + self.spread().get(n).map_or(0.0, |p| p.0 + p.1 / 2.0)) * self.screen.scale) as i32, y: r.top + ((self.label() - if cfg().on("dock_zoom") { self.size() * GROW - 6.0 } else { 4.0 }) * self.screen.scale) as i32 } }
+
+    /// Puts the app `n` where the pointer has taken it, `by` from its place. Gives back its new number, and how far that place is from the old one.
+    /// An app that only runs is pinned by putting it between the pinned ones, and loose again when it leaves them.
+    fn moved(&mut self, n: usize, by: f32) -> (usize, f32) {
+        let was = self.x_of(n);
+        let first = self.list.first().is_some_and(|e| e.id == "start") as usize;
+        let pins = self.list.iter().enumerate().filter(|(i, e)| *i != n && e.pinned).count(); // without this one
+        let last = if self.guest { self.list.len() - 1 } else { pins };
+        let to = ((n as f32 + by / self.cell()).round().max(0.0) as usize).clamp(first.min(last), last);
+        if to == n { return (n, 0.0); }
+        let mut e = self.list.remove(n);
+        if self.guest { e.pinned = to < pins; }
+        self.list.insert(to, e);
+        (to, self.x_of(to) - was)
+    }
+    fn click(&mut self, n: usize, new: bool) {
+        win::stop(self.me, PEEK);
+        preview::close();
+        let e = &self.list[n];
+        if e.id == "start" { return win::post(sh(|s| s.hub), LAUNCHER, 0, 0); }
+        // The folder belongs to our own file manager, if the user likes
+        if e.id == "Microsoft.Windows.Explorer" && (new || e.windows.is_empty()) && cfg().on("files_dock") { return sys::ourselves("--files"); }
+        if (new || e.windows.is_empty()) && crate::ui::ms(1.0) > 0.0 { self.list[n].hop = Some(std::time::Instant::now()); win::animate(self.me); }
+        let e = &self.list[n];
+        match e.windows.as_slice() {
+            [] => super::launch(&e.id),
+            _ if new => super::launch(&e.id),
+            [one] => open::toggle(HWND(*one as _)),
+            many => { let l = many.iter().map(|h| { let h = *h; menu::item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect(); menu::show(l, self.above(n), true); }
+        }
+    }
+    fn options(&self, n: usize) {
+        win::stop(self.me, PEEK);
+        preview::close();
+        use menu::{item, line};
+        let e = &self.list[n];
+        if e.id == "start" { return super::bar::settings_menu(self.above(n), true); }
+        let (id, wins, pinned) = (e.id.clone(), e.windows.clone(), e.pinned);
+        let mut l: Vec<menu::Item> = wins.iter().take(8).map(|h| { let h = *h; item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect();
+        if !l.is_empty() { l.push(line()); }
+        // Our own windows open from the files they show, and Task Manager is there once
+        if !id.starts_with("own:") || wins.is_empty() { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let id = id.clone(); move || super::launch(&id) })); }
+        if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
+        if !wins.is_empty() {
+            l.push(line());
+            l.push(item(sign::CLOSE, if wins.len() > 1 { "Close all windows" } else { "Close window" }, { let w = wins.clone(); move || for h in w { open::end(HWND(h as _)); } }));
+            l.push(item(sign::POWER, "End task", move || { for h in wins.into_iter().filter(|_| !crate::DRY) { let id = open::process_of(HWND(h as _)); unsafe { use windows::Win32::System::Threading::*; if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); } } } }));
+        }
+        menu::show(l, self.above(n), true);
+    }
+}
+
+pub fn pin(id: &str, on: bool) {
+    config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| x != id); if on { p.push(id.into()); } });
+    win::post(sh(|s| s.dock), REDRAW, 1, 0);
+}
+pub fn pinned(id: &str) -> bool { cfg().pins.iter().flatten().any(|p| p == id) }
+
+/// Start of the Linux template: nine dots.
+/// The colour of an app, looked for once.
+/// The name of what is under the pointer, on a small plate that ends at `low`.
+pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
+    let t = theme();
+    let w = (width(name, medium(12.0)) + 20.0).min(280.0);
+    let r = rect((mid - w / 2.0).clamp(2.0, (most - w - 2.0).max(2.0)), low - 25.0 + 4.0 * (1.0 - up), w, 25.0);
+    c.fade.set(up);
+    c.round(r, t.corner.min(8.0), t.back.a(1.0));
+    t.edge(c, r, t.corner.min(8.0));
+    c.text(name, Rect { x: r.x + 10.0, w: w - 20.0, h: 24.0, ..r }, medium(12.0), t.strong, Align::Center);
+    c.fade.set(1.0);
+}
+/// The folder opens our own file manager, so it has the picture of that.
+fn address(id: &str) -> String { if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { "own:files".into() } else if id.starts_with("own:") { id.into() } else { apps::address(id) } }
+fn color_of(id: &str, p: &Image) -> Option<Color> {
+    thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<Color>>> = std::cell::RefCell::default());
+    KNOWN.with_borrow_mut(|k| match k.get(id) { Some(c) => *c, None => { let c = tint(p); k.insert(id.into(), c); c } })
+}
+
+fn dots(c: &Canvas, r: Rect, color: Color) {
+    let k = r.w / 24.0;
+    for i in 0..9 { let (x, y) = (r.x + r.w / 2.0 + ((i % 3) as f32 - 1.0) * 6.5 * k, r.y + r.h / 2.0 + 1.0 + ((i / 3) as f32 - 1.0) * 6.5 * k); c.round(rect(x - 1.7 * k, y - 1.7 * k, 3.4 * k, 3.4 * k), 1.7 * k, color); }
+}
+
+/// Our own sign for Start: four rounded squares, the last one smaller. Something has been taken away.
+pub fn start_mark(c: &Canvas, r: Rect, color: Color, last: Color) {
+    let k = r.w * 0.27;
+    let g = r.w * 0.07;
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    for (a, b, s) in [(-1.0, -1.0, 1.0), (1.0, -1.0, 1.0), (-1.0, 1.0, 1.0), (1.0, 1.0, 0.42f32)] {
+        let (cx, cy) = (x + a * (g / 2.0 + k / 2.0), y + b * (g / 2.0 + k / 2.0));
+        c.round(rect(cx - k * s / 2.0, cy - k * s / 2.0, k * s, k * s), k * s * 0.28, if s < 1.0 { last } else { color });
+    }
+}
+
+impl View for Dock {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        match m {
+            // Nothing moves under the hand of somebody who sorts
+            REDRAW if self.drag.is_some() => {}
+            REDRAW => {
+                // Nobody sees it while it is away. It is brought up to date when it comes
+                if self.out || self.shown.moving() || self.list.is_empty() { self.refresh(); }
+                self.follow();
+                let s = self.state();
+                if s != self.last { self.last = s; if self.out || self.shown.moving() { win::animate(self.me); } }
+            }
+            RELOAD => { self.reserve(); self.last.clear(); self.refresh(); self.follow(); win::animate(self.me); }
+            SHOW => { self.stay_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(500)); self.follow(); win::timer(self.me, HIDE, 600); }
+            WM_TIMER if w.0 == PEEK => self.peek(),
+            WM_TIMER => { if preview::is_open() && self.hover.is_none() && !preview::busy() { preview::close(); } self.follow(); if !self.out || cfg().get("dock_hide") == "never" { win::stop(self.me, HIDE); } else { win::timer(self.me, HIDE, 250); } }
+            WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
+            WM_MOUSEMOVE => {
+                if let Some((n, from)) = self.pressed && w.0 & 1 != 0 {
+                    let x = win::spot(l, self.screen.scale).0;
+                    if self.list[n].id != "start" && ((x - from).abs() > 6.0 || self.drag.is_some()) {
+                        if self.drag.is_none() { self.guest = !self.list[n].pinned; preview::close(); self.point(None); }
+                        self.drag = Some(x - from);
+                        let (to, shift) = self.moved(n, x - from);
+                        (self.pressed, self.drag) = (Some((to, from + shift)), Some(x - from - shift));
+                        self.paint();
+                        return DONE;
+                    }
+                }
+                self.aim(l);
+                let at = self.at(l);
+                self.point(at);
+                win::tell_when_left(self.me);
+                win::timer(self.me, HIDE, 250);
+            }
+            win::LEFT => { self.near.go(0.0, 220.0); self.point(None); win::timer(self.me, HIDE, 350); }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => { self.pressed = self.at(l).map(|n| (n, win::spot(l, self.screen.scale).0)); unsafe { SetCapture(self.me); } self.paint(); }
+            WM_LBUTTONUP => {
+                let p = self.pressed.take();
+                unsafe { let _ = ReleaseCapture(); }
+                self.paint();
+                if self.drag.take().is_some() {
+                    let ids = |pinned: bool| -> Vec<String> { self.list.iter().filter(|e| e.pinned == pinned && e.id != "start").map(|e| e.id.clone()).collect() };
+                    let (pins, loose) = (ids(true), ids(false));
+                    if self.guest { self.order = loose; }
+                    config::change(|c| c.pins = Some(pins));
+                    self.refresh();
+                    self.paint();
+                }
+                else if let Some((n, _)) = p && self.at(l) == Some(n) { self.click(n, win::held(VK_SHIFT)); }
+            }
+            WM_MBUTTONUP => if let Some(n) = self.at(l) { self.click(n, true); },
+            WM_RBUTTONUP => match self.at(l) { Some(n) => self.options(n), None => super::bar::settings_menu(win::pointer(), true) },
+            WM_DESTROY => { if self.fixed != 0 { tray::ask(ABM_REMOVE, &mut self.data()); } win::post(self.edge, WM_CLOSE, 0, 0); return None; }
+            _ => return None,
+        }
+        DONE
+    }
+    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.at(l).is_some()) }
+    fn frame(&mut self) -> bool {
+        // The picture follows the pointer softly, at any speed of the screen
+        let far = self.aim - self.x;
+        if far.abs() > 0.3 { self.x += far * 0.38; } else { self.x = self.aim; }
+        for e in &mut self.list { if e.hop.is_some_and(|h| h.elapsed().as_secs_f32() > HOPS || !e.windows.is_empty() && h.elapsed().as_secs_f32() > HOPS / 3.0) { e.hop = None; } }
+        let inner = self.wide.moving() || self.near.moving() || far.abs() > 0.3 && self.near.now() > 0.0 || self.list.iter().any(|e| e.lift.moving() || e.mark.moving() || e.hop.is_some());
+        if self.last.is_empty() || inner || !self.shown.moving() || self.surface.w == 0 { self.paint(); } else { self.put(); }
+        self.shown.moving() || inner
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Draws the dock with the pointer on the fourth icon. No window is shown.
+    #[test]
+    fn icons_have_room() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        config::set_for_test("design", "linux");
+        config::set_for_test("dock_preview", "off");
+        let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(Screen { scale: 1.0, ..win::screens()[0] }) }, win::floating("AntiBloat.Test")).unwrap();
+        let mut d = v.borrow_mut();
+        let all = apps::all();
+        let entry = |id: &str, name: &str, n: usize| Entry { id: id.into(), name: name.into(), windows: vec![0; n], pinned: false, kind: 0, lift: Glide::at(0.0), mark: Glide::at(match n { 0 => 0.0, 1 => 0.35, _ => 1.0 }), hop: None };
+        d.list = vec![entry("start", "Start", 0)];
+        for (i, n) in ["File Explorer", "Discord", "Discord Canary", "Brave", "Spotify", "Voicemeeter Banana", "Notepad", "Command Prompt"].iter().enumerate() { if let Some(a) = all.iter().find(|a| a.name == *n) { super::super::icon_now(&address(&a.id), d.pixels()); d.list.push(entry(&a.id, n, [1, 1, 2, 1, 0, 1, 3, 1][i])); } }
+        if d.list.len() < 5 { return; }
+        d.hover = Some(3);
+        d.list[3].lift = Glide::at(1.0);
+        let w = d.width();
+        d.wide.jump(w);
+        d.near = Glide::at(1.0);
+        d.x = d.x_of(3) + d.cell() * 0.6;
+        d.aim = d.x;
+        for e in &d.list { if e.id != "start" { super::super::icon_now(&address(&e.id), (d.size() * (1.0 + d.grow())).round() as i32); } }
+        d.paint();
+        d.surface.save("dock.bmp");
+        for (name, n) in [("first", 0), ("last", d.list.len() - 1)] {
+            for e in &mut d.list { e.lift = Glide::at(0.0); }
+            (d.hover, d.x) = (Some(n), d.x_of(n) + d.cell() * 0.5);
+            d.list[n].lift = Glide::at(1.0);
+            d.paint();
+            d.surface.save(&format!("dock-{name}.bmp"));
+        }
+        // Every icon has its own place, one after the other, also while they grow
+        for x in 0..60 { d.x = x as f32 * w / 59.0; let p = d.spread(); assert!(p.windows(2).all(|p| p[1].0 >= p[0].0 + p[0].1 - 0.1), "{p:?}"); }
+        // The largest icon stays inside of its own cell, and above the line under it
+        assert!(d.size() * (1.0 + d.grow()) < d.cell() && d.size() * d.grow() < TOP, "it would stick out at the top");
+    }
+    /// Somebody drags apps to other places: pinned ones, running ones, and a running one between the pinned.
+    #[test]
+    fn apps_can_be_moved() {
+        crate::monkey::apart("move");
+        let screen = crate::monkey::furnish(true, "dark");
+        config::set_for_test("dock_hide", "never"); // while it is away it is not brought up to date
+        let app = |n: &str| apps::App { id: format!("test.{n}"), name: n.into(), target: String::new(), kind: 0 };
+        sh(|s| { s.apps = std::rc::Rc::new(["A", "B", "c", "d", "e"].map(app).to_vec()); s.windows = ["c", "d", "e"].iter().enumerate().map(|(i, n)| open::Window { h: i as isize + 1, title: n.to_string(), app: format!("test.{n}"), exe: String::new() }).collect(); s.front = 0; });
+        config::change(|c| c.pins = Some(vec!["test.A".into(), "test.B".into()]));
+        let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+        { let mut d = v.borrow_mut(); d.me = h; d.message(REDRAW, WPARAM(0), LPARAM(0)); }
+        let send = |m: u32, w: usize, x: f32| { v.borrow_mut().message(m, WPARAM(w), LPARAM((x * screen.scale) as isize | ((60.0 * screen.scale) as isize) << 16)); };
+        let names = || v.borrow().list.iter().map(|e| if e.id == "start" { "|".to_string() } else { format!("{}{}", e.name, if e.pinned { "*" } else { "" }) }).collect::<Vec<_>>().join(" ");
+        let spot = |n: usize| { let mut d = v.borrow_mut(); let w = d.width(); d.wide.jump(w); d.near.jump(0.0); d.paint(); (d.surface.w as f32 / d.screen.scale - d.wide.now()) / 2.0 + d.x_of(n) + d.cell() / 2.0 };
+        let drag = |a: usize, b: usize| { let (x, y) = (spot(a), spot(b)); send(WM_LBUTTONDOWN, 1, x); for i in 1..=12 { send(WM_MOUSEMOVE, 1, x + (y - x) * i as f32 / 12.0); } send(REDRAW, 0, 0.0); send(WM_LBUTTONUP, 0, y); };
+        assert_eq!(names(), "| A* B* c d e");
+        drag(5, 3);
+        assert_eq!(names(), "| A* B* e c d", "a running app to the front of the others");
+        drag(3, 4);
+        assert_eq!(names(), "| A* B* c e d");
+        drag(1, 2);
+        assert_eq!(names(), "| B* A* c e d", "pinned ones among themselves");
+        assert_eq!(cfg().pins.as_deref(), Some(&["test.B".to_string(), "test.A".into()][..]));
+        drag(1, 5);
+        assert_eq!(names(), "| A* B* c e d", "a pinned one stays with the pinned");
+        drag(4, 1);
+        assert_eq!(names(), "| e* A* B* c d", "between the pinned ones it is pinned");
+        drag(1, 0);
+        assert_eq!(names(), "| e* A* B* c d", "Start keeps its place");
+        // One is closed and opened again: it comes back to where it was
+        let all = sh(|s| s.windows.clone());
+        sh(|s| s.windows.retain(|w| w.app != "test.c")); send(REDRAW, 0, 0.0);
+        assert_eq!(names(), "| e* A* B* d");
+        sh(|s| s.windows = all); send(REDRAW, 0, 0.0);
+        assert_eq!(names(), "| e* A* B* c d");
+        win::close(h);
+    }
+}

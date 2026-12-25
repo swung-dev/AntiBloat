@@ -1,0 +1,58 @@
+//! The Windows key alone. A thread of its own answers for each key in microseconds, whatever the rest is doing, so typing never waits for the drawing.
+use super::{LAUNCHER, PANEL};
+use crate::ui::win::{self, OURS};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
+
+static HUB: AtomicIsize = AtomicIsize::new(0);
+static ALONE: AtomicBool = AtomicBool::new(false); // the Windows key is down and nothing else was pressed since
+static DOWN: AtomicBool = AtomicBool::new(false);
+static START: AtomicBool = AtomicBool::new(false);
+static WIN_A: AtomicBool = AtomicBool::new(false);
+static TASKS: AtomicBool = AtomicBool::new(false);
+static HELD: AtomicBool = AtomicBool::new(false); // Esc
+static RUNS: AtomicBool = AtomicBool::new(false);
+
+pub fn begin(hub: HWND) { HUB.store(hub.0 as isize, Relaxed); }
+pub fn want(start: bool, win_a: bool, tasks: bool) {
+    TASKS.store(tasks, Relaxed);
+    START.store(start, Relaxed);
+    WIN_A.store(win_a, Relaxed);
+    if (start || win_a || tasks) && !RUNS.swap(true, Relaxed) {
+        let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(|| unsafe {
+            let Ok(_h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), None, 0) else { RUNS.store(false, Relaxed); return crate::log("no keyboard hook") };
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        });
+    }
+}
+
+extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if code == HC_ACTION as i32 && (START.load(Relaxed) || WIN_A.load(Relaxed) || TASKS.load(Relaxed)) {
+            let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            let (vk, up) = (VIRTUAL_KEY(k.vkCode as u16), matches!(w.0 as u32, WM_KEYUP | WM_SYSKEYUP));
+            if k.dwExtraInfo != OURS {
+                // From here and not through the hub: this key has to work also when the desktop hangs
+                if vk == VK_ESCAPE {
+                    // A key that is held comes again and again, and one window is enough
+                    let first = !up && !HELD.load(Relaxed);
+                    HELD.store(!up, Relaxed);
+                    if !up && TASKS.load(Relaxed) && win::down(VK_CONTROL) && win::down(VK_SHIFT) && !win::down(VK_MENU) { if first { crate::sys::ourselves("--tasks"); } return LRESULT(1); }
+                }
+                if vk == VK_LWIN || vk == VK_RWIN {
+                    if !up { if !DOWN.swap(true, Relaxed) { ALONE.store(!win::down(VK_CONTROL) && !win::down(VK_MENU) && !win::down(VK_SHIFT), Relaxed); } }
+                    else {
+                        DOWN.store(false, Relaxed);
+                        // Another key in between, and Windows does not open its own Start
+                        if ALONE.swap(false, Relaxed) && START.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true), (vk, true)]); win::post(HWND(HUB.load(Relaxed) as _), LAUNCHER, 0, 0); return LRESULT(1); }
+                    }
+                } else if !up {
+                    ALONE.store(false, Relaxed);
+                    if DOWN.load(Relaxed) && vk == VK_A && WIN_A.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), PANEL, 0, 0); return LRESULT(1); }
+                }
+            }
+        }
+        CallNextHookEx(None, code, w, l)
+    }
+}

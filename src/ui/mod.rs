@@ -1,0 +1,94 @@
+pub mod draw;
+pub mod field;
+pub mod win;
+use crate::config::cfg;
+use draw::Color;
+use std::time::Instant;
+
+/// The colours and shapes everything is drawn with.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** The old look. */ pub linux: bool, pub raised: Color, /** Meters and graphs. */ pub ring: Color, pub sound: Color }
+
+pub fn theme() -> Theme {
+    let c = cfg();
+    let dark = match c.get("theme") { "dark" => true, "light" => false, _ => crate::sys::reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme").unwrap_or(0) == 0 };
+    let k = |h: u32| Color(h, 1.0);
+    let mut accent = k(u32::from_str_radix(c.get("accent"), 16).unwrap_or(0xFFFFFF));
+    // White marks on white would not be seen, nor black on black
+    if !dark && accent.light() > 0.85 { accent = k(0x111111); } else if dark && accent.light() < 0.12 { accent = k(0xFFFFFF); }
+    let on_accent = if accent.light() > 0.55 { k(0x000000) } else { k(0xFFFFFF) };
+    let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 0.0 };
+    let solid = c.num("solid") / 100.0;
+    let linux = c.linux();
+    // Without a colour of the user's own the meters are orange and the sound green, as they were
+    let own = c.get("accent") != "FFFFFF";
+    let (raised, ring, sound) = (if dark { k(0x232323) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
+    if linux {
+        let (bg, ink) = if dark { (0x000000, 0xFFFFFF) } else { (0xFFFFFF, 0x000000) };
+        let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 2.0 };
+        return Theme { dark, back: Color(bg, solid), card: k(if dark { 0x0C0C0C } else { 0xF7F7F7 }), fold: k(if dark { 0x161616 } else { 0xF1F1F1 }), line: k(if dark { 0x2A2A2A } else { 0xE2E2E2 }), strong: k(ink), text: k(if dark { 0xE4E4E4 } else { 0x1C1C1C }), ash: k(if dark { 0x8C8C8C } else { 0x666666 }), faint: k(if dark { 0x4A4A4A } else { 0xC4C4C4 }), accent, on_accent, good: k(if dark { 0x4CC38A } else { 0x18794E }), warn: k(if dark { 0xE8B04B } else { 0x8F5B00 }), bad: k(if dark { 0xF2686B } else { 0xC62A2F }), corner, linux, raised, ring, sound };
+    }
+    if dark {
+        Theme { dark, back: Color(0x000000, solid), card: k(0x0F0F0F), fold: k(0x1C1C1C), line: k(0x262626), strong: k(0xFFFFFF), text: k(0xDADADA), ash: k(0x909090), faint: k(0x3A3A3A), accent, on_accent, good: k(0x4CC38A), warn: k(0xE8B04B), bad: k(0xF2686B), corner, linux, raised, ring, sound }
+    } else {
+        Theme { dark, back: Color(0xF6F6F6, solid), card: k(0xFFFFFF), fold: k(0xE7E7E7), line: k(0xDCDCDC), strong: k(0x0A0A0A), text: k(0x242424), ash: k(0x646464), faint: k(0xC4C4C4), accent, on_accent, good: k(0x18794E), warn: k(0x8F5B00), bad: k(0xC62A2F), corner, linux, raised, ring, sound }
+    }
+}
+
+impl Theme {
+    /// Behind a button under the pointer. Brighter while it is pressed.
+    pub fn over(&self) -> Color { if win::pressed() { self.raised.mix(self.strong, 0.16) } else { self.raised } }
+    /// How dark a shadow is. On white, less is enough.
+    pub fn shade(&self, v: f32) -> f32 { if self.dark { v } else { v * 0.35 } }
+    /// Size of the sign on it: gives way a little to the finger.
+    pub fn give(&self, over: bool) -> f32 { if over && win::pressed() { 0.86 } else { 1.0 } }
+    /// The light on the edges of the old look, brightest in the upper left.
+    pub fn light(&self) -> [(f32, Color); 4] { let i = if self.dark { 0xFFFFFF } else { 0x000000 }; let v = if self.dark { [0x8C, 0x33, 0x17, 0x1F] } else { [0x40, 0x26, 0x17, 0x1F] }; [0.0, 0.28, 0.6, 1.0].into_iter().zip(v).map(|(p, a)| (p, Color(i, a as f32 / 255.0))).collect::<Vec<_>>().try_into().unwrap() }
+    fn wash(&self) -> [(f32, Color); 3] { [(0.0, self.strong.a(if self.dark { 0.085 } else { 0.0 })), (0.55, self.strong.a(0.012)), (1.0, self.strong.a(if self.dark { 0.0 } else { 0.035 }))] }
+    /// What floats beside the dock stands on: a shadow, a breath of light from above, and a line of it around the edge.
+    pub fn island(&self, c: &draw::Canvas, r: draw::Rect) {
+        let k = self.corner * 1.36;
+        c.shadow(r, k, 16.0, self.shade(0.5));
+        c.round(r, k, self.back);
+        c.blend(r, k, (0.0, r.y), (0.0, r.bottom()), &self.wash());
+        self.edge(c, r, k);
+    }
+    /// The dock and its neighbour. Without a gap they grow out of the edge of the screen, like the bar at the top. `corner`: the one at the right.
+    pub fn base(&self, c: &draw::Canvas, r: draw::Rect, gap: f32, corner: bool) {
+        if gap > 0.0 { return self.island(c, r); }
+        let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
+        c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, self.back, self.shade(0.4), &self.wash(), &line);
+    }
+    /// The edge of something that floats, in the way of the template.
+    pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }
+}
+
+/// How long a movement takes, after what the user has chosen. 0: none.
+pub fn ms(full: f32) -> f32 { match cfg().get("motion") { "full" => full, "quick" => full * 0.5, _ => 0.0 } }
+
+/// A number on its way to another one: quick at first, soft at the end.
+#[derive(Clone, Copy)]
+pub struct Glide { from: f32, pub to: f32, since: Instant, ms: f32 }
+impl Glide {
+    pub fn at(v: f32) -> Glide { Glide { from: v, to: v, since: Instant::now(), ms: 0.0 } }
+    pub fn go(&mut self, to: f32, full: f32) { if to != self.to { *self = Glide { from: self.now(), to, since: Instant::now(), ms: ms(full) }; } }
+    pub fn jump(&mut self, to: f32) { *self = Glide::at(to); }
+    fn part(&self) -> f32 { if self.ms <= 0.0 { 1.0 } else { (self.since.elapsed().as_secs_f32() * 1000.0 / self.ms).min(1.0) } }
+    pub fn now(&self) -> f32 { let p = 1.0 - (1.0 - self.part()).powi(4); self.from + (self.to - self.from) * p }
+    pub fn moving(&self) -> bool { self.part() < 1.0 && self.from != self.to }
+}
+
+/// Signs from the font Segoe Fluent Icons, which every Windows 11 has.
+pub mod sign {
+    pub const SEARCH: &str = "\u{E721}"; pub const GEAR: &str = "\u{E713}"; pub const POWER: &str = "\u{E7E8}"; pub const LOCK: &str = "\u{E72E}";
+    pub const SOUND: [&str; 4] = ["\u{E992}", "\u{E993}", "\u{E994}", "\u{E995}"]; pub const MUTE: &str = "\u{E74F}";
+    pub const WIFI: &str = "\u{E701}"; pub const CABLE: &str = "\u{E839}"; pub const OFFLINE: &str = "\u{EB55}"; pub const BLUETOOTH: &str = "\u{E702}";
+    pub const UP: &str = "\u{E70E}"; pub const DOWN: &str = "\u{E70D}"; pub const LEFT: &str = "\u{E76B}"; pub const RIGHT: &str = "\u{E76C}";
+    pub const CLOSE: &str = "\u{E8BB}"; pub const CHECK: &str = "\u{E73E}"; pub const PIN: &str = "\u{E718}"; pub const UNPIN: &str = "\u{E77A}";
+    pub const FOLDER: &str = "\u{E8B7}"; pub const SNIP: &str = "\u{E722}"; pub const SCREEN: &str = "\u{E7F4}"; pub const APPS: &str = "\u{E71D}";
+    pub const HOME: &str = "\u{E80F}"; pub const SHIELD: &str = "\u{EA18}"; pub const BROOM: &str = "\u{EA99}"; pub const START: &str = "\u{E7B5}"; pub const HISTORY: &str = "\u{E81C}";
+    pub const BIN: &str = "\u{E74D}"; pub const KEYS: &str = "\u{E765}";
+    pub const WARNING: &str = "\u{E7BA}"; pub const MOON: &str = "\u{E708}"; pub const RESTART: &str = "\u{E777}"; pub const LEAVE: &str = "\u{F3B1}"; pub const PAINT: &str = "\u{E790}";
+    pub const PLAY: &str = "\u{F5B0}"; pub const PAUSE: &str = "\u{F8AE}"; pub const BACK: &str = "\u{F8AC}"; pub const NEXT: &str = "\u{F8AD}";
+    pub const NOTE: &str = "\u{E8D6}"; pub const PULSE: &str = "\u{E9D9}"; pub const OPEN: &str = "\u{E8A7}"; pub const BATTERY: u32 = 0xEBA0; pub const CHARGING: u32 = 0xEBAB;
+}

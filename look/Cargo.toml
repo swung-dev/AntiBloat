@@ -1,0 +1,33 @@
+[package]
+name = "antibloat-look"
+version = "1.0.0"
+edition = "2024"
+description = "Gives File Explorer, menus and the panels of Windows 11 the look of AntiBloat. Loaded only when the user switches it on"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+windows-core = "0.101" # part of the crate below, whose macros name it
+
+[dependencies.windows]
+version = "0.101"
+features = [
+  "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole",
+  "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WinRT", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+# Never abort: this runs inside of Explorer, so a mistake of ours must stay ours
+panic = "unwind"
+
+[workspace]
+
+[lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+missing_safety_doc = "allow"

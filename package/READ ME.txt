@@ -1,0 +1,50 @@
+AntiBloat {version}
+A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager and a viewer for pictures, videos and music, and a debloater that can undo everything it does.
+
+START
+1. Unpack this folder anywhere and open AntiBloat.exe.
+2. Windows may say "Windows protected your PC", because the file is not signed yet. Click "More info", then "Run anyway".
+3. The settings open. Choose a look: Clean or Linux.
+4. To keep it: Settings, AntiBloat, Install. It then starts with Windows. No administrator rights needed.
+
+Nothing is removed from Windows by itself. Look at "Debloat" in the settings: you see each change before it is made, and "History and undo" takes it back.
+
+KEYS
+Windows key ......... Start
+Alt + Space ......... Panel
+Ctrl + Shift + Esc .. Task Manager
+Ctrl + T ............ Files (in browsers and editors the key keeps its own meaning)
+Ctrl + E ............ Search, with the Linux look
+Right click on the bar opens the menu with the settings.
+
+IN FILES
+Right click: New file, New folder.
+Click the path and type cmd (or powershell, code . and others): it opens in this folder.
+
+IN THE VIEWER (open a picture, video or song in Files)
+Left / Right ........ Previous and next file
+Mouse wheel ......... Zoom, or volume
+Space ............... Play and pause
+F11 ................. Whole screen
+G / I ............... Small pictures, details
+To use another app: Settings, Files, "Built-in viewer" off.
+
+BACK TO NORMAL
+Close: right click on the bar, "Quit AntiBloat". The Windows taskbar is back at once.
+Remove: Windows Settings, Apps, AntiBloat, Uninstall.
+No taskbar or wallpaper? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
+
+SPOTIFY AND DISCORD
+Spicetify: Settings, Spotify. One click puts it into Spotify (the one from spotify.com, not from the Microsoft Store). The panel then shows likes, queue and lyrics. An update of Spotify throws it out again; the panel offers to put it back.
+Discord calls: Alt + Space, page Call. Mute (M), deafen (D) and leave from there. Right click on a person: their volume, mute and the rest of Discord's menu. Nothing to set up. Discord, Canary and PTB can each be in a call: they stand next to each other. Discord itself does not come to the front for any of this.
+
+LIGHT AND DARK
+Settings, Look, Theme. It changes Windows, your apps and the wallpaper as well.
+Discord, Visual Studio Code and a few others choose for themselves. At the end of the Look page you can let them follow.
+
+GOOD TO KNOW
+- App history in Task Manager counts how long apps are used. It stays on this PC. Off: Settings, AntiBloat.
+- Made for Windows 11 on normal Intel and AMD PCs.
+- "Windows' own parts as well" (Settings, Look) is off. It gives File Explorer and quick settings the same look, but has to run code inside of them. Leave it off if you play games with anti-cheat.
+- Files cannot change anything in Pictures, Documents, Music or Videos? Then "Controlled folder access" is on in Windows Security. Allow AntiBloat there, under Ransomware protection.
+- For the best file search, let the free program "Everything" run in the background.

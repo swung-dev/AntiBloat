@@ -1,0 +1,406 @@
+//! Drawing with Direct2D on the processor, into a picture that Windows then shows. No graphics memory and no driver in the process.
+use std::{cell::{Cell, RefCell}, collections::HashMap};
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, Gdi::*},
+        UI::WindowsAndMessaging::{ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindow, UpdateLayeredWindowIndirect},
+    },
+    core::{HSTRING, Interface, w},
+};
+use windows_numerics::{Matrix3x2, Vector2};
+
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+pub const fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect { Rect { x, y, w, h } }
+impl Rect {
+    pub fn right(&self) -> f32 { self.x + self.w }
+    pub fn bottom(&self) -> f32 { self.y + self.h }
+    pub fn has(&self, (x, y): (f32, f32)) -> bool { x >= self.x && x < self.right() && y >= self.y && y < self.bottom() }
+    pub fn inset(&self, d: f32) -> Rect { rect(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d) }
+    fn d2d(&self) -> D2D_RECT_F { D2D_RECT_F { left: self.x, top: self.y, right: self.right(), bottom: self.bottom() } }
+}
+
+/// 0xRRGGBB and how much of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Color(pub u32, pub f32);
+impl Color {
+    pub fn a(self, part: f32) -> Color { Color(self.0, self.1 * part) }
+    pub fn mix(self, o: Color, t: f32) -> Color {
+        let c = |s: u32| { let (a, b) = ((self.0 >> s & 255) as f32, (o.0 >> s & 255) as f32); ((a + (b - a) * t) as u32) << s };
+        Color(c(16) | c(8) | c(0), self.1 + (o.1 - self.1) * t)
+    }
+    /// How bright it looks, 0 to 1.
+    pub fn light(self) -> f32 { ((self.0 >> 16 & 255) as f32 * 0.299 + (self.0 >> 8 & 255) as f32 * 0.587 + (self.0 & 255) as f32 * 0.114) / 255.0 }
+    fn d2d(self) -> D2D1_COLOR_F { D2D1_COLOR_F { r: (self.0 >> 16 & 255) as f32 / 255.0, g: (self.0 >> 8 & 255) as f32 / 255.0, b: (self.0 & 255) as f32 / 255.0, a: self.1 } }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Face { Text, Icon, Mono }
+/// Face, size, weight.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Font(pub Face, pub f32, pub i32);
+pub const fn text(size: f32) -> Font { Font(Face::Text, size, 400) }
+pub const fn medium(size: f32) -> Font { Font(Face::Text, size, 500) }
+pub const fn bold(size: f32) -> Font { Font(Face::Text, size, 650) }
+pub const fn icon(size: f32) -> Font { Font(Face::Icon, size, 400) }
+
+/// A picture with its colours already multiplied by how solid they are, as Windows wants it.
+pub struct Image { pub w: u32, pub h: u32, pub data: Vec<u8>, made: RefCell<Option<ID2D1Bitmap>> }
+impl Image { pub fn new(w: u32, h: u32, data: Vec<u8>) -> Image { assert_eq!(data.len(), (w * h * 4) as usize); Image { w, h, data, made: RefCell::new(None) } } }
+
+struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Texts that were set before. Most of a picture is the same as in the last one, and setting text is what takes the time. */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** What the target is bound to. Binding again would make all its memory anew. */ bound: Cell<(isize, i32, i32)> }
+thread_local! {
+    // Never taken apart: at the end of a thread Direct2D itself may be gone already
+    static TOOLS: std::mem::ManuallyDrop<Tools> = std::mem::ManuallyDrop::new(Tools::new().expect("Direct2D"));
+    static PAINTING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn props() -> D2D1_RENDER_TARGET_PROPERTIES {
+    D2D1_RENDER_TARGET_PROPERTIES { r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE, pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() }
+}
+
+impl Tools {
+    fn new() -> windows::core::Result<Tools> {
+        unsafe {
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
+            let dc = d2d.CreateDCRenderTarget(&props())?;
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), bound: Cell::default() })
+        }
+    }
+    fn bind(&self, dc: HDC, w: i32, h: i32) -> bool {
+        let key = (dc.0 as isize, w, h);
+        if self.bound.get() == key { return true; }
+        let ok = unsafe { self.dc.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h }) }.is_ok();
+        self.bound.set(if ok { key } else { (0, 0, 0) });
+        ok
+    }
+    fn format(&self, f: Font) -> IDWriteTextFormat {
+        let key = (f.0, (f.1 * 4.0) as u32, f.2);
+        if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
+        let family = match f.0 { Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono => w!("Cascadia Mono") };
+        unsafe {
+            let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
+            let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            if let Ok(dots) = self.write.CreateEllipsisTrimmingSign(&t) { let _ = t.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &dots); }
+            self.fonts.borrow_mut().insert(key, t.clone());
+            t
+        }
+    }
+    /// `wraps`: over several lines. The same text on one line is another layout.
+    fn layout(&self, s: &str, f: Font, w: f32, h: f32, wraps: bool) -> IDWriteTextLayout {
+        let key = same(s, f, (w.to_bits(), h.to_bits(), wraps));
+        if let Some(l) = self.texts.borrow().get(&key) { return l.clone(); }
+        let u: Vec<u16> = s.encode_utf16().collect();
+        let l = unsafe { self.write.CreateTextLayout(&u, &self.format(f), w.max(0.0), h.max(0.0)).expect("text") };
+        let mut t = self.texts.borrow_mut();
+        // Enough for two full windows. Then it begins again
+        if t.len() > 700 { t.clear(); }
+        t.insert(key, l.clone());
+        l
+    }
+}
+
+fn same(s: &str, f: Font, more: impl std::hash::Hash) -> u64 { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); (s, f.0 as u8, f.1.to_bits(), f.2).hash(&mut h); more.hash(&mut h); h.finish() }
+/// Lets go of the texts that were set, when a window has closed.
+pub fn forget_texts() { TOOLS.with(|t| { t.texts.borrow_mut().clear(); t.texts.borrow_mut().shrink_to_fit(); t.widths.borrow_mut().clear(); }); }
+
+/// The colour a picture is remembered by: of its strong colours, each counting for how strong it is. `None`: it is grey.
+pub fn tint(i: &Image) -> Option<Color> {
+    let (mut s, mut all) = ([0f32; 3], 0f32);
+    for p in i.data.chunks_exact(4).step_by(3) {
+        if p[3] < 128 { continue; }
+        let (hi, lo) = (p[0].max(p[1]).max(p[2]) as f32, p[0].min(p[1]).min(p[2]) as f32);
+        let w = (hi - lo) / 255.0 * (hi / 255.0);
+        if w < 0.12 { continue; }
+        for k in 0..3 { s[k] += p[k] as f32 * w; }
+        all += w;
+    }
+    // Too little of it is a detail and not the colour of the picture
+    if all < (i.w * i.h) as f32 / 3.0 * 0.03 { return None; }
+    let v = s.map(|v| v / all);
+    // Bright enough to be seen on black
+    let k = (215.0 / v[0].max(v[1]).max(v[2]).max(1.0)).max(1.0);
+    let b = |x: f32| (x * k).min(255.0) as u32;
+    Some(Color(b(v[2]) << 16 | b(v[1]) << 8 | b(v[0]), 1.0))
+}
+
+/// Width of a text on one line.
+pub fn width(s: &str, f: Font) -> f32 {
+    TOOLS.with(|t| {
+        let key = same(s, f, 0u8);
+        if let Some(w) = t.widths.borrow().get(&key) { return *w; }
+        let u: Vec<u16> = s.encode_utf16().collect();
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe { if let Ok(l) = t.write.CreateTextLayout(&u, &t.format(f), 9999.0, 99.0) { let _ = l.GetMetrics(&mut m); } }
+        let mut l = t.widths.borrow_mut();
+        if l.len() > 4000 { l.clear(); }
+        l.insert(key, m.widthIncludingTrailingWhitespace);
+        m.widthIncludingTrailingWhitespace
+    })
+}
+/// Height of a text that wraps at `w`.
+pub fn height(s: &str, f: Font, w: f32) -> f32 {
+    TOOLS.with(|t| unsafe { let l = t.layout(s, f, w, 9999.0, true); let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP); let mut m = DWRITE_TEXT_METRICS::default(); let _ = l.GetMetrics(&mut m); m.height })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align { Left, Center, Right }
+
+pub struct Canvas<'a> { t: &'a Tools, on: ID2D1RenderTarget, brush: ID2D1SolidColorBrush, pub fade: Cell<f32> }
+
+impl Canvas<'_> {
+    fn paint(&self, c: Color) -> &ID2D1SolidColorBrush { unsafe { self.brush.SetColor(&c.a(self.fade.get()).d2d()); } &self.brush }
+    pub fn clear(&self, c: Color) { unsafe { self.on.Clear(Some(&c.d2d())); } }
+    pub fn fill(&self, r: Rect, c: Color) { unsafe { self.on.FillRectangle(&r.d2d(), self.paint(c)); } }
+    pub fn round(&self, r: Rect, radius: f32, c: Color) {
+        let k = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+        unsafe { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: k, radiusY: k }, self.paint(c)); }
+    }
+    pub fn edge(&self, r: Rect, radius: f32, c: Color, thick: f32) {
+        let r = r.inset(thick / 2.0);
+        unsafe { self.on.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius }, self.paint(c), thick, None); }
+    }
+    /// A soft shadow around a box: a few boxes, each larger and fainter.
+    pub fn shadow(&self, r: Rect, radius: f32, reach: f32, dark: f32) {
+        let n = 10;
+        for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(Rect { x: r.x - d, y: r.y - d + reach * 0.25, w: r.w + 2.0 * d, h: r.h + 2.0 * d }, radius + d, Color(0, dark / n as f32)); }
+    }
+    /// Coloured light around a box, brightest next to it.
+    pub fn glow(&self, r: Rect, radius: f32, reach: f32, c: Color) { let n = 8; for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(r.inset(-d), radius + d, c.a(1.0 / n as f32)); } }
+    pub fn line(&self, a: (f32, f32), b: (f32, f32), c: Color, thick: f32) { unsafe { self.on.DrawLine(Vector2 { x: a.0, y: a.1 }, Vector2 { x: b.0, y: b.1 }, self.paint(c), thick, &self.t.round); } }
+    /// Lines through points, for graphs.
+    pub fn path(&self, p: &[(f32, f32)], c: Color, thick: f32) { for q in p.windows(2) { self.line(q[0], q[1], c, thick); } }
+    /// A ring that is full at 1.
+    pub fn ring(&self, x: f32, y: f32, radius: f32, part: f32, thick: f32, rest: Color, c: Color) {
+        unsafe {
+            if rest.1 > 0.0 { self.on.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { x, y }, radiusX: radius, radiusY: radius }, self.paint(rest), thick, None); }
+            let part = part.clamp(0.0, 0.9995);
+            if part < 0.004 { return; }
+            let end = part * std::f32::consts::TAU;
+            let draw = || -> windows::core::Result<()> {
+                let g = self.t.d2d.CreatePathGeometry()?;
+                let s = g.Open()?;
+                s.BeginFigure(Vector2 { x, y: y - radius }, D2D1_FIGURE_BEGIN_HOLLOW);
+                s.AddArc(&D2D1_ARC_SEGMENT { point: Vector2 { x: x + radius * end.sin(), y: y - radius * end.cos() }, size: D2D_SIZE_F { width: radius, height: radius }, rotationAngle: 0.0, sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: if part > 0.5 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL } });
+                s.EndFigure(D2D1_FIGURE_END_OPEN);
+                s.Close()?;
+                self.on.DrawGeometry(&g, self.paint(c), thick, &self.t.round);
+                Ok(())
+            };
+            let _ = draw();
+        }
+    }
+    fn gradient(&self, a: (f32, f32), b: (f32, f32), stops: &[(f32, Color)]) -> Option<ID2D1LinearGradientBrush> {
+        let s: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: c.a(self.fade.get()).d2d() }).collect();
+        unsafe {
+            let all = self.on.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            self.on.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: a.0, y: a.1 }, endPoint: Vector2 { x: b.0, y: b.1 } }, None, &all).ok()
+        }
+    }
+    /// An edge of light that comes from the upper left and gets lost towards the lower right.
+    pub fn lit(&self, r: Rect, radius: f32, stops: &[(f32, Color)]) {
+        let i = r.inset(0.5);
+        if let Some(b) = self.gradient((r.x, r.y), (r.right(), r.bottom()), stops) { unsafe { self.on.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: i.d2d(), radiusX: radius, radiusY: radius }, &b, 1.0, None); } }
+    }
+    /// A box whose colour changes from one point to another.
+    pub fn blend(&self, r: Rect, radius: f32, a: (f32, f32), b: (f32, f32), stops: &[(f32, Color)]) {
+        if let Some(b) = self.gradient(a, b, stops) { unsafe { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius }, &b); } }
+    }
+    /// Something that grows out of the lower edge of the screen: round at the top, and with a small curve `f` where it meets the edge. `corner`: it stands in the lower right corner and grows out of both edges.
+    fn tab(&self, r: Rect, k: f32, f: f32, corner: bool, full: bool) -> windows::core::Result<ID2D1PathGeometry> {
+        let v = |x: f32, y: f32| Vector2 { x, y };
+        unsafe {
+            let g = self.t.d2d.CreatePathGeometry()?;
+            let s = g.Open()?;
+            let arc = |x: f32, y: f32, size: f32, with: bool| if size < 0.5 { s.AddLine(v(x, y)) } else { s.AddArc(&D2D1_ARC_SEGMENT { point: v(x, y), size: D2D_SIZE_F { width: size, height: size }, rotationAngle: 0.0, sweepDirection: if with { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE }, arcSize: D2D1_ARC_SIZE_SMALL }) };
+            s.BeginFigure(v(r.x - f, r.bottom()), if full { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+            arc(r.x, r.bottom() - f, f, false);
+            s.AddLine(v(r.x, r.y + k));
+            arc(r.x + k, r.y, k, true);
+            if corner {
+                s.AddLine(v(r.right() - f, r.y));
+                arc(r.right(), r.y - f, f, false);
+                if full { s.AddLine(v(r.right(), r.bottom())); }
+            } else {
+                s.AddLine(v(r.right() - k, r.y));
+                arc(r.right(), r.y + k, k, true);
+                s.AddLine(v(r.right(), r.bottom() - f));
+                arc(r.right() + f, r.bottom(), f, false);
+            }
+            s.EndFigure(if full { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+            s.Close()?;
+            Ok(g)
+        }
+    }
+    /// Such a thing with its shadow, its colour, a breath of light from above and a line along the edge.
+    #[allow(clippy::too_many_arguments)]
+    pub fn grown(&self, r: Rect, k: f32, f: f32, corner: bool, back: Color, dark: f32, wash: &[(f32, Color)], line: &[(f32, Color)]) {
+        // The shadow of a box that goes on below the edge
+        let deep = Rect { w: r.w + if corner { 40.0 } else { 0.0 }, h: r.h + 40.0, ..r };
+        self.clipped(Rect { x: r.x - 60.0, y: r.y - 60.0, w: r.w + if corner { 60.0 } else { 120.0 }, h: r.h + 60.0 }, || self.shadow(deep, k, 14.0, dark));
+        unsafe {
+            if let Ok(g) = self.tab(r, k, f, corner, true) {
+                self.on.FillGeometry(&g, self.paint(back), None);
+                if let Some(b) = self.gradient((0.0, r.y), (0.0, r.bottom()), wash) { self.on.FillGeometry(&g, &b, None); }
+            }
+            let inner = Rect { x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1.0, h: r.h };
+            if let (Ok(g), Some(b)) = (self.tab(inner, k, f, corner, false), self.gradient((r.x, r.y), (r.right(), r.bottom()), line)) { self.on.DrawGeometry(&g, &b, 1.0, None); }
+        }
+    }
+    /// A soft line through points, with its colour running out below it.
+    pub fn graph(&self, p: &[(f32, f32)], bottom: f32, c: Color) {
+        if p.len() < 2 { return; }
+        let v = |q: (f32, f32)| Vector2 { x: q.0, y: q.1 };
+        let shape = |full: bool| -> windows::core::Result<ID2D1PathGeometry> {
+            unsafe {
+                let g = self.t.d2d.CreatePathGeometry()?;
+                let s = g.Open()?;
+                s.BeginFigure(v(if full { (p[0].0, bottom) } else { p[0] }), if full { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+                if full { s.AddLine(v(p[0])); }
+                for q in p.windows(2) { let m = (q[0].0 + q[1].0) / 2.0; s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v((m, q[0].1)), point2: v((m, q[1].1)), point3: v(q[1]) }); }
+                if full { s.AddLine(v((p[p.len() - 1].0, bottom))); }
+                s.EndFigure(if full { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+                s.Close()?;
+                Ok(g)
+            }
+        };
+        let top = p.iter().fold(bottom, |a, q| a.min(q.1));
+        if let (Ok(g), Some(b)) = (shape(true), self.gradient((0.0, top), (0.0, bottom), &[(0.0, c.a(0.34)), (1.0, c.a(0.0))])) { unsafe { self.on.FillGeometry(&g, &b, None); } }
+        if let Ok(g) = shape(false) { unsafe { self.on.DrawGeometry(&g, self.paint(c), 2.0, None); } }
+    }
+    /// One line, in the middle of the height of `r`. Too long: ends in dots.
+    pub fn text(&self, s: &str, r: Rect, f: Font, c: Color, a: Align) {
+        if s.is_empty() || r.w <= 0.0 { return; }
+        let l = self.t.layout(s, f, r.w, r.h, false);
+        unsafe {
+            let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = l.SetTextAlignment(match a { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING });
+            self.on.DrawTextLayout(Vector2 { x: r.x, y: r.y }, &l, self.paint(c), if f.0 == Face::Icon { D2D1_DRAW_TEXT_OPTIONS_NONE } else { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT });
+        }
+    }
+    /// Several lines from the top of `r`. Returns the height used.
+    pub fn lines(&self, s: &str, r: Rect, f: Font, c: Color) -> f32 {
+        let l = self.t.layout(s, f, r.w, r.h.max(1.0), true);
+        unsafe {
+            let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = l.GetMetrics(&mut m);
+            self.on.DrawTextLayout(Vector2 { x: r.x, y: r.y }, &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            m.height.min(r.h)
+        }
+    }
+    pub fn glyph(&self, s: &str, r: Rect, size: f32, c: Color) { self.text(s, r, icon(size), c, Align::Center); }
+    pub fn image(&self, i: &Image, r: Rect, radius: f32, solid: f32) {
+        unsafe {
+            if i.made.borrow().is_none() {
+                let p = D2D1_BITMAP_PROPERTIES { pixelFormat: props().pixelFormat, dpiX: 96.0, dpiY: 96.0 };
+                *i.made.borrow_mut() = self.on.CreateBitmap(D2D_SIZE_U { width: i.w, height: i.h }, Some(i.data.as_ptr() as _), i.w * 4, &p).ok();
+            }
+            let made = i.made.borrow();
+            let Some(b) = made.as_ref() else { return };
+            let solid = solid * self.fade.get();
+            if radius <= 0.0 { self.on.DrawBitmap(b, Some(&r.d2d()), solid, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None); return; }
+            let fit = Matrix3x2 { m11: r.w / i.w as f32, m12: 0.0, m21: 0.0, m22: r.h / i.h as f32, m31: r.x, m32: r.y };
+            if let Ok(brush) = self.on.CreateBitmapBrush(b, None, Some(&D2D1_BRUSH_PROPERTIES { opacity: solid, transform: fit })) { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius }, &brush); }
+        }
+    }
+    /// The pattern behind what can be seen through.
+    pub fn checker(&self, r: Rect, size: f32, colors: [Color; 2]) {
+        let one = |c: Color| [c.0 as u8, (c.0 >> 8) as u8, (c.0 >> 16) as u8, 255];
+        let data: Vec<u8> = [0, 1, 1, 0].iter().flat_map(|n| one(colors[*n])).collect();
+        unsafe {
+            let p = D2D1_BITMAP_PROPERTIES { pixelFormat: props().pixelFormat, dpiX: 96.0, dpiY: 96.0 };
+            let Ok(b) = self.on.CreateBitmap(D2D_SIZE_U { width: 2, height: 2 }, Some(data.as_ptr() as _), 8, &p) else { return };
+            let how = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_WRAP, extendModeY: D2D1_EXTEND_MODE_WRAP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR };
+            if let Ok(b) = self.on.CreateBitmapBrush(&b, Some(&how), Some(&D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: Matrix3x2 { m11: size, m12: 0.0, m21: 0.0, m22: size, m31: r.x, m32: r.y } })) { self.on.FillRectangle(&r.d2d(), &b); }
+        }
+    }
+    pub fn clipped(&self, r: Rect, f: impl FnOnce()) { unsafe { self.on.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); f(); self.on.PopAxisAlignedClip(); } }
+    /// Draws `f` in another place.
+    pub fn moved(&self, x: f32, y: f32, f: impl FnOnce()) {
+        unsafe {
+            let mut was = Matrix3x2::default();
+            self.on.GetTransform(&mut was);
+            let k = was.m11;
+            self.on.SetTransform(&Matrix3x2 { m31: was.m31 + x * k, m32: was.m32 + y * k, ..was });
+            f();
+            self.on.SetTransform(&was);
+        }
+    }
+}
+
+/// The picture of one window.
+#[derive(Default)]
+pub struct Surface { dc: HDC, bitmap: HBITMAP, pub w: i32, pub h: i32 }
+impl Surface {
+    /// Real pixels.
+    pub fn size(&mut self, w: i32, h: i32) {
+        let (w, h) = (w.max(1), h.max(1));
+        if (w, h) == (self.w, self.h) { return; }
+        self.free();
+        unsafe {
+            let i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            self.dc = CreateCompatibleDC(None);
+            let mut bits = std::ptr::null_mut();
+            if let Ok(b) = CreateDIBSection(Some(self.dc), &i, DIB_RGB_COLORS, &mut bits, None, 0) { SelectObject(self.dc, b.into()); (self.bitmap, self.w, self.h) = (b, w, h); }
+        }
+    }
+    pub fn free(&mut self) { let _ = TOOLS.try_with(|t| if t.bound.get().0 == self.dc.0 as isize { t.bound.set((0, 0, 0)); }); unsafe { if !self.dc.is_invalid() { let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } } self.dc = HDC::default(); self.bitmap = HBITMAP::default(); (self.w, self.h) = (0, 0); }
+    pub fn draw(&self, scale: f32, f: impl FnOnce(&Canvas)) {
+        if self.w == 0 || PAINTING.replace(true) { return; }
+        TOOLS.with(|t| unsafe {
+            if !t.bind(self.dc, self.w, self.h) { PAINTING.set(false); return; }
+            t.dc.BeginDraw();
+            t.dc.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
+            t.dc.Clear(Some(&D2D1_COLOR_F::default()));
+            if let (Ok(on), Ok(brush)) = (t.dc.cast(), t.dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)) { f(&Canvas { t, on, brush, fade: Cell::new(1.0) }); }
+            if let Err(e) = t.dc.EndDraw(None, None) { t.bound.set((0, 0, 0)); crate::log(&format!("drawing: {e}")); }
+        });
+        PAINTING.set(false);
+    }
+    /// Copies a piece of another picture into this one. Much cheaper than drawing.
+    pub fn stamp(&self, from: &Surface, x: i32, to: POINT, w: i32, h: i32) { unsafe { let _ = BitBlt(self.dc, to.x, to.y, w, h, Some(from.dc), x, 0, SRCCOPY); } }
+    /// Brings only what is in `r` to the window. It stays where it is.
+    pub fn present(&self, h: HWND, r: RECT) {
+        let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+        let (size, from) = (SIZE { cx: self.w, cy: self.h }, POINT::default());
+        let i = UPDATELAYEREDWINDOWINFO { cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32, psize: &size, hdcSrc: self.dc, pptSrc: &from, pblend: &b, dwFlags: ULW_ALPHA, prcDirty: &r, ..Default::default() };
+        unsafe { let _ = UpdateLayeredWindowIndirect(h, &i); }
+    }
+    /// Brings the picture to a floating window, at a place on the screen.
+    pub fn show(&self, h: HWND, x: i32, y: i32, solid: f32) {
+        #[cfg(test)]
+        if std::env::var_os("AB_SHOW").is_some() { self.save(&format!("{}{}.bmp", std::env::var("AB_SHOW").unwrap_or_default(), super::win::class_of(h))); }
+        let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (solid.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
+        unsafe { let _ = UpdateLayeredWindow(h, None, Some(&POINT { x, y }), Some(&SIZE { cx: self.w, cy: self.h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&b), ULW_ALPHA); }
+    }
+    /// For tests: what is in it.
+    #[cfg(test)]
+    pub fn pixels(&self) -> Vec<u8> {
+        let mut b = vec![0u8; (self.w * self.h * 4) as usize];
+        let mut i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.w, biHeight: -self.h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        unsafe { GetDIBits(self.dc, self.bitmap, 0, self.h as u32, Some(b.as_mut_ptr() as _), &mut i, DIB_RGB_COLORS); }
+        b
+    }
+    /// For tests: the picture as a file in the folder AB_PICTURES, if that is set.
+    #[cfg(test)]
+    pub fn save(&self, name: &str) {
+        let Some(dir) = std::env::var_os("AB_PICTURES") else { return };
+        let b = self.pixels();
+        let mut f = b"BM".to_vec();
+        // The longer head, which says that the picture has clear parts
+        f.extend((122 + b.len() as u32).to_le_bytes()); f.extend([0; 4]); f.extend(122u32.to_le_bytes());
+        f.extend(108u32.to_le_bytes()); f.extend(self.w.to_le_bytes()); f.extend((-self.h).to_le_bytes()); f.extend(1u16.to_le_bytes()); f.extend(32u16.to_le_bytes()); f.extend(3u32.to_le_bytes()); f.extend([0; 20]);
+        for mask in [0xFF0000u32, 0xFF00, 0xFF, 0xFF00_0000] { f.extend(mask.to_le_bytes()); }
+        f.extend([0; 52]);
+        f.extend(b);
+        let _ = std::fs::write(std::path::Path::new(&dir).join(name), f);
+    }
+    pub fn copy_to(&self, to: HDC) { unsafe { let _ = BitBlt(to, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY); } }
+}
+impl Drop for Surface { fn drop(&mut self) { self.free(); } }
+
+pub fn hs(s: &str) -> HSTRING { HSTRING::from(s) }

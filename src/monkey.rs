@@ -1,0 +1,122 @@
+//! Somebody who clicks and types whatever comes to mind. Everything happens on a desktop of Windows that nobody sees, and nothing outside of the program is touched (`DRY`).
+use crate::{config, shell::sh, ui::{draw::Image, win::{self, Screen}}};
+use std::rc::Rc;
+use windows::{
+    Win32::{Foundation::*, System::StationsAndDesktops::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}},
+    core::HSTRING,
+};
+
+/// The rest of this thread lives on a desktop of its own.
+pub fn apart(name: &str) {
+    unsafe {
+        let d = CreateDesktopW(&HSTRING::from(format!("AntiBloat test {name} {}", std::process::id())), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).expect("no desktop");
+        // First of all: a thread that has a window already cannot move any more, and COM makes one
+        SetThreadDesktop(d).expect("no way to it");
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
+    }
+}
+/// Numbers that look like chance and are the same each time.
+pub struct Dice(pub u64);
+impl Dice {
+    pub fn roll(&mut self, n: usize) -> usize { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 % n.max(1) as u64) as usize }
+    pub fn one<T: Copy>(&mut self, l: &[T]) -> T { l[self.roll(l.len())] }
+}
+pub fn pump(ms: u64) {
+    let t = std::time::Instant::now();
+    loop {
+        unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { if m.message != WM_QUIT { DispatchMessageW(&m); } } }
+        if t.elapsed().as_millis() >= ms as u128 { return; }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+}
+/// Writes down the open menu as a picture and closes it. For a look only, see `AB_SHOW`.
+pub fn menu(name: &str) {
+    let m = unsafe { FindWindowW(windows::core::w!("AntiBloat.Menu"), None) }.unwrap_or_else(|_| panic!("no menu: {name}"));
+    unsafe { std::env::set_var("AB_SHOW", format!("menus/{name}-")); }
+    for _ in 0..30 { pump(8); if let Some(v) = win::find(m) { v.borrow_mut().frame(); } }
+    unsafe { std::env::remove_var("AB_SHOW"); }
+    win::close(m);
+}
+/// Names that programs and songs really can have.
+pub const ODD: [&str; 12] = ["", " ", "a", "Ünïcödé Ñame — ™", "👩‍💻🏽 emoji 👨‍👩‍👧‍👦", "שלום עולם", "العربية", "中文字体测试程序名称很长很长很长很长很长", "Averyveryveryverylongnamewithoutanyspaceinitthatgoesonandonandonandonforever", "A very long name with many many words in it that has to be cut somewhere in the middle", "tab\tand\nline", "\u{202E}reversed"];
+
+const KEYS: [VIRTUAL_KEY; 41] = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_TAB, VK_RETURN, VK_SPACE, VK_BACK, VK_DELETE, VK_INSERT, VK_F2, VK_F3, VK_F4, VK_F5, VK_A, VK_C, VK_X, VK_V, VK_Z, VK_Y, VK_T, VK_W, VK_L, VK_F, VK_H, VK_N, VK_R, VK_1, VK_2, VK_9, VK_D, VK_APPS, VK_F10, VK_E, VK_ESCAPE, VK_F6, VK_F11];
+
+thread_local!(static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+/// `steps` times something at random, sent to the window the way Windows sends it.
+pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
+    let mut d = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut at = (0i32, 0i32);
+    let send = |m: u32, w: usize, l: isize| unsafe { let t = std::time::Instant::now(); SendMessageW(h, m, Some(WPARAM(w)), Some(LPARAM(l))); if t.elapsed().as_millis() > 900 { println!("slow: {} ms, message {m:#x} w {w:#x}, {}", t.elapsed().as_millis(), LAST.with(|l| l.borrow().clone())); } };
+    for n in 0..steps {
+        if !unsafe { IsWindow(Some(h)) }.as_bool() { return; }
+        let mut k = [0u8; 256];
+        if d.roll(5) == 0 { k[VK_CONTROL.0 as usize] = 0x80; }
+        if d.roll(6) == 0 { k[VK_SHIFT.0 as usize] = 0x80; }
+        // Mostly near the last place, sometimes far away, sometimes outside
+        at = match d.roll(6) { 0..=3 => (d.roll(w as usize) as i32, d.roll(hh as usize) as i32), 4 => (at.0 + d.roll(30) as i32 - 15, at.1 + d.roll(30) as i32 - 15), _ => (d.roll(4000) as i32 - 1000, d.roll(3000) as i32 - 1000) };
+        let l = (at.0 as u16 as isize) | (at.1 as u16 as isize) << 16;
+        let what = d.roll(24);
+        // If it ever stands still or falls over, this says where
+        LAST.with(|l| *l.borrow_mut() = format!("{} seed {seed} step {n}: {what} at {at:?}", win::class_of(h)));
+        if (6..=9).contains(&what) { k[VK_LBUTTON.0 as usize] = 0x80; }
+        unsafe { let _ = SetKeyboardState(&k); }
+        match what {
+            0..=5 => send(WM_MOUSEMOVE, 0, l),
+            6 => { send(WM_LBUTTONDOWN, 1, l); send(WM_LBUTTONUP, 0, l); }
+            7 => { send(WM_LBUTTONDOWN, 1, l); for _ in 0..4 { let (x, y) = (at.0 + d.roll(200) as i32 - 100, at.1 + d.roll(200) as i32 - 100); send(WM_MOUSEMOVE, 1, (x as u16 as isize) | (y as u16 as isize) << 16); } send(WM_LBUTTONUP, 0, l); }
+            8 => { send(WM_LBUTTONDOWN, 1, l); send(WM_LBUTTONUP, 0, l); send(WM_LBUTTONDBLCLK, 1, l); send(WM_LBUTTONUP, 0, l); }
+            // Released without having been pressed here
+            9 => send(WM_LBUTTONUP, 0, l),
+            10 => send(WM_MBUTTONUP, 0, l),
+            11 => send(WM_RBUTTONUP, 0, l),
+            12 | 13 => { let by = d.one(&[120i32, -120, 1, -1, 12000, -12000]); send(WM_MOUSEWHEEL, (by as i16 as u16 as usize) << 16, l); }
+            14 => send(win::LEFT, 0, 0),
+            15 => send(WM_SETCURSOR, h.0 as usize, HTCLIENT as isize),
+            16..=18 => send(if d.roll(9) == 0 { WM_SYSKEYDOWN } else { WM_KEYDOWN }, d.one(&KEYS).0 as usize, 0),
+            19 | 20 => for c in d.one(&["song", "x", "👍🏽", "e\u{301}", "\u{7}", "שלום", "C:\\Windows", "....", "\"", "%TEMP%", "   "]).encode_utf16() { send(WM_CHAR, c as usize, 0); },
+            // Half of an emoji
+            21 => send(WM_CHAR, d.one(&[0xD83Dusize, 0xDC4D, 0, 0xFFFF]), 0),
+            22 => { let t = d.one(&[1usize, 2, 31, 973]); send(WM_TIMER, t, 0); }
+            _ => pump(0),
+        }
+        if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { v.frame(); }
+        // Menus and small windows that have come up get their share, and go again
+        if n % 7 == 0 { menus(&mut d); }
+        if n % 40 == 0 { pump(2); }
+    }
+    unsafe { let _ = SetKeyboardState(&[0u8; 256]); }
+}
+fn menus(d: &mut Dice) {
+    while let Ok(m) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Menu"), None) } {
+        let send = |k: u32, w: usize, l: isize| unsafe { SendMessageW(m, k, Some(WPARAM(w)), Some(LPARAM(l))); };
+        for _ in 0..3 { send(WM_KEYDOWN, d.one(&[VK_DOWN, VK_UP, VK_TAB]).0 as usize, 0); }
+        if d.roll(3) == 0 { send(WM_KEYDOWN, VK_RETURN.0 as usize, 0); } else { let l = (30 + d.roll(120) as isize) | (20 + d.roll(300) as isize) << 16; send(WM_MOUSEMOVE, 0, l); send(WM_LBUTTONUP, 0, l); }
+        pump(0);
+        unsafe { if IsWindow(Some(m)).as_bool() { let _ = DestroyWindow(m); } }
+    }
+}
+
+/// Apps, songs and icons with all the odd names.
+pub fn furnish(linux: bool, theme: &str) -> Screen {
+    config::set_for_test("design", if linux { "linux" } else { "clean" });
+    config::set_for_test("theme", theme);
+    let apps: Vec<crate::sys::apps::App> = (0..90).map(|n| crate::sys::apps::App { id: format!("test.app{n}"), name: format!("{}{}", ODD[n % ODD.len()], if n < 12 { String::new() } else { n.to_string() }), target: String::new(), kind: n % 13 }).collect();
+    sh(|s| {
+        s.apps = Rc::new(apps);
+        s.song.title = ODD[8].into(); s.song.artist = ODD[4].into(); s.song.album = ODD[7].into(); s.song.length = 200.0; s.song.at = 500.0; s.song.can_seek = true; s.song.playing = true;
+        s.cover = Some(Rc::new(Image::new(3, 5, vec![200; 60])));
+        s.battery = Some((3, false)); s.volume = Some((7.5, false)); s.returned = 99;
+        s.load.cpu = f32::NAN; s.load.ram = 3.0; s.load.gpu = Some(-1.0);
+    });
+    // A full call, and Spotify with the piece inside of it
+    use crate::sys::{bridge::{self, Link, Track}, discord::{Call, Person, Seen}};
+    sh(|s| {
+        s.song.player = "Spotify".into();
+let call = |n: isize| Call { window: n, client: ODD[n as usize + 6].into(), name: ODD[8].into(), place: ODD[4].into(), fresh: n == 1, since: Some(std::time::Instant::now()), ping: 23, people: (0..12).map(|n| Person { name: ODD[n].into(), mute: n % 3 == 0, deaf: n % 5 == 0, speaks: n % 4 == 1, live: n % 4 == 0, me: n == 2 }).collect(), ..Default::default() };
+        s.calls = Seen { ready: true, clients: vec![ODD[7].into(), ODD[8].into()], calls: vec![call(1), call(2)] };
+    });
+    bridge::set_for_test(Link { on: true, shown: true, uri: "u".into(), liked: Some(true), next: (0..30).map(|n| Track { uri: n.to_string(), uid: String::new(), title: ODD[n % ODD.len()].into(), by: ODD[(n + 5) % ODD.len()].into() }).collect(), words: Some(("u".into(), (0..60).map(|n| (n as f64 * 3.0, ODD[n % ODD.len()].to_string())).collect())) });
+    config::change(|c| { c.pins = Some((0..14).map(|n| format!("test.app{n}")).chain(["gone.app".into()]).collect()); c.start = c.pins.clone(); });
+    Screen { scale: 1.0, ..win::screens().first().copied().unwrap_or(win::screen_at(POINT::default())) }
+}

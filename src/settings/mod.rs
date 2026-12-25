@@ -1,0 +1,495 @@
+//! The window. A process of its own, gone with its memory when it is closed.
+mod kit;
+mod pages;
+
+use crate::{
+    config::{self, OPTIONS, cfg},
+    debloat::{catalog::{CATALOG, Entry, Level, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
+    sys::{self, reg::{self, Raw, Root}},
+    ui::{Glide, draw::*, theme, win::{self, DONE, View}},
+};
+use crate::ui::field::{BLINK, Did, EDIT, Field};
+use std::collections::{BTreeMap, BTreeSet};
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::{Dwm::*, Gdi::*},
+        System::Com::*,
+        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+    core::HSTRING,
+};
+
+const SIZES: u32 = win::APP + 70; // w: place, l: bytes
+const LISTED: u32 = win::APP + 71; // w: Box<Vec<Installed>>
+const BACK: u32 = win::APP + 75; // Explorer was restarted, w: it is there again
+const FOLLOWED: u32 = win::APP + 74; // w: Box<(String, Result<(), String>)>
+const CLEANED: u32 = win::APP + 73; // w: bytes
+const WORK: usize = 1;
+const NUMBERS: usize = 2;
+const NAV: f32 = 214.0;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Act {
+    Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Point, UndoEntry(String), UndoAll, Again,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), Nothing,
+}
+/// How an entry stands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State { Open, Part, /** By AntiBloat, so it can be undone. */ Ours, /** It was like that before. */ Already, NotHere }
+pub struct Installed { title: String, maker: String, how: Remove }
+enum Remove { Package(String), Command(String) }
+
+/// What is being done right now, or has just been.
+struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, end: Option<News>, stores: Vec<String> }
+
+pub struct Settings {
+    /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
+    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, tiny: bool,
+}
+
+/// Pages of the left side: id, name, sign.
+pub const PAGES: &[(&str, &str, &str)] = {
+    use crate::ui::sign::*;
+    &[("home", "Home", HOME), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
+      ("", "Desktop", ""), ("look", "Look", PAINT), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR)]
+};
+
+pub fn run(page: &str) {
+    unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+    let page = PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page);
+    // Only one window. The second start brings the first to the front, on the page asked for
+    if !crate::first("AntiBloat.Settings") {
+        if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::focus(h); }
+        return;
+    }
+    let s = win::screen_at(win::pointer());
+    let (w, h) = ((1080.0 * s.scale) as i32, (740.0 * s.scale) as i32);
+    let (w, h) = (w.min(s.work.right - s.work.left), h.min(s.work.bottom - s.work.top));
+    let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
+    let v = Settings::new(page.unwrap_or("home"), s.scale);
+    let style = win::Style { class: "AntiBloat.Settings", title: "AntiBloat", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let (h, v) = match win::open(v, style) { Ok(x) => x, Err(e) => return crate::log(&format!("settings: {e}")) };
+    {
+        let mut v = v.borrow_mut();
+        v.me = h;
+        v.frame_colors();
+        v.resize();
+        v.paint();
+    }
+    unsafe { let _ = ShowWindow(h, SW_SHOWNORMAL); }
+    win::focus(h);
+    win::timer(h, NUMBERS, 2000);
+    win::run(|_| false);
+    win::forget();
+}
+
+impl Settings {
+    fn new(page: &'static str, scale: f32) -> Settings {
+        let mut v = Settings {
+            follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
+            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, point: true, records: vec![], returned: 0, work: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false,
+        };
+        v.look();
+        v
+    }
+    fn frame_colors(&self) {
+        let t = theme();
+        let c = |c: Color| (c.0 & 255) << 16 | (c.0 & 0xFF00) | c.0 >> 16 & 255;
+        for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.back)), (DWMWA_TEXT_COLOR, c(t.strong)), (DWMWA_BORDER_COLOR, c(t.line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(self.me, a, &v as *const u32 as _, 4); } }
+    }
+    fn resize(&mut self) {
+        let mut r = RECT::default();
+        unsafe { let _ = GetClientRect(self.me, &mut r); }
+        self.scale = win::scale(self.me);
+        (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
+        self.surface.size(r.right, r.bottom);
+    }
+    /// Reads how everything stands. Takes some tens of milliseconds.
+    fn look(&mut self) {
+        let apps = packages::of("");
+        self.records = journal::standing();
+        self.states.clear();
+        self.returned = 0;
+        for e in &CATALOG.entries {
+            let mine = |s: &Step| self.records.iter().any(|r| r.entry == e.id && r.step == *s);
+            let h: Vec<How> = e.steps.iter().map(|s| match (s, steps::how(s, &Whom(None), &apps)) { (Step::Special(n), How::Open) if special::waits(n) && mine(s) => How::Done, (_, h) => h }).collect();
+            let has = |x: How| h.contains(&x);
+            let here = e.build <= facts::build() && e.needs.iter().all(|n| self.facts.get(n.as_str()) == Some(&true));
+            let ours = self.records.iter().any(|r| r.entry == e.id);
+            // A newer version can have more in an entry than was changed at the time. That has not come back
+            self.returned += e.steps.iter().zip(&h).any(|(s, h)| *h == How::Open && mine(s)) as usize;
+            let s = if !here || !(has(How::Open) || has(How::Done)) && !ours { State::NotHere } else if has(How::Open) { if ours { State::Part } else { State::Open } } else if ours { State::Ours } else { State::Already };
+            self.states.insert(&e.id, s);
+        }
+        self.pick = self.states.iter().filter(|s| *s.1 == State::Ours || *s.1 == State::Part).map(|s| *s.0).collect();
+    }
+    fn state(&self, id: &str) -> State { self.states.get(id).copied().unwrap_or(State::NotHere) }
+    /// Why an entry must stay as it is on this PC.
+    fn kept(&self, e: &Entry) -> Option<&'static str> { e.keep.iter().find(|k| self.facts.get(k.as_str()) == Some(&true)).map(|k| facts::reason(k)) }
+    fn locked(&self, e: &Entry) -> bool { cfg().locked.contains(&e.id) }
+    fn may(&self, e: &Entry) -> bool { !self.locked(e) && !matches!(self.state(&e.id), State::NotHere | State::Already) }
+
+    /// Chooses what a level stands for. Entries "by hand" stay as they are, and so does everything this PC uses.
+    fn choose(&mut self, l: Level) {
+        for e in &CATALOG.entries {
+            if !self.may(e) || e.level == Level::Hand { continue; }
+            if e.level <= l && self.kept(e).is_none() && !self.taken(e) { self.pick.insert(&e.id); } else if self.state(&e.id) == State::Open { self.pick.remove(e.id.as_str()); }
+        }
+    }
+    fn to_make(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e)).collect() }
+    fn to_undo(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| !self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Ours | State::Part)).collect() }
+    /// Another choice was made instead.
+    fn taken(&self, e: &Entry) -> bool { CATALOG.entries.iter().any(|o| o.against(e) && self.pick.contains(o.id.as_str())) }
+    /// Entries a level would still change.
+    fn left(&self, l: Level) -> usize { CATALOG.entries.iter().filter(|e| e.level <= l && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e) && self.kept(e).is_none() && !self.taken(e)).count() }
+
+    fn begin(&mut self, job: Job) {
+        match Running::start(job) {
+            Ok(r) => { self.work = Some(Work { running: Some(r), total: 1, done: 0, now: "Starting".into(), said: vec![], freed: 0, end: None, stores: vec![] }); win::timer(self.me, WORK, 80); }
+            Err(e) => self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, end: Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }), stores: vec![] }),
+        }
+        self.scroll.jump(0.0);
+    }
+    fn hear(&mut self) {
+        let Some(w) = &mut self.work else { return win::stop(self.me, WORK) };
+        let Some(r) = &mut w.running else { return win::stop(self.me, WORK) };
+        let (news, over) = r.news();
+        for n in news {
+            match n {
+                News::Begin { steps, .. } => w.total = steps.max(1),
+                News::Entry { id } => w.now = CATALOG.get(&id).map_or(id, |e| e.title.clone()),
+                News::Step => w.done += 1,
+                News::Said { good, text } => w.said.push((good, text)),
+                News::Store { family } => w.stores.push(family),
+                News::Freed { bytes } => w.freed += bytes,
+                News::End { .. } => w.end = Some(n),
+            }
+        }
+        if over && w.end.is_none() { w.said.push((false, "The run stopped early. History shows what was changed and can undo it.".into())); w.end = Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }); }
+        if w.end.is_some() {
+            w.running = None;
+            win::stop(self.me, WORK);
+            self.review = false;
+            self.look();
+            self.startup = startup::list();
+            self.sizes = vec![None; cleanup::PLACES.len()];
+            self.clean.clear();
+            self.now = measure::now();
+            if self.page == "clean" { self.measure_places(); }
+        }
+        self.paint();
+    }
+    fn measure_places(&self) {
+        let me = self.me.0 as isize;
+        std::thread::spawn(move || for (n, p) in cleanup::PLACES.iter().enumerate() { win::post(HWND(me as _), SIZES, n, cleanup::size(p.id) as isize); });
+    }
+    fn list_apps(&self) {
+        let me = self.me.0 as isize;
+        std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); });
+    }
+    fn go(&mut self, page: &'static str) {
+        self.page = page;
+        self.review = false;
+        self.find.clear();
+        self.write_in("");
+        self.scroll.jump(0.0);
+        if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
+        match page { "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
+    }
+    fn set(&mut self, key: &'static str, v: &str) {
+        if key == "autostart" { autostart(v == "on"); }
+        config::change(|c| c.set(key, v));
+        self.announce();
+        self.frame_colors();
+    }
+    /// The desktop reads the settings again.
+    fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
+
+    fn act(&mut self, a: Act) {
+        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install) { return; }
+        match a {
+            Act::Page(p) => self.go(p),
+            Act::Level(l) => { self.page = "debloat"; self.scroll.jump(0.0); self.choose(l); }
+            // Another click on the same choice takes it back, and so does one on what Windows has already
+            Act::Pick(id) => if let Some(e) = CATALOG.get(&id) && !self.locked(e) && !self.pick.remove(e.id.as_str()) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } if self.may(e) { self.pick.insert(&e.id); } },
+            Act::Lock(id) => { if let Some(e) = CATALOG.get(&id) { if self.state(&id) == State::Open { self.pick.remove(e.id.as_str()); } config::change(|c| if let Some(n) = c.locked.iter().position(|x| *x == id) { c.locked.remove(n); } else { c.locked.push(id) }); } }
+            Act::Unfold(id) => if !self.open.remove(&id) { self.open.insert(id); },
+            Act::Review => { self.review = true; self.scroll.jump(0.0); }
+            Act::Cancel => self.review = false,
+            Act::Point => self.point ^= true,
+            Act::Apply => { let j = Job { make: self.to_make().iter().map(|e| e.id.clone()).collect(), undo: self.to_undo().iter().map(|e| e.id.clone()).collect(), restore_point: self.point, ..Default::default() }; self.begin(j); }
+            Act::UndoEntry(id) => self.begin(Job { undo: vec![id], ..Default::default() }),
+            Act::UndoAll => { let mut l: Vec<String> = self.records.iter().map(|r| r.entry.clone()).collect(); l.dedup(); self.begin(Job { undo: l, ..Default::default() }); }
+            Act::Again => { let l = CATALOG.entries.iter().filter(|e| self.state(&e.id) == State::Part).map(|e| e.id.clone()).collect(); self.begin(Job { make: l, ..Default::default() }); }
+            Act::Start(n) => if let Some(p) = self.startup.get(n) {
+                let c = startup::Change { name: p.name.clone(), place: p.place, on: !p.on };
+                if p.place.machine() { self.begin(Job { startup: vec![c], ..Default::default() }); } else { if let Err(e) = startup::set(&c, &Whom(None)) { crate::log(&format!("startup: {e}")); } self.startup = startup::list(); }
+            },
+            Act::Clean(n) => if !self.clean.remove(&n) { self.clean.insert(n); },
+            Act::CleanGo => {
+                let l: Vec<&cleanup::Place> = self.clean.iter().map(|n| &cleanup::PLACES[*n]).collect();
+                if l.iter().any(|p| p.admin) { self.begin(Job { clean: l.iter().map(|p| p.id.to_string()).collect(), ..Default::default() }); } else {
+                    // Files of this user only: no administrator needed
+                    let (ids, me): (Vec<&'static str>, _) = (l.iter().map(|p| p.id).collect(), self.me.0 as isize);
+                    self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, end: None, stores: vec![] });
+                    std::thread::spawn(move || { let n: u64 = ids.iter().map(|i| cleanup::clean(i)).sum(); win::post(HWND(me as _), CLEANED, n as usize, 0); });
+                }
+            }
+            Act::Uninstall(n) => if let Some(i) = self.installed.as_ref().and_then(|l| l.get(n)) {
+                match &i.how {
+                    Remove::Command(c) => { let (exe, args) = split(c); sys::start(&exe, &args); }
+                    Remove::Package(f) => { let (f, me) = (f.clone(), self.me.0 as isize); self.installed = None; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } if let Err(e) = packages::remove_mine(&f) { crate::log(&format!("{f}: {e}")); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); }); }
+                }
+            },
+            Act::Opt(k, v) => self.set(k, &v),
+            Act::Reset(p) => { config::change(|c| c.reset(p)); self.set("theme", cfg().get("theme")); }
+            Act::Shell(on) => { if on { sys::ourselves(""); } else { win::post(win::hub(), crate::shell::QUIT, 0, 0); } win::timer(self.me, NUMBERS, 700); }
+            Act::Type(f) => self.write_in(f),
+            Act::Clear => self.find.clear(),
+            Act::Explorer => {
+                self.work = Some(Work { running: None, total: 1, done: 0, now: "Restarting Explorer".into(), said: vec![], freed: 0, end: None, stores: vec![] });
+                let me = self.me.0 as isize;
+                std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), BACK, ok as usize, 0); });
+            }
+            Act::Pc => crate::shell::power("restart"),
+            Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
+            Act::Close => self.work = None,
+            // The copy in its new place opens the window again
+            Act::Install => match crate::install::install() { Ok(()) => unsafe { let _ = DestroyWindow(self.me); }, Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
+            Act::Follow(n) => if let Some(a) = self.follow.get(n).cloned() && !self.asking {
+                (self.asking, self.told) = (true, None);
+                let me = self.me.0 as isize;
+                std::thread::spawn(move || { let r = sys::follow::set(&a, a.on != Some(true)); win::post(HWND(me as _), FOLLOWED, Box::into_raw(Box::new((a.name, r))) as usize, 0); });
+            },
+            Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
+            Act::Slide(_) | Act::Nothing => {}
+        }
+        self.paint();
+    }
+    fn hit(&self, l: LPARAM) -> Option<usize> { let p = win::spot(l, self.scale); self.hots.iter().rposition(|h| h.0.has(p)) }
+    fn slide_to(&mut self, l: LPARAM) {
+        let Some((key, _)) = self.slide else { return };
+        let Some((r, _)) = self.hots.iter().find(|h| h.1 == Act::Slide(key)) else { return };
+        let part = ((win::spot(l, self.scale).0 - r.x - 8.0) / (r.w - 16.0)).clamp(0.0, 1.0);
+        if let Some(config::Kind::Range(a, b, step, _)) = config::option(key).map(|o| match o.kind { config::Kind::Range(a, b, s, u) => config::Kind::Range(a, b, s, u), _ => config::Kind::Toggle }) {
+            let v = a + ((part * (b - a) as f32 / step as f32).round() as i32) * step;
+            self.slide = Some((key, v.clamp(a, b) as f32));
+        }
+        self.paint();
+    }
+    /// Gives the keyboard to a field. "": to none.
+    fn write_in(&mut self, f: &'static str) {
+        if f == self.typing { return; }
+        if f == "hex" { self.hex.put(cfg().get("accent")); self.hex.all(); }
+        self.typing = f;
+        Field::beat(self.me, !f.is_empty());
+    }
+    fn line(&mut self) -> &mut Field { if self.typing == "hex" { &mut self.hex } else { &mut self.find } }
+    fn edited(&mut self, d: Did) {
+        if d == Did::Changed {
+            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else { self.scroll.jump(0.0); }
+        }
+        if d != Did::No { self.paint(); }
+    }
+    fn scroll_by(&mut self, d: f32) { let most = (self.tall - self.h).max(0.0); let to = (self.scroll.to + d).clamp(0.0, most); if to != self.scroll.to { self.scroll.go(to, 170.0); win::animate(self.me); } }
+    fn show(&self) { unsafe { let dc = GetDC(Some(self.me)); self.surface.copy_to(dc); ReleaseDC(Some(self.me), dc); } }
+}
+
+impl View for Settings {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        match m {
+            WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
+            WM_ERASEBKGND => return Some(LRESULT(1)),
+            // The desktop may have changed something in the meantime
+            WM_ACTIVATE if w.0 & 0xFFFF != 0 => { config::reload(); self.frame_colors(); self.paint(); return None; }
+            WM_SIZE => { self.tiny = w.0 as u32 == SIZE_MINIMIZED; if !self.tiny { self.resize(); let most = (self.tall - self.h).max(0.0); if self.scroll.to > most { self.scroll.jump(most); } self.paint(); } }
+            WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
+            WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (860.0 * self.scale) as i32, y: (520.0 * self.scale) as i32 }; },
+            WM_RBUTTONUP => if let Some(Act::Type(f)) = self.hit(l).map(|n| self.hots[n].1.clone()) { if self.typing != f { self.write_in(f); self.paint(); } let me = self.me; self.line().menu(me, win::pointer()); },
+            EDIT => { let (n, me) = (w.0, self.me); let d = self.line().command(n, me); self.edited(d); }
+            WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if !self.typing.is_empty() { self.line().compose(me, k, 0.0); } return None; }
+            WM_TIMER => match w.0 { WORK => self.hear(), BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, _ => { win::timer(self.me, NUMBERS, 2000); if self.page == "home" && !self.tiny && self.work.is_none() { let n = measure::now(); if n != self.now { self.now = n; self.paint(); } } else if self.page == "link" && !self.tiny { self.paint(); } } },
+            SIZES => { if let Some(s) = self.sizes.get_mut(w.0) { *s = Some(l.0 as u64); if l.0 > 0 && cleanup::PLACES[w.0].id != "shader" { self.clean.insert(w.0); } } self.paint(); }
+            CLEANED => { if let Some(j) = &mut self.work { j.freed = w.0 as u64; j.end = Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }); } self.clean.clear(); self.sizes = vec![None; cleanup::PLACES.len()]; self.measure_places(); self.paint(); }
+            BACK => {
+                // Shown only if something is wrong. The desktop itself says that it worked
+                if w.0 == 1 { self.work = None; } else if let Some(j) = &mut self.work { j.done = 1; j.said.push((false, "Explorer did not come back. Press Ctrl + Shift + Esc, choose Run new task and type explorer.exe".into())); j.end = Some(News::End { made: 0, undone: 0, failed: 1, explorer: true, pc: false }); }
+                self.paint();
+            }
+            FOLLOWED => { self.told = Some(*unsafe { Box::from_raw(w.0 as *mut (String, Result<(), String>)) }); (self.asking, self.follow) = (false, sys::follow::all()); self.paint(); }
+            LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
+            x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
+            WM_MOUSEMOVE => {
+                if self.slide.is_some() { self.slide_to(l); return DONE; }
+                if self.line().dragging() { let x = win::spot(l, self.scale).0; self.line().drag(x); self.paint(); return DONE; }
+                let h = self.hit(l).map(|n| self.hots[n].1.clone());
+                if h != self.hover { self.hover = h; self.paint(); }
+                win::tell_when_left(self.me);
+            }
+            win::LEFT => { self.hover = None; self.paint(); }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                self.focus = None;
+                self.pressed = self.hit(l).map(|n| self.hots[n].1.clone());
+                match self.pressed {
+                    Some(Act::Type(f)) => { let new = self.typing != f; self.write_in(f); if f != "hex" || !new { let x = win::spot(l, self.scale).0; self.line().down(x, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } } self.paint(); }
+                    Some(Act::Clear) => {}
+                    _ => self.write_in(""),
+                }
+                if let Some(Act::Slide(k)) = self.pressed { self.slide = Some((k, 0.0)); unsafe { SetCapture(self.me); } self.slide_to(l); }
+            }
+            WM_LBUTTONUP if self.line().dragging() => { self.line().up(); unsafe { let _ = ReleaseCapture(); } self.pressed = None; }
+            WM_LBUTTONUP => {
+                if let Some((k, v)) = self.slide.take() { unsafe { let _ = ReleaseCapture(); } self.set(k, &(v as i32).to_string()); self.paint(); }
+                else { let a = self.hit(l).map(|n| self.hots[n].1.clone()); match a { Some(a) if self.pressed.as_ref() == Some(&a) => self.act(a), _ => self.paint() } }
+                self.pressed = None;
+            }
+            WM_MOUSEWHEEL => self.scroll_by(-win::wheel(w) * 110.0),
+            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && matches!(self.page, "debloat" | "apps") && !self.review && self.work.is_none() { self.write_in("find"); }
+                if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); }
+            }
+            WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
+                VK_TAB => {
+                    let n = self.hots.len();
+                    if n > 0 { let step = if win::held(VK_SHIFT) { n - 1 } else { 1 }; let mut at = self.focus.map_or(if step == 1 { 0 } else { n - 1 }, |f| (f + step) % n); for _ in 0..n { if self.hots[at].1 != Act::Nothing { break; } at = (at + step) % n; } self.focus = Some(at); let r = self.hots[at].0; if r.x > NAV && r.bottom() > self.h - 80.0 { self.scroll_by(160.0) } else if r.x > NAV && r.y < 60.0 { self.scroll_by(-160.0) } }
+                    self.write_in("");
+                    self.paint();
+                }
+                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); } self.write_in(""); self.scroll.jump(0.0); self.paint(); }
+                VK_RETURN if !self.typing.is_empty() => { self.write_in(""); self.paint(); }
+                k if !self.typing.is_empty() && { let me = self.me; let d = self.line().key(k, me); self.edited(d); d != Did::No } => {}
+                VK_RETURN | VK_SPACE if self.typing.is_empty() => if let Some(a) = self.focus.and_then(|f| self.hots.get(f)).map(|h| h.1.clone()) { self.act(a); },
+                VK_NEXT => self.scroll_by(self.h * 0.8), VK_PRIOR => self.scroll_by(-self.h * 0.8), VK_DOWN => self.scroll_by(60.0), VK_UP => self.scroll_by(-60.0), VK_END => self.scroll_by(1e6), VK_HOME => self.scroll_by(-1e6),
+                VK_ESCAPE if self.typing.is_empty() && self.review => self.act(Act::Cancel),
+                VK_F if win::held(VK_CONTROL) && matches!(self.page, "debloat" | "apps") => { self.write_in("find"); self.find.all(); self.paint(); }
+                _ => return None,
+            },
+            WM_SETTINGCHANGE => { self.frame_colors(); self.paint(); return None; }
+            // Changes that are being made come to their end by themselves. The window does not have to wait
+            WM_DESTROY => unsafe { PostQuitMessage(0); },
+            _ => return None,
+        }
+        DONE
+    }
+    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.hit(l).map(|n| &self.hots[n].1) { Some(Act::Type(_)) => IDC_IBEAM, a => win::hand(a.is_some_and(|a| *a != Act::Nothing)) } }
+    fn touched(&mut self) { self.paint(); }
+    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() }
+}
+
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+pub fn autostart(on: bool) {
+    if crate::DRY { return; }
+    let me = std::env::current_exe().map(|p| format!("\"{}\"", p.display())).unwrap_or_default();
+    let r = if on { reg::write(Root::User, RUN, "AntiBloat", &Raw::text(&me)).map(|_| ()) } else { reg::remove(Root::User, RUN, "AntiBloat") };
+    if let Err(e) = r { crate::log(&format!("autostart: {e}")); }
+}
+
+/// The programs Windows lists as installed, and the apps from the Store.
+fn installed() -> Vec<Installed> {
+    let mut l: Vec<Installed> = packages::shown().into_iter().map(|s| Installed { title: s.title, maker: s.maker, how: Remove::Package(s.found.full) }).collect();
+    for (root, base) in [(Root::User, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (Root::Machine, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (Root::Machine, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")] {
+        for k in reg::keys(root, base) {
+            let p = format!(r"{base}\{k}");
+            let s = |n: &str| reg::string(root, &p, n).unwrap_or_default();
+            let (title, how) = (s("DisplayName"), s("UninstallString"));
+            if title.is_empty() || how.is_empty() || reg::dword(root, &p, "SystemComponent") == Some(1) || !s("ParentKeyName").is_empty() { continue; }
+            l.push(Installed { title, maker: s("Publisher"), how: Remove::Command(how) });
+        }
+    }
+    l.sort_by_key(|i| i.title.to_lowercase());
+    l.dedup_by(|a, b| a.title == b.title);
+    l
+}
+/// A command line into program and arguments. Many of them have spaces and no quotes.
+pub fn split(c: &str) -> (String, String) {
+    let c = c.trim();
+    if let Some(r) = c.strip_prefix('"') && let Some((a, b)) = r.split_once('"') { return (a.into(), b.trim().into()); }
+    let low = c.to_lowercase();
+    if let Some(n) = low.find(".exe") { return (c[..n + 4].into(), c[n + 4..].trim().into()); }
+    c.split_once(' ').map_or((c.into(), String::new()), |(a, b)| (a.into(), b.into()))
+}
+pub fn options(page: &str) -> impl Iterator<Item = &'static config::Opt> { OPTIONS.iter().filter(move |o| o.page == page) }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn command_lines() {
+        assert_eq!(super::split(r#""C:\A b\un.exe" /S"#), (r"C:\A b\un.exe".into(), "/S".into()));
+        assert_eq!(super::split(r"C:\Program Files\X\unins000.exe /x"), (r"C:\Program Files\X\unins000.exe".into(), "/x".into()));
+        assert_eq!(super::split("MsiExec.exe /X{12}"), ("MsiExec.exe".into(), "/X{12}".into()));
+    }
+    #[test]
+    fn every_page_of_options_exists() { for o in super::OPTIONS { assert!(super::PAGES.iter().any(|p| p.0 == o.page), "{}", o.page); } }
+}
+
+#[cfg(test)]
+mod monkey {
+    use super::*;
+    /// Every page at sizes nobody has thought of. Only drawn, nothing is clicked.
+    #[test]
+    fn pages_fit_any_size() {
+        crate::monkey::apart("settings");
+        for (n, (linux, theme, w, h)) in [(true, "dark", 1080, 740), (false, "light", 1080, 740), (true, "light", 300, 160), (false, "dark", 2600, 1500), (true, "dark", 1, 1)].into_iter().enumerate() {
+            crate::monkey::furnish(linux, theme);
+            for p in PAGES.iter().filter(|p| !p.0.is_empty()) {
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let (me, v) = win::open(Settings::new(p.0, 1.0), style).unwrap();
+                { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); v.surface.save(&format!("set-{n}-{}.bmp", p.0)); v.scroll_by(1e9); let to = v.scroll.to; v.scroll.jump(to); v.paint(); v.scroll_by(-1e9); }
+                win::close(me);
+            }
+        }
+    }
+    /// Of several choices only one is picked, a second click takes it back, and a level leaves it alone.
+    #[test]
+    fn only_one_choice() {
+        crate::monkey::apart("choices");
+        crate::monkey::furnish(true, "dark");
+        let mut v = Settings::new("debloat", 1.0);
+        for e in &CATALOG.entries { v.states.insert(&e.id, State::Open); }
+        (v.pick, v.records) = (BTreeSet::new(), vec![]);
+        let picked = |v: &Settings| v.pick.iter().filter(|i| i.starts_with("start.search.")).copied().collect::<Vec<_>>();
+        for (id, want) in [("icon", vec!["start.search.icon"]), ("box", vec!["start.search.box"]), ("box", vec![]), ("label", vec!["start.search.label"])] { v.act(Act::Pick(format!("start.search.{id}"))); assert_eq!(picked(&v), want); }
+        v.choose(Level::Strong);
+        assert_eq!((picked(&v), v.left(Level::Strong) > 0), (vec!["start.search.label"], true));
+        // Windows has it already: a click on it only takes the other one back
+        v.states.insert("start.search.hide", State::Already);
+        v.act(Act::Pick("start.search.hide".into()));
+        assert!(picked(&v).is_empty());
+        v.choose(Level::Recommended);
+        assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
+    }
+    /// The whole page of entries in one piece, with a choice made and one card open.
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn debloat_look() {
+        crate::monkey::apart("settingslook");
+        crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 7600 }, owner: None };
+        let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
+        { let mut v = v.borrow_mut(); v.me = me; v.resize(); for a in ["snap.tabs.3", "start.pins.mine", "explorer.open.home"] { v.act(Act::Pick(a.into())); } v.act(Act::Unfold("one:letters".into())); v.paint(); v.surface.save("debloat.bmp"); v.act(Act::Review); v.paint(); v.surface.save("review.bmp"); }
+        // For the readme: a PC on which nothing was changed yet
+        { let mut v = v.borrow_mut(); (v.review, v.pick, v.records, v.scale) = (false, BTreeSet::new(), vec![], 1.0); for e in &CATALOG.entries { let now = if e.one.is_empty() && v.state(&e.id) == State::NotHere { State::NotHere } else { State::Open }; v.states.insert(&e.id, now); } v.choose(Level::Recommended); (v.w, v.h) = (1080.0, 740.0); v.surface.size(1080, 740); v.paint(); v.surface.save("readme-debloat.bmp"); }
+        win::close(me);
+    }
+    /// Every page with somebody who clicks and types whatever comes to mind.
+    #[test]
+    #[ignore = "clicks and types at random, only when asked for"]
+    fn settings_hold() {
+        crate::monkey::apart("settings");
+        for (seed, (linux, theme, w, h)) in [(true, "dark", 1080, 740), (false, "light", 860, 520), (true, "light", 500, 300), (false, "dark", 1900, 1000)].into_iter().enumerate() {
+            crate::monkey::furnish(linux, theme);
+            for (n, p) in PAGES.iter().filter(|p| !p.0.is_empty()).enumerate() {
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let (me, v) = win::open(Settings::new(p.0, 1.0), style).unwrap();
+                { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); v.surface.save(&format!("set-{seed}-{}.bmp", p.0)); }
+                drop(v);
+                crate::monkey::play(me, (w, h), (seed * 100 + n + 1) as u64, 60);
+                win::close(me);
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  # The runtime of the compiler travels inside of the program. Many PCs do not have it.
+  "-C", "target-feature=+crt-static",
+]

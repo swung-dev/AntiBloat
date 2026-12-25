@@ -1,0 +1,732 @@
+//! The desktop. One hidden window, the hub, hears everything Windows reports and tells the visible parts.
+mod bar;
+mod dock;
+mod island;
+mod keyboard;
+mod launcher;
+pub mod menu;
+mod pages;
+mod panel;
+mod preview;
+pub mod search;
+mod tray;
+
+pub use bar::sound_sign;
+pub use dock::start_mark;
+pub use menu::item;
+use crate::{
+    config::{self, cfg},
+    sys::{guest, apps, bridge, discord, kinds, audio, desktops, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
+    ui::{draw::Image, win::{self, APP, DONE, View}},
+};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::mpsc::{Sender, channel}, time::Duration};
+use windows::{
+    Win32::{
+        Foundation::*,
+        System::{Com::*, Power::*, RemoteDesktop::*},
+        UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+    core::HSTRING,
+};
+
+// What the parts tell each other
+pub const REDRAW: u32 = APP + 1; // something shown may have changed
+pub const SONG: u32 = APP + 2;
+pub const DESKS: u32 = APP + 3;
+pub const RELOAD: u32 = APP + 4; // settings, screens or theme
+pub const ICON: u32 = APP + 5; // a picture has arrived, w: Box<Arrived>
+pub const LAUNCHER: u32 = APP + 6; // w 1: for files
+pub const PANEL: u32 = APP + 7;
+pub const APPS: u32 = APP + 8; // w: Box<Vec<App>>
+pub const QUIT: u32 = APP + 9;
+pub const FOUND: u32 = APP + 10; // w: Box<search::Found>
+pub const SHOW: u32 = APP + 11; // the dock, for a while
+pub const NEWS: u32 = APP + 13; // of app icons, w: Box<tray::Mail>
+pub const NET: u32 = APP + 15; // w: how the internet is reached
+pub const START: u32 = APP + 18; // pins of Windows' own Start, w: Box<Vec<String>>
+pub const REPORT: u32 = APP + 19; // writes down how things stand, for somebody who looks for a fault. w 1: and asks for the words of the song
+pub const CLOSE: u32 = APP + 20; // something was opened from here, so it is not needed any more
+pub const LOAD: u32 = APP + 16; // new numbers of processor and memory
+pub const SOUND: u32 = APP + 17; // a moment of loudness, or silence
+pub const USED: u32 = APP + 21; // the use of apps is to be written down, w 1: forgotten
+pub const LINK: u32 = APP + 22; // Spotify has said something, or its change has gone on
+pub const CALL: u32 = APP + 23; // the call is another one
+pub const FACE: u32 = APP + 24; // somebody's picture, w: Box<discord::Face>
+pub const SPICE: u32 = APP + 25; // Spicetify into Spotify, w 0: out of it
+pub const PERSON: u32 = APP + 26; // the menu of somebody in the call, w: Box<Option<discord::Menu>>
+pub const FRONT: u32 = APP + 27; // Discord has something to show, w: its window
+pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
+
+const TICK: usize = 1;
+const SCAN: usize = 2;
+const KEYS: usize = 3;
+const SLOW: usize = 4;
+const TITLE: usize = 5;
+const MINUTE: usize = 6;
+
+type Arrived = (String, i32, Option<Pixels>);
+
+#[derive(Default)]
+pub struct Shared {
+    pub hub: HWND, pub bars: Vec<HWND>, pub dock: HWND, pub island: HWND, pub launcher: HWND, pub panel: HWND,
+    pub apps: Rc<Vec<apps::App>>, pub windows: Vec<Window>, pub front: isize,
+    pub load: Load, pub net: Option<Net>, pub battery: Option<(u8, bool)>, pub volume: Option<(f32, bool)>,
+    pub song: Song, pub cover: Option<Rc<Image>>, pub tray: Vec<tray::Icon>, /** Only while the call is looked at. */ pub discord: Option<discord::Reader>, pub calls: discord::Seen, pub faces: HashMap<String, Rc<Image>>, /** Where the menu of somebody in the call is waited for. */ pub asked: Option<POINT>, pub returned: usize,
+    icons: HashMap<(String, i32), Option<Rc<Image>>>, /** Asked for, and Windows has none. */ bare: std::collections::HashSet<(String, i32)>, /** Pictures of what is in files, the oldest first, and how many bytes they take. */ views: (std::collections::VecDeque<(String, i32)>, usize), worker: Option<Sender<(String, i32)>>, media: Option<Media>,
+}
+thread_local!(static SH: RefCell<Shared> = RefCell::default());
+pub fn sh<T>(f: impl FnOnce(&mut Shared) -> T) -> T { SH.with(|s| f(&mut s.borrow_mut())) }
+pub fn media(d: crate::sys::media::Do) { if crate::DRY { return; } sh(|s| if let Some(m) = &s.media { m.tell(d) }) }
+fn tell_all(m: u32) { let (b, d, i, l, p) = sh(|s| (s.bars.clone(), s.dock, s.island, s.launcher, s.panel)); for h in b { win::post(h, m, 0, 0); } for h in [d, i, l, p] { win::post(h, m, 0, 0); } }
+
+/// The icon of an app or file. `None` for now when it still has to be fetched; `REDRAW` follows.
+pub fn icon(address: &str, size: i32) -> Option<Rc<Image>> {
+    sh(|s| {
+        let key = (address.to_string(), size);
+        if let Some(i) = s.icons.get(&key) { return i.clone(); }
+        s.icons.insert(key.clone(), None);
+        let sent = s.worker.as_ref().is_some_and(|w| w.send(key.clone()).is_ok());
+        if !sent {
+            let (to, from) = channel::<(String, i32)>();
+            let _ = to.send(key);
+            s.worker = Some(to);
+            let hub = s.hub.0 as isize;
+            // Ends after a few quiet seconds and takes with it what the shell of Windows has loaded for the icons
+            std::thread::spawn(move || {
+                unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+                // What was asked for last is on the screen now, so it goes first. A folder with a thousand pictures scrolls past quickly
+                let mut wait = std::collections::VecDeque::new();
+                while let Some(first) = wait.pop_front().or_else(|| from.recv_timeout(Duration::from_secs(4)).ok()) {
+                    let new: Vec<(String, i32)> = from.try_iter().collect();
+                    let (a, size) = if new.is_empty() { first } else { wait.push_front(first); for x in new.into_iter().rev() { wait.push_front(x); } wait.pop_front().unwrap() };
+                    let p = apps::picture_of(&a, size);
+                    win::post(HWND(hub as _), ICON, Box::into_raw(Box::new((a, size, p))) as usize, 0);
+                }
+                unsafe { CoUninitialize(); }
+            });
+        }
+        None
+    })
+}
+/// A picture has come. For windows of programs that have no hub.
+pub fn icon_arrived(w: WPARAM) {
+    let (a, size, p) = *unsafe { Box::from_raw(w.0 as *mut Arrived) };
+    sh(|s| {
+        let key = (a, size);
+        if p.is_none() { s.bare.insert(key.clone()); }
+        if let Some(p) = &p && key.0.starts_with("view:") {
+            // Large pictures of many files would fill the memory. The oldest go, and are fetched again when somebody looks
+            s.views.1 += p.data.len();
+            s.views.0.push_back(key.clone());
+            while s.views.1 > 64 << 20 && s.views.0.len() > 1 { let old = s.views.0.pop_front().unwrap(); if let Some(Some(i)) = s.icons.remove(&old) { s.views.1 -= i.data.len().min(s.views.1); } }
+        }
+        s.icons.insert(key, p.map(|p| Rc::new(Image::new(p.w, p.h, p.data))));
+    });
+}
+/// There is no icon to wait for.
+pub fn bare(address: &str, size: i32) -> bool { sh(|s| s.bare.contains(&(address.to_string(), size))) }
+/// What an app without an icon gets: its first letter.
+pub fn tile(c: &crate::ui::draw::Canvas, r: crate::ui::draw::Rect, name: &str) {
+    use crate::ui::draw::{Align, bold};
+    let t = crate::ui::theme();
+    c.round(r.inset(r.w * 0.05), t.corner.min(r.w * 0.22), t.raised);
+    c.text(&name.chars().find(|c| c.is_alphanumeric()).unwrap_or('?').to_uppercase().collect::<String>(), r, bold(r.w * 0.42), t.strong, Align::Center);
+}
+/// Reads the calls of Discord as long as somebody looks at them, and not a moment longer. `follow`: Discord shows the page of the call meanwhile.
+pub fn calls(on: bool, follow: bool) {
+    if crate::DRY { return; }
+    let hub = sh(|s| s.hub);
+    // The people of the last time stay known: Discord may show another server when the page opens again
+    let last = sh(|s| s.calls.calls.clone());
+    let new = on.then(|| discord::Reader::new(discord::Posts { to: hub.0 as isize, call: CALL, face: FACE, menu: PERSON, front: FRONT }, last, follow));
+    // The old one ends with its thread, outside of what is shared
+    let old = sh(|s| { s.asked = None; s.calls.ready = false; std::mem::replace(&mut s.discord, new) });
+    drop(old);
+}
+/// One of the buttons of a call. It shows at once, and Discord does it a moment later.
+pub fn press(window: isize, d: discord::Do) {
+    sh(|s| match &s.discord {
+        Some(r) => { r.tell(window, d); s.calls = r.seen(); }
+        None => if let Some(c) = s.calls.calls.iter_mut().find(|c| c.window == window) { c.press(d, false); },
+    });
+}
+/// The menu of somebody in the call, as Discord has it. It comes a moment later, at the place of the pointer.
+pub fn ask(window: isize, who: &str) { let at = win::pointer(); sh(|s| if let Some(r) = &s.discord { s.asked = Some(at); r.ask(window, who); }) }
+fn person(m: Option<discord::Menu>) {
+    use discord::What;
+    let asked = sh(|s| s.asked.take());
+    let Some(m) = m else { if let Some(at) = asked { menu::show(vec![menu::Item { text: "Discord did not open its menu".into(), ..Default::default() }], at, false); } return };
+    let live = |w: What| match w { What::Tick(on) => Some(menu::Live::Tick(on)), What::Slide(v, most) => Some(menu::Live::Slide(v, most)), _ => None };
+    let Some(at) = asked else { return menu::renew(&m.lines.iter().filter_map(|l| Some((l.id.clone(), live(l.what)?))).collect::<Vec<_>>()) };
+    let tell = |id: &str, to: Option<f32>| sh(|s| if let Some(r) = &s.discord { r.line(id, to) });
+    let l = m.lines.into_iter().map(|l| {
+        let (id, key) = (l.id.clone(), l.id);
+        let i = menu::Item { text: l.name, bad: l.bad, key, ..Default::default() };
+        match live(l.what) {
+            _ if l.what == What::Gap => menu::line(),
+            _ if l.off => i,
+            Some(now) => menu::Item { live: Some((now, Box::new(move |v| tell(&id, if let menu::Live::Slide(v, _) = v { Some(v) } else { None })))), ..i },
+            None => menu::Item { act: Some(Box::new(move || tell(&id, None))), ..i },
+        }
+    }).collect();
+    menu::show_until(l, at, false, Some(Box::new(|| sh(|s| if let Some(r) = &s.discord { r.shut() }))));
+}
+/// The menu of the picture of the user, for the tests.
+#[cfg(test)]
+pub fn menu_of_somebody() {
+    use discord::What::*;
+    let l = |id: &str, name: &str, what| discord::Line { id: format!("user-context-{id}"), name: name.into(), what, bad: id == "block", off: false };
+    let gap = || l("", "", Gap);
+    sh(|s| s.asked = Some(POINT { x: 500, y: 200 }));
+    person(Some(discord::Menu { window: 1, who: "Robin".into(), lines: vec![l("user-profile", "Profile", Press), l("mention", "Mention", Press), l("message-user", "Message", Press), l("call", "Start a Call", Press), l("note", "Add Note", Press), l("nickname", "Add Friend Nickname", Press), gap(), l("user-volume", "User Volume", Slide(120.0, 200.0)), gap(), l("mute", "Mute", Tick(true)), l("soundboard-mute", "Mute Soundboard", Tick(false)), l("disable-video", "Disable Video", Tick(false)), l("verify", "View Verification Code", Press), l("focus", "Focus This Person", Press), l("remove-friend", "Remove Friend", Press), l("ignore", "Ignore", Press), l("block", "Block", Press)] }));
+}
+/// The panel has lost the keyboard because one of its buttons made Discord do something, and not because somebody clicked elsewhere.
+pub fn by_discord(pressed: Option<std::time::Instant>) -> bool { pressed.is_some_and(|t| t.elapsed().as_millis() < 1500) }
+/// Gets it back from Discord. `false`: it is somewhere else, so somebody did click elsewhere.
+pub fn take_back(me: HWND) -> bool {
+    let f = unsafe { GetForegroundWindow() };
+    if f != me { if !f.is_invalid() && !discord::owns(f) { return false; } crate::log("Discord came to the front after a press"); win::focus(me); }
+    true
+}
+/// Spicetify into Spotify, or out of it.
+pub fn spice(on: bool) {
+    if crate::DRY { return; }
+    let hub = sh(|s| s.hub);
+    let h = hub.0 as isize;
+    let tell = move || win::post(HWND(h as _), LINK, 0, 0);
+    if on { bridge::begin(hub, LINK, bridge::door()); let plays = sh(|s| s.song.playing && s.song.player == "Spotify"); spicetify::put_in(plays, tell); } else { spicetify::take_out(tell); }
+}
+/// Starts an app by its id. Task Manager is ours, if the user wants that.
+pub fn launch(id: &str) {
+    let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
+    match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
+}
+/// Forgets every picture.
+pub fn forget_all() { sh(|s| { s.icons.clear(); s.bare.clear(); s.views = Default::default(); }); }
+/// For tests: fetches an icon at once.
+#[cfg(test)]
+pub fn icon_now(address: &str, size: i32) { let p = apps::picture_of(address, size).map(|p| Rc::new(Image::new(p.w, p.h, p.data))); sh(|s| s.icons.insert((address.into(), size), p)); }
+/// Forgets the icons of this size, for a part that has closed.
+pub fn forget_icons(size: i32) { sh(|s| { s.icons.retain(|k, _| k.1 != size); s.bare.retain(|k| k.1 != size); }); }
+
+/// The app a window belongs to, by the id it has in the list of apps, or else its program.
+pub fn app_id(w: &Window, list: &[apps::App]) -> String {
+    if w.exe.ends_with(r"\windows\explorer.exe") { return "Microsoft.Windows.Explorer".into(); }
+    // Our own file manager stands under the folder as well
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Files" { return "Microsoft.Windows.Explorer".into(); }
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.View" { return "own:view".into(); }
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Tasks" { return "own:tasks".into(); }
+    if !w.app.is_empty() && list.iter().any(|a| a.id == w.app) { return w.app.clone(); }
+    if let Some(a) = list.iter().find(|a| !a.target.is_empty() && a.target == w.exe) { return a.id.clone(); }
+    // Programs that update themselves run from a folder below the one they are started from: Discord\Discord.exe or Discord\Update.exe, and Discord\app-1.0\Discord.exe
+    let below = |a: &&apps::App| a.target.rsplit_once('\\').is_some_and(|(dir, file)| {
+        let Some((at, own)) = w.exe.strip_prefix(dir).and_then(|r| r.strip_prefix('\\')).and_then(|r| r.rsplit_once('\\')) else { return false };
+        file == own || (file == "update.exe" && at.starts_with("app-"))
+    });
+    if let Some(a) = list.iter().find(below) { return a.id.clone(); }
+    if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
+}
+
+struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+
+impl Hub {
+    fn tick(&mut self) {
+        // Explorer has ended and nobody has brought it back. Its own restart takes three seconds, so this waits much longer
+        if unsafe { GetShellWindow() }.is_invalid() { self.bare += 1; if self.bare == 15 { std::thread::spawn(crate::sys::explorer::ensure); } else if self.bare > 60 { self.bare = 0; } } else { self.bare = 0; }
+        // A program can move itself without telling anybody. The one in front is the one somebody wants to move
+        if cfg().on("bar") { let f = unsafe { GetForegroundWindow() }; if open::is_window(f) { open::uncover(f); } }
+        self.ticks += 1;
+        if self.ticks < 4 || self.ticks % 2 == 1 || win::visible(sh(|s| s.panel)) {
+            let load = if cfg().on("bar_stats") || win::visible(sh(|s| s.panel)) { self.meter.read() } else { Load::default() };
+            let volume = audio::level();
+            sh(|s| (s.load, s.volume) = (load, volume));
+            win::post(sh(|s| s.panel), LOAD, 0, 0);
+        }
+        tell_all(REDRAW);
+    }
+    fn slow(&mut self) {
+        sh(|s| s.battery = stats::battery());
+    }
+    fn scan(&mut self, w: &mut open::Watcher) {
+        let list = w.list();
+        let front = unsafe { GetForegroundWindow() }.0 as isize;
+        if cfg().on("borders") && self.theme.dark { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), true); } } }
+        let other = sh(|s| s.front != front);
+        let new = sh(|s| { let n = s.windows != list || s.front != front; (s.windows, s.front) = (list, front); n });
+        if other && cfg().on("history") { crate::tasks::history::front(&self.front_program()); }
+        if new { tell_all(REDRAW); if cfg().on("look_guest") { guest::meet(); } }
+        if cfg().on("bar") { let mut again = false; for x in sh(|s| s.windows.clone()) { again |= open::uncover(HWND(x.h as _)); } if again { win::timer(self.me, SCAN, 250); } }
+        tray::stay_first();
+        self.files_key();
+        self.rest();
+    }
+    /// The program of the window in front, or nothing while the screen is off.
+    fn front_program(&self) -> String { if self.dark { String::new() } else { sh(|s| s.windows.iter().find(|w| w.h == s.front).map(|w| w.exe.clone())).unwrap_or_default() } }
+    /// Ctrl + T opens Files. In browsers, editors and games it means something else, so there the key is given back, and it is taken again when the window changes.
+    fn files_key(&mut self) {
+        let c = cfg();
+        let on = match c.get("key_files") {
+            "off" => false,
+            how => {
+                let front = sh(|s| s.windows.iter().find(|w| w.h == s.front).cloned());
+                let free = front.as_ref().is_none_or(|w| !matches!(kinds::KINDS[kinds::guess("", &w.title, &w.exe).min(kinds::OTHER)].0, "web" | "code" | "make" | "work" | "games"));
+                // In Files itself it opens a tab
+                (how == "always" || free && !self.screens.first().is_some_and(win::covered)) && front.is_none_or(|w| win::class_of(HWND(w.h as _)) != "AntiBloat.Files")
+            }
+        };
+        if on == self.files_key { return; }
+        unsafe { self.files_key = if on { RegisterHotKey(Some(self.me), 14, MOD_CONTROL | MOD_NOREPEAT, VK_T.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.me), 14); false }; }
+    }
+    // While a game or film covers the screen, or the screen is off, nothing is asked and nothing drawn
+    fn rest(&mut self) {
+        let covered = self.screens.first().is_some_and(win::covered);
+        desktops::claim(!covered);
+        let (c, song) = (cfg(), sh(|s| s.song.clone()));
+        let hear = !covered && !self.dark && song.playing && c.on("bar") && c.on("bar_media") && c.on("bar_moves");
+        audio::listen(hear, &song.player, sh(|s| s.bars.iter().map(|b| b.0 as isize).collect()), SOUND);
+        // A timer that is set again begins anew. This runs with every word from the player, so the clock must be left alone while it goes at the right pace
+        let pace = if covered || self.dark { 0 } else if self.ticks < 3 { 350 } else { 1000 };
+        if pace == self.pace { return; }
+        self.pace = pace;
+        if pace == 0 { win::stop(self.me, TICK); win::stop(self.me, SLOW); } else { win::timer(self.me, TICK, pace); if sh(|s| s.battery.is_some()) { win::timer(self.me, SLOW, 30000); } }
+    }
+    fn keys(&mut self) {
+        let c = cfg();
+        let mut all = true;
+        for (id, on, m, k) in [
+            (10, c.get("key_panel") == "alt_space", MOD_ALT, VK_SPACE), (11, c.get("key_find") == "ctrl_e", MOD_CONTROL, VK_E), (11, c.get("key_find") == "ctrl_shift_e", MOD_CONTROL | MOD_SHIFT, VK_E),
+        ] {
+            unsafe { if on { let _ = UnregisterHotKey(Some(self.me), id); all &= RegisterHotKey(Some(self.me), id, m | MOD_NOREPEAT, k.0 as u32).is_ok(); } }
+        }
+        // Another program may hold the key, most likely while everything starts at once
+        if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
+        keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"));
+    }
+    /// Brings the parts in line with the settings and the screens. What is still right stays: each bar that goes and comes back would make Windows resize all open windows.
+    fn build(&mut self, anew: bool) {
+        let c = cfg();
+        let screens = win::screens();
+        let anew = anew || screens != self.screens && (screens.len() != self.screens.len() || screens.iter().zip(&self.screens).any(|(a, b)| a.all != b.all || a.scale != b.scale));
+        self.screens = screens;
+        self.theme = crate::ui::theme();
+        let take = |all: bool, on: bool, f: &dyn Fn(&mut Shared) -> Vec<HWND>| if all || !on { for h in sh(f) { if !h.is_invalid() { win::close(h); } } };
+        take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
+        take(anew, c.on("dock"), &|s| vec![std::mem::take(&mut s.dock)]);
+        take(anew, c.on("dock") && c.linux(), &|s| vec![std::mem::take(&mut s.island)]);
+        // These two are other programs in the other template
+        let other = std::mem::replace(&mut self.linux, c.linux()) != c.linux();
+        take(anew || other, true, &|s| vec![std::mem::take(&mut s.launcher), std::mem::take(&mut s.panel)]);
+        if c.on("bar") && sh(|s| s.bars.is_empty()) { for s in &self.screens { match bar::open(*s) { Ok(h) => sh(|x| x.bars.push(h)), Err(e) => crate::log(&format!("bar: {e}")) } } }
+        let Some(main) = self.screens.first().copied() else { return };
+        if c.on("dock") {
+            taskbar::hide();
+            if sh(|s| s.dock.is_invalid()) { match dock::open(main) { Ok(h) => sh(|s| s.dock = h), Err(e) => { crate::log(&format!("dock: {e}")); taskbar::restore(); } } }
+            if c.linux() && sh(|s| s.island.is_invalid()) { match island::open(main) { Ok(h) => sh(|s| s.island = h), Err(e) => crate::log(&format!("island: {e}")) } }
+        } else { taskbar::restore(); }
+        if sh(|s| s.launcher.is_invalid()) { match launcher::open(main) { Ok(h) => sh(|s| s.launcher = h), Err(e) => crate::log(&format!("launcher: {e}")) } }
+        if sh(|s| s.panel.is_invalid()) { match panel::open(main) { Ok(h) => sh(|s| s.panel = h), Err(e) => crate::log(&format!("panel: {e}")) } }
+        let look = format!("{}{}{}{:?}", c.get("theme"), c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
+        if look != self.look { self.look = look; crate::sys::look::apply(); }
+        guest::show(c.on("look_guest"), &self.theme);
+        tell_all(RELOAD);
+        // Files is a program of its own
+        if let Ok(f) = unsafe { FindWindowW(windows::core::w!("AntiBloat.Files"), None) } { win::post(f, RELOAD, 0, 0); }
+        // Explorer may be a new one, with another number
+        unsafe {
+            if !self.watch_bar.is_invalid() { let _ = UnhookWinEvent(self.watch_bar); }
+            self.watch_bar = taskbar::bars().first().map(|t| SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(event), open::process_of(*t), GetWindowThreadProcessId(*t, None), WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)).unwrap_or_default();
+        }
+        self.keys();
+        if let Some(d) = c.spotify.clone() { bridge::begin(self.me, LINK, d); }
+        tray::begin((c.on("bar") && c.get("bar_tray") != "off") || (c.linux() && c.on("dock")));
+        self.slow();
+        self.tick();
+        self.rest();
+        desktops::keep();
+        win::timer(self.me, SCAN, 60);
+    }
+}
+
+struct HubView { hub: Hub, watch: open::Watcher }
+impl View for HubView {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        let me = &mut self.hub;
+        if m == me.shellhook {
+            // Created, destroyed, activated: look once when it is quiet again. A new title can wait: some programs change theirs all the time
+            if w.0 as u32 & 0x7FFF == HSHELL_REDRAW { win::timer(me.me, TITLE, 700); } else { win::timer(me.me, SCAN, 40); }
+            return DONE;
+        }
+        if m == me.explorer {
+            if !taskbar::was_us() {
+                if cfg().on("look_guest") && guest::explorer_began() { crate::log("Explorer ended twice soon after it was given the look: switched off"); config::change(|c| c.set("look_guest", "off")); }
+                me.build(true);
+            }
+            return DONE;
+        }
+        if m == me.changed { config::reload(); me.build(false); return DONE; }
+        match m {
+            WM_TIMER => match w.0 {
+                TICK => { me.tick(); if me.ticks == 3 { me.rest(); } }
+                SLOW => me.slow(),
+                SCAN | TITLE => { win::stop(me.me, w.0); me.scan(&mut self.watch); }
+                KEYS => me.keys(),
+                // Also during a game, when everything else rests
+                MINUTE => if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); },
+                id => { desktops::tick(id); }
+            },
+            WM_HOTKEY => match w.0 as i32 { 10 => panel::toggle(), 11 => launcher::toggle(true), 14 => crate::sys::ourselves("--files"), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
+            SONG => {
+                let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
+                sh(|s| {
+                    let same = match (&s.song.cover, &song.cover) { (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b), (None, None) => true, _ => false };
+                    if !same { s.cover = song.cover.as_ref().map(|p| Rc::new(Image::new(p.w, p.h, p.data.clone()))); }
+                    s.song = song;
+                });
+                me.rest();
+                tell_all(REDRAW);
+            }
+            DESKS => if desktops::heard(w.0) { win::timer(me.me, SCAN, 60); tell_all(REDRAW); },
+            ICON => { icon_arrived(w); tell_all(REDRAW); }
+            APPS => {
+                let list = *unsafe { Box::from_raw(w.0 as *mut Vec<apps::App>) };
+                if cfg().pins.is_none() { let pins = apps::windows_pins(&list); config::change(|c| c.pins = Some(pins)); }
+                if cfg().start.is_none() && !me.asked { me.asked = true; let (l, h) = (list.clone(), me.me.0 as isize); std::thread::spawn(move || if let Some(p) = apps::start_pins(&l) { win::post(HWND(h as _), START, Box::into_raw(Box::new(p)) as usize, 0); }); }
+                sh(|s| s.apps = Rc::new(list));
+                tell_all(REDRAW);
+            }
+            START => { let p = *unsafe { Box::from_raw(w.0 as *mut Vec<String>) }; config::change(|c| c.start = Some(p)); }
+            NEWS => tray::take(*unsafe { Box::from_raw(w.0 as *mut tray::Mail) }),
+            NET => { let n = [Net::None, Net::Wifi, Net::Cable][w.0.min(2)]; if sh(|s| s.net.replace(n)) != Some(n) { tell_all(REDRAW); } }
+            REPORT => {
+                // Only how much there is, never what. The words come when somebody wants them, so w 1 asks for them
+                let l = bridge::now();
+                crate::log(&format!("report: Spotify {}, window {}, liked {}, queue {}, words {:?}, calls {}", l.on, l.shown, l.liked.is_some(), l.next.len(), l.words.as_ref().map(|w| (w.1.len(), w.1.iter().filter(|x| x.0 > 0.0).count())), sh(|s| s.calls.calls.len())));
+                if w.0 < 2 { bridge::words(w.0 == 1); }
+                crate::log(&format!("report: version {}, screens {:?}", env!("CARGO_PKG_VERSION"), me.screens.iter().map(|s| (s.all.right - s.all.left, s.all.bottom - s.all.top, s.scale)).collect::<Vec<_>>()));
+                sh(|s| for i in &s.tray { crate::log(&format!("icon {} form {} message {} picture {} hidden {} kind {}", i.exe.rsplit('\\').next().unwrap_or(""), i.version, i.message, i.image.is_some(), i.hidden, kinds::KINDS.get(tray::kind(i)).map_or("put away", |k| k.0))); });
+            }
+            LINK => win::post(sh(|s| s.panel), LINK, 0, 0),
+            SPICE => spice(w.0 == 1),
+            CALL => { sh(|s| if let Some(d) = &s.discord { s.calls = d.seen(); }); win::post(sh(|s| s.panel), CALL, 0, 0); }
+            FACE => { let (a, p) = *unsafe { Box::from_raw(w.0 as *mut discord::Face) }; sh(|s| s.faces.insert(a, Rc::new(Image::new(p.w, p.h, p.data)))); win::post(sh(|s| s.panel), CALL, 0, 0); }
+            PERSON => person(*unsafe { Box::from_raw(w.0 as *mut Option<discord::Menu>) }),
+            FRONT => if !crate::DRY {
+                // The panel goes first, otherwise it would take the keyboard back
+                let (h, p) = (HWND(w.0 as _), sh(|s| s.panel));
+                unsafe { SendMessageW(p, FRONT, None, None); let _ = ShowWindowAsync(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW }); }
+                win::focus(h);
+            },
+            USED => if w.0 == 1 { crate::tasks::history::forget(); } else { crate::tasks::history::save(); },
+            RETURNED => { config::change(|c| c.seen_build = crate::debloat::facts::exact_build()); sh(|s| s.returned = w.0); tell_all(REDRAW); }
+            LAUNCHER => launcher::toggle(w.0 == 1),
+            PANEL => panel::toggle(),
+            RELOAD => me.build(false),
+            QUIT | WM_CLOSE => unsafe { PostQuitMessage(0) },
+            // Windows shuts down or signs out: the taskbar has to be back before that
+            WM_ENDSESSION => if w.0 != 0 { taskbar::restore(); },
+            WM_DISPLAYCHANGE => { me.build(false); }
+            WM_SETTINGCHANGE => {
+                let what = if l.0 != 0 { unsafe { windows::core::PCWSTR(l.0 as _).to_string().unwrap_or_default() } } else { String::new() };
+                if what == "ImmersiveColorSet" && crate::ui::theme() != me.theme { me.build(false); }
+            }
+            WM_POWERBROADCAST => if w.0 as u32 == PBT_POWERSETTINGCHANGE { me.dark = unsafe { (*(l.0 as *const POWERBROADCAST_SETTING)).Data[0] == 0 }; me.rest(); },
+            WM_WTSSESSION_CHANGE => if w.0 as u32 == WTS_SESSION_UNLOCK { me.tick(); },
+            _ => return None,
+        }
+        DONE
+    }
+}
+
+/// Explorer shows its taskbar again now and then, and lets windows come and go without telling the shell hook.
+extern "system" fn event(_: HWINEVENTHOOK, e: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object != 0 { return; }
+    if e == EVENT_OBJECT_SHOW { if cfg().on("dock") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
+    let hub = sh(|s| s.hub);
+    win::timer(hub, SCAN, 40);
+}
+
+pub fn read_apps(hub: isize) {
+    std::thread::spawn(move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        win::post(HWND(hub as _), APPS, Box::into_raw(Box::new(apps::all())) as usize, 0);
+        unsafe { CoUninitialize(); }
+    });
+}
+
+pub fn run(tries: u32) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
+        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        // Not a message-only window: those do not hear what Windows tells everybody
+        let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
+        let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
+        view.borrow_mut().hub.me = h;
+        sh(|s| s.hub = h);
+        for m in ["AntiBloat.Changed", "TaskbarCreated"] { let _ = ChangeWindowMessageFilterEx(h, word(m), MSGFLT_ALLOW, None); }
+        // The guard first: from the moment the taskbar is hidden somebody has to be there to bring it back
+        crate::sys::ourselves(&format!("--guard {} {tries}", std::process::id()));
+        let _ = RegisterShellHookWindow(h);
+        let mut hooks = vec![];
+        let own = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        for (a, b) in [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED)] { hooks.push(SetWinEventHook(a, b, None, Some(event), 0, 0, own)); }
+        let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
+        let screen = windows::core::GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
+        let power = RegisterPowerSettingNotification(h.into(), &screen, DEVICE_NOTIFY_WINDOW_HANDLE);
+        desktops::begin(h, DESKS);
+        keyboard::begin(h);
+        read_apps(h.0 as isize);
+        sh(|s| s.media = Some(Media::new(h, SONG)));
+        let new = config::first_time();
+        view.borrow_mut().hub.build(true);
+        // Somebody sees it for the first time: here is where the look is chosen, and nothing has been removed yet
+        if new { config::change(|c| c.set("design", "clean")); crate::sys::ourselves("--settings look"); }
+        // On a thread of Windows' own. The answer can take half a second
+        stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
+        crate::debloat::watch::after_update(h);
+        crate::sys::discord::mend();
+        win::timer(h, MINUTE, 60_000);
+        win::run(|_| false);
+        calls(false, false);
+        crate::sys::discord::rest();
+        if cfg().on("history") { crate::tasks::history::save(); }
+
+        // The end: everything as it was. First whoever would hide the taskbar again, then the taskbar, then the rest
+        let bar = view.borrow().hub.watch_bar;
+        for x in hooks.into_iter().chain([bar]) { let _ = UnhookWinEvent(x); }
+        tray::end();
+        // Without Explorer there would be nothing at all once we are gone
+        if !crate::sys::explorer::there() { crate::sys::explorer::ensure(); }
+        taskbar::restore();
+        crate::sys::look::restore();
+        for b in sh(|s| { let mut l = std::mem::take(&mut s.bars); l.extend([std::mem::take(&mut s.dock), std::mem::take(&mut s.island)]); l }) { win::hide(b); win::close(b); }
+        for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), false); }
+        if let Ok(p) = power { let _ = UnregisterPowerSettingNotification(p); }
+        desktops::end();
+        // Pictures belong to the drawing tools and have to go before them
+        drop(sh(std::mem::take));
+        win::close(h);
+        win::forget();
+    }
+}
+
+/// Locks the PC, sends it to sleep and so on.
+pub fn power(what: &str) {
+    if crate::DRY { return; }
+    use windows::Win32::{Foundation::LUID, Security::*, System::{Shutdown::*, Threading::*}};
+    unsafe {
+        let mut token = HANDLE::default();
+        if matches!(what, "restart" | "off" | "sleep") && OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token).is_ok() {
+            let mut id = LUID::default();
+            let _ = LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut id);
+            let t = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: id, Attributes: SE_PRIVILEGE_ENABLED }] };
+            let _ = AdjustTokenPrivileges(token, false, Some(&t), 0, None, None);
+            let _ = CloseHandle(token);
+        }
+        let why = SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_FLAG_PLANNED;
+        let _ = match what {
+            "lock" => LockWorkStation(),
+            "sleep" => { std::thread::spawn(|| { SetSuspendState(0, 0, 0); }); Ok(()) }
+            "leave" => ExitWindowsEx(EWX_LOGOFF, why),
+            "restart" => ExitWindowsEx(EWX_REBOOT | EWX_RESTARTAPPS, why),
+            "off" => ExitWindowsEx(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN | EWX_RESTARTAPPS, why),
+            _ => Ok(()),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Only looks: which app each open window is taken for.
+    #[test]
+    fn windows_and_their_apps() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let list = apps::all();
+        for w in open::Watcher::default().list() { println!("told {:40} exe {:80} -> {}", w.app, w.exe, app_id(&w, &list)); }
+        for a in list.iter().filter(|a| a.name.contains("iscord")) { println!("{a:?}"); }
+    }
+    /// Every part of the desktop with names, songs and numbers that make no sense. Only opened and drawn, nothing is clicked.
+    #[test]
+    fn odd_things_are_drawn() {
+        crate::monkey::apart("odd");
+        for (linux, theme, corners, size) in [(true, "dark", "round", "36"), (true, "light", "none", "64"), (false, "dark", "soft", "24"), (false, "light", "round", "64")] {
+            let s = crate::monkey::furnish(linux, theme);
+            for (k, v) in [("dock_hide", "never"), ("bar_tray", "show"), ("bar_status", "on"), ("bar_title", "on"), ("bar_moves", "on"), ("corners", corners), ("dock_size", size)] { config::set_for_test(k, v); }
+            for (wide, scale) in [(1920, 1.0), (2880, 1.5), (800, 2.0), (200, 1.0)] {
+                let s = win::Screen { scale, all: RECT { left: 0, top: 0, right: wide, bottom: 1080 }, work: RECT { left: 0, top: 36, right: wide, bottom: 1080 }, ..s };
+                let parts = [(launcher::open(s).unwrap(), LAUNCHER, 0), (launcher::open(s).unwrap(), LAUNCHER, 1), (panel::open(s).unwrap(), PANEL, 0), (dock::open(s).unwrap(), SHOW, 1), (island::open(s).unwrap(), SHOW, 1), (bar::open(s).unwrap(), REDRAW, 0)];
+                for (h, m, w) in parts {
+                    unsafe { SendMessageW(h, m, Some(WPARAM(w)), Some(LPARAM(0))); }
+                    for _ in 0..12 { if let Some(v) = win::find(h) { v.borrow_mut().frame(); } }
+                    // Letters that are cut in half, that go the other way, that do not exist
+                    if m == LAUNCHER { for c in "👍🏽שלום\u{7}e\u{301}   ".encode_utf16().chain([0xD83D, 0xDC4D, 0xDC4D, 0xFFFF]) { unsafe { SendMessageW(h, WM_CHAR, Some(WPARAM(c as usize)), Some(LPARAM(0))); } } }
+                    if let Some(v) = win::find(h) { v.borrow_mut().frame(); }
+                    assert!(unsafe { IsWindow(Some(h)) }.as_bool());
+                    win::close(h);
+                }
+            }
+            crate::monkey::pump(20);
+        }
+    }
+    /// Every part of the desktop with somebody who clicks and types whatever comes to mind.
+    #[test]
+    #[ignore = "clicks and types at random, only when asked for"]
+    fn shell_holds() {
+        crate::monkey::apart("shell");
+        for (seed, (linux, theme)) in [(true, "dark"), (true, "light"), (false, "dark"), (false, "light")].into_iter().enumerate() {
+            let s = crate::monkey::furnish(linux, theme);
+            for (k, v) in [("dock_hide", "never"), ("bar_tray", "show"), ("bar_status", "on"), ("bar_title", "on"), ("bar_moves", "on")] { config::set_for_test(k, v); }
+            let parts: Vec<(&str, HWND, Option<u32>)> = vec![("launcher", launcher::open(s).unwrap(), Some(LAUNCHER)), ("panel", panel::open(s).unwrap(), Some(PANEL)), ("dock", dock::open(s).unwrap(), Some(SHOW)), ("island", island::open(s).unwrap(), Some(SHOW)), ("bar", bar::open(s).unwrap(), None)];
+            for (n, (name, h, begin)) in parts.into_iter().enumerate() {
+                for round in 0..5usize {
+                    // Opened, and for the launcher in its second form as well
+                    if let Some(m) = begin { unsafe { SendMessageW(h, m, Some(WPARAM(if m == SHOW { 1 } else { round % 2 })), Some(LPARAM(0))); } }
+                    let r = win::rect_of(h);
+                    crate::monkey::play(h, ((r.right - r.left).max(200), (r.bottom - r.top).max(60)), (seed * 1000 + n * 10 + round + 1) as u64, 70);
+                    assert!(unsafe { IsWindow(Some(h)) }.as_bool(), "{name} is gone");
+                }
+                win::close(h);
+            }
+            crate::monkey::pump(30);
+        }
+    }
+    /// Start is gone as soon as something was opened from it: with Enter, with a click, and from its menu.
+    #[test]
+    fn start_closes_behind_an_app() {
+        crate::monkey::apart("start");
+        for linux in [true, false] {
+            let s = crate::monkey::furnish(linux, "dark");
+            sh(|s| s.apps = Rc::new(["Notes", "Discord Canary", "Paint"].iter().map(|n| apps::App { id: format!("test.{n}"), name: n.to_string(), target: String::new(), kind: 0 }).collect()));
+            config::change(|c| (c.pins, c.start) = (None, None));
+            let h = launcher::open(s).unwrap();
+            let send = |m: u32, w: usize, l: isize| unsafe { SendMessageW(h, m, Some(WPARAM(w)), Some(LPARAM(l))); };
+            let gone = || (0..60).any(|_| { crate::monkey::pump(10); if let Some(v) = win::find(h) { v.borrow_mut().frame(); }
+                !win::visible(h) });
+            // The second form of the other template lists files only
+            for files in if linux { 0..2 } else { 0..1 } {
+                send(LAUNCHER, files, 0);
+                assert!(win::visible(h), "not open, {linux} {files}");
+                for c in "disc".encode_utf16() { send(WM_CHAR, c as usize, 0); }
+                send(WM_KEYDOWN, VK_RETURN.0 as usize, 0);
+                assert!(gone(), "Enter, {linux} {files}");
+                assert_eq!(cfg().recent.first().map(String::as_str), Some("test.Discord Canary"));
+            }
+            let at = launcher::first_item(h, || send(LAUNCHER, 0, 0));
+            send(WM_LBUTTONDOWN, 1, at); send(WM_LBUTTONUP, 0, at);
+            assert!(gone(), "click, {linux}");
+            let at = launcher::first_item(h, || send(LAUNCHER, 0, 0));
+            send(WM_RBUTTONUP, 0, at);
+            let m = unsafe { FindWindowW(windows::core::w!("AntiBloat.Menu"), None) }.expect("no menu");
+            unsafe { SendMessageW(m, WM_KEYDOWN, Some(WPARAM(VK_DOWN.0 as usize)), Some(LPARAM(0))); SendMessageW(m, WM_KEYDOWN, Some(WPARAM(VK_RETURN.0 as usize)), Some(LPARAM(0))); }
+            assert!(gone(), "Open in the menu, {linux}");
+            win::close(h);
+        }
+    }
+    /// All parts as they usually are, on a laptop with 150 percent, for a look at them. With AB_SHOW set they are written down as pictures.
+    #[test]
+    fn as_usual() {
+        crate::monkey::apart("usual");
+        for (linux, theme) in [(true, "dark"), (true, "light"), (false, "dark"), (false, "light")] {
+            let s = crate::monkey::furnish(linux, theme);
+            let list = apps::all();
+            config::change(|c| { c.pins = Some(apps::windows_pins(&list)); c.start = c.pins.clone(); });
+            let wins: Vec<Window> = list.iter().filter(|a| ["Spotify", "Discord Canary", "Notepad", "Brave"].contains(&a.name.as_str())).enumerate().map(|(n, a)| Window { h: n as isize + 1, title: a.name.clone(), app: a.id.clone(), exe: a.target.clone() }).collect();
+            sh(|x| { x.apps = Rc::new(list); x.front = 1; x.windows = wins; x.song.title = "Sweet Dreams".into(); x.song.artist = "Koe Wetzel".into(); x.song.album = "9 Lives".into(); x.song.at = 66.0; x.battery = Some((70, false)); x.volume = Some((0.6, false)); x.returned = 0; x.load = Load { cpu: 0.17, ram: 0.65, gpu: Some(0.3), used: 10 << 30, total: 16 << 30 }; });
+            config::set_for_test("dock_hide", "never");
+            let s = win::Screen { scale: 1.5, all: RECT { left: 0, top: 0, right: 2880, bottom: 1800 }, work: RECT { left: 0, top: 54, right: 2880, bottom: 1800 }, ..s };
+            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            sh(|x| x.hub = hub);
+            let parts = [(launcher::open(s).unwrap(), LAUNCHER, 0usize), (panel::open(s).unwrap(), PANEL, 0), (dock::open(s).unwrap(), SHOW, 1), (island::open(s).unwrap(), SHOW, 1), (bar::open(s).unwrap(), REDRAW, 0)];
+            for (h, m, w) in parts {
+                unsafe { std::env::set_var("AB_SHOW", format!("tidy/{}-{theme}-", if linux { "linux" } else { "clean" })); }
+                unsafe { SendMessageW(h, m, Some(WPARAM(w)), Some(LPARAM(0))); }
+                for _ in 0..90 { crate::monkey::pump(8); if let Some(v) = win::find(h) { v.borrow_mut().message(REDRAW, WPARAM(0), LPARAM(0)); v.borrow_mut().frame(); } }
+                unsafe { std::env::remove_var("AB_SHOW"); }
+                win::close(h);
+            }
+            win::close(hub);
+        }
+    }
+    /// The pictures for the readme: the parts of the desktop with everyday apps and nobody's own things.
+    #[test]
+    #[ignore = "only draws, for the readme"]
+    fn for_the_readme() {
+        use crate::sys::discord::{Call, Person, Seen};
+        crate::monkey::apart("readme");
+        let known = ["File Explorer", "Discord", "Spotify", "Brave", "Google Chrome", "Visual Studio Code", "Notepad", "Settings", "Microsoft Store", "Snipping Tool", "Photos", "WhatsApp", "Telegram", "Signal", "Steam", "Terminal", "Paint", "Calculator", "Control Panel", "Task Manager", "Media Player", "Camera", "OBS Studio", "Blender", "Outlook", "Phone Link"];
+        for (linux, theme) in [(true, "dark"), (false, "light")] {
+            let s = crate::monkey::furnish(linux, theme);
+            let list: Vec<apps::App> = apps::all().into_iter().filter(|a| known.contains(&a.name.as_str())).collect();
+            let id = |n: &str| list.iter().find(|a| a.name == n).map(|a| a.id.clone());
+            let pins: Vec<String> = ["File Explorer", "Spotify", "Visual Studio Code", "Notepad", "Google Chrome", "Discord"].iter().filter_map(|n| id(n)).collect();
+            config::change(|c| { c.pins = Some(pins[..3.min(pins.len())].to_vec()); c.start = Some(pins); });
+            config::set_for_test("dock_hide", "never");
+            let wins: Vec<Window> = list.iter().filter(|a| ["Discord", "Google Chrome", "Spotify"].contains(&a.name.as_str())).enumerate().map(|(n, a)| Window { h: n as isize + 1, title: a.name.clone(), app: a.id.clone(), exe: a.target.clone() }).collect();
+            let cover: Vec<u8> = (0..96 * 96).flat_map(|i| { let (x, y) = ((i % 96) as f32 / 96.0, (i / 96) as f32 / 96.0); let sun = ((x - 0.5).hypot(y - 0.62) < 0.24) as i32 as f32; [(150.0 - 90.0 * y - 40.0 * sun) as u8, (70.0 + 60.0 * y + 90.0 * sun) as u8, (60.0 + 150.0 * y + 60.0 * sun) as u8, 255] }).collect();
+            sh(|x| {
+                (x.apps, x.front, x.windows, x.battery, x.volume, x.returned) = (Rc::new(list), 1, wins, None, Some((0.6, false)), 0);
+                (x.song.title, x.song.artist, x.song.album, x.song.length, x.song.at, x.song.color) = ("Evening light".into(), "The Examples".into(), "Samples".into(), 204.0, 66.0, Some(0xE0803A));
+                x.song.seen = Some(std::time::Instant::now());
+                x.cover = Some(Rc::new(Image::new(96, 96, cover)));
+                x.load = Load { cpu: 0.17, ram: 0.45, gpu: Some(0.08), ..Default::default() };
+                let person = |name: &str| Person { name: name.into(), ..Default::default() };
+                let one = Call { window: 1, client: "Discord".into(), name: "Lounge".into(), place: "Example server".into(), fresh: true, since: Some(std::time::Instant::now() - std::time::Duration::from_secs(754)), ping: 21, people: vec![Person { me: true, ..person("Alex") }, Person { speaks: true, ..person("Robin") }, Person { mute: true, ..person("Sam") }, Person { live: true, ..person("Kim") }], ..Default::default() };
+                let two = Call { window: 2, client: "Discord Canary".into(), name: "Charlie".into(), place: String::new(), since: Some(std::time::Instant::now() - std::time::Duration::from_secs(95)), mute: true, people: vec![Person { me: true, mute: true, ..person("Alex") }, Person { speaks: true, ..person("Charlie") }], ..one.clone() };
+                for (n, c) in [("Alex", 0xE0563Fu32), ("Robin", 0x3F7FE0), ("Sam", 0x45B36B), ("Kim", 0xB070D8), ("Charlie", 0xE0A030)] { x.faces.insert(n.into(), Rc::new(Image::new(48, 48, (0..48 * 48).flat_map(|i| { let k = 1.0 - (i / 48) as f32 / 90.0; let v = |s: u32| ((c >> s & 255) as f32 * k) as u8; [v(0), v(8), v(16), 255] }).collect()))); }
+                x.calls = Seen { ready: true, clients: vec!["Discord".into(), "Discord Canary".into()], calls: vec![one, two] };
+            });
+            let s = win::Screen { scale: 1.5, all: RECT { left: 0, top: 0, right: 2880, bottom: 1620 }, work: RECT { left: 0, top: 54, right: 2880, bottom: 1620 }, ..s };
+            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            sh(|x| x.hub = hub);
+            for (h, m, w) in [(launcher::open(s).unwrap(), LAUNCHER, 0usize), (panel::open(s).unwrap(), PANEL, 0), (dock::open(s).unwrap(), SHOW, 1), (bar::open(s).unwrap(), REDRAW, 0)] {
+                unsafe { std::env::set_var("AB_SHOW", format!("readme-{}-", if linux { "linux" } else { "clean" })); }
+                unsafe { SendMessageW(h, m, Some(WPARAM(w)), Some(LPARAM(0))); }
+                for _ in 0..90 { crate::monkey::pump(8); if let Some(v) = win::find(h) { v.borrow_mut().message(REDRAW, WPARAM(0), LPARAM(0)); v.borrow_mut().frame(); } }
+                unsafe { std::env::remove_var("AB_SHOW"); }
+                win::close(h);
+            }
+            if linux { pages::for_the_readme(s); }
+            win::close(hub);
+        }
+    }
+    /// Every menu of the desktop, and every icon in Start on this PC.
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn menus_and_icons() {
+        crate::monkey::apart("menus");
+        for (linux, theme) in [(true, "dark"), (false, "light")] {
+            let s = crate::monkey::furnish(linux, theme);
+            let list = apps::all();
+            config::change(|c| { c.pins = Some(apps::windows_pins(&list)); c.start = c.pins.clone(); });
+            config::set_for_test("dock_hide", "never");
+            sh(|x| x.apps = Rc::new(list.clone()));
+            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            sh(|x| x.hub = hub);
+            bar::settings_menu(POINT { x: 500, y: 300 }, false);
+            crate::monkey::menu(&format!("bar-{theme}"));
+            let h = launcher::open(s).unwrap();
+            let at = launcher::first_item(h, || unsafe { SendMessageW(h, LAUNCHER, Some(WPARAM(0)), Some(LPARAM(0))); });
+            unsafe { SendMessageW(h, WM_RBUTTONUP, Some(WPARAM(0)), Some(LPARAM(at))); }
+            crate::monkey::menu(&format!("start-{theme}"));
+            win::close(h);
+            let d = dock::open(s).unwrap();
+            unsafe { SendMessageW(d, SHOW, Some(WPARAM(1)), Some(LPARAM(0))); }
+            for _ in 0..60 { crate::monkey::pump(8); if let Some(v) = win::find(d) { v.borrow_mut().message(REDRAW, WPARAM(0), LPARAM(0)); v.borrow_mut().frame(); } }
+            let r = win::rect_of(d);
+            let at = ((r.right - r.left) / 2) as isize | (((r.bottom - r.top) * 6 / 10) as isize) << 16;
+            unsafe { SendMessageW(d, WM_RBUTTONUP, Some(WPARAM(0)), Some(LPARAM(at))); }
+            crate::monkey::menu(&format!("dock-{theme}"));
+            win::close(d);
+            let (t, mut out) = (theme_now(), crate::ui::draw::Surface::default());
+            out.size(1500, 100 * (list.len() as i32 / 15 + 1));
+            let l: Vec<_> = list.iter().map(|a| apps::picture_of(&apps::address(&a.id), 48).map(|p| Image::new(p.w, p.h, p.data))).collect();
+            out.draw(1.0, |c| { use crate::ui::draw::*; c.clear(t.back.a(1.0)); for (n, (a, p)) in list.iter().zip(&l).enumerate() { let (x, y) = ((n % 15) as f32 * 100.0, (n / 15) as f32 * 100.0); let r = rect(x + 26.0, y + 12.0, 48.0, 48.0); match p { Some(p) => c.image(p, r, 0.0, 1.0), None => tile(c, r, &a.name) } c.text(&a.name, rect(x + 3.0, y + 66.0, 94.0, 18.0), text(11.0), t.text, Align::Center); } });
+            out.save(&format!("menus/icons-{theme}.bmp"));
+            win::close(hub);
+        }
+    }
+    fn theme_now() -> crate::ui::Theme { crate::ui::theme() }
+    struct Icons;
+    impl View for Icons { fn message(&mut self, m: u32, w: WPARAM, _: LPARAM) -> Option<LRESULT> { if m == ICON { icon_arrived(w); return Some(LRESULT(0)); } None } }
+}
