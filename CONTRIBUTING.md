@@ -28,11 +28,12 @@ The Discord part has a page built like Discord to test against (`src/sys/discord
 ## A new debloat entry
 
 1. Add it to `catalog/catalog.txt`. The first lines of the file explain the format.
-2. Say what the user loses. The tests ask for that in the level *Strong*.
-3. Run `$env:AB_WRITE=1; cargo test the_page_is_current` to renew `docs/DEBLOAT.md`.
-4. Run `cargo test`. One test makes and undoes each registry change on a play registry and compares every value.
+2. Say what the user loses (`!`, yellow). The tests ask for that in the levels *Strong* and *Maximum*.
+3. If it can break something for people who do not expect it, say so with `!!`. AntiBloat shows that in red and asks once more. Such an entry has the level `hand`, so that no level contains it. `CAREFUL` in `src/debloat/never.rs` lists what has to be red.
+4. Run `$env:AB_WRITE=1; cargo test the_page_is_current` to renew `docs/DEBLOAT.md`.
+5. Run `cargo test`. One test makes and undoes each registry change on a play registry and compares every value.
 
-`src/debloat/never.rs` lists what no entry may touch.
+`src/debloat/never.rs` lists what no entry may touch. Name the page of Microsoft that documents a setting, or the tools that use it. Settings that only promise speed stay out.
 
 ## Style
 

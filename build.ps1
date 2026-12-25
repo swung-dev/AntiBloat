@@ -29,8 +29,8 @@ function Find-Tools {
     (Test-Path $where) -and [bool](& $where -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) -and (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe")
 }
 $needs = @(
-    @{ Name = 'Rust'; There = { Find-Cargo }; Get = @('install', '--exact', '--id', 'Rustlang.Rustup') }
-    @{ Name = "Microsoft's C++ build tools with the Windows SDK"; There = { Find-Tools }; Get = @('install', '--exact', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--override', '--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended') }
+    @{ Name = 'Rust'; There = { Find-Cargo }; Get = @('install', '--exact', '--accept-source-agreements', '--id', 'Rustlang.Rustup') }
+    @{ Name = "Microsoft's C++ build tools with the Windows SDK"; There = { Find-Tools }; Get = @('install', '--exact', '--accept-source-agreements', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--override', '--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended') }
 )
 foreach ($n in $needs) {
     if (& $n.There) { continue }

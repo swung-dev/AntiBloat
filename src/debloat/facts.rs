@@ -9,7 +9,8 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("onedrive", "OneDrive is signed in and syncs files here"),
     ("battery", "This is a laptop or tablet"),
     ("spotlight", "Your desktop background comes from Windows Spotlight"),
-    ("edge", ""), ("brave", ""), ("chrome", ""),
+    ("insider", "This PC gets test versions of Windows"),
+    ("edge", ""), ("brave", ""), ("chrome", ""), ("firefox", ""), ("office", ""), ("nvidia", ""),
 ];
 pub type Facts = BTreeMap<&'static str, bool>;
 
@@ -25,7 +26,8 @@ pub fn look() -> Facts {
     BTreeMap::from([
         ("xbox", games), ("printer", printer), ("onedrive", onedrive), ("battery", crate::sys::stats::battery().is_some()),
         ("spotlight", reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(3)),
-        ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")),
+        ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")), ("firefox", program("firefox.exe")), ("office", program("winword.exe") || program("excel.exe")),
+        ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
     ])
 }
 pub fn reason(name: &str) -> &'static str { KNOWN.iter().find(|k| k.0 == name).map_or("", |k| k.1) }

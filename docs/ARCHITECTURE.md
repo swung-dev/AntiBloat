@@ -37,6 +37,8 @@ Undo goes backwards through the journal. If somebody has changed a value since, 
 
 Some entries are more than a registry value: pinned apps in Start, rights on a file, optional parts of Windows. They live in `src/debloat/special.rs`, each with its own way back.
 
+An entry can carry a red line for what can break. No level contains it, and the page before the start asks you to confirm it. Two tests watch over that.
+
 `src/debloat/facts.rs` finds out what your PC uses. An entry with `? keep printer` stays out of all levels on a PC with a printer.
 
 After a Windows update AntiBloat compares the journal with your PC once and offers to put right what came back.

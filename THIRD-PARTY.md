@@ -1,5 +1,7 @@
 # Work of others in AntiBloat
 
+The debloat entries were compared with the settings of Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer (all MIT), privacy.sexy, Optimizer, Atlas (GPL and AGPL), Winhance and ReviOS. AntiBloat contains no code or text of these projects, except for what stands below.
+
 ## Win11Debloat
 
 `catalog/start2.bin`, a Start menu without pinned apps, and many of the settings in `catalog/catalog.txt` come from [Win11Debloat](https://github.com/Raphire/Win11Debloat).

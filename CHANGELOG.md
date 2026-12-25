@@ -1,5 +1,20 @@
 # Changes
 
+## 1.7.0
+
+**More to take out**
+- 235 entries instead of 177. New among them: AI agents, Copilot in Office, usage data of Office, Firefox, NVIDIA and developer tools, listening for a wake word, settings and clipboard in the cloud, open hotspots, SMB 1 and other old parts of Windows, AutoPlay, Remote Desktop, and more.
+- The settings come from a comparison of ten open debloaters, checked against Microsoft's documentation.
+- A fourth level, *Maximum*, takes out everything that can go without breaking something.
+
+**Red warnings**
+- Entries that can break something say so in red: printing, the search, Memory integrity, System Restore, the Store and others.
+- No level contains a red entry. If you pick one, AntiBloat asks you to confirm it before it starts.
+- No entry can switch off SmartScreen or the question for administrator rights, just like updates, the firewall and Defender.
+
+**On GitHub**
+- The readme has a tutorial for building AntiBloat from source, which is the recommended way.
+
 ## 1.6.1
 
 - The settings say which version you have, who makes AntiBloat, and have a button to the page on GitHub.

@@ -25,7 +25,15 @@ pub const KEYS: &[&str] = &[
     r"system\currentcontrolset\control\lsa", r"system\currentcontrolset\control\safeboot", r"system\currentcontrolset\services\", r"software\microsoft\windows nt\currentversion\winlogon", r"software\microsoft\windows nt\currentversion\image file execution options",
     r"software\policies\microsoft\windows\windowsupdate\au|noautoupdate", r"software\policies\microsoft\windows\windowsupdate|disablewindowsupdateaccess", r"software\policies\microsoft\windows\windowsupdate|wuserver",
     r"software\policies\microsoft\windows defender|disableantispyware", r"software\policies\microsoft\windows defender\real-time protection", r"software\microsoft\windows\currentversion\policies\system|enablelua", r"software\policies\microsoft\windowsstore",
+    // Warnings about bad downloads, and the question before something gets administrator rights
+    "smartscreen", r"policies\system|consentpromptbehavioradmin", r"policies\system|promptonsecuredesktop", r"software\policies\microsoft\windows defender security center", "|savezoneinformation", "|scanwithantivirus",
 ];
+
+/// What takes something away that people count on. An entry with one of these has to carry a red line.
+#[cfg(test)]
+pub const CAREFUL: &[&str] = &["service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
+#[cfg(test)]
+pub fn careful(what: &str) -> bool { let w = what.to_lowercase(); CAREFUL.iter().any(|c| w.contains(c)) }
 
 pub fn service(name: &str) -> bool { SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name)) }
 pub fn app(name: &str) -> bool { let n = name.to_lowercase(); APPS.iter().any(|a| n.starts_with(&a.to_lowercase())) }

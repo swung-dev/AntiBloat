@@ -10,7 +10,8 @@ use std::cell::RefCell;
 
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
 fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
-fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Hand => "By hand" } }
+fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" } }
+const LEVELS: [(Level, &str); 4] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list.")];
 
 /// A step in words a person can check.
 fn words(s: &Step) -> String {
@@ -133,18 +134,18 @@ impl Settings {
         k.say("Remove bloat", x, y, w, bold(16.0), t.strong);
         k.say("Nothing happens until you have seen the list. Everything can be undone.", x, y + 24.0, w, text(13.0), t.ash);
         y += 58.0;
-        let cw = (w - 2.0 * g) / 3.0;
-        for (i, (l, about)) in [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use. Read the list.")].into_iter().enumerate() {
-            let r = rect(x + i as f32 * (cw + g), y, cw, 148.0);
+        let cw = (w - 3.0 * g) / 4.0;
+        for (i, (l, about)) in LEVELS.into_iter().enumerate() {
+            let r = rect(x + i as f32 * (cw + g), y, cw, 176.0);
             let a = Act::Level(l);
             c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
             c.text(level_name(l), rect(r.x + 18.0, r.y + 16.0, cw - 30.0, 24.0), bold(16.0), t.strong, Align::Left);
-            c.lines(about, rect(r.x + 18.0, r.y + 44.0, cw - 36.0, 60.0), text(12.5), t.ash);
+            c.lines(about, rect(r.x + 18.0, r.y + 44.0, cw - 32.0, 88.0), text(12.5), t.ash);
             let left = self.left(l);
-            c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(r.x + 18.0, r.y + 112.0, cw - 30.0, 20.0), medium(13.0), if left == 0 { t.good } else { t.strong }, Align::Left);
+            c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(r.x + 18.0, r.y + 140.0, cw - 30.0, 20.0), medium(13.0), if left == 0 { t.good } else { t.strong }, Align::Left);
             k.hot(r, a);
         }
-        y += 172.0;
+        y += 200.0;
         k.say("Desktop", x, y, w, bold(16.0), t.strong);
         y += 34.0;
         let on = !win::hub().is_invalid();
@@ -159,13 +160,13 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Debloat", "Choose a level, then change what you like. A locked entry stays as it is, whatever level you choose.");
         let all = |l: Level| CATALOG.entries.iter().all(|e| !self.may(e) || self.kept(e).is_some() || self.taken(e) || e.level == Level::Hand || self.pick.contains(e.id.as_str()) == (e.level <= l));
-        let level = [Level::Light, Level::Recommended, Level::Strong].into_iter().find(|l| self.left(Level::Strong) > 0 && all(*l));
+        let level = LEVELS.into_iter().map(|l| l.0).find(|l| self.left(Level::Max) > 0 && all(*l));
         k.field(rect(x, y, 260.0, 32.0), "find", &self.find, "Find an entry");
-        k.picks(x + w, y, &[Level::Light, Level::Recommended, Level::Strong].map(|l| (level_name(l), level == Some(l), Act::Level(l))));
+        k.picks(x + w, y, &LEVELS.map(|(l, _)| (level_name(l), level == Some(l), Act::Level(l))));
         y += 50.0;
         let q = self.find.to_lowercase();
         for (n, g) in CATALOG.groups.iter().enumerate() {
-            let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {}", e.title, e.about, e.loss, g.title).to_lowercase().contains(&q))).collect();
+            let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {} {}", e.title, e.about, e.loss, e.danger, g.title).to_lowercase().contains(&q))).collect();
             // What does not exist here is only shown when somebody looks for it
             let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).collect();
             if l.is_empty() { continue; }
@@ -192,6 +193,8 @@ impl Settings {
         }
         y
     }
+    /// What can break, with a sign before it.
+    fn red(&self, k: &Kit, s: &str, x: f32, y: f32, w: f32) { k.c.glyph(sign::WARNING, rect(x - 2.0, y, 16.0, 17.0), 11.5, k.t.bad); k.c.lines(s, rect(x + 20.0, y, w - 20.0, 100.0), medium(12.5), k.t.bad); }
     fn entry(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         let (state, lock, kept) = (self.state(&e.id), self.locked(e), self.kept(e));
@@ -199,6 +202,8 @@ impl Settings {
         let open = self.open.contains(&e.id);
         let note = match (kept, state) { (Some(r), State::Open | State::Part) => format!("{r}. Levels leave this alone."), _ if !e.loss.is_empty() => format!("You lose: {}", e.loss), _ => String::new() };
         let (ha, hb) = (height(&e.about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
+        let hr = if e.danger.is_empty() { 0.0 } else { height(&e.danger, medium(12.5), tw - 20.0) + 3.0 };
+        let hb = hb + hr;
         let h = 38.0 + ha + hb + if open { 16.0 + e.steps.len() as f32 * 19.0 } else { 0.0 } + 10.0;
         if !k.seen(y, h) { return h; }
         let unfold = Act::Unfold(e.id.clone());
@@ -207,8 +212,9 @@ impl Settings {
         c.text(&e.title, rect(x + 18.0, y + 10.0, tw, 22.0), medium(14.0), if state == State::NotHere { t.ash } else { t.strong }, Align::Left);
         c.lines(&e.about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
         if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
+        if hr > 0.0 { self.red(k, &e.danger, x + 18.0, y + 36.0 + ha + hb - hr, tw); }
         // How it stands
-        let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open => (level_name(e.level), t.ash) };
+        let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open if hr > 0.0 => ("Careful", t.bad), State::Open => (level_name(e.level), t.ash) };
         let fixed = matches!(state, State::NotHere | State::Already);
         c.text(label, rect(x + w - if fixed { 138.0 } else { 226.0 }, y + 12.0, if fixed { 120.0 } else { 110.0 }, 20.0), text(12.0), color, Align::Right);
         if !fixed {
@@ -239,7 +245,9 @@ impl Settings {
         let below = pw > w * 0.6;
         let tw = if below { w - 36.0 } else { w - pw - 48.0 };
         let note = on.filter(|e| !e.loss.is_empty()).map(|e| format!("You lose: {}", e.loss)).unwrap_or_default();
-        let (ha, hb) = (height(&l[0].about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
+        let danger = on.map(|e| e.danger.as_str()).unwrap_or_default();
+        let hr = if danger.is_empty() { 0.0 } else { height(danger, medium(12.5), tw - 20.0) + 3.0 };
+        let (ha, hb) = (height(&l[0].about, text(12.5), tw), hr + if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
         let id = format!("one:{}", l[0].one);
         let open = self.open.contains(&id);
         let rows: usize = l.iter().map(|e| e.steps.len()).sum();
@@ -250,6 +258,7 @@ impl Settings {
         c.text(l[0].choice().0, rect(x + 18.0, y + 10.0, tw, 22.0), medium(14.0), t.strong, Align::Left);
         c.lines(&l[0].about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
         if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
+        if hr > 0.0 { self.red(k, danger, x + 18.0, y + 36.0 + ha + hb - hr, tw); }
         k.picks(if below { x + 18.0 + pw } else { x + w - 14.0 }, if below { y + 42.0 + ha + hb } else { y + (48.0 + ha + hb - 32.0) / 2.0 }, &labels);
         if open {
             let mut yy = y + 44.0 + ha + hb + if below { 40.0 } else { 0.0 };
@@ -264,24 +273,41 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         let (make, undo) = (self.to_make(), self.to_undo());
         y = self.head(k, x, y, w, "Before it starts", "This is everything that will change. Windows asks for administrator rights next.");
-        k.button("Start", x + w, y, true, Act::Apply);
+        // What can break something needs a second yes
+        let red = make.iter().filter(|e| !e.danger.is_empty()).count();
+        let go = red == 0 || self.sure;
+        if go { k.button("Start", x + w, y, true, Act::Apply); } else { let b = width("Start", medium(13.0)) + 30.0; let r = rect(x + w - b, y, b, 32.0); c.round(r, t.corner.min(9.0), t.card); c.text("Start", r, medium(13.0), t.faint, Align::Center); }
         let b = width("Start", medium(13.0)) + 40.0;
         k.button("Back", x + w - b, y, false, Act::Cancel);
         k.tick(x + 2.0, y + 6.0, self.point, Act::Point);
         c.text("Make a Windows restore point first", rect(x + 34.0, y, 400.0, 32.0), text(13.5), t.text, Align::Left);
         y += 54.0;
-        for (title, l) in [("Changed", make), ("As it was before", undo)] {
+        if red > 0 {
+            let s = format!("{} can break something you use. Read the red lines below.", many(red, "entry"));
+            let r = rect(x, y - 6.0, w, 74.0);
+            c.round(r, t.corner.min(12.0), t.bad.a(0.12));
+            c.glyph(sign::WARNING, rect(x + 14.0, r.y, 30.0, 40.0), 16.0, t.bad);
+            c.text(&s, rect(x + 50.0, r.y + 9.0, w - 70.0, 22.0), medium(13.5), t.bad, Align::Left);
+            k.tick(x + 52.0, r.y + 41.0, self.sure, Act::Sure);
+            c.text("I have read them and want this anyway", rect(x + 82.0, r.y + 40.0, w - 100.0, 22.0), text(13.0), t.text, Align::Left);
+            y += 88.0;
+        }
+        // Red ones first
+        let (danger, make): (Vec<_>, Vec<_>) = make.into_iter().partition(|e| !e.danger.is_empty());
+        for (title, l) in [("Careful", danger), ("Changed", make), ("As it was before", undo)] {
             if l.is_empty() { continue; }
-            k.say(title, x, y, w, bold(15.0), t.strong);
+            k.say(title, x, y, w, bold(15.0), if title == "Careful" { t.bad } else { t.strong });
             y += 32.0;
             for e in l {
-                let note = if title == "Changed" && !e.loss.is_empty() { format!("You lose: {}", e.loss) } else { String::new() };
+                let note = if title != "As it was before" && !e.loss.is_empty() { format!("You lose: {}", e.loss) } else { String::new() };
                 let hn = if note.is_empty() { 0.0 } else { height(&note, text(12.0), w - 160.0) + 3.0 };
-                let h = 40.0 + hn;
+                let hr = if title == "Careful" { height(&e.danger, medium(12.5), w - 180.0) + 4.0 } else { 0.0 };
+                let h = 40.0 + hn + hr;
                 if k.seen(y, h) {
                     k.card(rect(x, y, w, h));
                     c.text(&e.title, rect(x + 18.0, y + 8.0, w - 160.0, 24.0), medium(13.5), t.strong, Align::Left);
                     if hn > 0.0 { c.lines(&note, rect(x + 18.0, y + 33.0, w - 160.0, 60.0), text(12.0), t.warn.mix(t.ash, 0.25)); }
+                    if hr > 0.0 { self.red(k, &e.danger, x + 18.0, y + 34.0 + hn, w - 160.0); }
                     c.text(&many(e.steps.len(), "change"), rect(x + w - 130.0, y + 8.0, 114.0, 24.0), text(12.0), t.ash, Align::Right);
                 }
                 y += h + 5.0;
@@ -582,7 +608,7 @@ impl Settings {
             c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
             k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
             y += 82.0;
-            y += c.lines("AntiBloat sends no data anywhere. Its catalogue was checked against Win11Debloat, WinUtil and Sophia Script, whose authors share their work under the MIT licence.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
+            y += c.lines("AntiBloat sends no data anywhere. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
         }
         y + 40.0
     }

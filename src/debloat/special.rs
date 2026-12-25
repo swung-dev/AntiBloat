@@ -5,17 +5,19 @@ use std::path::{Path, PathBuf};
 use windows::{Win32::{Foundation::*, Security::{Authorization::*, *}}, core::{HSTRING, PWSTR}};
 
 pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive"];
-pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
+pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").or_else(|| name.strip_prefix("off:")).is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
 pub fn words(name: &str) -> String {
     match name {
         "hibernate" => "Hibernation file: removed".into(), "numlock.on" => "Num Lock: on, here and on the sign-in screen".into(), "numlock.off" => "Num Lock: off, here and on the sign-in screen".into(),
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
         "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(),
-        f => format!("Part of Windows {}: on", f.trim_start_matches("feature:")),
+        f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
 }
 /// It only counts after a restart, so Windows still says the old thing until then.
-pub fn waits(name: &str) -> bool { name.starts_with("feature:") }
+pub fn waits(name: &str) -> bool { part(name).is_some() }
+/// An optional part of Windows, and whether it is to be on.
+fn part(name: &str) -> Option<(&str, bool)> { name.strip_prefix("feature:").map(|n| (n, true)).or_else(|| name.strip_prefix("off:").map(|n| (n, false))) }
 
 fn system(exe: &str) -> PathBuf { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(exe) }
 /// Runs a program without a window and waits for it.
@@ -160,7 +162,7 @@ pub fn how(name: &str, whom: &Whom) -> How {
         "storesearch" => match home(whom).map(|h| h.join(STORE)).filter(|f| f.parent().is_some_and(Path::is_dir)) { None => How::Missing, Some(f) => done(rights(&f).is_some_and(|r| r.contains(NOBODY))) },
         "edge" => there(reg::exists(Root::Machine, EDGE)),
         "onedrive" => { let (r, p) = whom.place(true, ONEDRIVE); there(reg::exists(r, &p)) }
-        f => match f.strip_prefix("feature:").and_then(|f| reg::dword(Root::Machine, &format!("{PARTS}\\{f}"), "Selection")) { None => How::Missing, Some(n) => done(n != 0) },
+        f => match part(f).and_then(|(f, on)| Some((reg::dword(Root::Machine, &format!("{PARTS}\\{f}"), "Selection")?, on))) { None => How::Missing, Some((n, on)) => done((n != 0) == on) },
     }
 }
 pub fn was(name: &str, whom: &Whom) -> Option<Was> {
@@ -171,7 +173,8 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
         "pins" => { let h = home(whom)?; if !straight(&h, PINS) { return None; } Was::Files { list: vec![file(h)] } }
         "pins.all" => Was::Files { list: homes().into_iter().filter(|h| straight(h, PINS)).map(file).collect() },
         "storesearch" => { let f = home(whom)?.join(STORE); Was::Rights { sddl: if f.exists() { Some(rights(&f)?) } else { None } } }
-        _ => Was::Special { on: how(name, whom) == if waits(name) { How::Done } else { How::Open } },
+        // For a part of Windows whether it was on, for the others whether there was something to take away
+        _ => Was::Special { on: match part(name) { Some((_, on)) => (how(name, whom) == How::Done) == on, None => how(name, whom) == How::Open } },
     })
 }
 pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
@@ -188,7 +191,7 @@ pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
             for _ in 0..60 { if how(name, whom) == How::Missing { return Ok(()); } std::thread::sleep(std::time::Duration::from_millis(500)); }
             return Err("OneDrive is still there".into());
         }
-        (f, _) => match f.strip_prefix("feature:") { Some(f) => return feature(f, true), None => return Err("does not fit".into()) },
+        (f, _) => match part(f) { Some((f, on)) => return feature(f, on), None => return Err("does not fit".into()) },
     }
     if how(name, whom) == How::Done { Ok(()) } else { Err("Windows did not keep the change".into()) }
 }
@@ -204,7 +207,7 @@ pub fn undo(name: &str, whom: &Whom, was: &Was) -> Result<Back, String> {
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { match v { Some(v) => { reg::write(*r, p, NUM, v).map_err(text)?; } None => reg::remove(*r, p, NUM).map_err(text)? } },
         ("pins" | "pins.all", Was::Files { list }) => put_back(list)?,
         ("storesearch", Was::Rights { sddl }) => { let h = home(whom).ok_or("no folder")?; if !straight(&h, STORE) { return Err("a folder of the Store leads somewhere else".into()); } open_again(&h.join(STORE), sddl)? }
-        (f, Was::Special { on }) if waits(f) => if !*on { feature(f.trim_start_matches("feature:"), false)? },
+        (f, Was::Special { on }) if waits(f) => if let Some((f, now)) = part(f) && now != *on { feature(f, *on)? },
         _ => return Err("does not fit".into()),
     }
     Ok(Back::Done)
@@ -262,5 +265,5 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
-    fn only_known_names() { assert!(known("pins") && known("feature:Containers-DisposableClientVM") && !known("feature:x /y") && !known("feature:") && !known("cmd")); }
+    fn only_known_names() { assert!(known("pins") && known("feature:Containers-DisposableClientVM") && known("off:SMB1Protocol") && part("off:X") == Some(("X", false)) && part("pins").is_none() && !known("feature:x /y") && !known("feature:") && !known("cmd")); }
 }

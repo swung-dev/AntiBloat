@@ -10,7 +10,7 @@
 [![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
 [![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-[Download](https://github.com/swung-dev/AntiBloat/releases/latest) · [All debloat entries](docs/DEBLOAT.md) · [Build it](#build-it-yourself) · [How it works](docs/ARCHITECTURE.md) · [Changes](CHANGELOG.md)
+[Build it](#build-it-from-source-recommended) · [Download](https://github.com/swung-dev/AntiBloat/releases/latest) · [All debloat entries](docs/DEBLOAT.md) · [How it works](docs/ARCHITECTURE.md) · [Changes](CHANGELOG.md)
 
 <img src="docs/images/desktop.png" alt="The Linux look with two Discord calls in the panel">
 
@@ -18,9 +18,62 @@
 
 ## Start
 
-1. [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest) and unpack it anywhere.
-2. Open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*.
-3. Pick a look in the settings. To keep AntiBloat: Settings, AntiBloat, *Install*. You need no administrator rights for that.
+**I recommend building AntiBloat from source.** It changes deep settings of your PC, so you should be able to see what it does. You run exactly the code you can read here, and Windows shows no warning for a program you built yourself. One command does the work.
+
+### Build it from source (recommended)
+
+**1. Open a terminal.** Press Windows + X and choose *Terminal*.
+
+**2. Get the source.**
+
+```powershell
+winget install --exact --id Git.Git      # only if you do not have Git
+git clone https://github.com/swung-dev/AntiBloat
+cd AntiBloat
+```
+
+Open a new terminal after installing Git. Without Git: click *Code*, *Download ZIP* at the top of this page, unpack it, and open a terminal in that folder.
+
+**3. Build.**
+
+```powershell
+.\build.cmd -Install
+```
+
+The script looks for Rust and Microsoft's C++ build tools and fetches what is missing with `winget`. Windows asks for permission. The build tools need several gigabytes, and the first run takes a while. Later runs take one to three minutes.
+
+**4. Start it.**
+
+```powershell
+.\dist\AntiBloat.exe
+```
+
+**5. Keep it.** In AntiBloat go to Settings, AntiBloat, *Install*. You need no administrator rights for that.
+
+**Update later:** `git pull`, then `.\build.cmd` and install again.
+**Check it first:** `.\build.cmd -Test` runs over 110 tests before it builds. They change nothing on your PC.
+
+<details>
+<summary>The build does not work</summary>
+
+| You see | Do this |
+|---|---|
+| `winget` is not recognized | Install *App Installer* from the Microsoft Store, or get [Rust](https://rustup.rs) and the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (tick *Desktop development with C++*) yourself |
+| Rust or the build tools are still missing after `-Install` | Close the terminal, open a new one and run `.\build.cmd` again |
+| `linker link.exe not found` | The C++ part of the Build Tools is missing. Run `.\build.cmd -Install` |
+| `rustc 1.x is not supported` | Run `rustup update` |
+| Access denied to `dist\AntiBloat.exe` | AntiBloat from this folder is still running. Quit it with a right click on its bar |
+
+You can also build with `cargo build --release`. The program is then in `target\release`.
+</details>
+
+### Or take the finished program
+
+[Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
+
+```powershell
+Get-FileHash .\AntiBloat-1.7.0.zip
+```
 
 AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
 
@@ -28,14 +81,24 @@ AntiBloat removes nothing from Windows until you press *Start* in the debloater.
 
 <img src="docs/images/debloat.png" alt="The page Debloat" width="820">
 
-AntiBloat has [177 entries](docs/DEBLOAT.md) in three levels, from ads and telemetry to apps, services and small settings. They include what [Win11Debloat](https://github.com/Raphire/Win11Debloat) offers for Windows 11.
+AntiBloat has [235 entries](docs/DEBLOAT.md), from ads and telemetry to apps, services and small settings. You pick a level and change what you like:
 
+| Level | What goes |
+|---|---|
+| **Light** | Ads, suggestions, telemetry. Nothing you use stops working |
+| **Recommended** | Also AI, widgets and preinstalled apps that few people open |
+| **Strong** | Also background services and features that some people use |
+| **Maximum** | Also apps and comforts you may miss. Nothing breaks |
+
+- **Yellow and red.** A yellow line says what you lose. A red one says what can break, for example "You cannot print any more". No level contains a red entry. If you pick one yourself, AntiBloat asks you to confirm it before it starts.
 - **Exact undo.** AntiBloat notes your own value before each change and puts that one back, not a "Windows default".
 - **It checks your PC first.** If you play Xbox games or own a printer, the levels leave those parts alone and tell you why.
 - **It checks itself.** AntiBloat reads each value back from Windows and reports what did not stick.
-- **Hard limits.** No entry can switch off updates, the firewall or Defender's protection. A test fails if one tries.
+- **Hard limits.** No entry can switch off updates, the firewall, Defender's protection, SmartScreen or the question for administrator rights. A test fails if one tries.
 
-You see the full list before anything happens, and you can undo each entry on its own.
+<img src="docs/images/careful.png" alt="Red entries need a second confirmation" width="820">
+
+**Where the entries come from.** I compared ten open debloaters value by value: Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas and ReviOS. Then I checked the settings against Microsoft's own [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider). What only claims to make a PC faster stayed out.
 
 ## A desktop of its own
 
@@ -103,16 +166,6 @@ You can change or turn off all of them under Settings, Keys.
 
 </details>
 
-## Build it yourself
-
-```
-git clone https://github.com/swung-dev/AntiBloat
-cd AntiBloat
-.\build.cmd -Install
-```
-
-The script looks for Rust and Microsoft's C++ build tools, fetches what is missing with `winget`, and puts the program into `dist\AntiBloat.exe`. If you have both already, `cargo build --release` does the same. [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the layout of the code.
-
 ## Questions
 
 <details>
@@ -147,10 +200,10 @@ Undo your changes first if you want them gone: Settings, *History and undo*. The
 
 AntiBloat runs on Windows 11 with an Intel or AMD processor. Nobody has tried it yet with several screens or on a laptop, and nobody has removed Edge or OneDrive with it on a real PC. If Discord renames parts of its page, the call page shows "Not in a call" until the next version of AntiBloat.
 
-Found something? [Open an issue](https://github.com/swung-dev/AntiBloat/issues/new/choose).
+Want to work on it? [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the layout of the code. Found something? [Open an issue](https://github.com/swung-dev/AntiBloat/issues/new/choose).
 
 ## Credits
 
-AntiBloat is made by [swung-dev](https://github.com/swung-dev) and free under the [MIT licence](LICENSE). The debloat entries were compared with Win11Debloat, [WinUtil](https://github.com/ChrisTitusTech/winutil) and [Sophia Script](https://github.com/farag2/Sophia-Script-for-Windows). [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others.
+AntiBloat is made by [swung-dev](https://github.com/swung-dev) and free under the [MIT licence](LICENSE). [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others.
 
 AntiBloat has no connection to Microsoft, Discord or Spotify.

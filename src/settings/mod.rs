@@ -31,7 +31,7 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
-    Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Point, UndoEntry(String), UndoAll, Again,
+    Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), Nothing,
 }
 /// How an entry stands.
@@ -46,7 +46,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 pub struct Settings {
     /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
-    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
+    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, tiny: bool,
 }
 
@@ -91,7 +91,7 @@ impl Settings {
         let mut v = Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
-            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, point: true, records: vec![], returned: 0, work: None,
+            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false,
         };
         v.look();
@@ -219,7 +219,8 @@ impl Settings {
             Act::Pick(id) => if let Some(e) = CATALOG.get(&id) && !self.locked(e) && !self.pick.remove(e.id.as_str()) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } if self.may(e) { self.pick.insert(&e.id); } },
             Act::Lock(id) => { if let Some(e) = CATALOG.get(&id) { if self.state(&id) == State::Open { self.pick.remove(e.id.as_str()); } config::change(|c| if let Some(n) = c.locked.iter().position(|x| *x == id) { c.locked.remove(n); } else { c.locked.push(id) }); } }
             Act::Unfold(id) => if !self.open.remove(&id) { self.open.insert(id); },
-            Act::Review => { self.review = true; self.scroll.jump(0.0); }
+            Act::Sure => self.sure ^= true,
+            Act::Review => { self.review = true; self.sure = false; self.scroll.jump(0.0); }
             Act::Cancel => self.review = false,
             Act::Point => self.point ^= true,
             Act::Apply => { let j = Job { make: self.to_make().iter().map(|e| e.id.clone()).collect(), undo: self.to_undo().iter().map(|e| e.id.clone()).collect(), restore_point: self.point, ..Default::default() }; self.begin(j); }
@@ -471,9 +472,9 @@ mod monkey {
         crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
         let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 7600 }, owner: None };
         let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
-        { let mut v = v.borrow_mut(); v.me = me; v.resize(); for a in ["snap.tabs.3", "start.pins.mine", "explorer.open.home"] { v.act(Act::Pick(a.into())); } v.act(Act::Unfold("one:letters".into())); v.paint(); v.surface.save("debloat.bmp"); v.act(Act::Review); v.paint(); v.surface.save("review.bmp"); }
+        { let mut v = v.borrow_mut(); v.me = me; v.resize(); for a in ["snap.tabs.3", "start.pins.mine", "explorer.open.home", "services.search", "games.memory", "system.care", "system.menus"] { v.act(Act::Pick(a.into())); } v.act(Act::Unfold("one:letters".into())); v.paint(); v.surface.save("debloat.bmp"); v.act(Act::Review); v.paint(); v.surface.save("review.bmp"); }
         // For the readme: a PC on which nothing was changed yet
-        { let mut v = v.borrow_mut(); (v.review, v.pick, v.records, v.scale) = (false, BTreeSet::new(), vec![], 1.0); for e in &CATALOG.entries { let now = if e.one.is_empty() && v.state(&e.id) == State::NotHere { State::NotHere } else { State::Open }; v.states.insert(&e.id, now); } v.choose(Level::Recommended); (v.w, v.h) = (1080.0, 740.0); v.surface.size(1080, 740); v.paint(); v.surface.save("readme-debloat.bmp"); }
+        { let mut v = v.borrow_mut(); (v.review, v.pick, v.records, v.scale) = (false, BTreeSet::new(), vec![], 1.0); for e in &CATALOG.entries { let now = if e.one.is_empty() && v.state(&e.id) == State::NotHere { State::NotHere } else { State::Open }; v.states.insert(&e.id, now); } v.choose(Level::Recommended); (v.w, v.h) = (1080.0, 740.0); v.surface.size(1080, 740); v.paint(); v.surface.save("readme-debloat.bmp"); v.go("home"); v.paint(); v.surface.save("home.bmp"); v.page = "debloat"; for a in ["games.memory", "services.search", "system.restore"] { v.act(Act::Pick(a.into())); } v.act(Act::Review); v.paint(); v.surface.save("readme-red.bmp"); v.act(Act::Sure); v.paint(); v.surface.save("sure.bmp"); }
         win::close(me);
     }
     /// Every page with somebody who clicks and types whatever comes to mind.

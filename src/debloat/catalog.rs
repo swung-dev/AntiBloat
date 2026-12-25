@@ -3,11 +3,11 @@ use crate::sys::reg::Raw;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Level { Light, Recommended, Strong, Hand }
+pub enum Level { Light, Recommended, Strong, /** Whatever can go without breaking something. */ Max, Hand }
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** A key of the PC that is taken away. */ Gone(String) }
 #[derive(Debug)]
-pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Of the entries with the same name here only one can be chosen. */ pub one: String, pub restart: Restart, pub steps: Vec<Step> }
+pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** What can break for people who do not expect it. Shown in red. */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Of the entries with the same name here only one can be chosen. */ pub one: String, pub restart: Restart, pub steps: Vec<Step> }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Restart { No, Explorer, Pc }
 pub struct Group { pub id: String, pub title: String, pub about: String }
@@ -54,15 +54,16 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
     if word == "#" {
         let p: Vec<&str> = rest.split('|').map(str::trim).collect();
         let [id, title, level] = p[..] else { return Err("needs three parts".into()) };
-        let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
+        let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
         let group = c.groups.len().checked_sub(1).ok_or("no group yet")?;
-        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, steps: vec![] });
+        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, steps: vec![] });
         return Ok(());
     }
     let e = c.entries.last_mut().ok_or("no entry yet")?;
     match word {
         ">" => e.about = rest.into(),
         "!" => e.loss = rest.into(),
+        "!!" => e.danger = rest.into(),
         "?" => match rest.split_once(' ').ok_or("condition without value")? {
             ("build", n) => e.build = n.parse().map_err(|_| "not a number")?,
             ("needs", x) => e.needs.push(x.into()),
@@ -85,6 +86,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
         "app" => e.steps.push(Step::App(rest.into())),
         "special" if super::special::NAMES.contains(&rest) => e.steps.push(Step::Special(rest.into())),
         "feature" if super::special::known(&format!("feature:{rest}")) => e.steps.push(Step::Special(format!("feature:{rest}"))),
+        "off" if super::special::known(&format!("off:{rest}")) => e.steps.push(Step::Special(format!("off:{rest}"))),
         "gone" => e.steps.push(Step::Gone(rest.strip_prefix(r"HKLM\").ok_or("only keys of the PC")?.replace("~CV", r"Software\Microsoft\Windows\CurrentVersion"))),
         _ => return Err("not understood".into()),
     }
@@ -98,13 +100,21 @@ mod tests {
     #[test]
     fn every_entry_is_whole() {
         let c = &*CATALOG;
-        assert!(c.entries.len() > 170);
+        assert!(c.entries.len() > 230);
         for (i, e) in c.entries.iter().enumerate() {
             assert!(c.entries[..i].iter().all(|o| o.id != e.id), "{} twice", e.id);
             assert!(!e.steps.is_empty() && e.about.ends_with('.') && (e.loss.is_empty() || e.loss.ends_with('.')), "{}", e.id);
             for f in e.needs.iter().chain(&e.keep) { assert!(facts::KNOWN.iter().any(|k| k.0 == f), "{}: {f}", e.id); }
             // Whoever loses something has to be told. "light" means that nothing worth a warning gets lost
-            if e.level == Level::Strong { assert!(!e.loss.is_empty() || e.steps.iter().all(|s| matches!(s, Step::Service { start: 3, .. } | Step::Task(_))), "{} says nothing of a loss", e.id); }
+            if matches!(e.level, Level::Strong | Level::Max) { assert!(!e.loss.is_empty() || e.steps.iter().all(|s| matches!(s, Step::Service { start: 3, .. } | Step::Task(_))), "{} says nothing of a loss", e.id); }
+        }
+    }
+    /// What can break something is red, says what, and is in no level. And whatever is known to break something has to be red.
+    #[test]
+    fn red_is_never_chosen_for_you() {
+        for e in &CATALOG.entries {
+            assert!(e.danger.is_empty() || e.level == Level::Hand && e.danger.ends_with('.'), "{} is dangerous and in a level", e.id);
+            for s in &e.steps { let careful = match s { Step::Reg { path, name, .. } => never::careful(&format!("{path}|{name}")), Step::Service { name, start: 4 } => never::careful(&format!("service|{name}")), Step::App(a) => never::last(a), Step::Special(n) => ["edge", "onedrive"].contains(&n.as_str()), _ => false }; assert!(!careful || !e.danger.is_empty(), "{} has to be red: {s:?}", e.id); }
         }
     }
     /// They stand next to each other, share what they are about, and no choice is there twice.
@@ -142,10 +152,10 @@ mod tests {
     /// Everything in words, for people who want to read it before they start the program.
     fn page() -> String {
         let c = &*CATALOG;
-        let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Hand => "By hand" };
+        let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" };
         let count = |l: Level| c.entries.iter().filter(|e| e.level == l).count();
         let link = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).collect::<String>().replace(' ', "-");
-        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| By hand | {} | Your choice, never part of a level |\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Hand));
+        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| Maximum | {} | Also apps and comforts you may miss. Nothing breaks |\n| By hand | {} | Your choice, never part of a level |\n\n🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are {} of them.\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Max), count(Level::Hand), c.entries.iter().filter(|e| !e.danger.is_empty()).count());
         for g in &c.groups { t += &format!("- [{}](#{})\n", g.title, link(&g.title)); }
         for (n, g) in c.groups.iter().enumerate() {
             t += &format!("\n## {}\n\n{}\n\n| Entry | Level | What it does | What you lose |\n|---|---|---|---|\n", g.title, g.about);
@@ -153,7 +163,8 @@ mod tests {
                 let e = l[0];
                 let (title, about) = if e.one.is_empty() { (e.title.clone(), e.about.clone()) } else { (e.choice().0.into(), format!("{} One of: {}.", e.about, l.iter().map(|e| e.choice().1).collect::<Vec<_>>().join(", "))) };
                 let loss = l.iter().filter(|e| !e.loss.is_empty()).map(|x| if l.len() > 1 { format!("{}: {}", x.choice().1, x.loss) } else { x.loss.clone() }).collect::<Vec<_>>().join(" ");
-                t += &format!("| {title} | {} | {about} | {loss} |\n", level(e.level));
+                let red = l.iter().filter(|e| !e.danger.is_empty()).map(|x| if l.len() > 1 { format!("🔴 {}: {}", x.choice().1, x.danger) } else { format!("🔴 {}", x.danger) }).collect::<Vec<_>>().join(" ");
+                t += &format!("| {title} | {} | {about} | {} |\n", level(e.level), [loss, red].join(" ").trim());
             }
         }
         t

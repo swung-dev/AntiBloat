@@ -1,12 +1,12 @@
 // The catalogue. Checked by tests: every line has to be understood, and nothing may touch what debloat/never.rs protects.
 // == id | name | about           a group
-// # id | name | level            light, recommended, strong, hand
-// > what it does     ! what you lose     ? a condition: build N, needs X, keep X, restart explorer|pc
+// # id | name | level            light, recommended, strong, max, hand
+// > what it does     ! what you lose     !! what can break: shown in red, and only possible with the level hand     ? a condition: build N, needs X, keep X, restart explorer|pc
 // reg KEY :: NAME = dword:N | sz:TEXT | hex:.. | -     svc NAME manual|disabled     task PATH     app NAME     special NAME
 //                     one NAME: only one of the entries with this name can be chosen. Their titles are "What: Choice", and they stand next to each other
-// gone KEY: the key is taken away     feature NAME: an optional part of Windows is switched on
+// gone KEY: the key is taken away     feature NAME: an optional part of Windows is switched on     off NAME: it is switched off
 // ~CV = Software\Microsoft\Windows\CurrentVersion, ~POL = Software\Policies\Microsoft
-// Values follow Microsoft's documentation of its policies, and were compared with Win11Debloat, WinUtil and Sophia Script (all MIT).
+// Values follow Microsoft's documentation of its policies. Compared with Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI and CrapFixer (MIT), and with what privacy.sexy, Winhance, Optimizer, Atlas and ReviOS change.
 
 == ads | Ads and suggestions | Windows recommending things you did not ask for.
 
@@ -25,6 +25,8 @@ reg HKCU\~CV\ContentDeliveryManager :: PreInstalledAppsEnabled = dword:0
 reg HKCU\~CV\ContentDeliveryManager :: PreInstalledAppsEverEnabled = dword:0
 reg HKCU\~CV\ContentDeliveryManager :: OemPreInstalledAppsEnabled = dword:0
 reg HKCU\~CV\ContentDeliveryManager :: ContentDeliveryAllowed = dword:0
+reg HKCU\~CV\ContentDeliveryManager :: SubscribedContentEnabled = dword:0
+reg HKCU\~CV\ContentDeliveryManager :: FeatureManagementEnabled = dword:0
 reg HKLM\~POL\Windows\CloudContent :: DisableWindowsConsumerFeatures = dword:1
 
 # ads.settings | Ads in the Settings app | light
@@ -42,6 +44,8 @@ reg HKCU\~CV\ContentDeliveryManager :: SubscribedContent-338389Enabled = dword:0
 reg HKCU\~CV\ContentDeliveryManager :: SubscribedContent-310093Enabled = dword:0
 reg HKCU\~CV\ContentDeliveryManager :: SubscribedContent-353698Enabled = dword:0
 reg HKLM\~POL\Windows\CloudContent :: DisableGetStarted = dword:1
+reg HKLM\~POL\Windows\CloudContent :: DisableSoftLanding = dword:1
+reg HKLM\~POL\Windows\OOBE :: DisablePrivacyExperience = dword:1
 reg HKCU\~CV\UserProfileEngagement :: ScoobeSystemSettingEnabled = dword:0
 reg HKCU\~CV\Notifications\Settings\Windows.SystemToast.Suggested :: Enabled = dword:0
 reg HKCU\~CV\Notifications\Settings\Windows.SystemToast.BackupReminder :: Enabled = dword:0
@@ -74,6 +78,16 @@ reg HKCU\~POL\Windows\CloudContent :: DisableSpotlightCollectionOnDesktop = dwor
 > Hides the icon and keeps the Spotlight background.
 ? restart explorer
 reg HKCU\~CV\Explorer\HideDesktopIcons\NewStartPanel :: {2cc5ca98-6485-489a-920e-b3e88a6ccce3} = dword:1
+
+# ads.openwith | "Search the Store" for unknown files | recommended
+> When Windows does not know a kind of file, it shows your programs and no offer from the Store.
+reg HKLM\~POL\Windows\Explorer :: NoUseStoreOpenWith = dword:1
+
+# ads.lockpicture | Daily pictures on the lock screen | max
+> The lock screen keeps one picture and loads nothing from Microsoft.
+! The new picture each day.
+? keep spotlight
+reg HKCU\~CV\ContentDeliveryManager :: RotatingLockScreenEnabled = dword:0
 
 == privacy | Telemetry and tracking | What Windows tells Microsoft, and apps tell each other.
 
@@ -110,6 +124,7 @@ reg HKLM\~POL\Windows\AdvertisingInfo :: DisabledByGroupPolicy = dword:1
 # privacy.tailored | Tailored experiences | light
 > Diagnostic data is not used for offers.
 reg HKCU\~CV\Privacy :: TailoredExperiencesWithDiagnosticDataEnabled = dword:0
+reg HKCU\~POL\Windows\CloudContent :: DisableTailoredExperiencesWithDiagnosticData = dword:1
 
 # privacy.feedback | Feedback questions | light
 > Windows stops asking how likely you are to recommend it.
@@ -124,11 +139,17 @@ reg HKCU\Software\Microsoft\InputPersonalization :: RestrictImplicitInkCollectio
 reg HKCU\Software\Microsoft\InputPersonalization :: RestrictImplicitTextCollection = dword:1
 reg HKCU\Software\Microsoft\InputPersonalization\TrainedDataStore :: HarvestContacts = dword:0
 reg HKCU\Software\Microsoft\Personalization\Settings :: AcceptedPrivacyPolicy = dword:0
+reg HKCU\Software\Microsoft\input\Settings :: InsightsEnabled = dword:0
+reg HKCU\~CV\CPSS\Store\InkingAndTypingPersonalization :: Value = dword:0
+reg HKLM\~CV\Policies\TextInput :: AllowLinguisticDataCollection = dword:0
+reg HKLM\~POL\Windows\TabletPC :: PreventHandwritingDataSharing = dword:1
+reg HKLM\~POL\Windows\HandwritingErrorReports :: PreventHandwritingErrorReports = dword:1
 
 # privacy.speech | Online speech recognition | light
 > Your voice is not sent to Microsoft. Voice access works without it.
 ! Dictation with Win + H.
 reg HKCU\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy :: HasAccepted = dword:0
+reg HKLM\~POL\InputPersonalization :: AllowInputPersonalization = dword:0
 
 # privacy.activity | Activity history | light
 > Windows no longer records or sends which files and pages you opened.
@@ -159,7 +180,7 @@ reg HKLM\~POL\Windows\AppCompat :: AITEnable = dword:0
 
 # privacy.samples | Automatic file uploads to Defender | hand
 > Defender asks before it uploads a suspicious file. Protection stays on.
-! New malware may be recognised a little later.
+!! Defender protects you less well: it cannot check an unknown file in time.
 reg HKLM\~POL\Windows Defender\Spynet :: SubmitSamplesConsent = dword:0
 
 # privacy.location | Location | strong
@@ -176,10 +197,95 @@ reg HKLM\~POL\Windows\AppPrivacy :: LetAppsRunInBackground = dword:2
 reg HKCU\~CV\BackgroundAccessApplications :: GlobalUserDisabled = dword:1
 reg HKCU\~CV\Search :: BackgroundAppGlobalToggle = dword:0
 
-# privacy.findme | Find my device | hand
+# privacy.findme | Find my device | max
 > Windows no longer sends the location of this PC to your Microsoft account.
 ! Finding a lost laptop.
 reg HKLM\~POL\FindMyDevice :: AllowFindMyDevice = dword:0
+
+# privacy.ceip | Customer Experience Program | light
+> Windows takes no part in Microsoft's program that measures how people use it.
+reg HKLM\~POL\SQMClient\Windows :: CEIPEnable = dword:0
+
+# privacy.malware | Reports of the Malicious Software Removal Tool | recommended
+> The tool still cleans. It no longer tells Microsoft what it found.
+reg HKLM\~POL\MRT :: DontReportInfectionInformation = dword:1
+
+# privacy.hotspots | Joining open hotspots | light
+> Windows no longer connects by itself to open networks that it finds nearby.
+reg HKLM\Software\Microsoft\WcmSvc\wifinetworkmanager\config :: AutoConnectAllowedOEM = dword:0
+
+# privacy.messages | Text messages in the cloud | light
+> Windows stores no text messages on Microsoft's servers.
+reg HKLM\~POL\Windows\Messaging :: AllowMessageSync = dword:0
+
+# privacy.voice | Listening for a wake word | recommended
+> No app listens to your microphone while it waits for its name.
+! Starting an assistant by voice, such as "Hey Copilot".
+reg HKCU\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps :: AgentActivationEnabled = dword:0
+reg HKCU\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps :: AgentActivationOnLockScreenEnabled = dword:0
+reg HKLM\~POL\Windows\AppPrivacy :: LetAppsActivateWithVoice = dword:2
+reg HKLM\~POL\Windows\AppPrivacy :: LetAppsActivateWithVoiceAboveLock = dword:2
+
+# privacy.recorder | Steps Recorder | recommended
+> Takes away the old tool that records your clicks and screens for support.
+! Steps Recorder.
+reg HKLM\~POL\Windows\AppCompat :: DisableUAR = dword:1
+
+# privacy.about | Your name and other apps | strong
+> Store apps cannot ask for your name and picture, or look at which other apps run.
+! Your name in a few Store apps.
+reg HKLM\~CV\CapabilityAccessManager\ConsentStore\userAccountInformation :: Value = sz:Deny
+reg HKLM\~CV\CapabilityAccessManager\ConsentStore\appDiagnostics :: Value = sz:Deny
+
+# privacy.insider | Windows test versions | strong
+> Hides the Insider program, stops its service and Microsoft's trials of new features on your PC.
+! Joining the Windows Insider program.
+? keep insider
+reg HKLM\~POL\Windows\PreviewBuilds :: AllowBuildPreview = dword:0
+reg HKLM\~POL\Windows\PreviewBuilds :: EnableConfigFlighting = dword:0
+svc wisvc disabled
+
+# privacy.lockcamera | Camera on the lock screen | strong
+> Nobody can start the camera before signing in.
+! Taking pictures without signing in.
+reg HKLM\~POL\Windows\Personalization :: NoLockScreenCamera = dword:1
+
+# privacy.cloudclip | Clipboard on your other devices | strong
+> What you copy stays on this PC. The history on Win + V keeps working.
+! Copying on one PC and pasting on another, or on your phone.
+reg HKLM\~POL\Windows\System :: AllowCrossDeviceClipboard = dword:0
+
+# privacy.sync | Settings in your Microsoft account | max
+> Windows no longer copies your theme, Wi-Fi passwords and settings to your account.
+! The same settings on your other PCs and on a new one.
+reg HKLM\~POL\Windows\SettingSync :: DisableSettingSync = dword:2
+reg HKLM\~POL\Windows\SettingSync :: DisableSettingSyncUserOverride = dword:1
+
+# privacy.devices | Going on with something on another device | max
+> Windows does not look for your phone and other PCs.
+! Phone Link, sharing with nearby PCs, and opening a page from your phone.
+reg HKLM\~POL\Windows\System :: EnableCdp = dword:0
+reg HKLM\~POL\Windows\System :: EnableMmx = dword:0
+
+# privacy.recent | Recent files in Start and in the dock's menus | max
+> Windows no longer lists what you opened last.
+! The recent files in the right-click menu of a program.
+reg HKCU\~CV\Explorer\Advanced :: Start_TrackDocs = dword:0
+
+# privacy.lockinfo | Notifications on the lock screen | hand
+> Nobody can read your messages on a locked PC.
+! Seeing a notification without signing in.
+reg HKLM\~POL\Windows\System :: DisableLockScreenAppNotifications = dword:1
+
+# privacy.clipboard | Clipboard history | hand
+> Windows remembers only the last thing you copied.
+! Win + V.
+reg HKLM\~POL\Windows\System :: AllowClipboardHistory = dword:0
+
+# privacy.names | Old way of finding devices by name | hand
+> Your PC no longer asks everybody in the network for a name. Others can use that question to fool it.
+! Finding very old devices by name. Their address still works.
+reg HKLM\~POL\Windows NT\DNSClient :: EnableMulticast = dword:0
 
 == ai | AI | Copilot, Recall and the AI in small tools.
 
@@ -195,6 +301,8 @@ reg HKCU\~CV\Explorer\Advanced :: TaskbarCompanion = dword:0
 reg HKCU\~CV\Explorer\Advanced :: ShowCopilotNudges = dword:0
 reg HKLM\~POL\Windows\CloudContent :: DisableCopilotPinScreen = dword:1
 reg HKLM\~CV\Shell Extensions\Blocked :: {CB3B0003-8088-4EDE-8769-8B354AB2FF8C} = sz:
+reg HKCU\Software\Microsoft\Windows\Shell\Copilot :: IsCopilotAvailable = dword:0
+reg HKCU\Software\Microsoft\Windows\Shell\Copilot\BingChat :: IsUserEligible = dword:0
 app Microsoft.Copilot
 app Microsoft.Windows.Copilot
 
@@ -206,12 +314,14 @@ reg HKLM\~POL\Windows\WindowsAI :: DisableAIDataAnalysis = dword:1
 reg HKLM\~POL\Windows\WindowsAI :: AllowRecallEnablement = dword:0
 reg HKLM\~POL\Windows\WindowsAI :: TurnOffSavingSnapshots = dword:1
 reg HKCU\~CV\Explorer\Advanced :: RecallPin = dword:0
+off Recall
 
 # ai.click | Click to Do | recommended
 > No AI actions on what is on your screen.
 ? build 26100
 reg HKCU\~POL\Windows\WindowsAI :: DisableClickToDo = dword:1
 reg HKLM\~POL\Windows\WindowsAI :: DisableClickToDo = dword:1
+reg HKCU\Software\Microsoft\Windows\Shell\ClickToDo :: DisableClickToDo = dword:1
 
 # ai.settings | AI in the Settings app | recommended
 > Settings search works as before, without an AI agent.
@@ -238,6 +348,19 @@ reg HKLM\Software\Policies\WindowsNotepad :: DisableAIFeatures = dword:1
 # ai.hub | AI Hub app | recommended
 > Microsoft's showcase for AI apps.
 app Microsoft.Windows.AIHub
+
+# ai.agents | AI agents | recommended
+> No AI agent can connect to your files and programs through Windows.
+? build 26100
+reg HKLM\~POL\Windows\WindowsAI :: ConfigureAgentConnectors = dword:2
+
+# ai.access | Apps that use the AI of Windows | recommended
+> Store apps cannot use the AI models that come with Windows.
+! AI functions of a few Store apps.
+? build 26100
+reg HKLM\~CV\CapabilityAccessManager\ConsentStore\generativeAI :: Value = sz:Deny
+reg HKLM\~CV\CapabilityAccessManager\ConsentStore\systemAIModels :: Value = sz:Deny
+reg HKLM\~POL\Windows\AppPrivacy :: LetAppsAccessSystemAIModels = dword:2
 
 == apps | Preinstalled apps | Each can be installed again from the Store.
 
@@ -312,7 +435,7 @@ app Clipchamp.Clipchamp
 app MSTeams
 app MicrosoftTeams
 
-# apps.outlook | New Outlook and the old Mail | hand
+# apps.outlook | New Outlook and the old Mail | max
 > Removes both mail apps. Classic Outlook of Office stays.
 ! Mail and Calendar in these apps.
 app Microsoft.OutlookForWindows
@@ -330,7 +453,7 @@ app Microsoft.StartExperiencesApp
 > Two apps that mostly link to websites.
 app Microsoft.Getstarted
 app Microsoft.WindowsFeedbackHub
-# apps.gethelp | Get Help | hand
+# apps.gethelp | Get Help | max
 > Microsoft's support app.
 ! The troubleshooters of the Settings app, which open in it.
 app Microsoft.GetHelp
@@ -380,19 +503,19 @@ app Microsoft.Windows.DevHome
 app MicrosoftCorporationII.MicrosoftFamily
 app MicrosoftCorporationII.QuickAssist
 
-# apps.todo | To Do and Sticky Notes | hand
+# apps.todo | To Do and Sticky Notes | max
 > Removes both.
 ! Notes that are not synced with your account.
 app Microsoft.Todos
 app Microsoft.MicrosoftStickyNotes
 
-# apps.recorder | Sound Recorder and Alarms | hand
+# apps.recorder | Sound Recorder and Alarms | max
 > Removes both.
 ! Alarms and timers you have set.
 app Microsoft.WindowsSoundRecorder
 app Microsoft.WindowsAlarms
 
-# apps.phone | Phone Link | hand
+# apps.phone | Phone Link | max
 > Removes the app and its background process.
 ! Messages and calls of your phone on this PC.
 app Microsoft.YourPhone
@@ -406,7 +529,7 @@ app Microsoft.WindowsCamera
 > Removes the new player. The old Windows Media Player stays.
 app Microsoft.ZuneMusic
 
-# apps.onedrive | OneDrive | hand
+# apps.onedrive | OneDrive | max
 > Takes OneDrive out of autostart and stops it. The program stays, your files too.
 ! Syncing, until you open OneDrive yourself.
 ? keep onedrive
@@ -416,7 +539,7 @@ reg HKLM\~POL\Windows\OneDrive :: DisableFileSyncNGSC = dword:1
 
 # apps.onedrive.remove | The OneDrive program | hand
 > Runs OneDrive's own uninstaller. Files that are on this PC stay.
-! Syncing, and files that are only in the cloud no longer show up here.
+!! Files that are only in the cloud vanish from this PC, and nothing backs up your folders any more.
 ? keep onedrive
 special onedrive
 
@@ -445,17 +568,20 @@ app Microsoft.WindowsCalculator
 ! The editor that text files open in, unless you have set another one.
 app Microsoft.WindowsNotepad
 
-# apps.whiteboard | Whiteboard | hand
+# apps.whiteboard | Whiteboard | max
 > Removes the app.
+! Boards that are not synced with your account.
 app Microsoft.Whiteboard
 
-# apps.remote | Remote Desktop and Windows 365 | hand
+# apps.remote | Remote Desktop and Windows 365 | max
 > Removes both apps. The old Remote Desktop program stays.
+! The newer app for connecting to other PCs.
 app Microsoft.RemoteDesktop
 app MicrosoftCorporationII.Windows365
 
-# apps.surface | Surface Hub | hand
+# apps.surface | Surface Hub | max
 > Removes the app.
+! The settings of a Surface Hub.
 app Microsoft.SurfaceHub
 
 # apps.spotify | Spotify from the Store | hand
@@ -469,24 +595,25 @@ app 5319275A.WhatsAppDesktop
 
 # apps.terminal | Windows Terminal | hand
 > Removes the app. Commands open in the old window again.
+!! Shortcuts and tools that expect the terminal can fail to open.
 ! Tabs and settings of the terminal.
 app Microsoft.WindowsTerminal
 
 # apps.signin | Xbox sign-in | hand
 > Removes the two parts that sign games in to Xbox.
-! Signing in to Xbox and Minecraft. Some games no longer start.
+!! Minecraft, Forza, Sea of Thieves and other games no longer start or save.
 ? keep xbox
 app Microsoft.XboxIdentityProvider
 app Microsoft.Xbox.TCUI
 
 # apps.store | Microsoft Store | hand
 > Removes the Store.
-! Installing and updating Store apps. Undo asks Windows to download it again.
+!! You cannot install or update Store apps, and Windows cannot repair its own. Undo asks Windows to download the Store again.
 app Microsoft.WindowsStore
 
 # apps.edge | Microsoft Edge | hand
 > Runs Edge's own uninstaller, also where Windows does not offer it. The part that other programs show web pages with stays.
-! Edge with its bookmarks and passwords that are not synced. The Store can bring it back.
+!! Bookmarks and passwords that are not synced are gone. Some programs, help pages and widgets open only in Edge.
 ? needs edge
 special edge
 
@@ -581,6 +708,9 @@ reg HKCU\~POL\Windows\Explorer :: DisableSearchBoxSuggestions = dword:1
 reg HKCU\~CV\Search :: BingSearchEnabled = dword:0
 reg HKLM\~POL\Windows\Windows Search :: AllowCortana = dword:0
 reg HKLM\~POL\Windows\Windows Search :: CortanaConsent = dword:0
+reg HKLM\~POL\Windows\Windows Search :: ConnectedSearchUseWeb = dword:0
+reg HKLM\~POL\Windows\Windows Search :: DisableWebSearch = dword:1
+reg HKLM\~POL\Windows\Windows Search :: AllowSearchToUseLocation = dword:0
 
 # start.highlights | Pictures and events in search | light
 > A plain search window without daily pictures.
@@ -592,6 +722,7 @@ reg HKCU\~CV\SearchSettings :: IsDynamicSearchBoxEnabled = dword:0
 reg HKCU\~CV\SearchSettings :: IsMSACloudSearchEnabled = dword:0
 reg HKCU\~CV\SearchSettings :: IsAADCloudSearchEnabled = dword:0
 reg HKCU\~CV\SearchSettings :: IsDeviceSearchHistoryEnabled = dword:0
+reg HKLM\~POL\Windows\Windows Search :: AllowCloudSearch = dword:0
 
 # start.buttons | Task View and Chat on the taskbar | recommended
 > A clean Windows taskbar for when AntiBloat is closed. The shortcuts still work.
@@ -684,7 +815,7 @@ reg HKCU\~CV\Explorer\Advanced :: MMTaskbarMode = dword:1
 ? restart explorer
 reg HKCU\~CV\Explorer\Advanced :: MMTaskbarMode = dword:2
 
-# start.recommended | "Recommended" in the Windows Start menu | hand
+# start.recommended | "Recommended" in the Windows Start menu | max
 > Leaves only pinned apps and the list of all apps.
 ! New apps and recent files there.
 ? build 22621
@@ -728,24 +859,26 @@ reg HKCU\~CV\Start :: AllAppsViewMode = dword:2
 
 # start.apps.hide | All apps in the Windows Start menu: Hidden | hand
 > How the long list looks.
-! The list of all apps there.
+!! Without this list you only reach pinned apps and the search in the Windows Start menu.
 ? one allapps
 ? build 26200
 ? restart explorer
 reg HKCU\~CV\Policies\Explorer :: NoStartMenuMorePrograms = dword:1
 
-# start.me | Your name in the Windows Start menu | hand
+# start.me | Your name in the Windows Start menu | max
 > Hides your name and picture there.
+! Your name and the way to your account settings there.
 ? build 26200
 ? restart explorer
 reg HKCU\~CV\Start :: HideUserInformation = dword:1
 
-# start.store | Store apps in Windows search | hand
+# start.store | Store apps in Windows search | max
 > Search no longer suggests apps from the Store. Windows keeps them in a file, which is closed for reading.
+! Finding a new app in the Windows search.
 ? build 22621
 special storesearch
 
-# start.webview | Web parts of Windows search | hand
+# start.webview | Web parts of Windows search | max
 > The search window no longer keeps a browser in memory.
 ! Pictures and web content in that window.
 ? restart pc
@@ -755,7 +888,7 @@ reg HKLM\System\CurrentControlSet\Control\FeatureManagement\Overrides\8\16946612
 
 # snap.off | Window snapping | hand
 > Windows stay where you drop them.
-! Snapping to the edges of the screen, also with Win and the arrow keys.
+!! Win and the arrow keys do nothing any more, and dragging to an edge neither.
 ? restart pc
 reg HKCU\Control Panel\Desktop :: WindowArrangementActive = sz:0
 
@@ -884,7 +1017,7 @@ reg HKCU\~CV\Explorer :: ShowDriveLettersFirst = dword:1
 ? restart explorer
 reg HKCU\~CV\Explorer :: ShowDriveLettersFirst = dword:2
 
-# explorer.recent | Recent files and folders | hand
+# explorer.recent | Recent files and folders | max
 > File Explorer no longer lists what you opened recently.
 ! Quick access to recent files.
 reg HKCU\~CV\Explorer :: ShowRecent = dword:0
@@ -895,13 +1028,35 @@ reg HKCU\~CV\Explorer :: ShowCloudFilesInQuickAccess = dword:0
 > For people who want to see everything.
 reg HKCU\~CV\Explorer\Advanced :: Hidden = dword:1
 
-# explorer.preload | Preloading File Explorer | hand
+# explorer.preload | Preloading File Explorer | max
 > Saves memory.
 ! The first folder opens slightly slower.
 ? build 26100
 reg HKCU\~CV\Explorer\Advanced :: ShouldPrelaunchFileExplorer = dword:0
 
-== browser | Browsers | Extras in the browsers you have. Pages, passwords and extensions are not touched.
+# explorer.autoplay | AutoPlay | strong
+> Windows does nothing by itself when you plug in a stick, a phone or a card.
+! The question what to do with it.
+reg HKCU\~CV\Explorer\AutoplayHandlers :: DisableAutoplay = dword:1
+reg HKLM\~CV\Policies\Explorer :: NoDriveTypeAutoRun = dword:255
+
+# explorer.kinds | Guessing what a folder holds | hand
+> All folders open in the same view. Folders with many files open faster.
+! Large pictures by themselves in folders with photos.
+? restart explorer
+reg HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell :: FolderType = sz:NotSpecified
+
+# explorer.compact | Less space between files | hand
+> File Explorer shows more files at once.
+? restart explorer
+reg HKCU\~CV\Explorer\Advanced :: UseCompactMode = dword:1
+
+# explorer.boxes | Boxes for choosing files | hand
+> Takes the tick boxes beside files away.
+? restart explorer
+reg HKCU\~CV\Explorer\Advanced :: AutoCheckSelect = dword:0
+
+== browser | Browsers and programs | Extras in the programs you have. Pages, passwords and extensions are not touched.
 
 # edge.background | Edge in the background | light
 > Edge does not start with Windows or keep running after you close it.
@@ -949,8 +1104,11 @@ reg HKLM\~POL\Edge :: EdgeHistoryAISearchEnabled = dword:0
 reg HKLM\~POL\Edge :: BuiltInAIAPIsEnabled = dword:0
 reg HKLM\~POL\Edge :: AIGenThemesEnabled = dword:0
 reg HKLM\~POL\Edge :: ShareBrowsingHistoryWithCopilotSearchAllowed = dword:0
+reg HKLM\~POL\Edge :: CopilotNewTabPageEnabled = dword:0
+reg HKLM\~POL\Edge :: AllowBrowsingWithCopilot = dword:0
+reg HKLM\~POL\Edge :: M365LinksAutoOpenCopilotEnabled = dword:0
 
-# brave.extras | Extras in Brave | hand
+# brave.extras | Extras in Brave | max
 > No wallet, VPN, rewards, news, Talk or AI chat.
 ! These parts of Brave. If you use the wallet, lock this.
 ? needs brave
@@ -961,8 +1119,9 @@ reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveNewsDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveTalkDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveAIChatEnabled = dword:0
 
-# chrome.ai | AI in Chrome | hand
+# chrome.ai | AI in Chrome | max
 > No Gemini, and no AI model of several gigabytes on your disk.
+! Gemini and the help with writing in Chrome.
 ? needs chrome
 reg HKLM\Software\Policies\Google\Chrome :: GenAILocalFoundationalModelSettings = dword:1
 reg HKLM\Software\Policies\Google\Chrome :: GeminiSettings = dword:1
@@ -981,7 +1140,52 @@ reg HKLM\Software\Policies\Google\Chrome :: SmartTabSharingSettings = dword:1
 reg HKLM\Software\Policies\Google\Chrome :: ThirdPartyAiChatSettings = dword:1
 reg HKLM\Software\Policies\Google\Chrome :: VoiceTypingSettings = dword:2
 
-== games | Games | Nothing here touches anti-cheat, drivers or the games themselves.
+# firefox.data | Usage data of Firefox | recommended
+> Firefox sends no usage data, runs no studies, and stops asking to be your standard browser.
+? needs firefox
+reg HKLM\Software\Policies\Mozilla\Firefox :: DisableTelemetry = dword:1
+reg HKLM\Software\Policies\Mozilla\Firefox :: DisableFirefoxStudies = dword:1
+reg HKLM\Software\Policies\Mozilla\Firefox :: DisableDefaultBrowserAgent = dword:1
+
+# office.data | Usage data of Office | recommended
+> Word, Excel and the others send neither required nor optional diagnostic data.
+? needs office
+reg HKCU\Software\Policies\Microsoft\office\common\clienttelemetry :: SendTelemetry = dword:3
+reg HKCU\Software\Policies\Microsoft\office\16.0\common :: QMEnable = dword:0
+reg HKCU\Software\Policies\Microsoft\office\16.0\common :: sendcustomerdata = dword:0
+task \Microsoft\Office\OfficeTelemetryAgentLogOn2016
+task \Microsoft\Office\OfficeTelemetryAgentFallBack2016
+
+# office.ai | Copilot in Office | strong
+> No Copilot in Word, Excel, PowerPoint and OneNote.
+! Copilot in Office, also if you pay for it.
+? needs office
+reg HKCU\Software\Microsoft\Office\16.0\Word\Options :: EnableCopilot = dword:0
+reg HKCU\Software\Microsoft\Office\16.0\Excel\Options :: EnableCopilot = dword:0
+reg HKCU\Software\Microsoft\Office\16.0\OneNote\Options\Copilot :: CopilotEnabled = dword:0
+reg HKCU\Software\Microsoft\Office\16.0\OneNote\Options\Copilot :: CopilotNotebooksEnabled = dword:0
+reg HKCU\Software\Microsoft\Office\16.0\PowerPoint\Options :: Enable Copilot in Settings = dword:0
+
+# office.outlook | Moving to the new Outlook | recommended
+> The Outlook you know stays, and does not switch over by itself.
+? needs office
+reg HKCU\Software\Policies\Microsoft\office\16.0\outlook\preferences :: NewOutlookMigrationUserSetting = dword:0
+reg HKCU\Software\Microsoft\Office\16.0\Outlook\Options\General :: HideNewOutlookToggle = dword:1
+
+# tools.data | Usage data of developer tools | recommended
+> Visual Studio, PowerShell and .NET send no usage data.
+reg HKCU\Software\Microsoft\VisualStudio\Telemetry :: TurnOffSwitch = dword:1
+reg HKLM\Software\Policies\Microsoft\VisualStudio\SQM :: OptIn = dword:0
+reg HKCU\Environment :: POWERSHELL_TELEMETRY_OPTOUT = sz:1
+reg HKCU\Environment :: DOTNET_CLI_TELEMETRY_OPTOUT = sz:1
+
+# nvidia.data | Usage data of the NVIDIA driver | recommended
+> Takes back your consent and stops the service that sends it, on older drivers.
+? needs nvidia
+reg HKLM\Software\NVIDIA Corporation\NvControlPanel2\Client :: OptInOrOutPreference = dword:0
+svc NvTelemetryContainer disabled
+
+== games | Games | Nothing here touches the games themselves.
 
 # games.dvr | Background recording | recommended
 > Games are not recorded all the time.
@@ -989,6 +1193,7 @@ reg HKLM\Software\Policies\Google\Chrome :: VoiceTypingSettings = dword:2
 reg HKCU\System\GameConfigStore :: GameDVR_Enabled = dword:0
 reg HKCU\~CV\GameDVR :: AppCaptureEnabled = dword:0
 reg HKLM\~POL\Windows\GameDVR :: AllowGameDVR = dword:0
+reg HKCU\Software\Microsoft\GameBar :: ShowStartupPanel = dword:0
 
 # games.bar | Game Bar | strong
 > Removes the overlay on Win + G, and the message that asks for it when a game starts.
@@ -1007,7 +1212,7 @@ reg HKLM\Software\Classes\ms-gamebarservices :: URL Protocol = sz:
 reg HKLM\Software\Classes\ms-gamebarservices :: NoOpenWith = sz:
 reg HKLM\Software\Classes\ms-gamebarservices\shell\open\command :: @ = sz:%SystemRoot%/System32/systray.exe
 
-# games.xbox | Xbox app | hand
+# games.xbox | Xbox app | max
 > Removes the app. You can still sign in to games.
 ! Game Pass on this PC.
 ? keep xbox
@@ -1027,6 +1232,12 @@ task \Microsoft\XblGameSave\XblGameSaveTask
 reg HKCU\Control Panel\Mouse :: MouseSpeed = sz:0
 reg HKCU\Control Panel\Mouse :: MouseThreshold1 = sz:0
 reg HKCU\Control Panel\Mouse :: MouseThreshold2 = sz:0
+
+# games.memory | Memory integrity | hand
+> Takes away a shield around the core of Windows. Microsoft names it as a way to get more frames in games.
+!! A bad driver can take over the whole PC. Some games with anti-cheat and some work PCs ask for this shield and refuse to start without it.
+? restart pc
+reg HKLM\System\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity :: Enabled = dword:0
 
 == services | Background services | "Manual" means that Windows starts a service only when something needs it.
 
@@ -1070,19 +1281,48 @@ svc WpcMonSvc manual
 
 # services.printer | Printing | hand
 > Stops the print service, which several attacks have used.
-! Printing, including Print to PDF.
+!! You cannot print any more, not even to a PDF file.
 ? keep printer
 svc Spooler disabled
 
 # services.search | Search index | hand
 > No indexing in the background.
-! Windows search gets slower and finds less, in Outlook too.
+!! The Windows search gets slow and misses files. Outlook no longer finds old mail.
 svc WSearch disabled
 
 # services.sysmain | Preloading apps (SysMain) | hand
 > Helps PCs with a hard disk. With an SSD it changes little either way.
 ! Apps you use often may open a moment later.
 svc SysMain disabled
+
+# services.diagnosis | Collectors for diagnosis | strong
+> Two services that gather data for Microsoft's support and for developers.
+! The troubleshooters in the Settings app.
+svc diagnosticshub.standardcollector.service disabled
+svc diagsvc disabled
+
+# services.offline | Offline files | strong
+> For folders of a company server that go along on a laptop.
+! Working on files of a company server without a connection to it.
+svc CscService disabled
+
+# services.sensors | Sensors | max
+> For tablets and laptops that turn the picture and adapt the brightness.
+! Turning the picture and adapting the brightness by themselves.
+? keep battery
+svc SensorService disabled
+svc SensrSvc disabled
+svc SensorDataService disabled
+
+# services.vr | Windows Mixed Reality | strong
+> Starts only for headsets of this kind. SteamVR and Quest do not need it.
+svc MixedRealityOpenXRSvc manual
+
+# services.desktop | Remote Desktop to this PC | hand
+> Nobody can sign in to this PC over the network, even with your password.
+!! If you control this PC from elsewhere, you lock yourself out. Connecting from here to others still works.
+svc TermService disabled
+svc UmRdpService disabled
 
 == updates | Windows Update | Updates stay on. AntiBloat never switches them off.
 
@@ -1162,10 +1402,12 @@ special numlock.off
 > Windows opens and closes everything at once. AntiBloat has a setting of its own for this.
 ? restart pc
 reg HKCU\Control Panel\Desktop :: UserPreferencesMask = hex:90,12,07,80,10,00,00,00
+reg HKCU\Control Panel\Desktop\WindowMetrics :: MinAnimate = sz:0
+reg HKCU\~CV\Explorer\Advanced :: TaskbarAnimations = dword:0
 
 # system.notifications | All notifications | hand
 > Nothing pops up any more.
-! Every notification, also those of chats, mail and alarms.
+!! You miss every notification: alarms, mail, chats, and warnings of Windows Security.
 ? restart pc
 reg HKCU\~CV\PushNotifications :: ToastEnabled = dword:0
 
@@ -1178,14 +1420,14 @@ reg HKLM\~POL\Windows\Personalization :: NoLockScreen = dword:1
 > Settings opens with "System".
 reg HKLM\~CV\Policies\Explorer :: SettingsPageVisibility = sz:hide:home
 
-# system.storage | Storage Sense | hand
+# system.storage | Storage Sense | max
 > Windows no longer cleans up on its own.
 ! The cleaning. "Clean up" here does it when you ask for it.
 reg HKCU\~CV\StorageSense\Parameters\StoragePolicy :: 01 = dword:0
 
 # system.bitlocker | Automatic encryption of the drive | hand
 > Windows does not encrypt the drive on its own. One that is encrypted already stays as it is.
-! Somebody who steals the PC can read an unencrypted drive.
+!! Somebody who steals the PC can read everything on it, if the drive is not encrypted yet.
 reg HKLM\System\CurrentControlSet\Control\BitLocker :: PreventDeviceEncryption = dword:1
 
 # system.standby | Network while the PC sleeps | hand
@@ -1193,6 +1435,123 @@ reg HKLM\System\CurrentControlSet\Control\BitLocker :: PreventDeviceEncryption =
 ! Mail, messages and updates during sleep.
 reg HKLM\~POL\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9 :: ACSettingIndex = dword:0
 reg HKLM\~POL\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9 :: DCSettingIndex = dword:0
+
+# system.help | Remote Assistance | recommended
+> Nobody can be invited to look at your screen through the old tool of Windows. Quick Assist is another one.
+! Help through Remote Assistance.
+reg HKLM\System\CurrentControlSet\Control\Remote Assistance :: fAllowToGetHelp = dword:0
+
+# system.ducking | Quieter music during calls | recommended
+> Windows no longer turns other sounds down when you talk to somebody.
+reg HKCU\Software\Microsoft\Multimedia\Audio :: UserDuckingPreference = dword:3
+
+# system.dumps | Large files after a crash | strong
+> After a blue screen Windows keeps a small file instead of one with up to all of your memory.
+! Details that only a developer needs.
+reg HKLM\System\CurrentControlSet\Control\CrashControl :: CrashDumpEnabled = dword:3
+
+# system.archive | Apps that Windows puts aside | recommended
+> Windows no longer removes apps you have not opened for a while, to fetch them again later.
+reg HKLM\~POL\Windows\Appx :: AllowAutomaticAppArchiving = dword:0
+
+# system.signin | Signing in by itself after an update | strong
+> After an update the PC waits for your password.
+! Your programs being ready again after a restart at night.
+reg HKLM\~CV\Policies\System :: DisableAutomaticRestartSignOn = dword:1
+
+# system.blur | Blur behind the sign-in screen | hand
+> The picture stays sharp.
+reg HKLM\~POL\Windows\System :: DisableAcrylicBackgroundOnLogon = dword:1
+
+# system.menus | Delay before a menu opens | hand
+> Menus of Windows open at once instead of after 0.4 seconds.
+? restart pc
+reg HKCU\Control Panel\Desktop :: MenuShowDelay = sz:0
+
+# system.wallpaper | Compressing the wallpaper | hand
+> Your picture keeps its full quality.
+? restart pc
+reg HKCU\Control Panel\Desktop :: JPEGImportQuality = dword:100
+
+# system.shake | Shaking a window | hand
+> Shaking a window no longer minimises all others.
+reg HKCU\~CV\Explorer\Advanced :: DisallowShaking = dword:1
+
+# system.print | Print key opens the Snipping Tool | hand
+> The key copies the whole screen, as it used to.
+reg HKCU\Control Panel\Keyboard :: PrintScreenKeyForSnippingEnabled = dword:0
+
+# system.blue | Details on the blue screen | hand
+> A crash shows its numbers, which helps when you look for the reason.
+reg HKLM\System\CurrentControlSet\Control\CrashControl :: DisplayParameters = dword:1
+reg HKLM\System\CurrentControlSet\Control\CrashControl :: DisableEmoticon = dword:1
+
+# system.verbose | Messages while Windows starts and stops | hand
+> Windows says what it is doing instead of "Please wait".
+reg HKLM\~CV\Policies\System :: VerboseStatus = dword:1
+
+# system.helpkeys | Keys for accessibility | hand
+> Holding Shift, holding Num Lock and similar no longer ask anything in the middle of a game.
+!! People who need filter keys, toggle keys, mouse keys or high contrast can no longer switch them on from the keyboard. The Settings app still can.
+reg HKCU\Control Panel\Accessibility\Keyboard Response :: Flags = sz:122
+reg HKCU\Control Panel\Accessibility\ToggleKeys :: Flags = sz:58
+reg HKCU\Control Panel\Accessibility\MouseKeys :: Flags = sz:58
+reg HKCU\Control Panel\Accessibility\HighContrast :: Flags = sz:122
+
+# system.throttle | Saving power for programs in the back | hand
+> Windows no longer slows down programs you do not look at.
+! A laptop runs shorter on its battery and gets warmer.
+? keep battery
+reg HKLM\System\CurrentControlSet\Control\Power\PowerThrottling :: PowerThrottlingOff = dword:1
+
+# system.care | Automatic maintenance | hand
+> Windows does nothing by itself at night.
+!! Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late.
+reg HKLM\Software\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance :: MaintenanceDisabled = dword:1
+
+# system.restore | System Restore | hand
+> Frees the space that restore points take.
+!! If a driver or an update breaks Windows, you have no earlier state to go back to. AntiBloat's own undo keeps working.
+reg HKLM\~POL\Windows NT\SystemRestore :: DisableSR = dword:1
+
+== parts | Old parts of Windows | Tools from earlier versions that hardly anybody uses. Undo switches them on again.
+
+# parts.smb1 | SMB 1 | recommended
+> The first way of sharing files in a network. WannaCry used a hole in it.
+! Network drives and printers from before 2008.
+? restart pc
+off SMB1Protocol
+
+# parts.workfolders | Work Folders | strong
+> For files of a company server on your own PC.
+! Work Folders of your company.
+? restart pc
+off WorkFolders-Client
+
+# parts.xps | XPS printer | strong
+> Microsoft's old rival of PDF.
+! Printing to XPS files.
+? restart pc
+off Printing-XPSServices-Features
+
+# parts.webprint | Printing over the internet | strong
+> For printers that you reach with a web address.
+! Such printers. Those in your own network are not meant.
+? keep printer
+? restart pc
+off Printing-Foundation-InternetPrinting-Client
+
+# parts.compare | Remote Differential Compression | strong
+> Compares files with a server. Hardly any program still uses it.
+! Programs for servers that still use it.
+? restart pc
+off MSRDC-Infrastructure
+
+# parts.player | The old Windows Media Player | max
+> Removes the player from Windows 7. The new one is an app of its own.
+! Old programs that play videos through it.
+? restart pc
+off WindowsMediaPlayer
 
 == add | Parts to switch on | Windows has them, but leaves them off.
 
