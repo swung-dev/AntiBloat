@@ -1,5 +1,12 @@
 # Changes
 
+## 1.6.1
+
+- The settings say which version you have, who makes AntiBloat, and have a button to the page on GitHub.
+- The program file names its maker and its licence.
+- `build.cmd` builds AntiBloat with a double-click. With `-Install` it also fetches Rust and the C++ build tools.
+- New pages: [all debloat entries](https://github.com/swung-dev/AntiBloat/blob/main/docs/DEBLOAT.md), [how AntiBloat works](https://github.com/swung-dev/AntiBloat/blob/main/docs/ARCHITECTURE.md) and [how to work on it](https://github.com/swung-dev/AntiBloat/blob/main/CONTRIBUTING.md).
+
 ## 1.6.0
 
 **Debloat**

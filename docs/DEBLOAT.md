@@ -1,0 +1,279 @@
+# What AntiBloat can change
+
+<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
+
+177 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+
+| Level | Entries | What it covers |
+|---|---|---|
+| Light | 28 | Ads, suggestions, telemetry. Nothing you use stops working |
+| Recommended | 38 | Also AI, widgets and preinstalled apps that few people open |
+| Strong | 9 | Also background services and features that some people use |
+| By hand | 102 | Your choice, never part of a level |
+
+- [Ads and suggestions](#ads-and-suggestions)
+- [Telemetry and tracking](#telemetry-and-tracking)
+- [AI](#ai)
+- [Preinstalled apps](#preinstalled-apps)
+- [Apps from the maker of your PC](#apps-from-the-maker-of-your-pc)
+- [Search, Start and taskbar](#search-start-and-taskbar)
+- [Windows side by side](#windows-side-by-side)
+- [File Explorer](#file-explorer)
+- [Browsers](#browsers)
+- [Games](#games)
+- [Background services](#background-services)
+- [Windows Update](#windows-update)
+- [Speed and system](#speed-and-system)
+- [Parts to switch on](#parts-to-switch-on)
+
+## Ads and suggestions
+
+Windows recommending things you did not ask for.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Suggestions in Start | Light | Takes the recommended tips, apps and websites out of Start. |  |
+| Apps that install themselves | Light | Stops Windows from installing sponsored apps on its own. |  |
+| Ads in the Settings app | Light | No Microsoft 365, OneDrive and Game Pass offers in Settings. |  |
+| Tips, welcome pages and "finish setting up" | Light | No pop-ups with tips, no welcome page after updates, no reminder to finish the setup. |  |
+| Ads on the lock screen | Light | Keeps the picture, removes the facts and tips. |  |
+| OneDrive ads in File Explorer | Light | No sync offers above your files. | OneDrive's own notices in File Explorer. |
+| "Use Windows with your phone" offers | Light | Stops the offers. Phone Link itself keeps working. |  |
+| Suggested apps when sharing | Light | Only your own apps appear in the share window. |  |
+| Spotlight on the desktop | Recommended | No rotating pictures with links on the desktop background. | The Spotlight background and its icon. |
+| "Learn about this picture" on the desktop | By hand | Hides the icon and keeps the Spotlight background. |  |
+
+## Telemetry and tracking
+
+What Windows tells Microsoft, and apps tell each other.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Diagnostic data | Light | Sets it to the lowest level this edition allows and stops the service that sends it. |  |
+| Tasks that collect usage data | Light | Switches off the compatibility appraiser and the customer experience program. They also cause sudden disk and processor load. |  |
+| Advertising ID | Light | Apps no longer get a number that follows you from one to the next. |  |
+| Tailored experiences | Light | Diagnostic data is not used for offers. |  |
+| Feedback questions | Light | Windows stops asking how likely you are to recommend it. |  |
+| Typing and handwriting data | Light | What you type and write is not collected to improve recognition. | Suggestions learn less from you. |
+| Online speech recognition | Light | Your voice is not sent to Microsoft. Voice access works without it. | Dictation with Win + H. |
+| Activity history | Light | Windows no longer records or sends which files and pages you opened. |  |
+| App launch tracking | Recommended | Windows stops tracking app starts. | "Most used" in the Windows Start menu. |
+| Language list for websites | Light | Websites do not see which languages you have installed. |  |
+| Error reports | Recommended | Crash reports are not sent. | Microsoft is not told about crashes on this PC, and Windows keeps fewer notes about them. |
+| App inventory | Light | Windows no longer compiles a list of your programs for Microsoft. |  |
+| Automatic file uploads to Defender | By hand | Defender asks before it uploads a suspicious file. Protection stays on. | New malware may be recognised a little later. |
+| Location | Strong | Apps and Windows cannot ask where you are. | Weather, maps, automatic time zone and Find my device no longer know your location. |
+| Store apps in the background | Strong | Apps from the Store only work while they are open. | Notifications from closed apps: mail, chats, alarms. |
+| Find my device | By hand | Windows no longer sends the location of this PC to your Microsoft account. | Finding a lost laptop. |
+
+## AI
+
+Copilot, Recall and the AI in small tools.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Copilot | Recommended | Removes the Copilot app, its button and its key. | Copilot. It can be installed again from the Store. |
+| Recall | Recommended | Windows takes and stores no pictures of your screen. | Recall, on PCs that have it. |
+| Click to Do | Recommended | No AI actions on what is on your screen. |  |
+| AI in the Settings app | Recommended | Settings search works as before, without an AI agent. |  |
+| AI service at startup | Recommended | Starts only when a program asks for it. |  |
+| AI in Paint | Recommended | No Cocreator, image generation or generative fill. |  |
+| AI in Notepad | Recommended | No Rewrite or Summarise. |  |
+| AI Hub app | Recommended | Microsoft's showcase for AI apps. |  |
+
+## Preinstalled apps
+
+Each can be installed again from the Store.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Bing news, weather, sports, money | Recommended | Removes the Bing apps. | The Weather app. Any browser can show the weather. |
+| Sponsored apps and games | Light | Candy Crush, TikTok, Instagram, Facebook, Netflix, Disney+, Prime Video and others that came with the PC. | The ones you use yourself. Lock this entry to keep them. |
+| Microsoft 365 promo app | Recommended | The "Microsoft 365 Copilot" app that opens the website. Installed Office programs stay. |  |
+| Clipchamp | Recommended | Microsoft's video editor. |  |
+| Teams | Recommended | Both versions that came with Windows. | Teams. Lock this if you need it for work or school. |
+| New Outlook and the old Mail | By hand | Removes both mail apps. Classic Outlook of Office stays. | Mail and Calendar in these apps. |
+| Widgets | Recommended | Removes the news and weather board with its background processes. | The Widgets board. |
+| Tips and Feedback Hub | Recommended | Two apps that mostly link to websites. |  |
+| Get Help | By hand | Microsoft's support app. | The troubleshooters of the Settings app, which open in it. |
+| Small Microsoft apps | Recommended | PC Manager, Journal, Power BI, Network Speed Test and OneNote for Windows 10. | Notes in these apps that are not synced with your account. |
+| Maps | Recommended | The Maps app, its service and its downloads. |  |
+| Old and discontinued apps | Recommended | 3D Viewer, Paint 3D, Print 3D, Mixed Reality, Skype, Cortana, People, Messaging, Movies & TV, the old Xbox app. |  |
+| Power Automate and Dev Home | Recommended | Automation and developer tools that few people open. |  |
+| Family and Quick Assist | Recommended | Family Safety and remote help. | Parental controls and remote help with these apps. |
+| To Do and Sticky Notes | By hand | Removes both. | Notes that are not synced with your account. |
+| Sound Recorder and Alarms | By hand | Removes both. | Alarms and timers you have set. |
+| Phone Link | By hand | Removes the app and its background process. | Messages and calls of your phone on this PC. |
+| Camera | By hand | Removes the app. Other programs can still use the camera. |  |
+| Media Player | By hand | Removes the new player. The old Windows Media Player stays. |  |
+| OneDrive | By hand | Takes OneDrive out of autostart and stops it. The program stays, your files too. | Syncing, until you open OneDrive yourself. |
+| The OneDrive program | By hand | Runs OneDrive's own uninstaller. Files that are on this PC stay. | Syncing, and files that are only in the cloud no longer show up here. |
+| Paint | By hand | Removes the app. | Paint and its edits in Snipping Tool. |
+| Snipping Tool | By hand | Removes the app. | Screenshots with Win + Shift + S. |
+| Photos | By hand | Removes the app. | The viewer that pictures open in, unless you have set another one. |
+| Calculator | By hand | Removes the app. | The calculator, also on the key for it. |
+| Notepad | By hand | Removes the app. | The editor that text files open in, unless you have set another one. |
+| Whiteboard | By hand | Removes the app. |  |
+| Remote Desktop and Windows 365 | By hand | Removes both apps. The old Remote Desktop program stays. |  |
+| Surface Hub | By hand | Removes the app. |  |
+| Spotify from the Store | By hand | Removes the version that often comes with a PC. One from Spotify's website stays. |  |
+| WhatsApp | By hand | Removes the app. | Messages on this PC. Your phone keeps them. |
+| Windows Terminal | By hand | Removes the app. Commands open in the old window again. | Tabs and settings of the terminal. |
+| Xbox sign-in | By hand | Removes the two parts that sign games in to Xbox. | Signing in to Xbox and Minecraft. Some games no longer start. |
+| Microsoft Store | By hand | Removes the Store. | Installing and updating Store apps. Undo asks Windows to download it again. |
+| Microsoft Edge | By hand | Runs Edge's own uninstaller, also where Windows does not offer it. The part that other programs show web pages with stays. | Edge with its bookmarks and passwords that are not synced. The Store can bring it back. |
+
+## Apps from the maker of your PC
+
+Only what is installed here shows up.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| HP | By hand | Removes the Store apps of HP. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| Dell | By hand | Removes the Store apps of Dell. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| Lenovo | By hand | Removes the Store apps of Lenovo. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| ASUS | By hand | Removes the Store apps of ASUS. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| Acer | By hand | Removes the Store apps of Acer. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| MSI | By hand | Removes the Store apps of MSI. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| Samsung | By hand | Removes the Store apps of Samsung. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+| LG | By hand | Removes the Store apps of LG. Drivers stay. | Support, warranty and special keys or lights that these apps look after. |
+
+## Search, Start and taskbar
+
+How Windows' own search, Start menu and taskbar behave when AntiBloat is closed.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Web results in search | Recommended | Search finds what is on this PC and does not send every letter to Bing. | Answers from the web in Windows search. |
+| Pictures and events in search | Light | A plain search window without daily pictures. |  |
+| Searching your Microsoft account | Recommended | Search stays on this PC. | OneDrive and Outlook results in Windows search. |
+| Task View and Chat on the taskbar | Recommended | A clean Windows taskbar for when AntiBloat is closed. The shortcuts still work. |  |
+| "End task" on the taskbar | Light | Adds End task to the right-click menu of the Windows taskbar, for programs that hang. |  |
+| Search on the Windows taskbar | Recommended | What stands beside the Start button. One of: Hidden, Icon, Icon and text, Box. |  |
+| A click goes to the last window | By hand | Clicking an app on the Windows taskbar opens the window you used last, without the little pictures first. |  |
+| Windows taskbar on the left | By hand | The Start button moves to the corner, as in Windows 10. |  |
+| Windows of one app on the taskbar | By hand | Whether they share a button. Only on their own do they have names. One of: One button, When full, On their own. |  |
+| The same on other screens | By hand | For the taskbars of a second and third screen. One of: One button, When full, On their own. |  |
+| Apps on several taskbars | By hand | On which screens the button of an app stands. One of: All, Main and its own, Only its own. |  |
+| "Recommended" in the Windows Start menu | By hand | Leaves only pinned apps and the list of all apps. | New apps and recent files there. |
+| Pinned apps in the Windows Start menu | By hand | Empties the place for pinned apps. Undo brings back exactly those that were there. One of: Clear mine, Clear everybody's. | Clear mine: Your arrangement there, until you undo it. Clear everybody's: The arrangement of everybody on this PC, until you undo it. |
+| All apps in the Windows Start menu | By hand | How the long list looks. One of: Categories, Grid, List, Hidden. | Hidden: The list of all apps there. |
+| Your name in the Windows Start menu | By hand | Hides your name and picture there. |  |
+| Store apps in Windows search | By hand | Search no longer suggests apps from the Store. Windows keeps them in a file, which is closed for reading. |  |
+| Web parts of Windows search | By hand | The search window no longer keeps a browser in memory. | Pictures and web content in that window. |
+
+## Windows side by side
+
+Snapping windows and switching between them.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Window snapping | By hand | Windows stay where you drop them. | Snapping to the edges of the screen, also with Win and the arrow keys. |
+| Suggestions beside a snapped window | By hand | Windows no longer asks what should go on the other half. |  |
+| Snap layouts | By hand | No layouts at the top of the screen and on the maximise button. |  |
+| Browser tabs in Alt + Tab | By hand | How many of the last tabs stand between the windows. One of: None, 3, 5, 20. |  |
+
+## File Explorer
+
+Less clutter around your files.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Show file extensions | Light | photo.jpg.exe no longer looks like a photo. |  |
+| Full right-click menu | Recommended | No "Show more options". | The short menu of Windows 11. |
+| Gallery | Recommended | Removes Gallery from the sidebar. |  |
+| File Explorer opens | By hand | The first folder of a new window. One of: This PC, Home, Downloads, OneDrive. |  |
+| Home in the sidebar | By hand | Removes Home from the sidebar. |  |
+| OneDrive in the sidebar | By hand | Removes OneDrive from the sidebar. Syncing goes on. |  |
+| USB drives listed twice | By hand | They stay under "This PC" and no longer stand in the sidebar a second time. |  |
+| Your folders under "This PC" | By hand | Desktop, Documents, Downloads, Music, Pictures and Videos stand there again, as in Windows 10. |  |
+| Drive letters | By hand | Where C: stands beside the name of a drive. One of: After, Before, Before, network only, Hidden. |  |
+| Recent files and folders | By hand | File Explorer no longer lists what you opened recently. | Quick access to recent files. |
+| Show hidden files | By hand | For people who want to see everything. |  |
+| Preloading File Explorer | By hand | Saves memory. | The first folder opens slightly slower. |
+
+## Browsers
+
+Extras in the browsers you have. Pages, passwords and extensions are not touched.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Edge in the background | Light | Edge does not start with Windows or keep running after you close it. |  |
+| Ads and shopping in Edge | Recommended | No shopping offers, rewards, news or "make Edge your default". |  |
+| Usage data of Edge | Recommended | Edge sends no diagnostic data and does not personalise ads. |  |
+| Copilot in Edge | Recommended | No sidebar, and Copilot does not read your pages. | Copilot and the sidebar in Edge. |
+| Extras in Brave | By hand | No wallet, VPN, rewards, news, Talk or AI chat. | These parts of Brave. If you use the wallet, lock this. |
+| AI in Chrome | By hand | No Gemini, and no AI model of several gigabytes on your disk. |  |
+
+## Games
+
+Nothing here touches anti-cheat, drivers or the games themselves.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Background recording | Recommended | Games are not recorded all the time. | "Record what happened" in Game Bar. |
+| Game Bar | Strong | Removes the overlay on Win + G, and the message that asks for it when a game starts. | The overlay, its screenshots and recordings. |
+| Xbox app | By hand | Removes the app. You can still sign in to games. | Game Pass on this PC. |
+| Xbox services | Strong | They start only when a game asks for them. |  |
+| Mouse acceleration | By hand | Turns it off, so the pointer moves exactly as far as your hand. Many players want this. |  |
+
+## Background services
+
+"Manual" means that Windows starts a service only when something needs it.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Shop demo mode | Light | For PCs on display in a shop. |  |
+| Fax | Recommended | The fax service. | Sending faxes through a modem. |
+| Remote registry | Light | Nobody can change your registry over the network. |  |
+| Media sharing on the network | Recommended | The old Media Player does not offer your library to other devices. |  |
+| Wallet, NFC payment and phone service | Strong | Parts for tablets with a payment chip or a SIM card. | Paying by NFC and calls on such devices. |
+| Tracking moved files on a network | Strong | Keeps shortcuts working when files move between PCs in a company network. |  |
+| Compatibility assistant | Strong | Watches old programs and suggests fixes. | The prompt that asks whether an old program was installed correctly. |
+| Parental controls | Strong | The service behind Family Safety. | Time limits for children's accounts. |
+| Printing | By hand | Stops the print service, which several attacks have used. | Printing, including Print to PDF. |
+| Search index | By hand | No indexing in the background. | Windows search gets slower and finds less, in Outlook too. |
+| Preloading apps (SysMain) | By hand | Helps PCs with a hard disk. With an SSD it changes little either way. | Apps you use often may open a moment later. |
+
+## Windows Update
+
+Updates stay on. AntiBloat never switches them off.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Automatic restarts while you are signed in | Light | Windows waits until you restart it yourself. |  |
+| Sending updates to other PCs | Light | Your connection is not used to pass updates on to strangers. |  |
+| Early access to new features | Recommended | Security updates still arrive right away. Features arrive when they are finished. |  |
+| Drivers from Windows Update | By hand | Windows does not replace drivers you installed yourself. | New devices may need a driver from the maker's website. |
+| Software pushed by hardware makers | Recommended | Plugging in a mouse no longer installs its maker's software. |  |
+
+## Speed and system
+
+Only what can be measured. No "network boosters" or magic numbers.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Startup delay for apps | Light | Startup apps open right after you sign in. |  |
+| Hibernation | Strong | Frees several gigabytes on the system drive. | Hibernating and fast startup. Sleep stays. |
+| Fast startup | By hand | Shutting down really shuts down. Helps when devices or a second system misbehave. | Starting takes a few seconds longer. |
+| Sticky Keys after pressing Shift five times | Recommended | The prompt no longer interrupts games. You can still turn Sticky Keys on in Accessibility. |  |
+| Transparency effects | By hand | Saves a little graphics power. |  |
+| Software hidden in the firmware | Recommended | Some makers build programs into the firmware that install themselves in every new Windows. This stops them. | A maker's anti-theft software on some business laptops. |
+| Long file paths | By hand | Programs may use paths longer than 260 characters. |  |
+| Num Lock at sign-in | By hand | For the number keys on the right. One of: On, Off. |  |
+| Animations of Windows | By hand | Windows opens and closes everything at once. AntiBloat has a setting of its own for this. |  |
+| All notifications | By hand | Nothing pops up any more. | Every notification, also those of chats, mail and alarms. |
+| Lock screen | By hand | The PC starts with the password at once. | The picture before it. The password stays. |
+| Home page of the Settings app | By hand | Settings opens with "System". |  |
+| Storage Sense | By hand | Windows no longer cleans up on its own. | The cleaning. "Clean up" here does it when you ask for it. |
+| Automatic encryption of the drive | By hand | Windows does not encrypt the drive on its own. One that is encrypted already stays as it is. | Somebody who steals the PC can read an unencrypted drive. |
+| Network while the PC sleeps | By hand | Saves battery on laptops that stay online in sleep. | Mail, messages and updates during sleep. |
+
+## Parts to switch on
+
+Windows has them, but leaves them off.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Windows Sandbox | By hand | A small Windows in a window, for trying out programs. It forgets everything when you close it. Not in the Home edition. |  |
+| Linux (WSL) | By hand | The two parts of Windows that Linux needs. After the restart, "wsl --install" fetches a Linux. |  |

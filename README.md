@@ -1,108 +1,156 @@
+<div align="center">
+
+<img src="assets/antibloat.png" width="96" alt="">
+
 # AntiBloat
 
-A light desktop and an exact debloater for Windows 11, in one program of 3 MB.
+**A light desktop and an exact debloater for Windows 11, in one program of 3 MB.**
 
-![The desktop in the Linux look, with two Discord calls in the panel](docs/images/desktop.png)
+[![Release](https://img.shields.io/github/v/release/swung-dev/AntiBloat?color=ff6b1a&label=release)](https://github.com/swung-dev/AntiBloat/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
+[![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-**[Download the latest version](https://github.com/swung-dev/AntiBloat/releases/latest)**, unpack it anywhere and open `AntiBloat.exe`. Nothing is removed from Windows until you say so. Close AntiBloat, and the Windows taskbar is back.
+[Download](https://github.com/swung-dev/AntiBloat/releases/latest) · [All debloat entries](docs/DEBLOAT.md) · [Build it](#build-it-yourself) · [How it works](docs/ARCHITECTURE.md) · [Changes](CHANGELOG.md)
 
-Windows may say "Windows protected your PC", because the file is not signed yet: *More info*, then *Run anyway*.
+<img src="docs/images/desktop.png" alt="The Linux look with two Discord calls in the panel">
 
-## What it does
+</div>
 
-### Debloat, with a way back
+## Start
 
-![The page Debloat](docs/images/debloat.png)
+1. [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest) and unpack it anywhere.
+2. Open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*.
+3. Pick a look in the settings. To keep AntiBloat: Settings, AntiBloat, *Install*. You need no administrator rights for that.
 
-177 entries in three levels, from ads and telemetry to apps, services and small settings. Among them is what [Win11Debloat](https://github.com/Raphire/Win11Debloat) offers for Windows 11. Every change is shown before it is made, noted with its old value, read back afterwards, and can be undone on its own. Updates, the firewall and Defender's protection are out of reach, and a test holds the catalogue against that list.
+AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
 
-### A desktop of its own
+## Debloat with a way back
 
-![The desktop in the light look, with Start and the panel](docs/images/light.png)
+<img src="docs/images/debloat.png" alt="The page Debloat" width="820">
 
-- **Two looks:** *Clean* is the default. *Linux* has a small dock that grows out of the edge of the screen and a panel that drops from the top bar. Every part can be changed.
-- **Start in groups:** Chat, Games, Internet, Music and so on. Uninstallers, manuals and links are left out; the search finds them.
-- **Panel:** time, load, music, a mixer for every app, and your calls.
-- **Light and dark:** also for Windows and every app that listens. Light turns the brightness of your wallpaper round and keeps its colours.
+AntiBloat has [177 entries](docs/DEBLOAT.md) in three levels, from ads and telemetry to apps, services and small settings. They include what [Win11Debloat](https://github.com/Raphire/Win11Debloat) offers for Windows 11.
 
-### Discord calls without opening Discord
+- **Exact undo.** AntiBloat notes your own value before each change and puts that one back, not a "Windows default".
+- **It checks your PC first.** If you play Xbox games or own a printer, the levels leave those parts alone and tell you why.
+- **It checks itself.** AntiBloat reads each value back from Windows and reports what did not stick.
+- **Hard limits.** No entry can switch off updates, the firewall or Defender's protection. A test fails if one tries.
 
-Who is in the call, who speaks, mute, deafen, leave. A right click on somebody opens the menu Discord has for them: volume, mute and the rest. Discord, Canary and PTB can each be in a call; they stand next to each other. Discord stays where it is, also when it is minimised.
+You see the full list before anything happens, and you can undo each entry on its own.
 
-It is read from the window of Discord the way a screen reader does it. No token, no account, no key, and nothing is sent anywhere.
+## A desktop of its own
 
-### Files, viewer and Task Manager
+<img src="docs/images/light.png" alt="The Clean look with Start and the panel" width="820">
 
-| | |
-|---|---|
-| ![Files](docs/images/files.png) | ![Task Manager](docs/images/tasks.png) |
-| **Files:** tabs, search, previews, undo, drag and drop. Windows' own copy engine does the copying. Type `cmd` into the path, and it opens in that folder. | **Task Manager:** all pages of the one in Windows and more. Each process says what it is for, and the order stands still while the pointer is on the table. |
-| ![Viewer](docs/images/viewer.png) | ![Music](docs/images/music.png) |
-| **Viewer:** pictures, videos and music. The arrow keys go through the folder in the order Files shows. | **Music:** what plays, whichever player it is. With [Spicetify](https://spicetify.app) in Spotify also likes, the queue and lyrics. |
+- **Two looks.** *Clean* is the default. *Linux* has a small dock that grows out of the edge of the screen and a panel that drops from the top bar. You can change each part of both.
+- **Start in groups.** Chat, Games, Internet, Music and more. Start leaves out uninstallers, manuals and links; the search finds them.
+- **Panel.** Time, load, music, a mixer for each app, and your calls.
+- **Light and dark.** AntiBloat switches Windows and your apps too. Light turns the brightness of your wallpaper round and keeps its colours.
 
-### What is not in it
+## Discord calls without opening Discord
 
-No Windhawk, browser engine, account or telemetry. No code in other programs either, unless you switch on *Windows' own parts as well* (Settings, Look). Then a small library gives File Explorer, right click menus and quick settings the same look. It is off at first, because the protection of some games objects to such things.
+See who is in the call and who speaks. Mute, deafen or leave. Right click somebody for the menu Discord has for them, with volume and mute. If Discord, Canary and PTB are each in a call, you see them side by side. Discord stays in the background, also minimised.
 
-## Use
+AntiBloat reads the window of Discord the way a screen reader does. It uses no token, no account and no key, and sends nothing anywhere.
 
-Settings: right click on the bar, or the gear in the launcher. To install it: Settings, AntiBloat, Install. No administrator rights needed for that.
+## Files, viewer, Task Manager, music
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/files.png" alt="Files"></td>
+<td width="50%"><img src="docs/images/tasks.png" alt="Task Manager"></td>
+</tr>
+<tr>
+<td><b>Files.</b> Tabs, search, previews, undo, drag and drop. The copying is done by Windows' own engine. Type <code>cmd</code> into the path to open it in that folder.</td>
+<td><b>Task Manager.</b> All pages of the one in Windows. Each process says what it is for, and the rows stand still while your pointer is on them.</td>
+</tr>
+<tr>
+<td><img src="docs/images/viewer.png" alt="Viewer"></td>
+<td><img src="docs/images/music.png" alt="Music"></td>
+</tr>
+<tr>
+<td><b>Viewer.</b> Pictures, videos and music. The arrow keys follow the order you see in Files.</td>
+<td><b>Music.</b> Works with any player. With <a href="https://spicetify.app">Spicetify</a> in Spotify you also get likes, the queue and lyrics.</td>
+</tr>
+</table>
+
+## What it costs you
+
+Measured on an i5-12400 with music playing: 0.14 % of the processor, 0.1 % of the graphics card, 23 MB of memory for the desktop and its guard. The guard is a second, tiny process that brings the Windows taskbar back if AntiBloat ever crashes.
+
+AntiBloat has no browser engine, no account and no telemetry. It puts no code into other programs unless you switch on *Windows' own parts as well* (Settings, Look), which gives File Explorer and quick settings the same look. Leave that off if you play games with anti-cheat.
+
+## Keys
 
 | Key | Opens |
 |---|---|
-| Windows key | Launcher |
+| Windows key | Start |
 | Alt + Space | Panel |
-| Ctrl + E | Search (Linux template) |
 | Ctrl + Shift + Esc | Task Manager |
-| Ctrl + T | Files. Not in browsers, editors and games, where the key means something else |
-| Shift + Left / Right | Next desktop (Linux template) |
+| Ctrl + T | Files. In browsers, editors and games the key keeps its own meaning |
+| Ctrl + E | Search (Linux look) |
+| Shift + Left / Right | Next desktop (Linux look) |
 
-All of them can be changed or turned off under Keys.
+You can change or turn off all of them under Settings, Keys.
 
-In Files: Ctrl + T new tab, Ctrl + W close, Ctrl + L path (a program such as `cmd` typed there starts in this folder), Ctrl + F search (Enter looks in all folders below), F2 rename, F11 whole screen, Ctrl + Z undo (also after dragging), Ctrl + H hidden files, Alt + arrows back, forward and up.
+<details>
+<summary>Keys in Files, the viewer and Task Manager</summary>
 
-The icons of running apps are behind the arrow at the lower right. Shift + right click on one of them hides it or moves it to another group.
+**Files:** Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search (Enter looks in all folders below), Ctrl + Shift + N new folder, F2 rename, F11 whole screen, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows back, forward and up.
 
-No taskbar? Ctrl + Shift + Esc, Run new task, `AntiBloat.exe --restore`.
+**Viewer:** Left and Right previous and next file, Space play or pause, Up and Down volume, mouse wheel zoom, + and - zoom, 0 fit, 1 real size, R turn, H mirror, G small pictures, I details, M mute, L repeat, Ctrl + arrows five seconds, F5 slideshow, F11 whole screen, Del recycle bin, Esc close.
 
-In the viewer: left and right arrow for the previous and next file, Space play or pause, up and down volume, mouse wheel zoom (volume for videos and music), + and - zoom, 0 fit, 1 real size, R turn, H mirror, G small pictures, I details, M mute, L repeat, Ctrl + arrows five seconds, F11 whole screen, F5 slideshow, Del recycle bin, Esc close.
+**Task Manager:** type to search, Del ends a task, Shift + Del with everything it started, Ctrl + 1 to 7 pages, Ctrl + N run a new task, F5 look again.
 
-In Task Manager: just type to search, arrows, Del ends, Shift + Del with everything it started, Ctrl + 1 to 7 for the pages, Ctrl + N new task, F5 look again.
+</details>
 
-## Where it keeps things
+## Build it yourself
+
+```
+git clone https://github.com/swung-dev/AntiBloat
+cd AntiBloat
+.\build.cmd -Install
+```
+
+The script looks for Rust and Microsoft's C++ build tools, fetches what is missing with `winget`, and puts the program into `dist\AntiBloat.exe`. If you have both already, `cargo build --release` does the same. [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the layout of the code.
+
+## Questions
+
+<details>
+<summary>There is no taskbar and no AntiBloat</summary>
+
+Press Ctrl + Shift + Esc, choose *Run new task* and type `AntiBloat.exe --restore` with its full path, or `explorer.exe`.
+</details>
+
+<details>
+<summary>How do I get rid of it?</summary>
+
+Undo your changes first if you want them gone: Settings, *History and undo*. Then right click the bar and choose *Quit AntiBloat*. If you installed it, remove it in the Windows settings under Apps.
+</details>
+
+<details>
+<summary>Where does it keep things?</summary>
 
 | Place | What |
 |---|---|
-| `%APPDATA%\AntiBloat` | Settings, log, the turned wallpaper, and what light and dark have changed (`before.json`) |
-| `usage.json` there | How long apps were used, for 31 days. Settings, AntiBloat switches it off |
-| `spotify` there | The pages of Spotify as they were before Spicetify |
-| `%LOCALAPPDATA%\AntiBloat\look` | The library for Windows' own parts, only if that is switched on |
-| `C:\ProgramData\AntiBloat` | The journal with all old values. Only administrators can write to it |
+| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app (you can turn that off) |
+| `C:\ProgramData\AntiBloat` | The journal with your old values. Only administrators can write to it |
+| `%LOCALAPPDATA%\Programs\AntiBloat` | The program, once you have installed it |
+</details>
 
-## Build
+<details>
+<summary>Files cannot change anything in Pictures or Documents</summary>
 
-Rust 1.100 and the Windows SDK. `cargo build --release` makes the program, `release.ps1` also packs the zip.
-
-- `cargo test` checks the catalogue against the list of parts that must never be touched (`src/debloat/never.rs`), and makes and undoes every registry change on a play registry.
-- `cargo test hold -- --ignored` clicks and types at random in every window, on a desktop nobody sees, with everything that reaches outside switched off.
-- `cargo test real_run -- --ignored` makes real changes to your account and takes them back.
-- The Discord part is tested against a page built like Discord (`src/sys/discord/standin.html`) in Electron: set `AB_BROWSER` to an `electron.exe`.
-
-| Place | What |
-|---|---|
-| `catalog/catalog.txt` | The debloat entries. The first lines explain the format |
-| `catalog/kinds.txt` | The groups of apps in Start |
-| `look/` | The library for Windows' own parts, and its rules |
-| `src/shell`, `src/files`, `src/viewer`, `src/tasks`, `src/settings` | The windows |
-| `src/debloat` | The engine, the journal and the undo |
-| `src/sys` | Everything that asks Windows, Spotify or Discord |
+"Controlled folder access" is on in Windows Security. Allow AntiBloat there, under *Ransomware protection*.
+</details>
 
 ## Limits
 
-Made for Windows 11 on Intel and AMD PCs. Not tested yet: several screens, laptops, and removing Edge or OneDrive. A new version of Discord can rename a part of its page; then the call page says "Not in a call" until AntiBloat follows.
+AntiBloat runs on Windows 11 with an Intel or AMD processor. Nobody has tried it yet with several screens or on a laptop, and nobody has removed Edge or OneDrive with it on a real PC. If Discord renames parts of its page, the call page shows "Not in a call" until the next version of AntiBloat.
 
-## Licence
+Found something? [Open an issue](https://github.com/swung-dev/AntiBloat/issues/new/choose).
 
-[MIT](LICENSE). The catalogue was compared with [Win11Debloat](https://github.com/Raphire/Win11Debloat), [WinUtil](https://github.com/ChrisTitusTech/winutil) and [Sophia Script](https://github.com/farag2/Sophia-Script-for-Windows), all under the MIT licence. What was taken over is in [THIRD-PARTY.md](THIRD-PARTY.md).
+## Credits
 
-AntiBloat does not belong to Microsoft, Discord or Spotify.
+AntiBloat is made by [swung-dev](https://github.com/swung-dev) and free under the [MIT licence](LICENSE). The debloat entries were compared with Win11Debloat, [WinUtil](https://github.com/ChrisTitusTech/winutil) and [Sophia Script](https://github.com/farag2/Sophia-Script-for-Windows). [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others.
+
+AntiBloat has no connection to Microsoft, Discord or Spotify.

@@ -1,0 +1,45 @@
+name: Something does not work
+description: Tell what happened and how to see it again.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead? A picture helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where?
+      options: [Bar, Dock, Start, Panel, Discord call, Files, Viewer, Task Manager, Debloat, Settings, Installing or closing]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of AntiBloat
+      description: Settings, at the lower left.
+      placeholder: 1.6.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version of Windows
+      description: Press Windows + R and type winver.
+      placeholder: Windows 11 25H2, build 26200.1234
+    validations:
+      required: true
+  - type: textarea
+    id: screens
+    attributes:
+      label: Your PC
+      description: Number of screens, their scaling, laptop or not, graphics card.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The last lines of %APPDATA%\AntiBloat\log.txt. Look through them first and take out what is private.
+      render: text

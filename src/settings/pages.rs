@@ -577,6 +577,11 @@ impl Settings {
                 k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
                 y += 90.0;
             }
+            k.card(rect(x, y, w, 66.0));
+            c.text(concat!("AntiBloat ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
+            c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
+            k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
+            y += 82.0;
             y += c.lines("AntiBloat sends no data anywhere. Its catalogue was checked against Win11Debloat, WinUtil and Sophia Script, whose authors share their work under the MIT licence.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
         }
         y + 40.0

@@ -139,6 +139,31 @@ mod tests {
         let all: Vec<_> = CATALOG.entries.iter().flat_map(|e| e.steps.iter().map(move |s| (&e.id, s))).collect();
         for (i, (id, s)) in all.iter().enumerate() { if let Some((o, _)) = all[..i].iter().find(|(_, o)| o == s) { panic!("{id} and {o}: {s:?}"); } }
     }
+    /// Everything in words, for people who want to read it before they start the program.
+    fn page() -> String {
+        let c = &*CATALOG;
+        let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Hand => "By hand" };
+        let count = |l: Level| c.entries.iter().filter(|e| e.level == l).count();
+        let link = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).collect::<String>().replace(' ', "-");
+        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| By hand | {} | Your choice, never part of a level |\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Hand));
+        for g in &c.groups { t += &format!("- [{}](#{})\n", g.title, link(&g.title)); }
+        for (n, g) in c.groups.iter().enumerate() {
+            t += &format!("\n## {}\n\n{}\n\n| Entry | Level | What it does | What you lose |\n|---|---|---|---|\n", g.title, g.about);
+            for l in c.entries.iter().filter(|e| e.group == n).collect::<Vec<_>>().chunk_by(|a, b| a.against(b)) {
+                let e = l[0];
+                let (title, about) = if e.one.is_empty() { (e.title.clone(), e.about.clone()) } else { (e.choice().0.into(), format!("{} One of: {}.", e.about, l.iter().map(|e| e.choice().1).collect::<Vec<_>>().join(", "))) };
+                let loss = l.iter().filter(|e| !e.loss.is_empty()).map(|x| if l.len() > 1 { format!("{}: {}", x.choice().1, x.loss) } else { x.loss.clone() }).collect::<Vec<_>>().join(" ");
+                t += &format!("| {title} | {} | {about} | {loss} |\n", level(e.level));
+            }
+        }
+        t
+    }
+    #[test]
+    fn the_page_is_current() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/DEBLOAT.md");
+        if std::env::var_os("AB_WRITE").is_some() { std::fs::write(&p, page()).unwrap(); }
+        assert!(std::fs::read_to_string(&p).unwrap_or_default().replace("\r\n", "\n") == page(), "docs/DEBLOAT.md is older than the catalogue. Set AB_WRITE=1 and run: cargo test the_page_is_current");
+    }
     #[test]
     fn mistakes_are_found() {
         for bad in ["# x | X | light", "== a | b", "== g | G | g\n# x | X | extreme", "== g | G | g\n# x | X | light\nreg HKXX\\a :: b = dword:1", "== g | G | g\n# x | X | light\nsvc a boot", "== g | G | g\n# x | X | light\nrun cmd"] { assert!(read(bad).is_err(), "{bad}"); }

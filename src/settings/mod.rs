@@ -32,7 +32,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -211,7 +211,7 @@ impl Settings {
     fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
-        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install) { return; }
+        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
         match a {
             Act::Page(p) => self.go(p),
             Act::Level(l) => { self.page = "debloat"; self.scroll.jump(0.0); self.choose(l); }
@@ -257,6 +257,7 @@ impl Settings {
                 std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), BACK, ok as usize, 0); });
             }
             Act::Pc => crate::shell::power("restart"),
+            Act::Source => sys::start(env!("CARGO_PKG_REPOSITORY"), ""),
             Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
             Act::Close => self.work = None,
             // The copy in its new place opens the window again

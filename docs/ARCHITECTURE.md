@@ -1,0 +1,70 @@
+# How AntiBloat works
+
+One Rust program without a framework. It draws with Direct2D into plain windows and talks to Windows through the `windows` crate.
+
+## Processes
+
+| Start | What it does | Rights |
+|---|---|---|
+| `AntiBloat.exe` | The desktop: top bar, dock, Start, panel, tray | User |
+| `--guard <id>` | Waits for the desktop to end. Brings the Windows taskbar back, and starts the desktop again after a crash, three times at most | User |
+| `--settings [page]` | The settings and the debloater's window | User |
+| `--files [path]` | The file manager | User |
+| `--view <file>` | The viewer for a picture, video or song | User |
+| `--tasks [page]` | Task Manager | User, or administrator if you ask for it |
+| `--engine <job>` | Makes the changes of the debloater | Administrator, asked each time |
+| `--restore` | Emergency exit: the Windows taskbar comes back | User |
+
+A window that you close ends its process, so it costs nothing afterwards.
+
+## The source
+
+| Folder | What is in it |
+|---|---|
+| `src/shell` | Bar, dock, Start, panel, tray and menus |
+| `src/files`, `src/viewer`, `src/tasks`, `src/settings` | One window each |
+| `src/debloat` | Catalogue, engine, journal, undo |
+| `src/sys` | Everything that asks Windows, Spotify or Discord |
+| `src/ui` | Window handling, drawing, text fields, themes |
+| `look/` | The optional library for File Explorer and quick settings |
+| `catalog/` | Debloat entries and the groups of apps in Start |
+
+## The debloater
+
+A run goes through the same steps for each change: look at the present state, write the old value to disk, change it, read it back. If one step fails, the others go on and the report names it.
+
+Undo goes backwards through the journal. If somebody has changed a value since, undo leaves it alone and says so. If you go from one choice to another, AntiBloat first takes back the old one. That way your own value stays the one it returns to.
+
+Some entries are more than a registry value: pinned apps in Start, rights on a file, optional parts of Windows. They live in `src/debloat/special.rs`, each with its own way back.
+
+`src/debloat/facts.rs` finds out what your PC uses. An entry with `? keep printer` stays out of all levels on a PC with a printer.
+
+After a Windows update AntiBloat compares the journal with your PC once and offers to put right what came back.
+
+## Low cost
+
+- AntiBloat waits for messages from Windows. It asks in a loop only for things Windows does not report, such as the load of the graphics card.
+- It draws when something has changed. Animations stop as soon as nothing moves.
+- The bars that move with the music are copied from a strip of ready pictures.
+- Start frees its icons when it closes.
+
+## The taskbar
+
+AntiBloat hides the Windows taskbar and reserves the space of its own bar. The guard holds a handle to the desktop process. Whatever ends that process, the guard wakes up and shows the taskbar again.
+
+## Discord
+
+AntiBloat has no access to your account. `src/sys/discord.rs` reads the window through UI Automation, the interface for screen readers, and only while you look at the call.
+
+- **Reading.** Up to twenty times a second it reads two small parts: the corner with the buttons, and the people in the call. It reads the whole window only when one of them has changed. Discord names its parts with a word and a random ending, so AntiBloat compares the word and works in every language.
+- **Menus.** A right click asks Discord to open its own menu, reads the lines and shows them in AntiBloat. What you press there is pressed in Discord.
+- **Out of sight.** `veil.rs` hides all of this. A minimised window comes out fully transparent. Over a visible one AntiBloat lays a picture of the window until the work is done.
+- **Safe clicks.** Before each press AntiBloat looks up the button, the line and the person again. It closes a menu with Escape. If that fails, it clicks a spot with nothing on it, and only while the menu is still open.
+
+## Spotify
+
+With Spicetify, a small extension (`assets/antibloat.js`) runs inside of Spotify and connects to AntiBloat on 127.0.0.1 with a random key. It brings likes, the queue and lyrics. If Spotify does not start properly after Spicetify was put in, AntiBloat takes everything back.
+
+## Windows' own parts
+
+This switch is off by default. `look/` is a library that goes into Explorer and quick settings and gives them the same look. It holds a handle to AntiBloat and puts back each value and function when AntiBloat ends. If Explorer crashes twice within a minute of loading it, the switch turns itself off.
