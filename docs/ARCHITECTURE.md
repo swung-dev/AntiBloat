@@ -63,6 +63,8 @@ After a Windows update AntiBloat compares the journal with your PC once and offe
 
 AntiBloat hides the Windows taskbar and reserves the space of its own bar. The guard holds a handle to the desktop process. Whatever ends that process, the guard wakes up and shows the taskbar again.
 
+The bar hides while something is full screen, and its space stays reserved. AntiBloat checks this by itself (`taken` in `src/shell/mod.rs`): Explorer has a message for it, but does not send it each time. A hook on the thread of the window in front reports when that window grows, as it does after F11 in a browser.
+
 ## Discord
 
 AntiBloat has no access to your account. `src/sys/discord.rs` reads the window through UI Automation, the interface for screen readers, and only while you look at the call.

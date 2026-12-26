@@ -233,7 +233,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     fn tick(&mut self) {
@@ -259,12 +259,23 @@ impl Hub {
         if cfg().on("borders") && self.theme.dark { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), true); } } }
         let other = sh(|s| s.front != front);
         let new = sh(|s| { let n = s.windows != list || s.front != front; (s.windows, s.front) = (list, front); n });
-        if other && cfg().on("history") { crate::tasks::history::front(&self.front_program()); }
-        if new { tell_all(REDRAW); if cfg().on("look_guest") { guest::meet(); } }
+        if other { self.follow_front(HWND(front as _)); if cfg().on("history") { crate::tasks::history::front(&self.front_program()); } }
+        // Also when the list is the same: a window that goes full screen changes nothing in it
+        tell_all(REDRAW);
+        if new && cfg().on("look_guest") { guest::meet(); }
         if cfg().on("bar") { let mut again = false; for x in sh(|s| s.windows.clone()) { again |= open::uncover(HWND(x.h as _)); } if again { win::timer(self.me, SCAN, 250); } }
         tray::stay_first();
         self.files_key();
         self.rest();
+    }
+    /// F11 in a browser: the window stays the same and in front, it only grows. Asked of its own thread alone, because everything on the screen that moves would be a flood.
+    fn follow_front(&mut self, h: HWND) {
+        unsafe {
+            if !self.watch_front.is_invalid() { let _ = UnhookWinEvent(self.watch_front); }
+            let mut id = 0;
+            let thread = GetWindowThreadProcessId(h, Some(&mut id));
+            self.watch_front = if thread == 0 { HWINEVENTHOOK::default() } else { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(event), id, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+        }
     }
     /// The program of the window in front, or nothing while the screen is off.
     fn front_program(&self) -> String { if self.dark { String::new() } else { sh(|s| s.windows.iter().find(|w| w.h == s.front).map(|w| w.exe.clone())).unwrap_or_default() } }
@@ -449,8 +460,19 @@ impl View for HubView {
 extern "system" fn event(_: HWINEVENTHOOK, e: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
     if object != 0 { return; }
     if e == EVENT_OBJECT_SHOW { if cfg().on("dock") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
+    // Parts of windows move all the time
+    if e == EVENT_OBJECT_LOCATIONCHANGE && h != unsafe { GetForegroundWindow() } { return; }
     let hub = sh(|s| s.hub);
     win::timer(hub, SCAN, 40);
+}
+
+/// Whether a game or a film has this screen to itself.
+fn taken(s: &win::Screen) -> bool { taken_by(s, unsafe { GetForegroundWindow() }, &sh(|x| x.windows.iter().map(|w| HWND(w.h as _)).collect::<Vec<_>>())) }
+/// `list`: the open windows, the topmost first. They count while the keyboard is on another screen, or on its way from one window to the next.
+fn taken_by(s: &win::Screen, front: HWND, list: &[HWND]) -> bool {
+    let here = |h: HWND| { let (r, a) = (win::rect_of(h), s.all); let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2); x >= a.left && x < a.right && y >= a.top && y < a.bottom };
+    let between = front.is_invalid() || matches!(win::class_of(front).as_str(), "XamlExplorerHostIslandWindow" | "ForegroundStaging");
+    win::fills(front, s) || (between || !here(front)) && list.iter().find(|h| here(**h)).is_some_and(|h| win::fills(*h, s))
 }
 
 pub fn read_apps(hub: isize) {
@@ -465,7 +487,7 @@ pub fn run(tries: u32) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Not a message-only window: those do not hear what Windows tells everybody
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -500,8 +522,8 @@ pub fn run(tries: u32) {
         if cfg().on("history") { crate::tasks::history::save(); }
 
         // The end: everything as it was. First whoever would hide the taskbar again, then the taskbar, then the rest
-        let bar = view.borrow().hub.watch_bar;
-        for x in hooks.into_iter().chain([bar]) { let _ = UnhookWinEvent(x); }
+        let (bar, front) = { let v = view.borrow(); (v.hub.watch_bar, v.hub.watch_front) };
+        for x in hooks.into_iter().chain([bar, front]) { let _ = UnhookWinEvent(x); }
         tray::end();
         // Without Explorer there would be nothing at all once we are gone
         if !crate::sys::explorer::there() { crate::sys::explorer::ensure(); }
@@ -554,6 +576,29 @@ mod tests {
         for w in open::Watcher::default().list() { println!("told {:40} exe {:80} -> {}", w.app, w.exe, app_id(&w, &list)); }
         for a in list.iter().filter(|a| a.name.contains("iscord")) { println!("{a:?}"); }
     }
+    /// The bar goes when something has the screen to itself, and only then.
+    #[test]
+    fn the_bar_makes_room_for_a_film() {
+        crate::monkey::apart("film");
+        let s = crate::monkey::furnish(true, "dark");
+        let RECT { left, top, right, bottom } = s.all;
+        let window = |rect: RECT| { let h = win::open(Nothing, win::Style { class: "AntiBloat.Test", title: "x", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let (film, small, below) = (window(s.all), window(RECT { left: left + 50, top: top + 50, right: left + 700, bottom: top + 500 }), window(RECT { top: top + 36, ..s.all }));
+        let far = window(RECT { left: right + 10, top, right: right + 500, bottom });
+        assert!(taken_by(&s, film, &[film]) && !taken_by(&s, small, &[small, film]) && !taken_by(&s, below, &[below, film]), "what is in front decides");
+        assert!(taken_by(&s, far, &[far, film]) && !taken_by(&s, far, &[far, small, film]), "the keyboard is on another screen");
+        assert!(taken_by(&s, HWND::default(), &[film]) && !taken_by(&s, HWND::default(), &[]), "nothing is in front for a moment");
+        let bar = bar::open(s).unwrap();
+        let shows = |list: &[HWND]| { sh(|x| x.windows = list.iter().map(|h| Window { h: h.0 as isize, title: String::new(), app: String::new(), exe: String::new() }).collect()); unsafe { SendMessageW(bar, REDRAW, None, None); } (win::visible(bar), win::rect_of(bar)) };
+        let there = shows(&[]);
+        assert!(there.0 && there.1.top == top, "{there:?}");
+        assert_eq!(shows(&[film]), (false, there.1));
+        assert_eq!(shows(&[small, film]), there);
+        sh(|x| x.windows = vec![Window { h: film.0 as isize, title: String::new(), app: String::new(), exe: String::new() }]);
+        assert!(!win::visible(bar::open(s).unwrap()), "a new bar while the film goes on");
+    }
+    struct Nothing;
+    impl View for Nothing { fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None } }
     /// Every part of the desktop with names, songs and numbers that make no sense. Only opened and drawn, nothing is clicked.
     #[test]
     fn odd_things_are_drawn() {

@@ -38,7 +38,9 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     { let mut d = b.data(); d.uCallbackMessage = DOCKED; tray::ask(ABM_NEW, &mut d); }
     b.settle();
     b.paint();
-    unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
+    // A game that changes the size of the screen gets a new bar, and is still there
+    b.covered = super::taken(&b.screen);
+    if !b.covered { unsafe { let _ = ShowWindow(h, SW_SHOWNA); } }
     Ok(h)
 }
 
@@ -58,8 +60,14 @@ impl Bar {
         tray::ask(ABM_SETPOS, &mut d);
         self.place = d.rc;
         self.surface.size(d.rc.right - d.rc.left, h);
-        win::place(self.me, d.rc, if self.covered { HWND_BOTTOM } else { HWND_TOPMOST }, SET_WINDOW_POS_FLAGS(0));
-            }
+        win::place(self.me, d.rc, HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0));
+    }
+    /// Out of sight while a game or a film has the screen to itself. The space stays reserved, so no other window moves.
+    fn cover(&mut self, now: bool) {
+        if now == self.covered { return; }
+        (self.covered, self.hover) = (now, None);
+        if now { win::hide(self.me); } else { self.shown.clear(); self.update(); unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); } }
+    }
     /// Everything that is on the bar, as one text. Same text, same picture.
     fn state(&self) -> String {
         let c = cfg();
@@ -256,6 +264,7 @@ impl View for Bar {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
             REDRAW => {
+                self.cover(super::taken(&self.screen));
                 if self.dot.to != desktops::now() as f32 { self.dot.go(desktops::now() as f32, 240.0); win::animate(self.me); }
                 self.update();
             }
@@ -263,7 +272,8 @@ impl View for Bar {
             RELOAD => { if self.surface.h != (self.high() * self.screen.scale).round() as i32 { self.settle(); } self.shown.clear(); self.update(); }
             DOCKED => match w.0 as u32 {
                 ABN_POSCHANGED => { let was = self.place; self.settle(); if was != self.place { self.paint(); } }
-                ABN_FULLSCREENAPP => { self.covered = l.0 != 0; win::place(self.me, RECT::default(), if self.covered { HWND_BOTTOM } else { HWND_TOPMOST }, SWP_NOMOVE | SWP_NOSIZE); self.update(); }
+                // Explorer does not tell this each time, so it is only one more reason to look
+                ABN_FULLSCREENAPP => win::post(sh(|s| s.hub), WM_TIMER, super::SCAN, 0),
                 _ => {}
             },
             WM_WINDOWPOSCHANGED => { tray::ask(ABM_WINDOWPOSCHANGED, &mut self.data()); return None; }

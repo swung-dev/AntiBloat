@@ -230,9 +230,9 @@ fn screen(m: HMONITOR) -> Option<Screen> {
 pub fn screen_at(p: POINT) -> Screen { unsafe { screen(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or(Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, work: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale: 1.0, main: true }) }
 
 /// A game or video that covers its whole screen, on the screen given.
-pub fn covered(s: &Screen) -> bool {
+pub fn covered(s: &Screen) -> bool { fills(unsafe { GetForegroundWindow() }, s) }
+pub fn fills(h: HWND, s: &Screen) -> bool {
     unsafe {
-        let h = GetForegroundWindow();
         if h.is_invalid() || h == GetShellWindow() || h == GetDesktopWindow() { return false; }
         let r = rect_of(h);
         r.left <= s.all.left && r.top <= s.all.top && r.right >= s.all.right && r.bottom >= s.all.bottom

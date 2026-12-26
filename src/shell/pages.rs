@@ -111,6 +111,7 @@ impl Pages {
         win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
         win::place(self.me, RECT::default(), above, SWP_NOMOVE | SWP_NOSIZE);
         win::focus(self.me);
+        super::tell_all(super::REDRAW); // the bar comes along, also over a film
         win::timer(self.me, BEAT, 1000);
         win::animate(self.me);
     }

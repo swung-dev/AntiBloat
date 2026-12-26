@@ -48,6 +48,7 @@ impl Panel {
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
         win::focus(self.me);
+        super::tell_all(super::REDRAW); // the bar comes along, also over a film
         win::animate(self.me);
     }
     fn layout(&mut self) {

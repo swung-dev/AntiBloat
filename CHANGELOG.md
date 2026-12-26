@@ -1,5 +1,10 @@
 # Changes
 
+## 1.8.3
+
+- The top bar goes away when something is full screen: a video, a game, or a browser after F11. Until now it stayed on top when the window was in front already. It comes back when you leave full screen, change to another window, or open Start or the panel.
+- With several screens, a film keeps its screen to itself while you work on another one.
+
 ## 1.8.2
 
 - Files sorts exactly like File Explorer, compared with it in every order and direction. With the newest on top, files of all types stand among each other and folders come after them. Until now folders stood first and hid the newest file.

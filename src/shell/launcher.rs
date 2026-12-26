@@ -56,6 +56,7 @@ impl Launcher {
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
         win::focus(self.me);
+        super::tell_all(super::REDRAW); // the bar comes along, also over a film
         win::animate(self.me);
         Field::beat(self.me, true);
         super::read_apps(sh(|s| s.hub.0 as isize)); // something may have been installed
