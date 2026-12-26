@@ -545,7 +545,7 @@ impl Settings {
     fn choices(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         let title = PAGES.iter().find(|p| p.0 == page).map_or("", |p| p.1);
-        y = self.head(k, x, y, w, title, match page { "look" => "Changes show at once.", "keys" => "Shortcuts that work everywhere.", "dock" => "Drag icons to sort them. Right-click for more.", "bar" => "The line at the top of the screen.", "launcher" => "Start and search in one place.", "files" => "The file manager of AntiBloat.", "system" => "The program itself.", _ => "" });
+        y = self.head(k, x, y, w, title, match page { "look" => "Changes show at once.", "keys" => "Shortcuts that work everywhere.", "dock" => "Drag icons to sort them. Right-click for more.", "bar" => "The line at the top of the screen.", "launcher" => "Start and search in one place.", "files" => "The file manager, the viewer and Notepad.", "system" => "The program itself.", _ => "" });
         if page == "look" { y = self.templates(k, x, y, w); }
         for o in options(page) {
             if o.key == "design" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }

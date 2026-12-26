@@ -46,7 +46,7 @@ pub fn all() -> Vec<App> {
 }
 
 /// What `picture_of` and `start` understand for an app of the list.
-pub fn address(id: &str) -> String { if id.contains(":\\") && std::path::Path::new(id).exists() { id.into() } else { format!("shell:AppsFolder\\{id}") } }
+pub fn address(id: &str) -> String { if id.starts_with("own:") || id.contains(":\\") && std::path::Path::new(id).exists() { id.into() } else { format!("shell:AppsFolder\\{id}") } }
 
 /// A shortcut to a program that was deleted. A drive that is only unplugged does not count.
 fn gone(target: &str) -> bool {
@@ -89,7 +89,7 @@ pub fn name_of(exe: &str) -> String {
 
 /// Our own pictures, drawn for each size by assets/icons.py.
 fn own(name: &str, size: i32) -> Option<Pixels> {
-    let b: &[u8] = match name { "files" => include_bytes!("../../assets/files.ico"), "folder" => include_bytes!("../../assets/folder.ico"), "view" => include_bytes!("../../assets/view.ico"), "tasks" => include_bytes!("../../assets/tasks.ico"), _ => return None };
+    let b: &[u8] = match name { "files" => include_bytes!("../../assets/files.ico"), "folder" => include_bytes!("../../assets/folder.ico"), "view" => include_bytes!("../../assets/view.ico"), "tasks" => include_bytes!("../../assets/tasks.ico"), "notepad" => include_bytes!("../../assets/notepad.ico"), _ => return None };
     let number = |at: usize, n: usize| b[at..at + n].iter().rev().fold(0, |a, v| a << 8 | *v as usize);
     // The smallest one that is large enough. 256 is written as 0
     let l: Vec<(i32, usize, usize)> = (0..number(4, 2)).map(|n| 6 + 16 * n).map(|e| (if b[e] == 0 { 256 } else { b[e] as i32 }, number(e + 12, 4), number(e + 8, 4))).collect();
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn own_pictures() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        for (size, want) in [(16, 16), (17, 17), (33, 33), (256, 256), (400, 256)] { for n in ["own:files", "own:folder", "own:view", "own:tasks"] { let p = super::picture_of(n, size).unwrap(); assert!(p.w == want && p.data.iter().any(|b| *b > 0), "{n} {size}"); } }
+        for (size, want) in [(16, 16), (17, 17), (33, 33), (256, 256), (400, 256)] { for n in ["own:files", "own:folder", "own:view", "own:tasks", "own:notepad"] { let p = super::picture_of(n, size).unwrap(); assert!(p.w == want && p.data.iter().any(|b| *b > 0), "{n} {size}"); } }
         assert!(super::picture_of("own:nothing", 16).is_none());
     }
     #[test]

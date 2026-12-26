@@ -597,6 +597,7 @@ impl Files {
         let mut m = vec![self.entry(sign::OPEN, "Open", |f| f.open_chosen(false))];
         if one && first.dir { m.push(self.entry(sign::APPS, "Open in a new tab", |f| { f.open_chosen(true); f.paint(); })); }
         if one && !first.dir { let p = first.path.clone(); m.push(item("\u{E7AC}", "Open with", move || sys::start("rundll32.exe", &format!("shell32.dll,OpenAs_RunDLL {}", p.display())))); }
+        if one && !first.dir && crate::notepad::known(&first.path) { let p = first.path.clone(); m.push(item("\u{E70F}", "Edit in Notepad", move || crate::notepad::start(&p))); }
         if matches!(self.tab().place, Place::Find(..)) || self.tab().place == Place::Home { let p = first.path.clone(); m.push(self.entry(sign::FOLDER, "Open file location", move |f| if let Some(d) = p.parent() { f.go(Place::Dir(d.into())); f.tab_mut().then = Some((vec![p], false)); })); }
         m.extend([line(), self.entry("\u{E8C6}", "Cut", |f| f.copy(true)), self.entry("\u{E8C8}", "Copy", |f| f.copy(false))]);
         if one && first.dir && ops::has() { let p = first.path.clone(); m.push(self.entry("\u{E77F}", "Paste into folder", move |f| f.paste(Some(p)))); }
@@ -779,8 +780,8 @@ impl Files {
 }
 
 
-/// Pictures, videos and music open in our own viewer, everything else in the app Windows uses for it.
-fn start(p: &Path) { if cfg().on("files_viewer") && crate::viewer::kind(p).is_some() { sys::ourselves(&format!("--view \"{}\"", p.display())) } else { sys::start(&p.to_string_lossy(), "") } }
+/// Pictures, videos and music open in our own viewer, text in our Notepad, everything else in the app Windows uses for it.
+fn start(p: &Path) { if cfg().on("files_viewer") && crate::viewer::kind(p).is_some() { sys::ourselves(&format!("--view \"{}\"", p.display())) } else if cfg().on("notepad") && crate::notepad::mine(p) { crate::notepad::start(p) } else { sys::start(&p.to_string_lossy(), "") } }
 /// The files of a folder, in the order in which it is shown here.
 pub fn in_order(d: &Path) -> Vec<PathBuf> {
     let p = Place::Dir(d.into());

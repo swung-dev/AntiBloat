@@ -5,6 +5,7 @@ mod files;
 #[cfg(test)]
 mod monkey;
 mod install;
+mod notepad;
 mod settings;
 mod shell;
 mod sys;
@@ -71,6 +72,7 @@ fn main() {
         "--files" => files::run(arg(1)),
         "--view" => viewer::run(arg(1)),
         "--tasks" => tasks::run(arg(1)),
+        "--edit" => notepad::run(&args[1..]),
         "--engine" => debloat::engine::run(arg(1)),
         "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); }
         "--report" => ui::win::post(ui::win::hub(), shell::REPORT, 0, 0),

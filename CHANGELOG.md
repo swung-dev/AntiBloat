@@ -1,5 +1,19 @@
 # Changes
 
+## 1.8.0
+
+**Notepad**
+- A text editor of our own: tabs, line numbers, word wrap, zoom, search and replace also with patterns, several carets at once, undo and redo.
+- It colours over 40 languages, from Rust, Python, TypeScript and C++ to HTML with its scripts and styles, SQL, YAML and Markdown.
+- Large files: 300 MB with 4.5 million lines are open in half a second and scroll like a page. Saving and searching go on beside you.
+- Closing it loses nothing. Tabs and unsaved text are there again next time, also after a crash or an update. You can switch that off.
+- A file comes back byte for byte: encoding (UTF-8, UTF-16, ANSI), its mark at the beginning and its line ends stay as they were, and you can change them.
+- If another program changes a file you have open, Notepad says so and never writes over it without asking.
+- Text files open in it from Files, and it takes the place of Windows' Notepad in Start and in the dock. Files that belong to your code editor stay with that. In File Explorer it stands under *Open with*.
+
+**Also**
+- Menus that are longer than the screen can be scrolled.
+
 ## 1.7.0
 
 **More to take out**

@@ -1,5 +1,5 @@
 AntiBloat {version}
-A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager and a viewer for pictures, videos and music, and a debloater that can undo everything it does.
+A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager, Notepad for text and code, and a viewer for pictures, videos and music, and a debloater that can undo everything it does.
 
 START
 1. Unpack this folder anywhere and open AntiBloat.exe.
@@ -20,6 +20,13 @@ Right click on the bar opens the menu with the settings.
 IN FILES
 Right click: New file, New folder.
 Click the path and type cmd (or powershell, code . and others): it opens in this folder.
+
+IN NOTEPAD (start Notepad, or open a text file in Files)
+Ctrl + F / Ctrl + H .. Find, replace
+Ctrl + D ............ Select the next match as well, and change all at once
+Alt + Up / Down ..... Move the line
+Alt + Z ............. Word wrap
+Closing keeps tabs and unsaved text for next time. To use Windows' Notepad: Settings, Files, "Built-in Notepad" off.
 
 IN THE VIEWER (open a picture, video or song in Files)
 Left / Right ........ Previous and next file

@@ -60,6 +60,8 @@ pub const OPTIONS: &[Opt] = &[
     o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "AntiBloat"), ("windows", "Windows Start")]), "ours"),
     o("files", "files_dock", "Folder in the dock opens Files", "Off: it opens File Explorer", Toggle, "on"),
     o("files", "files_viewer", "Built-in viewer", "Opens pictures, videos and music here. Off: in the app Windows uses for them", Toggle, "on"),
+    o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
+    o("files", "notepad_keep", "Notepad keeps tabs and unsaved text", "Next time everything is there again. Off: it asks about each unsaved file when you close it", Toggle, "on"),
     o("files", "files_view", "Default view", "Each folder remembers its own view and order", Choice(&[("list", "Details"), ("names", "List"), ("tiles", "Tiles"), ("small", "Small"), ("grid", "Medium"), ("large", "Large"), ("huge", "Extra large")]), "list"),
     o("files", "files_ext", "File extensions", "Like .png in photo.png", Toggle, "on"),
     o("files", "files_hidden", "Hidden files", "", Toggle, "off"),
@@ -104,6 +106,11 @@ pub fn valid(o: &Opt, v: &str) -> bool {
 #[serde(default)]
 pub struct Viewer { pub size: Option<(i32, i32, bool)>, pub strip: bool, pub info: bool, pub loud: Option<u32>, pub mute: bool }
 
+/// What Notepad keeps: its size, how large its letters are, what the user has switched away from the usual (long lines are wrapped in text and not in code, numbers stand beside code), and how it searches.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32>, pub text_long: bool, pub code_wraps: bool, pub numbers: Option<bool>, pub case: bool, pub whole: bool, pub pattern: bool }
+
 /// What Task Manager keeps: size, page, milliseconds between two looks, over all windows, without the details at the side, each core by itself.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
@@ -126,6 +133,7 @@ pub struct Config {
     /// The window for pictures, videos and music.
     pub viewer: Viewer,
     pub tasks: Tasks,
+    pub notepad: Notepad,
     /// Port and key of the door that Spotify comes in by.
     pub spotify: Option<(u16, String)>,
     /// How folders are shown in Files where the user has changed it: view, order, direction.

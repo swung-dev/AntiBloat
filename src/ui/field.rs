@@ -27,8 +27,8 @@ impl Field { pub fn only(keep: fn(char) -> Option<char>, most: usize) -> Field {
 impl Deref for Field { type Target = str; fn deref(&self) -> &str { &self.text } }
 
 fn held(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
-/// Belongs to the character before it: accents, skin colours, joined emoji.
-fn joined(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x200D | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF) }
+/// Belongs to the character before it: accents, vowel signs, skin colours, joined emoji.
+pub fn joined(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x5BF..=0x5C7 | 0x610..=0x61A | 0x64B..=0x65F | 0x670 | 0x93A..=0x93C | 0x93E..=0x94F | 0xE31 | 0xE34..=0xE3A | 0xE47..=0xE4E | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200D | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F) }
 fn sort(c: char) -> u8 { if c.is_whitespace() { 0 } else if c.is_alphanumeric() || c == '_' { 1 } else { 2 } }
 
 impl Field {
@@ -234,7 +234,8 @@ impl Field {
 
 const TEXT: u32 = 13; // CF_UNICODETEXT
 thread_local!(static OWN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
-fn pasted(me: HWND) -> Option<String> {
+/// What is on the clipboard, if it is text.
+pub fn pasted(me: HWND) -> Option<String> {
     if crate::DRY { return Some(OWN.with_borrow(|o| o.clone())); }
     use windows::Win32::System::{DataExchange::*, Memory::*};
     unsafe {

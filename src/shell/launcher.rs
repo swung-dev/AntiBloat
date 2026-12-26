@@ -218,7 +218,7 @@ impl Launcher {
             c.glyph(if id == Hit::Power { sign::POWER } else { sign::CLOSE }, b, if id == Hit::Power { 16.0 } else { 9.0 } * t.give(hover == Some(id)), t.text);
             hots.push((b, id));
             let picture = |row: &Row, i: Rect| {
-                let address = match &row.what { What::App(id) => Some(apps::address(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                let address = match &row.what { What::App(id) => Some(super::picture(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
                 match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 17.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
             };
             let bar = |b: Rect, long: f32, at: f32| if long > b.h { let hh = (b.h * b.h / long).max(28.0); c.round(rect(b.right() - 4.0, b.y + at / (long - b.h) * (b.h - hh), 2.5, hh), 1.2, t.faint); };
@@ -320,7 +320,7 @@ impl Launcher {
                     let on = n == self.at && (!self.grid() || self.hover == Some(Hit::Item(n)) || self.at > 0);
                     if on || hover == Some(Hit::Item(n)) { c.round(r.inset(2.0), t.corner.min(10.0), t.fold); }
                     let i = if self.grid() { rect(r.x + (r.w - ICON) / 2.0, r.y + 14.0, ICON, ICON) } else { rect(r.x + 12.0, r.y + 9.0, 30.0, 30.0) };
-                    let address = match &row.what { What::App(id) => Some(apps::address(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                    let address = match &row.what { What::App(id) => Some(super::picture(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
                     match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 19.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
                     if self.grid() { names(c, &row.name, rect(r.x + 4.0, r.y + 56.0, r.w - 8.0, 34.0), t.text); }
                     else {
@@ -375,7 +375,7 @@ impl Launcher {
         self.end();
         if let What::App(id) = &r.what { let id = id.clone(); crate::config::change(|c| { c.recent.retain(|x| *x != id); c.recent.insert(0, id); c.recent.truncate(9); }); }
         match r.what {
-            What::App(id) if admin && !crate::DRY => { let a = apps::address(&id); std::thread::spawn(move || unsafe { use windows::Win32::{System::Com::*, UI::Shell::ShellExecuteW}; let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, windows::core::w!("runas"), &hs(&a), None, None, SW_SHOWNORMAL); }); }
+            What::App(id) if admin && !crate::DRY && !id.starts_with("own:") => { let a = apps::address(&id); std::thread::spawn(move || unsafe { use windows::Win32::{System::Com::*, UI::Shell::ShellExecuteW}; let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, windows::core::w!("runas"), &hs(&a), None, None, SW_SHOWNORMAL); }); }
             What::App(id) => super::launch(&id),
             What::Setting(u) | What::File(u) => sys::start(&u, ""),
         }

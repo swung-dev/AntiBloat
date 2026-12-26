@@ -11,6 +11,7 @@ One Rust program without a framework. It draws with Direct2D into plain windows 
 | `--settings [page]` | The settings and the debloater's window | User |
 | `--files [path]` | The file manager | User |
 | `--view <file>` | The viewer for a picture, video or song | User |
+| `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--tasks [page]` | Task Manager | User, or administrator if you ask for it |
 | `--engine <job>` | Makes the changes of the debloater | Administrator, asked each time |
 | `--restore` | Emergency exit: the Windows taskbar comes back | User |
@@ -22,7 +23,7 @@ A window that you close ends its process, so it costs nothing afterwards.
 | Folder | What is in it |
 |---|---|
 | `src/shell` | Bar, dock, Start, panel, tray and menus |
-| `src/files`, `src/viewer`, `src/tasks`, `src/settings` | One window each |
+| `src/files`, `src/viewer`, `src/notepad`, `src/tasks`, `src/settings` | One window each |
 | `src/debloat` | Catalogue, engine, journal, undo |
 | `src/sys` | Everything that asks Windows, Spotify or Discord |
 | `src/ui` | Window handling, drawing, text fields, themes |
@@ -42,6 +43,14 @@ An entry can carry a red line for what can break. No level contains it, and the 
 `src/debloat/facts.rs` finds out what your PC uses. An entry with `? keep printer` stays out of all levels on a PC with a printer.
 
 After a Windows update AntiBloat compares the journal with your PC once and offers to put right what came back.
+
+## Notepad
+
+- **Text.** `text.rs` keeps a file in pieces of 16 KB with a running count of bytes and lines. A change touches one piece. A copy shares all pieces, so saving, searching and colouring work on a copy in other threads while you go on writing.
+- **Places.** Nobody measures the whole text. The window knows its first line and how far that one is pushed out, and sets only the rows you see. A line of many megabytes is set in pieces.
+- **Colours.** `code.rs` reads line by line and hands on what is open at the end of a line: a comment, a text, a script inside of a page. Every 256th line it notes that, so a change near the end does not begin at the top. A language is one entry in the table `LANGS`.
+- **Files.** `file.rs` writes the new file beside the old one and then swaps them. Before that it compares time and size, to see whether another program was there.
+- **Unsaved text.** `keep.rs` writes it to `%APPDATA%\AntiBloat\notepad` some seconds after a change and when the window closes.
 
 ## Low cost
 

@@ -1,4 +1,4 @@
-"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
+"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico, notepad.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
 import io, struct
 from PIL import Image, ImageChops, ImageDraw
 
@@ -67,6 +67,18 @@ def tasks(n):
     s = max(3, p(0.15)); put(img, box(n, x + w * 0.76, top + h * 0.5 - s / 2, s, s, s * 0.27), ORANGE)
     return done(img, n)
 
+def notepad(n):
+    """Lines of text on a tile like the others, and the orange square where one writes."""
+    p = lambda v: max(1, round(v * n)) if n < 128 else v * n
+    img = canvas(n); x, w = p(0.055), n - 2 * p(0.055); top, h = p(0.13), n - 2 * p(0.13); r = max(1.5, n * 0.09)
+    tile = box(n, x, top, w, h, r); put(img, tile, fall(n, top, h, (158, 158, 163), (104, 104, 109)))
+    if n >= 24: t = max(1, n / 110); rim(img, tile, box(n, x, top + t, w, h + 9, r), 34)
+    thick, s, left = p(0.07), max(3, p(0.15)), x + p(0.14)
+    for a, long in ((0.2, 0.62), (0.44, 0.5), (0.68, 0.3)):
+        y = top + (round(h * a) if n < 128 else h * a); put(img, box(n, left, y, p(long), thick, thick / 2), (240, 240, 242))
+        if a == 0.68: put(img, box(n, left + p(long) + p(0.06), y + (thick - s) / 2, s, s, s * 0.27), ORANGE)
+    return done(img, n)
+
 def ico(path, draw):
     l = []
     for n in sorted(MARK): b = io.BytesIO(); draw(n).save(b, 'PNG', optimize=True); l.append((n, b.getvalue()))
@@ -75,5 +87,5 @@ def ico(path, draw):
     open(path, 'wb').write(head + data)
 
 if __name__ == '__main__':
-    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks)
+    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks); ico('assets/notepad.ico', notepad)
     antibloat(256).save('assets/antibloat.png', optimize=True)

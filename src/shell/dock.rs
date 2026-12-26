@@ -89,7 +89,7 @@ impl Dock {
         let mut old = std::mem::take(&mut self.list);
         let mut entry = |id: &str, pinned: bool| {
             // Looked up each time: right after the start the list of apps is still empty
-            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", _ => "" }.to_string();
+            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", _ => "" }.to_string();
             let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
             let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
             if let Some(n) = old.iter().position(|e| e.id == id) { let e = old.remove(n); return Entry { name, windows: vec![], pinned, kind, ..e }; }
@@ -326,7 +326,7 @@ pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
     c.fade.set(1.0);
 }
 /// The folder opens our own file manager, so it has the picture of that.
-fn address(id: &str) -> String { if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { "own:files".into() } else if id.starts_with("own:") { id.into() } else { apps::address(id) } }
+fn address(id: &str) -> String { if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { "own:files".into() } else { super::picture(id) } }
 fn color_of(id: &str, p: &Image) -> Option<Color> {
     thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<Color>>> = std::cell::RefCell::default());
     KNOWN.with_borrow_mut(|k| match k.get(id) { Some(c) => *c, None => { let c = tint(p); k.insert(id.into(), c); c } })

@@ -196,10 +196,14 @@ pub fn spice(on: bool) {
     let tell = move || win::post(HWND(h as _), LINK, 0, 0);
     if on { bridge::begin(hub, LINK, bridge::door()); let plays = sh(|s| s.song.playing && s.song.player == "Spotify"); spicetify::put_in(plays, tell); } else { spicetify::take_out(tell); }
 }
-/// Starts an app by its id. Task Manager is ours, if the user wants that.
+/// The Notepad of Windows, and the user wants ours instead.
+fn notepad(id: &str) -> bool { cfg().on("notepad") && (crate::notepad::theirs(id) || sh(|s| s.apps.iter().any(|a| a.id == id && crate::notepad::theirs(&a.target)))) }
+/// Where the picture of an app comes from.
+pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } else { apps::address(id) } }
+/// Starts an app by its id. Task Manager and Notepad are ours, if the user wants that.
 pub fn launch(id: &str) {
     let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
-    match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
+    match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} "own:notepad" => crate::sys::ourselves("--edit"), _ if notepad(id) => crate::sys::ourselves("--edit"), _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
 }
 /// Forgets every picture.
 pub fn forget_all() { sh(|s| { s.icons.clear(); s.bare.clear(); s.views = Default::default(); }); }
@@ -216,6 +220,8 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Files" { return "Microsoft.Windows.Explorer".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.View" { return "own:view".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Tasks" { return "own:tasks".into(); }
+    // Under the Notepad of Windows, which opens ours, or by itself
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Notepad" { return list.iter().find(|a| cfg().on("notepad") && (crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target))).map_or("own:notepad".into(), |a| a.id.clone()); }
     if !w.app.is_empty() && list.iter().any(|a| a.id == w.app) { return w.app.clone(); }
     if let Some(a) = list.iter().find(|a| !a.target.is_empty() && a.target == w.exe) { return a.id.clone(); }
     // Programs that update themselves run from a folder below the one they are started from: Discord\Discord.exe or Discord\Update.exe, and Discord\app-1.0\Discord.exe
@@ -271,7 +277,7 @@ impl Hub {
                 let front = sh(|s| s.windows.iter().find(|w| w.h == s.front).cloned());
                 let free = front.as_ref().is_none_or(|w| !matches!(kinds::KINDS[kinds::guess("", &w.title, &w.exe).min(kinds::OTHER)].0, "web" | "code" | "make" | "work" | "games"));
                 // In Files itself it opens a tab
-                (how == "always" || free && !self.screens.first().is_some_and(win::covered)) && front.is_none_or(|w| win::class_of(HWND(w.h as _)) != "AntiBloat.Files")
+                (how == "always" || free && !self.screens.first().is_some_and(win::covered)) && front.is_none_or(|w| !matches!(win::class_of(HWND(w.h as _)).as_str(), "AntiBloat.Files" | "AntiBloat.Notepad"))
             }
         };
         if on == self.files_key { return; }
@@ -330,7 +336,7 @@ impl Hub {
         guest::show(c.on("look_guest"), &self.theme);
         tell_all(RELOAD);
         // Files is a program of its own
-        if let Ok(f) = unsafe { FindWindowW(windows::core::w!("AntiBloat.Files"), None) } { win::post(f, RELOAD, 0, 0); }
+        for c in [windows::core::w!("AntiBloat.Files"), windows::core::w!("AntiBloat.Notepad")] { if let Ok(f) = unsafe { FindWindowW(c, None) } { win::post(f, RELOAD, 0, 0); } }
         // Explorer may be a new one, with another number
         unsafe {
             if !self.watch_bar.is_invalid() { let _ = UnhookWinEvent(self.watch_bar); }
@@ -388,7 +394,9 @@ impl View for HubView {
             DESKS => if desktops::heard(w.0) { win::timer(me.me, SCAN, 60); tell_all(REDRAW); },
             ICON => { icon_arrived(w); tell_all(REDRAW); }
             APPS => {
-                let list = *unsafe { Box::from_raw(w.0 as *mut Vec<apps::App>) };
+                let mut list = *unsafe { Box::from_raw(w.0 as *mut Vec<apps::App>) };
+                // Without the Notepad of Windows ours has a place of its own in Start
+                if cfg().on("notepad") && !list.iter().any(|a| crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target)) { let n = list.partition_point(|a| a.name.to_lowercase().as_str() < "notepad"); list.insert(n, apps::App { id: "own:notepad".into(), name: "Notepad".into(), target: String::new(), kind: crate::sys::kinds::KINDS.iter().position(|k| k.0 == "work").unwrap_or(0) }); }
                 if cfg().pins.is_none() { let pins = apps::windows_pins(&list); config::change(|c| c.pins = Some(pins)); }
                 if cfg().start.is_none() && !me.asked { me.asked = true; let (l, h) = (list.clone(), me.me.0 as isize); std::thread::spawn(move || if let Some(p) = apps::start_pins(&l) { win::post(HWND(h as _), START, Box::into_raw(Box::new(p)) as usize, 0); }); }
                 sh(|s| s.apps = Rc::new(list));

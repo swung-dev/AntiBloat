@@ -51,7 +51,7 @@ The script looks for Rust and Microsoft's C++ build tools and fetches what is mi
 **5. Keep it.** In AntiBloat go to Settings, AntiBloat, *Install*. You need no administrator rights for that.
 
 **Update later:** `git pull`, then `.\build.cmd` and install again.
-**Check it first:** `.\build.cmd -Test` runs over 110 tests before it builds. They change nothing on your PC.
+**Check it first:** `.\build.cmd -Test` runs about 150 tests before it builds. They change nothing on your PC.
 
 <details>
 <summary>The build does not work</summary>
@@ -72,7 +72,7 @@ You can also build with `cargo build --release`. The program is then in `target\
 [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
 
 ```powershell
-Get-FileHash .\AntiBloat-1.7.0.zip
+Get-FileHash .\AntiBloat-1.8.0.zip
 ```
 
 AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
@@ -115,6 +115,17 @@ See who is in the call and who speaks. Mute, deafen or leave. Right click somebo
 
 AntiBloat reads the window of Discord the way a screen reader does. It uses no token, no account and no key, and sends nothing anywhere.
 
+## Notepad for text and code
+
+<img src="docs/images/notepad.png" alt="Notepad with a Rust file" width="820">
+
+- **Opens anything.** 300 MB with 4.5 million lines are there in half a second and scroll like a page. Encoding and line ends stay as they were.
+- **Reads code.** Colours for over 40 languages, also for scripts and styles inside of HTML. Brackets show their partner.
+- **Edits like a code editor.** Several carets at once, moving and doubling lines, comments with one key, search and replace with patterns.
+- **Loses nothing.** Close it, and tabs and unsaved text are there again next time. If another program changes your file, Notepad asks before it writes.
+
+It opens when you start Notepad or open a text file in Files. Your code editor keeps its own files. Settings, Files, *Built-in Notepad* switches it off.
+
 ## Files, viewer, Task Manager, music
 
 <table>
@@ -156,7 +167,9 @@ AntiBloat has no browser engine, no account and no telemetry. It puts no code in
 You can change or turn off all of them under Settings, Keys.
 
 <details>
-<summary>Keys in Files, the viewer and Task Manager</summary>
+<summary>Keys in Notepad, Files, the viewer and Task Manager</summary>
+
+**Notepad:** Ctrl + N new tab, Ctrl + O open, Ctrl + S save, Ctrl + Shift + S save as, Ctrl + W close the tab, Ctrl + Shift + T open it again, Ctrl + F find, Ctrl + H replace, F3 next, Ctrl + G line, Ctrl + D select the next match, Alt + F3 all of them, Ctrl + click or Ctrl + Alt + Up and Down more carets, Alt + drag a column, Alt + Up and Down move the line, Ctrl + Shift + D double it, Ctrl + Shift + K delete it, Ctrl + L select it, Ctrl + J join lines, Ctrl + / comment, Tab and Shift + Tab indent, Alt + Z word wrap, Ctrl + wheel zoom, F5 time and date, F11 whole screen.
 
 **Files:** Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search (Enter looks in all folders below), Ctrl + Shift + N new folder, F2 rename, F11 whole screen, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows back, forward and up.
 
@@ -185,7 +198,7 @@ Undo your changes first if you want them gone: Settings, *History and undo*. The
 
 | Place | What |
 |---|---|
-| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app (you can turn that off) |
+| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app, and in `notepad` your tabs and unsaved text (you can turn both off) |
 | `C:\ProgramData\AntiBloat` | The journal with your old values. Only administrators can write to it |
 | `%LOCALAPPDATA%\Programs\AntiBloat` | The program, once you have installed it |
 </details>

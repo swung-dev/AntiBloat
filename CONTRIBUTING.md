@@ -14,7 +14,7 @@ You can use cargo directly as well. You need the current stable Rust (1.100 or n
 
 | Command | What it does |
 |---|---|
-| `cargo test` | About 110 tests. They open their windows on a desktop you do not see, and change nothing on your PC |
+| `cargo test` | About 150 tests. They open their windows on a desktop you do not see, and change nothing on your PC |
 | `cargo test hold -- --ignored` | Clicks and types at random in each window |
 | `cargo test real_run -- --ignored` | Makes real changes to your own account and takes them back |
 | `cargo clippy --all-targets` | Has to stay silent |
@@ -34,6 +34,10 @@ The Discord part has a page built like Discord to test against (`src/sys/discord
 5. Run `cargo test`. One test makes and undoes each registry change on a play registry and compares every value.
 
 `src/debloat/never.rs` lists what no entry may touch. Name the page of Microsoft that documents a setting, or the tools that use it. Settings that only promise speed stay out.
+
+## A new language for Notepad
+
+Add an entry to `LANGS` in `src/notepad/code.rs`: name, endings, comments, quotes, words. The flags above the table switch on what is special, such as `$names` or tags in code. Then add a line to the tests below it.
 
 ## Style
 

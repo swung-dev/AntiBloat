@@ -1,5 +1,5 @@
 //! Drawing with Direct2D on the processor, into a picture that Windows then shows. No graphics memory and no driver in the process.
-use std::{cell::{Cell, RefCell}, collections::HashMap};
+use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 use windows::{
     Win32::{
         Foundation::*,
@@ -49,7 +49,7 @@ pub const fn icon(size: f32) -> Font { Font(Face::Icon, size, 400) }
 pub struct Image { pub w: u32, pub h: u32, pub data: Vec<u8>, made: RefCell<Option<ID2D1Bitmap>> }
 impl Image { pub fn new(w: u32, h: u32, data: Vec<u8>) -> Image { assert_eq!(data.len(), (w * h * 4) as usize); Image { w, h, data, made: RefCell::new(None) } } }
 
-struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Texts that were set before. Most of a picture is the same as in the last one, and setting text is what takes the time. */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** What the target is bound to. Binding again would make all its memory anew. */ bound: Cell<(isize, i32, i32)> }
+struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Texts that were set before. Most of a picture is the same as in the last one, and setting text is what takes the time. */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** For editors: rows with their colours, and a brush for each colour. */ rows: RefCell<HashMap<u64, Rc<Row>>>, brushes: RefCell<HashMap<u32, ID2D1SolidColorBrush>>, /** What the target is bound to. Binding again would make all its memory anew. */ bound: Cell<(isize, i32, i32)> }
 thread_local! {
     // Never taken apart: at the end of a thread Direct2D itself may be gone already
     static TOOLS: std::mem::ManuallyDrop<Tools> = std::mem::ManuallyDrop::new(Tools::new().expect("Direct2D"));
@@ -67,7 +67,7 @@ impl Tools {
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
             let dc = d2d.CreateDCRenderTarget(&props())?;
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), bound: Cell::default() })
+            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), rows: RefCell::default(), brushes: RefCell::default(), bound: Cell::default() })
         }
     }
     fn bind(&self, dc: HDC, w: i32, h: i32) -> bool {
@@ -77,10 +77,11 @@ impl Tools {
         self.bound.set(if ok { key } else { (0, 0, 0) });
         ok
     }
+    fn has(&self, family: windows::core::PCWSTR) -> bool { unsafe { let (mut l, mut n, mut there) = (None, 0, windows::core::BOOL(0)); self.write.GetSystemFontCollection(&mut l, false).is_ok() && l.is_some_and(|l| l.FindFamilyName(family, &mut n, &mut there).is_ok()) && there.as_bool() } }
     fn format(&self, f: Font) -> IDWriteTextFormat {
         let key = (f.0, (f.1 * 4.0) as u32, f.2);
         if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
-        let family = match f.0 { Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono => w!("Cascadia Mono") };
+        let family = match f.0 { Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
         unsafe {
             let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
             let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -105,7 +106,7 @@ impl Tools {
 
 fn same(s: &str, f: Font, more: impl std::hash::Hash) -> u64 { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); (s, f.0 as u8, f.1.to_bits(), f.2).hash(&mut h); more.hash(&mut h); h.finish() }
 /// Lets go of the texts that were set, when a window has closed.
-pub fn forget_texts() { TOOLS.with(|t| { t.texts.borrow_mut().clear(); t.texts.borrow_mut().shrink_to_fit(); t.widths.borrow_mut().clear(); }); }
+pub fn forget_texts() { TOOLS.with(|t| { t.texts.borrow_mut().clear(); t.texts.borrow_mut().shrink_to_fit(); t.widths.borrow_mut().clear(); t.rows.borrow_mut().clear(); }); }
 
 /// The colour a picture is remembered by: of its strong colours, each counting for how strong it is. `None`: it is grey.
 pub fn tint(i: &Image) -> Option<Color> {
@@ -144,6 +145,70 @@ pub fn width(s: &str, f: Font) -> f32 {
 /// Height of a text that wraps at `w`.
 pub fn height(s: &str, f: Font, w: f32) -> f32 {
     TOOLS.with(|t| unsafe { let l = t.layout(s, f, w, 9999.0, true); let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP); let mut m = DWRITE_TEXT_METRICS::default(); let _ = l.GetMetrics(&mut m); m.height })
+}
+
+/// One row of an editor. It is set once with its colours and then knows where its characters stand. They are counted in halves of UTF-16, as DirectWrite does.
+pub struct Row { l: IDWriteTextLayout, n: u32, pub wide: f32, /** All characters are this wide, so nobody has to be asked. */ even: Option<f32>, /** Emoji take half a millisecond each, every time. A row with some is drawn once and kept as a picture, with its height: for which scale and colour. */ keeps: Option<f32>, pic: RefCell<Option<(f32, Color, ID2D1Bitmap)>> }
+/// Width of a character and height of a row in the font for code.
+pub fn cell(f: Font) -> (f32, f32) { (width("0000000000", f) / 10.0, (f.1 * 1.42).round()) }
+/// `inks`: where each colour ends. `tab`: how many characters a tab reaches.
+pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
+    let (w, high) = cell(f);
+    TOOLS.with(|t| {
+        let key = { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); for (n, c) in inks { (n, c.0).hash(&mut h); } same(s, f, (tab, h.finish())) };
+        if let Some(r) = t.rows.borrow().get(&key) { return r.clone(); }
+        let u: Vec<u16> = s.encode_utf16().collect();
+        let r = unsafe {
+            let l = t.write.CreateTextLayout(&u, &t.format(f), 1e7, high).expect("text");
+            // Signs from other fonts must not push the row down
+            let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, high, high / 2.0 + f.1 * 0.35);
+            let _ = l.SetIncrementalTabStop(w * tab.max(1) as f32);
+            let mut at = 0;
+            for (to, c) in inks {
+                let mut b = t.brushes.borrow_mut();
+                if !b.contains_key(&c.0) && let Ok(new) = t.dc.CreateSolidColorBrush(&Color(c.0, 1.0).d2d(), None) { b.insert(c.0, new); }
+                if let Some(b) = b.get(&c.0) { let _ = l.SetDrawingEffect(b, DWRITE_TEXT_RANGE { startPosition: at, length: to.saturating_sub(at) }); }
+                at = *to;
+            }
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = l.GetMetrics(&mut m);
+            let even = s.bytes().all(|b| (32..127).contains(&b)).then_some(w);
+            let keeps = (m.width < 4000.0 && s.chars().any(|c| matches!(c as u32, 0x2600..=0x27BF | 0xFE0F | 0x1F000..=0x1FAFF))).then_some(high);
+            Rc::new(Row { l, keeps, pic: RefCell::new(None), n: u.len() as u32, wide: even.map_or(m.widthIncludingTrailingWhitespace, |w| w * u.len() as f32), even })
+        };
+        let mut l = t.rows.borrow_mut();
+        if l.len() > 600 { l.clear(); }
+        l.insert(key, r.clone());
+        r
+    })
+}
+impl Row {
+    /// Where the character `n` begins.
+    pub fn x(&self, n: u32) -> f32 {
+        if let Some(w) = self.even { return n as f32 * w; }
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.l.HitTestTextPosition(n, false, &mut x, &mut y, &mut m); }
+        x
+    }
+    /// The place between characters that is nearest to `x`.
+    pub fn near(&self, x: f32) -> u32 {
+        if let Some(w) = self.even { return ((x / w).round().max(0.0) as u32).min(self.n); }
+        let (mut after, mut inside, mut m) = (windows::core::BOOL(0), windows::core::BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.l.HitTestPoint(x, 2.0, &mut after, &mut inside, &mut m); }
+        (m.textPosition + if after.as_bool() { m.length } else { 0 }).min(self.n)
+    }
+    /// The boxes behind these characters, from where and how wide. Several where the direction of writing changes.
+    pub fn boxes(&self, a: u32, b: u32) -> Vec<(f32, f32)> {
+        if a >= b { return vec![]; }
+        if self.even.is_some() { return vec![(self.x(a), self.x(b) - self.x(a))]; }
+        let mut n = 0;
+        unsafe {
+            let _ = self.l.HitTestTextRange(a, b - a, 0.0, 0.0, None, &mut n);
+            let mut l = vec![DWRITE_HIT_TEST_METRICS::default(); n as usize];
+            if self.l.HitTestTextRange(a, b - a, 0.0, 0.0, Some(&mut l), &mut n).is_err() { return vec![]; }
+            l.iter().map(|m| (m.left, m.width)).collect()
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -292,6 +357,32 @@ impl Canvas<'_> {
             m.height.min(r.h)
         }
     }
+    /// What has no colour of its own gets `c`.
+    pub fn row(&self, r: &Row, x: f32, y: f32, c: Color) {
+        const EDGE: f32 = 4.0; // signs reach a little over their row
+        unsafe {
+            if let Some(high) = r.keeps {
+                let mut to = Matrix3x2::default();
+                self.on.GetTransform(&mut to);
+                let k = to.m11;
+                let px = |v: f32| ((v + 2.0 * EDGE) * k).ceil();
+                let (w, h) = (px(r.wide), px(high));
+                let make = || -> windows::core::Result<ID2D1Bitmap> {
+                    let t = self.on.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w / k, height: h / k }), Some(&D2D_SIZE_U { width: w as u32, height: h as u32 }), None, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE)?;
+                    t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+                    t.BeginDraw();
+                    t.Clear(None);
+                    t.DrawTextLayout(Vector2 { x: EDGE, y: EDGE }, &r.l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                    t.EndDraw(None, None)?;
+                    t.GetBitmap()
+                };
+                let mut pic = r.pic.borrow_mut();
+                if pic.as_ref().is_none_or(|p| (p.0, p.1) != (k, c)) { *pic = make().ok().map(|b| (k, c, b)); }
+                if let Some(p) = &*pic { return self.on.DrawBitmap(&p.2, Some(&rect(x - EDGE, y - EDGE, w / k, h / k).d2d()), self.fade.get(), D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None); }
+            }
+            self.on.DrawTextLayout(Vector2 { x, y }, &r.l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        }
+    }
     pub fn glyph(&self, s: &str, r: Rect, size: f32, c: Color) { self.text(s, r, icon(size), c, Align::Center); }
     pub fn image(&self, i: &Image, r: Rect, radius: f32, solid: f32) {
         unsafe {
@@ -377,6 +468,8 @@ impl Surface {
         let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (solid.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
         unsafe { let _ = UpdateLayeredWindow(h, None, Some(&POINT { x, y }), Some(&SIZE { cx: self.w, cy: self.h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&b), ULW_ALPHA); }
     }
+    #[cfg(test)]
+    pub fn dc(&self) -> HDC { self.dc }
     /// For tests: what is in it.
     #[cfg(test)]
     pub fn pixels(&self) -> Vec<u8> {
@@ -399,6 +492,8 @@ impl Surface {
         f.extend(b);
         let _ = std::fs::write(std::path::Path::new(&dir).join(name), f);
     }
+    /// The same piece of this picture to a window.
+    pub fn stamp_to(&self, to: HDC, r: &RECT) { unsafe { let _ = BitBlt(to, r.left, r.top, r.right - r.left, r.bottom - r.top, Some(self.dc), r.left, r.top, SRCCOPY); } }
     pub fn copy_to(&self, to: HDC) { unsafe { let _ = BitBlt(to, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY); } }
 }
 impl Drop for Surface { fn drop(&mut self) { self.free(); } }

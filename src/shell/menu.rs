@@ -7,7 +7,7 @@ use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndM
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Live { Tick(bool), Slide(f32, f32) }
 #[derive(Default)]
-pub struct Item { pub sign: &'static str, pub text: String, pub image: Option<std::rc::Rc<Image>>, pub act: Option<Box<dyn FnOnce()>>, /** With what is done when it changes. */ pub live: Option<(Live, Box<dyn Fn(Live)>)>, /** Red: it takes something away. */ pub bad: bool, /** By which `renew` finds it. */ pub key: String }
+pub struct Item { pub sign: &'static str, pub text: String, pub image: Option<std::rc::Rc<Image>>, pub act: Option<Box<dyn FnOnce()>>, /** With what is done when it changes. */ pub live: Option<(Live, Box<dyn Fn(Live)>)>, /** Red: it takes something away. */ pub bad: bool, /** By which `renew` finds it. */ pub key: String, /** The keys that do the same, at the right. */ pub keys: &'static str }
 impl Item { fn can(&self) -> bool { self.act.is_some() || self.live.is_some() } }
 pub fn item(sign: &'static str, text: impl Into<String>, act: impl FnOnce() + 'static) -> Item { Item { sign, text: text.into(), act: Some(Box::new(act)), ..Default::default() } }
 /// A thin line between groups.
@@ -15,7 +15,7 @@ pub fn line() -> Item { Item::default() }
 
 const PAD: f32 = 6.0;
 const EDGE: f32 = 18.0; // room for the shadow
-struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>> }
+struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** A menu longer than the screen: how far it is scrolled, and how far it can be. */ off: f32, most: f32 }
 
 fn tall(i: &Item, row: f32) -> f32 { match i.live { Some((Live::Slide(..), _)) => row + 16.0, _ if !i.can() && i.text.is_empty() => 9.0, _ => row } }
 thread_local!(static OPEN: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
@@ -30,9 +30,10 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     // A long one is closer together, and without signs the words begin at the edge
     let row = if items.iter().filter(|i| i.can()).count() > 9 { 28.0 } else { 34.0 };
     let lead = if items.iter().any(|i| !i.sign.is_empty() || i.image.is_some()) { 34.0 } else { 10.0 };
-    let live = if items.iter().any(|i| i.live.is_some()) { 40.0 } else { 0.0 };
+    let live = if items.iter().any(|i| i.live.is_some()) { 40.0 } else { 0.0 } + items.iter().map(|i| width(i.keys, text(12.0))).fold(0.0, f32::max) + if items.iter().any(|i| !i.keys.is_empty()) { 24.0 } else { 0.0 };
     let w = items.iter().map(|i| width(&i.text, text(13.5))).fold(120.0, f32::max).min(340.0) + lead + live + 18.0 + 2.0 * PAD;
-    let h: f32 = items.iter().map(|i| tall(i, row)).sum::<f32>() + 2.0 * PAD;
+    let all: f32 = items.iter().map(|i| tall(i, row)).sum::<f32>() + 2.0 * PAD;
+    let h = all.min((s.all.bottom - s.all.top) as f32 / s.scale - 12.0);
     let (pw, ph) = (((w + 2.0 * EDGE) * s.scale) as i32, ((h + 2.0 * EDGE) * s.scale) as i32);
     let edge = (EDGE * s.scale) as i32;
     let x = (at.x - pw / 2).clamp(s.all.left - edge + 6, (s.all.right - pw + edge - 6).max(s.all.left));
@@ -44,7 +45,7 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     // When it closes, the window it was opened from has the keyboard again
     let front = unsafe { GetForegroundWindow() };
     if win::class_of(front).starts_with("AntiBloat.") && win::class_of(front) != "AntiBloat.Menu" { style.owner = Some(front); }
-    let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done }, style) else { return };
+    let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
     OPEN.set(h.0 as isize);
     let mut m = v.borrow_mut();
     m.me = h;
@@ -75,8 +76,8 @@ impl Menu {
             c.shadow(all, r, 14.0, t.shade(0.45));
             c.round(all, r, t.back.a(1.0));
             t.edge(c, all, r);
-            let mut y = all.y + PAD;
-            for (n, i) in self.items.iter().enumerate() {
+            let mut y = all.y + PAD - self.off;
+            c.clipped(rect(all.x, all.y + PAD, all.w, all.h - 2.0 * PAD), || for (n, i) in self.items.iter().enumerate() {
                 let h = tall(i, self.row);
                 let row = rect(all.x + PAD, y, all.w - 2.0 * PAD, h);
                 y += h;
@@ -85,6 +86,7 @@ impl Menu {
                 let color = if !i.can() { t.ash } else if i.bad { t.bad } else { t.strong };
                 match &i.image { Some(p) => c.image(p, rect(row.x + 8.0, row.y + (h - 16.0) / 2.0, 16.0, 16.0), 0.0, 1.0), None => c.glyph(i.sign, rect(row.x, row.y, 34.0, h), 14.0, t.ash) }
                 c.text(&i.text, rect(row.x + self.lead, row.y, row.w - self.lead - 10.0, self.row), text(13.5), color, Align::Left);
+                c.text(i.keys, rect(row.x, row.y, row.w - 10.0, self.row), text(12.0), t.ash, Align::Right);
                 match &i.live {
                     Some((Live::Tick(on), _)) => {
                         let b = rect(row.right() - 26.0, row.y + (h - 16.0) / 2.0, 16.0, 16.0);
@@ -100,7 +102,8 @@ impl Menu {
                     }
                     None => {}
                 }
-            }
+            });
+            if self.most > 0.0 { let long = all.h * all.h / (all.h + self.most); c.round(rect(all.right() - 5.0, all.y + PAD + (all.h - 2.0 * PAD - long) * self.off / self.most, 3.0, long), 1.5, t.faint); }
         });
         let p = self.shown.now();
         let slide = ((1.0 - p) * 8.0 * sc) as i32 * if self.up { 1 } else { -1 };
@@ -119,14 +122,16 @@ impl Menu {
     fn step(&mut self, by: f32) -> bool { let Some(n) = self.at else { return false }; let Some((Live::Slide(v, most), _)) = self.items[n].live else { return false }; self.set(n, Live::Slide((v + by).clamp(0.0, most), most)); true }
     fn row(&self, l: LPARAM) -> Option<usize> {
         let (x, y) = win::spot(l, self.scale);
-        let mut at = EDGE + PAD;
-        if x < EDGE + PAD || x > self.surface.w as f32 / self.scale - EDGE - PAD { return None; }
+        let mut at = EDGE + PAD - self.off;
+        if y < EDGE + PAD || y > self.surface.h as f32 / self.scale - EDGE - PAD || x < EDGE + PAD || x > self.surface.w as f32 / self.scale - EDGE - PAD { return None; }
         self.items.iter().position(|i| { let hit = y >= at && y < at + tall(i, self.row); at += tall(i, self.row); hit && i.can() })
     }
     fn go(&mut self, by: isize) {
         let n = self.items.len() as isize;
         let mut at = self.at.map_or(if by > 0 { -1 } else { n }, |a| a as isize);
         for _ in 0..n { at = (at + by).rem_euclid(n); if self.items[at as usize].can() { self.at = Some(at as usize); break; } }
+        // Into view
+        if let Some(n) = self.at { let y: f32 = self.items[..n].iter().map(|i| tall(i, self.row)).sum(); let room = self.surface.h as f32 / self.scale - 2.0 * (EDGE + PAD); self.off = self.off.clamp((y + tall(&self.items[n], self.row) - room).max(0.0), y.max(0.0)).min(self.most); }
         self.paint();
     }
     fn choose(&mut self) {
@@ -147,7 +152,7 @@ impl View for Menu {
             win::LEFT => if self.drag.is_none() { self.at = None; self.paint(); },
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if let Some(n) = self.row(l) && matches!(self.items[n].live, Some((Live::Slide(..), _))) { (self.at, self.drag) = (Some(n), Some(n)); unsafe { SetCapture(self.me); } self.pull(n, l); },
             WM_LBUTTONUP if self.drag.is_some() => { self.drag = None; unsafe { let _ = ReleaseCapture(); } }
-            WM_MOUSEWHEEL => { self.step(win::wheel(w) * 5.0); }
+            WM_MOUSEWHEEL => if !self.step(win::wheel(w) * 5.0) && self.most > 0.0 { self.off = (self.off - win::wheel(w) * 3.0 * self.row).clamp(0.0, self.most); self.at = None; self.paint(); },
             WM_LBUTTONUP | WM_RBUTTONUP => { self.at = self.row(l); if self.at.is_some() { self.choose(); } }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) { VK_ESCAPE => win::post(self.me, WM_CLOSE, 0, 0), VK_DOWN | VK_TAB => self.go(1), VK_UP => self.go(-1), VK_LEFT => { self.step(-5.0); } VK_RIGHT => { self.step(5.0); } VK_RETURN | VK_SPACE => self.choose(), _ => return None },
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
@@ -200,6 +205,27 @@ mod tests {
         send(WM_LBUTTONUP, at(0.5), top + 50.0 + 9.0 + 34.0 + 10.0);
         crate::monkey::pump(60);
         assert!(!is_open() && said.borrow().ends_with(&["profile".into(), "gone".into()]), "{:?}", said.borrow());
+    }
+    /// More lines than the screen is high: the wheel and the keys reach the last one.
+    #[test]
+    fn longer_than_the_screen() {
+        crate::monkey::apart("longmenu");
+        let said: Rc<RefCell<Vec<usize>>> = Default::default();
+        let l = (0..200).map(|n| { let s = said.clone(); item("", n.to_string(), move || s.borrow_mut().push(n)) }).collect();
+        show(l, POINT { x: 300, y: 300 }, false);
+        let h = HWND(OPEN.get() as _);
+        let r = win::rect_of(h);
+        let s = win::screen_at(POINT { x: 300, y: 300 });
+        assert!(r.bottom - r.top <= s.all.bottom - s.all.top + (2.0 * EDGE * s.scale) as i32);
+        unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(VK_UP.0 as usize)), None); }
+        with(h, |m| { assert_eq!((m.at, m.off), (Some(199), m.most)); });
+        unsafe { SendMessageW(h, WM_MOUSEWHEEL, Some(WPARAM((12000i16 as u16 as usize) << 16)), None); }
+        with(h, |m| assert_eq!(m.off, 0.0));
+        unsafe { SendMessageW(h, WM_MOUSEWHEEL, Some(WPARAM((-12000i16 as u16 as usize) << 16)), None); }
+        let low = with(h, |m| m.surface.h as f32 / m.scale) - EDGE - PAD - 5.0;
+        unsafe { SendMessageW(h, WM_LBUTTONUP, None, Some(LPARAM(((60.0 * s.scale) as isize) | ((low * s.scale) as isize) << 16))); }
+        assert_eq!(*said.borrow(), [199]);
+        crate::monkey::pump(40);
     }
     fn with<T>(h: HWND, f: impl FnOnce(&mut Menu) -> T) -> T { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Menu) }) }
 }

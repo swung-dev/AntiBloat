@@ -1,0 +1,42 @@
+//! A small server that answers with the time.
+use std::{collections::HashMap, io::{Read, Write}, net::{TcpListener, TcpStream}};
+
+const PORT: u16 = 8080;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Answer { Text(String), Missing { path: String } }
+
+/// What a request asks for, without its version.
+fn path_of(request: &str) -> Option<&str> {
+    let line = request.lines().next()?;
+    let mut parts = line.split_whitespace();
+    match parts.next() {
+        Some("GET") => parts.next(),
+        _ => None, // nothing else is allowed
+    }
+}
+
+fn answer(path: &str, seen: &mut HashMap<String, usize>) -> Answer {
+    let count = seen.entry(path.to_string()).or_insert(0);
+    *count += 1;
+    match path {
+        "/" => Answer::Text(format!("Hello, visitor number {count}\n")),
+        "/half" => Answer::Text(format!("{:.2}", *count as f64 * 0.5)),
+        other => Answer::Missing { path: other.into() },
+    }
+}
+
+fn main() -> std::io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", PORT))?;
+    let mut seen = HashMap::new();
+    for stream in listener.incoming() {
+        let mut stream: TcpStream = stream?;
+        let mut request = [0u8; 1024];
+        let size = stream.read(&mut request)?;
+        let text = String::from_utf8_lossy(&request[..size]);
+        let body = path_of(&text).map(|p| answer(p, &mut seen));
+        println!("{body:?}");
+        stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")?;
+    }
+    Ok(())
+}
