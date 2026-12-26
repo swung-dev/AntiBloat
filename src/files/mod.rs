@@ -48,7 +48,7 @@ impl Drop for Watch { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self
 
 struct Files {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, tabs: Vec<Tab>, tab: usize, hots: Vec<(Rect, Hit)>, hover: Option<Hit>,
-    side: Vec<(PathBuf, String, &'static str)>, drives: Vec<Drive>,
+    /** Path, name, sign, and the group it stands in. */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, /** In groups. */ apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** The ending of a name that is being changed, when it is not shown. */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
     /** Where the left button went down, and on what. */ press: Option<((f32, f32), Option<usize>)>, /** The frame that chooses files, in the list. */ frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
     drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** The list comes in with a small step. */ come: Glide,
@@ -198,9 +198,9 @@ impl Files {
     }
     /// The usual folders, what the user has pinned, and the drives, which can take a moment.
     fn sidebar(&mut self) {
-        self.side = vec![(PathBuf::from("home"), "Home".into(), sign::HOME)];
-        self.side.extend(list::usual().into_iter().map(|(p, s)| { let n = Place::Dir(p.clone()).title(); (p, n, s) }));
-        self.side.extend(cfg().places.iter().map(|p| { let p = PathBuf::from(p); let n = Place::Dir(p.clone()).title(); (p, n, sign::PIN) }));
+        self.side = vec![(PathBuf::from("home"), "Home".into(), sign::HOME, 0)];
+        self.side.extend(list::usual().into_iter().map(|(p, s, g)| { let n = Place::Dir(p.clone()).title(); (p, n, s, g) }));
+        self.side.extend(cfg().places.iter().map(|p| { let p = PathBuf::from(p); let n = Place::Dir(p.clone()).title(); (p, n, sign::PIN, 3) }));
         let me = self.me.0 as isize;
         std::thread::spawn(move || win::post(HWND(me as _), SIDE, Box::into_raw(Box::new(list::drives())) as usize, 0));
     }
@@ -1159,6 +1159,24 @@ mod tests {
         pump(80);
         unsafe { SendMessageW(h, WM_DPICHANGED, Some(WPARAM(144 | 144 << 16)), Some(LPARAM(&r as *const _ as isize))); }
         whole("other pixels");
+        win::close(h);
+    }
+    /// Home, the folders for work, those for media, the drives and the bin each stand by themselves. In the smallest window they move closer together.
+    #[test]
+    fn places_in_groups() {
+        crate::monkey::apart("places");
+        crate::monkey::furnish(true, "dark");
+        let (h, v) = window("", 1.0).unwrap();
+        let t = Instant::now();
+        while v.borrow().drives.is_empty() && t.elapsed().as_secs() < 10 { pump(15); }
+        let mut f = v.borrow_mut();
+        f.side = [("home", 0), ("a", 1), ("b", 1), ("c", 2), ("d", 2), ("e", 3)].map(|(n, g)| (PathBuf::from(n), n.to_string(), "", g)).to_vec();
+        f.drives.truncate(1);
+        let gaps = |f: &mut Files| { f.paint(); let l: Vec<Rect> = (0..8).map(|n| f.hots.iter().find(|h| h.1 == Hit::Side(n)).unwrap().0).collect(); (l.windows(2).map(|w| w[1].y - w[0].bottom() > 1.5).collect::<Vec<_>>(), l[7].bottom()) };
+        assert_eq!(gaps(&mut f).0, [true, false, true, false, true, true, true]);
+        (f.w, f.h) = (600.0, 340.0);
+        assert!(gaps(&mut f).1 <= 340.0);
+        drop(f);
         win::close(h);
     }
     /// Every view on a large screen, for a look at it.

@@ -164,8 +164,8 @@ pub fn drives() -> Vec<Drive> {
 
 pub fn known(id: &GUID) -> Option<PathBuf> { let p = take(unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }); (!p.is_empty()).then(|| p.into()) }
 /// The usual folders, with their signs.
-pub fn usual() -> Vec<(PathBuf, &'static str)> {
-    [(FOLDERID_Desktop, "\u{E8FC}"), (FOLDERID_Downloads, "\u{E896}"), (FOLDERID_Documents, "\u{E8A5}"), (FOLDERID_Pictures, "\u{E8B9}"), (FOLDERID_Music, "\u{E8D6}"), (FOLDERID_Videos, "\u{E714}")].iter().filter_map(|(id, s)| Some((known(id)?, *s))).filter(|p| p.0.is_dir()).collect()
+pub fn usual() -> Vec<(PathBuf, &'static str, u8)> {
+    [(FOLDERID_Desktop, "\u{E8FC}", 1), (FOLDERID_Downloads, "\u{E896}", 1), (FOLDERID_Documents, "\u{E8A5}", 1), (FOLDERID_Pictures, "\u{E8B9}", 2), (FOLDERID_Music, "\u{E8D6}", 2), (FOLDERID_Videos, "\u{E714}", 2)].iter().filter_map(|(id, s, g)| Some((known(id)?, *s, *g))).filter(|p| p.0.is_dir()).collect()
 }
 /// Where a link leads.
 pub fn target(p: &Path) -> Option<PathBuf> { let t = take(unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(p), None).and_then(|i| i.GetString(&PKEY_Link_TargetParsingPath)) }); (!t.is_empty()).then(|| t.into()) }

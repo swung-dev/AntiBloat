@@ -1,5 +1,9 @@
 # Changes
 
+## 1.8.1
+
+- The sidebar of Files is in groups: Home, then Desktop, Downloads and Documents, then Pictures, Music and Videos, then your pinned folders, the drives, and the Recycle Bin.
+
 ## 1.8.0
 
 **Notepad**

@@ -158,9 +158,16 @@ impl Files {
             k.say(name, rect(r.x + 28.0, r.y, r.w - 32.0, SIDE), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text });
             k.hot(r, id);
         };
-        for (n, (p, name, s)) in self.side.iter().enumerate() { row(n, y, s, name, if n == 0 { *place == Place::Home } else { *place == Place::Dir(p.clone()) }, SIDE); y += SIDE; }
-        // A little air is enough to set the drives apart
-        y += 9.0;
+        // A little air is enough to set the groups apart. Less of it where there is little room
+        let parts = self.side.windows(2).filter(|w| w[0].3 != w[1].3).count() + 2;
+        let rows = (self.side.len() + 1) as f32 * SIDE + self.drives.len() as f32 * 31.0;
+        let air = ((self.h - FOOT - y - rows) / parts as f32).clamp(1.0, 10.0).floor();
+        for (n, (p, name, s, part)) in self.side.iter().enumerate() {
+            if n > 0 && self.side[n - 1].3 != *part { y += air; }
+            row(n, y, s, name, if n == 0 { *place == Place::Home } else { *place == Place::Dir(p.clone()) }, SIDE);
+            y += SIDE;
+        }
+        y += air;
         for (n, d) in self.drives.iter().enumerate() {
             if y > self.h - 72.0 { break; }
             row(self.side.len() + n, y, if d.stick { "\u{E88E}" } else { "\u{EDA2}" }, &d.name, *place == Place::Dir(d.path.clone()), 30.0);
@@ -170,6 +177,7 @@ impl Files {
             c.round(rect(bar.x, bar.y, (bar.w * part).max(2.0), 2.0), 1.0, if part > 0.92 { t.bad } else { t.ring });
             y += 31.0;
         }
+        y += air;
         row(self.side.len() + self.drives.len(), y, sign::BIN, "Recycle Bin", *place == Place::Bin, SIDE);
     }
 
@@ -343,7 +351,7 @@ impl Files {
         // Rather full rows than one card alone in the last
         while n > 3.0 && all.len() as f32 % n != 0.0 && all.len() as f32 > n { n -= 1.0; }
         let cw = (w + 4.0) / n - 4.0;
-        for (i, (p, name, s)) in all.iter().enumerate() {
+        for (i, (p, name, s, _)) in all.iter().enumerate() {
             let r = rect(x + (i as f32 % n) * (cw + 4.0), y + (i as f32 / n).floor() * 38.0, cw, 34.0);
             card(r, p);
             c.glyph(s, rect(r.x + 5.0, r.y, 24.0, r.h), 14.0, t.strong);
