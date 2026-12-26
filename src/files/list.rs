@@ -58,24 +58,30 @@ pub fn heard(s: &str) -> Option<Shown> { let mut w = s.split(' '); Some((See::of
 /// How a folder is shown until the user changes it. What comes in by itself has the newest on top, and pictures are shown as pictures.
 pub fn usually(p: &Place, view: See) -> Shown {
     let is = |d: &Path, ids: &[GUID]| ids.iter().any(|i| known(i).is_some_and(|k| k == d));
+    let (by, down) = if crate::config::cfg().get("files_order") == "new" { (By::Time, true) } else { (By::Name, false) };
     match p {
         Place::Bin => (See::Details, By::Time, true, false),
         Place::Dir(d) if is(d, &[FOLDERID_Screenshots, FOLDERID_CameraRoll]) || ["Captures", "Screen Recordings"].iter().any(|n| d.ends_with(n) && d.parent().is_some_and(|p| is(p, &[FOLDERID_Videos]))) => (See::Large, By::Time, true, true),
-        Place::Dir(d) if is(d, &[FOLDERID_Downloads]) => (view, By::Time, true, true),
-        Place::Dir(d) if is(d, &[FOLDERID_Pictures, FOLDERID_Videos]) => (See::Large, By::Name, false, false),
-        _ => (view, By::Name, false, false),
+        // And everything in it, as in File Explorer
+        Place::Dir(d) if known(&FOLDERID_Downloads).is_some_and(|k| d.starts_with(k)) => (view, By::Time, true, true),
+        Place::Dir(d) if is(d, &[FOLDERID_Pictures, FOLDERID_Videos]) => (See::Large, by, down, false),
+        _ => (view, by, down, false),
     }
 }
 /// "2" before "10", as Windows sorts.
 fn natural(a: &str, b: &str) -> Ordering { unsafe { StrCmpLogicalW(&HSTRING::from(a), &HSTRING::from(b)) }.cmp(&0) }
-/// Quick for a list that is in order already.
+/// The order of File Explorer, compared with the real one in `like_file_explorer`. Quick for a list that is in order already.
 pub fn sort<T: std::borrow::Borrow<Item>>(l: &mut [T], by: By, down: bool) {
+    let turn = |o: Ordering| if down { o.reverse() } else { o };
     l.sort_by(|a, b| {
         let (a, b): (&Item, &Item) = (a.borrow(), b.borrow());
-        // Folders stay on top, whichever way it goes
+        // Folders come first, and last when it goes downwards: the newest file is on top, of whatever type it is. Only by type they always come first
         let first = b.dir.cmp(&a.dir);
-        let o = match by { By::Name => Ordering::Equal, By::Time => a.time.cmp(&b.time), By::Kind => a.ext().cmp(&b.ext()), By::Size => a.size.cmp(&b.size) }.then_with(|| natural(&a.name, &b.name));
-        first.then(if down { o.reverse() } else { o })
+        let first = if by == By::Kind { first } else { turn(first) };
+        // Parts of a second do not count
+        let o = match by { By::Name => natural(&a.name, &b.name), By::Time => (a.time / 10_000_000).cmp(&(b.time / 10_000_000)), By::Kind => natural(&kind_text(a), &kind_text(b)), By::Size if a.dir => Ordering::Equal, By::Size => a.size.cmp(&b.size) };
+        // What is equal goes from A to Z, in both directions
+        first.then(turn(o)).then_with(|| natural(&a.name, &b.name))
     });
 }
 
@@ -104,12 +110,12 @@ pub fn group(l: &mut Vec<Rc<Item>>, by: By, down: bool) -> Vec<(String, usize)> 
             By::Time => { let d = day(i.time); let s = date(d); let (r, t) = since(d, s.wYear as i64 * 12 + s.wMonth as i64 - 1, now); (-r, t.into()) } // the newest is the largest
             By::Name => { let c = i.name.chars().next().map(|c| c.to_ascii_uppercase()).unwrap_or(' '); let (r, t) = match c { '0'..='9' => (0, "0 \u{2013} 9"), 'A'..='H' => (1, "A \u{2013} H"), 'I'..='P' => (2, "I \u{2013} P"), 'Q'..='Z' => (3, "Q \u{2013} Z"), _ => (4, "Other") }; (r, t.into()) }
             By::Kind => (0, kind_text(i).to_string()),
-            By::Size => { let (r, t) = if i.dir { (-1, "Folders") } else { match i.size { 0 => (0, "Empty"), 1..=16_384 => (1, "Tiny"), 16_385..=1_048_576 => (2, "Small"), 1_048_577..=134_217_728 => (3, "Medium"), 134_217_729..=1_073_741_824 => (4, "Large"), 1_073_741_825..=4_294_967_296 => (5, "Huge"), _ => (6, "Gigantic") } }; (r, t.into()) }
+            By::Size => { let (r, t) = if i.dir { (7, "Folders") } else { match i.size { 0 => (0, "Empty"), 1..=16_384 => (1, "Tiny"), 16_385..=1_048_576 => (2, "Small"), 1_048_577..=134_217_728 => (3, "Medium"), 134_217_729..=1_073_741_824 => (4, "Large"), 1_073_741_825..=4_294_967_296 => (5, "Huge"), _ => (6, "Gigantic") } }; (r, t.into()) }
         }
     };
     let mut k: Vec<((i64, String), Rc<Item>)> = l.drain(..).map(|i| (of(&i), i)).collect();
     // Stable: within a group the order stays
-    k.sort_by(|a, b| if down { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) });
+    k.sort_by(|a, b| { let o = a.0.0.cmp(&b.0.0).then_with(|| natural(&a.0.1, &b.0.1)); if down { o.reverse() } else { o } });
     let mut out: Vec<(String, usize)> = vec![];
     for ((_, t), i) in k { match out.last_mut() { Some(g) if g.0 == t => g.1 += 1, _ => out.push((t, 1)) } l.push(i); }
     out
@@ -194,11 +200,11 @@ pub fn time_text(t: u64) -> String {
 thread_local!(static KINDS: RefCell<HashMap<String, Rc<str>>> = RefCell::default());
 /// "PNG file", as Windows calls it. Asked once for each ending.
 pub fn kind_text(i: &Item) -> Rc<str> {
-    if i.dir { return "Folder".into(); }
-    let e = i.ext();
+    // No ending can look like this
+    let e = if i.dir { "\\".into() } else { i.ext() };
     if let Some(k) = KINDS.with_borrow(|k| k.get(&e).cloned()) { return k; }
     let mut f = SHFILEINFOW::default();
-    unsafe { SHGetFileInfoW(&HSTRING::from(format!("x.{e}")), FILE_ATTRIBUTE_NORMAL, Some(&mut f), size_of::<SHFILEINFOW>() as u32, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES); }
+    unsafe { SHGetFileInfoW(&HSTRING::from(if i.dir { "x".into() } else { format!("x.{e}") }), if i.dir { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL }, Some(&mut f), size_of::<SHFILEINFOW>() as u32, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES); }
     let t = unsafe { PCWSTR(f.szTypeName.as_ptr()).to_string() }.unwrap_or_default();
     let t: Rc<str> = if t.is_empty() { "File".into() } else { t.into() };
     KINDS.with_borrow_mut(|k| k.insert(e, t.clone()));
@@ -217,7 +223,10 @@ mod tests {
         for bad in ["", "list", "list name", "pink name up", "list pink up"] { assert_eq!(heard(bad), None, "{bad}"); }
         if let Some(p) = known(&FOLDERID_Screenshots) { assert_eq!(usually(&Place::Dir(p), See::Details), (See::Large, By::Time, true, true)); }
         assert_eq!(usually(&Place::Dir(known(&FOLDERID_Downloads).unwrap()), See::Details), (See::Details, By::Time, true, true));
+        assert_eq!(usually(&Place::Dir(known(&FOLDERID_Downloads).unwrap().join("pack")), See::Tiles), (See::Tiles, By::Time, true, true), "what is in it as well");
         assert_eq!(usually(&Place::Dir(r"C:\Windows".into()), See::Tiles), (See::Tiles, By::Name, false, false));
+        crate::config::set_for_test("files_order", "new");
+        assert_eq!(usually(&Place::Dir(r"C:\Windows".into()), See::Tiles), (See::Tiles, By::Time, true, false));
         for v in VIEWS { assert!(crate::config::option("files_view").is_some_and(|o| crate::config::valid(o, v.1))); }
     }
     #[test]
@@ -230,7 +239,7 @@ mod tests {
         let mut l = vec![f("Zoo", true, 0), f("1.txt", false, 5), f("ant.txt", false, 2_000_000), f("bee.txt", false, 0), f("rat.txt", false, 9)];
         assert_eq!(group(&mut l, By::Name, false), [("0 \u{2013} 9".to_string(), 1), ("A \u{2013} H".into(), 2), ("Q \u{2013} Z".into(), 2)]);
         assert_eq!(names(&l), "1.txt ant.txt bee.txt Zoo rat.txt");
-        assert_eq!(group(&mut l, By::Size, true).iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["Medium", "Tiny", "Empty", "Folders"]);
+        assert_eq!(group(&mut l, By::Size, true).iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["Folders", "Medium", "Tiny", "Empty"]);
         assert!(group(&mut vec![], By::Time, true).is_empty());
     }
     #[test]
@@ -246,7 +255,59 @@ mod tests {
         sort(&mut l, By::Name, false);
         assert_eq!(names(&l), "c z a2.txt a10.txt B.png");
         sort(&mut l, By::Size, true);
-        assert_eq!(names(&l), "z c a2.txt a10.txt B.png");
+        assert_eq!(names(&l), "a2.txt a10.txt B.png c z");
+        // All types among each other, the newest on top. At the same time from A to Z
+        for (n, t) in [("a10.txt", 3), ("a2.txt", 1), ("z", 9), ("B.png", 2), ("c", 1)] { l.iter_mut().find(|i| i.name == n).unwrap().time = t * 10_000_000; }
+        l.push(Item { time: 30_500_000, ..f("a.zip", false, 0) });
+        sort(&mut l, By::Time, true);
+        assert_eq!(names(&l), "a.zip a10.txt B.png a2.txt z c");
+        sort(&mut l, By::Time, false);
+        assert_eq!(names(&l), "c z a2.txt B.png a.zip a10.txt");
+        sort(&mut l, By::Kind, true);
+        assert!(names(&l).starts_with("c z a2.txt a10.txt"), "folders first, then the types from Z to A: {}", names(&l));
+    }
+    /// The same folder in the view of File Explorer itself, in a window nobody sees: every order, with and without groups. It keeps nothing, neither the order nor the place.
+    #[test]
+    #[ignore = "asks File Explorer, which takes some seconds"]
+    fn like_file_explorer() {
+        use windows::Win32::{System::Com::*, UI::WindowsAndMessaging::*};
+        crate::monkey::apart("explorerorder");
+        let d = std::env::temp_dir().join(format!("antibloat-order-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let start = std::time::SystemTime::now();
+        // Minutes ago. Two have the same time but for a part of a second
+        for (n, dir, size, ago) in [("beta.txt", false, 50, 600), ("Alpha.png", false, 10, 240), ("folder b", true, 0, 360), ("gamma.txt", false, 50, 5), ("folder a", true, 0, 720), ("delta10.zip", false, 9000, 480), ("delta2.zip", false, 20, 4800), ("same.b", false, 7, 1080), ("same.a", false, 7, 1080), ("omega.mp3", false, 0, 48_000), ("tune.flac", false, 200_000, 90), ("noending", false, 3, 100_000), ("old folder", true, 0, 47_000), ("Zeta.TXT", false, 2_000_000, 1)] {
+            let p = d.join(n);
+            if dir { std::fs::create_dir(&p).unwrap(); } else { std::fs::write(&p, vec![b'x'; size]).unwrap(); }
+            use std::os::windows::fs::OpenOptionsExt;
+            // This also opens folders
+            std::fs::File::options().write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(&p).unwrap().set_modified(start - std::time::Duration::from_secs(ago * 60)).unwrap();
+        }
+        let mut wrong = vec![];
+        unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 900, 700, None, None, None, None).unwrap();
+            let b: IExplorerBrowser = CoCreateInstance(&ExplorerBrowser, None, CLSCTX_INPROC_SERVER).unwrap();
+            b.Initialize(h, &RECT { left: 0, top: 0, right: 880, bottom: 660 }, Some(&FOLDERSETTINGS { ViewMode: FVM_DETAILS.0 as u32, fFlags: 0 })).unwrap();
+            b.SetOptions(EBO_NOPERSISTVIEWSTATE | EBO_NOTRAVELLOG | EBO_NOBORDER).unwrap();
+            b.BrowseToObject(&SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(d.as_path()), None).unwrap(), 0).unwrap();
+            crate::monkey::pump(1500);
+            let v: IFolderView2 = b.GetCurrentView().unwrap();
+            for (by, key) in [(By::Name, PKEY_ItemNameDisplay), (By::Time, PKEY_DateModified), (By::Kind, PKEY_ItemTypeText), (By::Size, PKEY_Size)] { for down in [false, true] { for groups in [false, true] {
+                v.SetGroupBy(if groups { &key } else { &PKEY_Null }, !down).unwrap();
+                v.SetSortColumns(&[SORTCOLUMN { propkey: key, direction: if down { SORT_DESCENDING } else { SORT_ASCENDING } }]).unwrap();
+                crate::monkey::pump(300);
+                let theirs: Vec<String> = (0..v.ItemCount(SVGIO_ALLVIEW).unwrap()).map(|n| take(v.GetItem::<IShellItem>(n).unwrap().GetDisplayName(SIGDN_PARENTRELATIVEPARSING))).collect();
+                let mut l: Vec<Rc<Item>> = read(&d).unwrap().into_iter().map(Rc::new).collect();
+                sort(&mut l, by, down);
+                if groups { group(&mut l, by, down); }
+                let ours: Vec<String> = l.iter().map(|i| i.name.clone()).collect();
+                if ours != theirs { wrong.push(format!("{by:?}, down {down}, groups {groups}\n  theirs {theirs:?}\n  ours   {ours:?}")); }
+            } } }
+            let _ = b.Destroy();
+            let _ = DestroyWindow(h);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
     #[test]
     fn texts() {

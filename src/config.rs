@@ -63,6 +63,7 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
     o("files", "notepad_keep", "Notepad keeps tabs and unsaved text", "Next time everything is there again. Off: it asks about each unsaved file when you close it", Toggle, "on"),
     o("files", "files_view", "Default view", "Each folder remembers its own view and order", Choice(&[("list", "Details"), ("names", "List"), ("tiles", "Tiles"), ("small", "Small"), ("grid", "Medium"), ("large", "Large"), ("huge", "Extra large")]), "list"),
+    o("files", "files_order", "Default order", "Downloads and Screenshots always begin with the newest", Choice(&[("name", "Name"), ("new", "Newest first")]), "name"),
     o("files", "files_ext", "File extensions", "Like .png in photo.png", Toggle, "on"),
     o("files", "files_hidden", "Hidden files", "", Toggle, "off"),
     o("files", "files_details", "Details pane", "Larger preview, size and date of the selected file", Toggle, "off"),

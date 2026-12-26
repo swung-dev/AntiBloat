@@ -1,5 +1,12 @@
 # Changes
 
+## 1.8.2
+
+- Files sorts exactly like File Explorer, compared with it in every order and direction. With the newest on top, files of all types stand among each other and folders come after them. Until now folders stood first and hid the newest file.
+- Files of the same time or size go from A to Z in both directions, and "Type" goes by the name of the type.
+- Folders inside of Downloads begin with the newest too, in groups by date.
+- New in the settings under Files: *Default order*, by name as in File Explorer or the newest first.
+
 ## 1.8.1
 
 - The sidebar of Files is in groups: Home, then Desktop, Downloads and Documents, then Pictures, Music and Videos, then your pinned folders, the drives, and the Recycle Bin.
