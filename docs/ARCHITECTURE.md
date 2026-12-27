@@ -70,7 +70,7 @@ A shared look is a list of option values with a checksum. Unknown options are dr
 
 `assets/wall.hlsl` holds one pixel shader per generated wallpaper. `build.rs` compiles them into the program, and `ui/wall.rs` runs them, in tiles for still pictures. Landscapes are split: the terrain is drawn once into a texture, only mist, sand and stars are drawn in every frame.
 
-`alive.rs` is the process for animated wallpapers. It puts one window per screen between the wallpaper and the desktop icons (`Progman` since Windows 11 24H2, `WorkerW` before), draws at a reduced size and frame rate, and checks twice a second whether anyone can see it.
+`alive.rs` is the process for animated wallpapers. It puts one window per screen between the wallpaper and the desktop icons (`Progman` since Windows 11 24H2, `WorkerW` before), draws at a reduced size and at the frame rate of the effect (`FX` in `ui/wall.rs`), and looks every 0.6 seconds at 112 points of the screen to see how much of the desktop is free. It stands still below 6 %, when other programs use more than 80 % of the processor, and after three minutes without input.
 
 `sys/walls.rs` picks one. Each category has its queries, tags that a picture must have, and tags that rule it out. It searches wallhaven.cc (`purity=100`), rates the thumbnails by how much of them is black or white, checks the tags of the chosen picture, and maps the background to pure black or white. If a category has nothing, the next chosen one is asked, and the current picture stays if none has. The gallery in the settings (`settings/gallery.rs`) uses the same queries.
 

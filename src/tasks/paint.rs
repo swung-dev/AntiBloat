@@ -360,6 +360,7 @@ impl Tasks {
         let one = l.len() == 1;
         let add = |f: fn(&Proc) -> u32| l.iter().map(|p| f(p)).sum::<u32>().to_string();
         for (a, b) in [
+            ("What it is", if p.facts.path.is_empty() || p.facts.path.to_lowercase().contains(r"\windows\") || p.facts.path.to_lowercase().contains("defender") { super::slow::purpose(&p.raw.name).unwrap_or_default().to_string() } else { String::new() }),
             ("Disk", if sum.disk >= 1024.0 { speed(sum.disk) } else { String::new() }), ("Network", if sum.net >= 1024.0 { speed(sum.net) } else { String::new() }), ("GPU", if sum.gpu > 0.0005 { percent(sum.gpu) } else { String::new() }),
             (if one { "PID" } else { "Processes" }, if one { p.raw.id.to_string() } else { l.len().to_string() }), ("Threads", add(|p| p.raw.threads)), ("Handles", add(|p| p.raw.handles)),
             ("User", format!("{}{}", p.facts.user, if p.facts.raised { ", administrator" } else { "" })), ("Started", date(l.iter().map(|p| p.raw.born).filter(|b| *b > 0).min().unwrap_or(0))), ("Type", p.facts.arch.into()),

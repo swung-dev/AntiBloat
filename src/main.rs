@@ -30,7 +30,17 @@ pub fn stamp() -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
-pub fn trim() { ui::draw::forget_texts(); unsafe { use ::windows::Win32::System::Threading::*; let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); } }
+/// Gives memory that was freed back to Windows, instead of keeping it for later
+pub fn give_back() {
+    use ::windows::Win32::System::Memory::*;
+    unsafe {
+        // HEAP_OPTIMIZE_RESOURCES_INFORMATION: version 1, no flags
+        let how = [1u32, 0];
+        let _ = HeapSetInformation(None, HeapOptimizeResources, Some(how.as_ptr() as _), size_of_val(&how));
+        if let Ok(h) = GetProcessHeap() { HeapCompact(h, HEAP_FLAGS(0)); }
+    }
+}
+pub fn trim() { ui::draw::forget_texts(); give_back(); unsafe { use ::windows::Win32::System::Threading::*; let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); } }
 
 /// Logs a crash with raw addresses; the build's map file turns them into names. The guard process handles the restart.
 extern "system" fn crashed(p: *const ::windows::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {

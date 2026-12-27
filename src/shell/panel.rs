@@ -52,6 +52,8 @@ fn clock(s: f64) -> String { format!("{}:{:02}", s as u32 / 60, s as u32 % 60) }
 impl Panel {
     fn begin(&mut self) {
         self.open = true;
+        // The numbers come every second now
+        win::post(sh(|s| s.hub), WM_TIMER, super::TICK, 0);
         self.month = 0;
         self.hover = None;
         self.screen = win::screen_at(win::pointer());

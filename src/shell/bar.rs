@@ -477,7 +477,8 @@ impl Bar {
         let (t, p) = (theme(), self.around(self.bars));
         self.surface.piece(&self.under, POINT::default(), POINT { x: p.left, y: p.top }, p.right - p.left, p.bottom - p.top);
         let ink = t.sound.a(if sh(|s| s.song.playing) { 1.0 } else { 0.5 });
-        self.surface.touch(self.screen.scale, self.bars, |g| sound(g, self.bars, &self.level, ink));
+        // Straight into the bitmap: Direct2D would wake its helper threads each time
+        self.surface.sticks(self.screen.scale, self.level.iter().enumerate().map(|(i, l)| (post(self.bars.x + i as f32 * 4.0, self.bars.y, *l), ink)));
         p
     }
     /// One animation step, normalised to the loudest moment of the last seconds
@@ -583,7 +584,8 @@ impl Bar {
 /// Minimum width of an app
 const TIGHT: f32 = 26.0;
 const STEPS: i32 = 24; // heights a bar can have
-fn stick(g: &Canvas, x: f32, y: f32, level: f32, c: Color) { let h = 2.5 + level * 11.5; g.round(rect(x, y + 15.0 - h, 2.5, h), 1.2, c); }
+fn post(x: f32, y: f32, level: f32) -> Rect { let h = 2.5 + level * 11.5; rect(x, y + 15.0 - h, 2.5, h) }
+fn stick(g: &Canvas, x: f32, y: f32, level: f32, c: Color) { g.round(post(x, y, level), 1.2, c); }
 fn sound(g: &Canvas, r: Rect, level: &[f32; 6], c: Color) { for (i, l) in level.iter().enumerate() { stick(g, r.x + i as f32 * 4.0, r.y, *l, c); } }
 
 /// Context menu of the bar and the dock
@@ -758,14 +760,26 @@ mod tests {
         let time = |name: &str, f: &mut dyn FnMut()| { f(); let t = Instant::now(); for _ in 0..50 { f(); } println!("{name:16} {:6.2} ms", t.elapsed().as_secs_f64() * 20.0); };
         let mut m = crate::sys::stats::Meter::default();
         let mut w = crate::sys::windows::Watcher::default();
-        time("load", &mut || { m.read(); });
+        time("load", &mut || { m.read(false); });
+        time("load, all of it", &mut || { m.read(true); });
         time("volume", &mut || { audio::level(); });
         time("open windows", &mut || { w.list(); });
         time("network", &mut || { crate::sys::stats::net(); });
         let mut b = fresh(win::screens()[0]);
         b.surface.size(1920, 36);
         sh(|s| { s.song.title = "A song with a title".into(); s.song.artist = "Somebody".into(); s.song.length = 200.0; });
+        
+        println!("engines read each time: {}", m.engines());
+        let f = unsafe { GetForegroundWindow() };
+        time("uncover", &mut || { if crate::sys::windows::is_window(f) { crate::sys::windows::uncover(f); } });
+        time("covered", &mut || { win::covered(&win::screens()[0]); });
+        let l: Vec<Vec<u8>> = (0..4000).map(|n| vec![1u8; n % 9000 + 100]).collect();
+        drop(l);
+        let t = Instant::now();
+        crate::give_back();
+        println!("giving memory back  {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
         time("text of the bar", &mut || { b.state(); });
+        for m in ["solid", "frost", "clear"] { crate::config::set_for_test("material", m); time(&format!("painting, {m}"), &mut || b.paint()); }
         time("painting the bar", &mut || b.paint());
         for (m, moves) in [("paper", true), ("solid", true)] {
             for (k, v) in [("material", m), ("bar_moves", if moves { "on" } else { "off" })] { crate::config::set_for_test(k, v); }

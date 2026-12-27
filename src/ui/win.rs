@@ -153,6 +153,8 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
 /// Drops all views at exit
 pub fn forget() { drop(VIEWS.with(|v| std::mem::take(&mut *v.borrow_mut()))); }
 
+/// Shortest time between two pictures of an animation
+const FRAME: std::time::Duration = std::time::Duration::from_micros(9500);
 /// Calls `frame` on every vsync until it returns false
 pub fn animate(h: HWND) {
     MOVING.with(|m| { let mut m = m.borrow_mut(); if !m.contains(&(h.0 as isize)) { m.push(h.0 as isize); } });
@@ -161,6 +163,7 @@ pub fn animate(h: HWND) {
 /// `before`: sees every message first, `true` if it handled it
 pub fn run(mut before: impl FnMut(&MSG) -> bool) {
     let mut m = MSG::default();
+    let mut last = std::time::Instant::now();
     loop {
         unsafe {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
@@ -171,7 +174,12 @@ pub fn run(mut before: impl FnMut(&MSG) -> bool) {
             }
             let moving = MOVING.with(|m| std::mem::take(&mut *m.borrow_mut()));
             if moving.is_empty() { let _ = WaitMessage(); continue; }
-            if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)); } // no screen to wait for, as in a remote session
+            // Every refresh of the screen, on fast screens every second or third: 60 to 80 pictures a second are smooth, 240 only cost more
+            loop {
+                if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)); } // no screen to wait for, as in a remote session
+                if last.elapsed() >= FRAME { break; }
+            }
+            last = std::time::Instant::now();
             for h in moving {
                 let h = HWND(h as _);
                 let more = find(h).is_some_and(|v| v.try_borrow_mut().map(|mut v| v.frame()).unwrap_or(true));

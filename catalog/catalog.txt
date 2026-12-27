@@ -1509,8 +1509,8 @@ reg HKLM\System\CurrentControlSet\Control\Session Manager\Power :: HiberbootEnab
 > The prompt no longer interrupts games. You can still turn Sticky Keys on in Accessibility.
 reg HKCU\Control Panel\Accessibility\StickyKeys :: Flags = sz:506
 
-# system.transparency | Transparency effects | hand
-> Saves a little graphics power.
+# system.transparency | Transparency effects | xlite
+> The Desktop Window Manager of Windows has less to draw. Menus and the taskbar get plain colours.
 reg HKCU\~CV\Themes\Personalize :: EnableTransparency = dword:0
 
 # system.maker | Software hidden in the firmware | recommended

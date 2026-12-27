@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.19.0
+
+**Uses less of everything**
+- Animated wallpaper: needs a fraction of the processor time. Each effect has its own low frame rate, and only following the pointer is faster. It also stands still when other programs need the processor, after three minutes without input, and when several windows together cover the desktop.
+- Desktop: a third of the processor time of 1.18, measured with music playing. Reading the graphics card asked the driver six times every two seconds, now twice every four. The sound bars no longer wake Direct2D's helper threads. Everything that is only checked now and then is checked half as often.
+- Animations draw at most about 80 pictures a second. On a 144 Hz screen that halves their cost.
+- Freed memory goes back to Windows
+- Task Manager: updates every two seconds while it is in the background
+
+**Task Manager explains Windows**
+- "What it is" for processes of Windows, for example the Desktop Window Manager, which draws all windows and can't be removed
+- "What's slow" says when the screen is redrawn all the time, and what usually causes it
+
+**Debloater**
+- "Transparency effects" is part of the X-Lite level, so that the Desktop Window Manager has less to draw
+
 ## 1.18.1
 
 - Fixed: with the material "Clear", clicks on the bar, the dock and the corner went to the window behind unless they hit a sign exactly, and the corner hid itself while you moved to the arrow

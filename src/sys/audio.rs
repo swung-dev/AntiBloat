@@ -82,7 +82,7 @@ static PLAYER: Mutex<String> = Mutex::new(String::new());
 static HEAR: Mutex<Vec<isize>> = Mutex::new(vec![]);
 /// Peak meter, 0 to 1
 pub fn loudness() -> f32 { f32::from_bits(LOUD.load(SeqCst)) }
-/// Peak meter 15 times a second for the bars, posts `message`
+/// Peak meter 8 times a second for the bars, posts `message`
 pub fn listen(on: bool, player: &str, to: Vec<isize>, message: u32) {
     if let Ok(mut p) = PLAYER.lock() && *p != player { *p = player.into(); }
     if let Ok(mut h) = HEAR.lock() { *h = to; }
@@ -99,8 +99,8 @@ pub fn listen(on: bool, player: &str, to: Vec<isize>, message: u32) {
             LOUD.store(peak.to_bits(), SeqCst);
             // Stop posting after two seconds of silence
             quiet = if peak > 0.0002 { 0 } else { quiet + 1 };
-            if quiet < 30 { tell(); }
-            std::thread::sleep(std::time::Duration::from_millis(if quiet < 30 { 66 } else { 250 }));
+            if quiet < 16 { tell(); }
+            std::thread::sleep(std::time::Duration::from_millis(if quiet < 16 { 125 } else { 500 }));
         }
         drop(list);
         LOUD.store(0, SeqCst);

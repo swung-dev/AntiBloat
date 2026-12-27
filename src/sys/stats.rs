@@ -9,9 +9,9 @@ use windows::Win32::{
 pub struct Load { pub cpu: f32, pub ram: f32, pub gpu: Option<f32>, pub used: u64, pub total: u64 }
 
 #[derive(Default)]
-pub struct Meter { idle: u64, all: u64, gpu: Vec<Engine>, looks: u32, at: Option<std::time::Instant> }
+pub struct Meter { idle: u64, all: u64, gpu: Vec<Engine>, looks: u32 }
 
-struct Engine { card: [u32; 2], node: u32, ran: u64 }
+struct Engine { card: [u32; 2], node: u32, ran: u64, at: std::time::Instant, load: Option<f32> }
 
 // D3DKMT functions from gdi32, documented in the WDK
 #[repr(C)] struct Adapters { count: u32, list: *mut Adapter }
@@ -76,7 +76,10 @@ pub fn heat() -> u32 {
 fn long(t: FILETIME) -> u64 { (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64 }
 
 impl Meter {
-    pub fn read(&mut self) -> Load {
+    #[cfg(test)]
+    pub fn engines(&self) -> usize { self.gpu.len() }
+    /// `whole`: asks every engine of the graphics card. Each question takes the driver almost a millisecond.
+    pub fn read(&mut self, whole: bool) -> Load {
         let mut l = Load::default();
         unsafe {
             let (mut idle, mut kernel, mut user) = Default::default();
@@ -88,7 +91,7 @@ impl Meter {
             }
             let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
             if GlobalMemoryStatusEx(&mut m).is_ok() { (l.total, l.used) = (m.ullTotalPhys, m.ullTotalPhys - m.ullAvailPhys); l.ram = l.used as f32 / l.total.max(1) as f32; }
-            l.gpu = self.gpu();
+            l.gpu = self.gpu(whole);
         }
         l
     }
@@ -96,29 +99,32 @@ impl Meter {
         let mut s = Statistics { kind, luid, process, result: [0; 97], node, rest: 0 };
         (unsafe { D3DKMTQueryStatistics(&raw mut s) } == 0).then_some(s.result)
     }
-    unsafe fn gpu(&mut self) -> Option<f32> {
-        unsafe {
-            // Only keep engines that were used. Rescan sometimes, laptops switch GPUs.
-            if self.looks.is_multiple_of(120) {
-                self.gpu.clear();
-                self.at = None;
-                // D3DKMT_QUERYSTATISTICS_ADAPTER, second value: node count
-                for (card, nodes) in cards(|c| Some((c.luid, (Self::ask(c.luid, 0, 0, 0)?[0] >> 32) as u32))) {
-                    for node in 0..nodes.min(64) { let ran = engine_ran(card, node, 0).unwrap_or(0); if ran > 0 { self.gpu.push(Engine { card, node, ran }); } }
-                }
+    unsafe fn gpu(&mut self, whole: bool) -> Option<f32> {
+        // Only keep engines that were used. Rescan sometimes, laptops switch GPUs.
+        if self.looks.is_multiple_of(600) {
+            self.gpu.clear();
+            // D3DKMT_QUERYSTATISTICS_ADAPTER, second value: node count
+            for (card, nodes) in unsafe { cards(|c| Some((c.luid, (Self::ask(c.luid, 0, 0, 0)?[0] >> 32) as u32))) } {
+                for node in 0..nodes.min(64) { let ran = engine_ran(card, node, 0).unwrap_or(0); if ran > 0 { self.gpu.push(Engine { card, node, ran, at: std::time::Instant::now(), load: None }); } }
             }
-            self.looks += 1;
-            let now = std::time::Instant::now();
-            let span = self.at.replace(now).map(|t| now.duration_since(t).as_nanos() as f64 / 100.0);
-            let mut most: Option<f64> = None;
-            for e in &mut self.gpu {
-                // D3DKMT_QUERYSTATISTICS_NODE, first value: running time in 100 ns
-                let Some(r) = Self::ask(e.card, 5, e.node, 0) else { continue };
-                if let Some(span) = span.filter(|s| *s > 0.0) && e.ran > 0 { most = Some(most.unwrap_or(0.0).max(r[0].saturating_sub(e.ran) as f64 / span)); }
-                e.ran = r[0];
-            }
-            most.map(|m| m.clamp(0.0, 1.0) as f32)
         }
+        self.looks += 1;
+        let n = self.gpu.len();
+        if n == 0 { return None; }
+        let known = |l: &[Engine]| l.iter().filter_map(|e| e.load).reduce(f32::max);
+        // Every second time is enough, once there is a number
+        if !whole && self.looks.is_multiple_of(2) && let Some(v) = known(&self.gpu) { return Some(v); }
+        // The busiest one, and the others in turn
+        let top = (0..n).max_by(|a, b| self.gpu[*a].load.unwrap_or(0.0).total_cmp(&self.gpu[*b].load.unwrap_or(0.0))).unwrap_or(0);
+        let turn = self.looks as usize / 2 % n;
+        for (_, e) in self.gpu.iter_mut().enumerate().filter(|(i, _)| whole || *i == top || *i == turn) {
+            // D3DKMT_QUERYSTATISTICS_NODE, first value: running time in 100 ns
+            let Some(r) = (unsafe { Self::ask(e.card, 5, e.node, 0) }) else { continue };
+            let span = e.at.elapsed().as_nanos() as f64 / 100.0;
+            if span > 0.0 { e.load = Some((r[0].saturating_sub(e.ran) as f64 / span).clamp(0.0, 1.0) as f32); }
+            (e.ran, e.at) = (r[0], std::time::Instant::now());
+        }
+        known(&self.gpu)
     }
 }
 
@@ -171,12 +177,21 @@ mod tests {
             assert!(c.engines.len() < 3 || ran.len() > 1, "{ran:?}");
         }
     }
+    /// The short way finds the same load as asking every engine, and every engine gets its turn
+    #[test]
+    fn asks_few_engines_but_all_in_turn() {
+        let mut m = Meter::default();
+        m.read(true);
+        let was: Vec<std::time::Instant> = m.gpu.iter().map(|e| e.at).collect();
+        for _ in 0..m.gpu.len() * 2 + 2 { assert!(m.read(false).gpu.is_none_or(|g| (0.0..=1.0).contains(&g))); }
+        assert!(m.gpu.iter().zip(&was).all(|(e, w)| e.at > *w), "one was never asked");
+    }
     #[test]
     fn numbers_make_sense() {
         let mut m = Meter::default();
-        m.read();
+        m.read(true);
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let l = m.read();
+        let l = m.read(true);
         assert!((0.0..=1.0).contains(&l.cpu) && l.ram > 0.05 && l.total > 1 << 30, "{l:?}");
         println!("{l:?} net {:?} battery {:?}", { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } net() }, battery());
     }

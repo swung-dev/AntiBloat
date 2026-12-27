@@ -307,20 +307,23 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
 struct Hub { me: HWND, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, /** Event hook of the active window */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
+    /// Every two seconds, every second while somebody looks at the numbers
+    fn pace(&self) -> u32 { if self.ticks < 3 { 350 } else if win::visible(sh(|s| s.panel)) || cfg().on("meter") { 1000 } else { 2000 } }
     fn tick(&mut self) {
         // Explorer is gone. Its own restart takes three seconds, so wait longer.
-        if unsafe { GetShellWindow() }.is_invalid() { self.bare += 1; if self.bare == 15 { std::thread::spawn(crate::sys::explorer::ensure); } else if self.bare > 60 { self.bare = 0; } } else { self.bare = 0; }
+        let was = self.bare;
+        if unsafe { GetShellWindow() }.is_invalid() { self.bare += self.pace.div_ceil(1000).max(1); if was < 15 && self.bare >= 15 { std::thread::spawn(crate::sys::explorer::ensure); } else if self.bare > 60 { self.bare = 0; } } else { self.bare = 0; }
         // Programs can move their windows without an event
         if cfg().on("bar") { let f = unsafe { GetForegroundWindow() }; if open::is_window(f) { open::uncover(f); } }
         self.ticks += 1;
-        if self.ticks < 4 || self.ticks % 2 == 1 || win::visible(sh(|s| s.panel)) {
-            let load = if cfg().on("bar_stats") || cfg().on("meter") || win::visible(sh(|s| s.panel)) { self.meter.read() } else { Load::default() };
-            let volume = audio::level();
-            sh(|s| (s.load, s.volume) = (load, volume));
-            win::post(sh(|s| s.panel), LOAD, 0, 0);
-        }
+        let panel = win::visible(sh(|s| s.panel));
+        let load = if cfg().on("bar_stats") || cfg().on("meter") || panel { self.meter.read(panel) } else { Load::default() };
+        let volume = audio::level();
+        sh(|s| (s.load, s.volume) = (load, volume));
+        win::post(sh(|s| s.panel), LOAD, 0, 0);
         tell_all(REDRAW);
         meter::tell();
+        if self.pace != 0 && self.pace != self.pace() { self.rest(); }
     }
     fn slow(&mut self) {
         let b = stats::battery();
@@ -389,7 +392,7 @@ impl Hub {
         let hear = !covered && !self.dark && song.playing && c.on("bar") && c.on("bar_media") && c.on("bar_moves");
         audio::listen(hear, &song.player, sh(|s| s.bars.iter().map(|b| b.0 as isize).collect()), SOUND);
         // Setting a timer again restarts it, so only do that when the interval changes
-        let pace = if covered && !c.on("meter") || self.dark { 0 } else if self.ticks < 3 { 350 } else { 1000 };
+        let pace = if covered && !c.on("meter") || self.dark { 0 } else { self.pace() };
         if pace == self.pace { return; }
         self.pace = pace;
         if pace == 0 { win::stop(self.me, TICK); win::stop(self.me, SLOW); } else { win::timer(self.me, TICK, pace); if sh(|s| s.battery.is_some()) { win::timer(self.me, SLOW, 30000); } }
@@ -594,7 +597,7 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during full screen
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { crate::give_back(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },

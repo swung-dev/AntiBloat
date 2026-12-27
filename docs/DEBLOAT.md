@@ -10,8 +10,8 @@
 | Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
 | Strong | 28 | Also background services and features that some people use |
 | Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
-| X-Lite | 16 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
-| By hand | 93 | Your choice, never part of a level |
+| X-Lite | 17 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
+| By hand | 92 | Your choice, never part of a level |
 
 🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 21 of them.
 
@@ -320,7 +320,7 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Hibernation | Strong | Frees several gigabytes on the system drive. | Hibernating and fast startup. Sleep stays. |
 | Fast startup | By hand | Shutting down really shuts down. Helps when devices or a second system misbehave. | Starting takes a few seconds longer. |
 | Sticky Keys after pressing Shift five times | Recommended | The prompt no longer interrupts games. You can still turn Sticky Keys on in Accessibility. |  |
-| Transparency effects | By hand | Saves a little graphics power. |  |
+| Transparency effects | X-Lite | The Desktop Window Manager of Windows has less to draw. Menus and the taskbar get plain colours. |  |
 | Software hidden in the firmware | Recommended | Some makers build programs into the firmware that install themselves in every new Windows. This stops them. | A maker's anti-theft software on some business laptops. |
 | Long file paths | By hand | Programs may use paths longer than 260 characters. |  |
 | Num Lock at sign-in | By hand | For the number keys on the right. One of: On, Off. |  |

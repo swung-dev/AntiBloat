@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.18.1.zip
+Get-FileHash .\AntiBloat-1.19.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -123,7 +123,7 @@ Turn on *Animated* and they move. Pictures get depth that follows the pointer, a
 
 If you own Wallpaper Engine on Steam, what you have from its Workshop appears under *Browse*, sorted into the same categories. Videos play, and scenes are shown as a picture with an effect. Websites and programs as wallpapers aren't supported.
 
-All of this runs in its own process and stops while a window covers the desktop, in games, when the PC is locked and on battery. On a GTX 1650 the generated ones use 1 to 5 % of the graphics card in Full HD, pictures with an effect 1 to 4 %.
+All of this runs in its own process with 8 to 24 pictures a second, more only while the pointer moves it. It stands still while windows cover the desktop, in games, when the processor is busy, after three minutes without input, when the PC is locked and on battery.
 
 Your previous wallpaper is restored when you turn this off or quit.
 
@@ -188,7 +188,7 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 ## Resource use
 
-On an i5-12400 with music playing: 0.14 % CPU, 0.1 % GPU and 23 MB of memory, including the watchdog process that restores the taskbar if AntiBloat crashes. The other windows are separate processes and end when you close them.
+On an i5-12400 with music playing: 0.05 % CPU, 0.1 % GPU and 24 MB of memory, including the watchdog process that restores the taskbar if AntiBloat crashes. The other windows are separate processes and end when you close them.
 
 ## Privacy
 

@@ -1,5 +1,5 @@
 //! Animated wallpaper. A process of its own that draws between the wallpaper and the desktop icons, and stands still whenever nobody can see it.
-use crate::{config::{self, cfg}, sys::{look, media::Pixels, walls, windows as open}, ui::{wall::{self, Gpu, PHOTO, Say}, win::{self, Screen, Style, View}}, viewer::{picture, play::Player}};
+use crate::{config::{self, cfg}, sys::{look, media::Pixels, walls}, ui::{wall::{self, Gpu, PHOTO, Say}, win::{self, Screen, Style, View}}, viewer::{picture, play::Player}};
 use std::{path::{Path, PathBuf}, time::Instant};
 use windows::{
     Win32::{Foundation::*, Graphics::{Direct3D11::*, Dxgi::{Common::*, *}, Gdi::{GetDeviceCaps, GetDC, MapWindowPoints, ReleaseDC, VREFRESH}}, System::{Com::*, Power::*, StationsAndDesktops::*, SystemServices::GUID_CONSOLE_DISPLAY_STATE, Threading::*}, UI::WindowsAndMessaging::*},
@@ -9,7 +9,9 @@ use windows::{
 pub const RELOAD: u32 = win::APP + 1;
 const FILM: u32 = win::APP + 2;
 /// How often it looks whether somebody can see it
-const LOOK: u128 = 500;
+const LOOK: u128 = 600;
+/// Pictures per second while it follows the pointer
+const QUICK: u32 = 30;
 /// Without a hub for this long it ends
 const ALONE: u128 = 15_000;
 
@@ -91,7 +93,7 @@ fn under(h: HWND, to: HWND, after: HWND, s: &Screen) -> bool {
     }
 }
 
-struct Stage { me: HWND, screen: Screen, show: Show, chain: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>, photo: Option<ID3D11ShaderResourceView>, film: Option<Player>, say: Say, fps: u32, /** Seconds shown so far */ time: f32, plays: bool }
+struct Stage { me: HWND, screen: Screen, show: Show, chain: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>, photo: Option<ID3D11ShaderResourceView>, film: Option<Player>, say: Say, fps: u32, /** Seconds shown so far */ time: f32, plays: bool, /** Still on its way to the pointer */ follows: bool }
 impl Stage {
     fn open(gpu: &mut Gpu, screen: Screen, show: Show, place: impl Fn(HWND, &Screen) -> bool, tell: HWND, turn: usize) -> Result<Stage, String> {
         let e = |e: windows::core::Error| e.message();
@@ -99,9 +101,9 @@ impl Stage {
         if !place(h, &screen) { win::close(h); return Err("the desktop could not be found".into()); }
         let (w, high) = ((screen.all.right - screen.all.left) as u32, (screen.all.bottom - screen.all.top) as u32);
         let c = cfg();
-        let (part, fps) = match &show { Show::Motif { kind, .. } => (wall::KINDS[*kind].part, wall::KINDS[*kind].fps), Show::Picture(_, fx) if matches!(wall::FX[*fx].0, "rain" | "neon") => (1.0, 30), _ => (1.0, 24) };
-        let fps = match c.get("wall_live_rate") { "calm" => fps / 2 + 1, "smooth" => (fps * 2).min(60), _ => fps };
-        let mut s = Stage { me: h, screen, chain: None, photo: None, film: None, say: Say::default(), fps, time: 0.0, plays: true, show };
+        let (part, fps) = match &show { Show::Motif { kind, .. } => (wall::KINDS[*kind].part, wall::KINDS[*kind].fps), Show::Picture(_, fx) => (1.0, wall::FX[*fx].2), Show::Film(_) => (1.0, 24) };
+        let fps = match c.get("wall_live_rate") { "calm" => fps / 2 + 1, "smooth" => fps * 3 / 2, _ => fps };
+        let mut s = Stage { me: h, screen, chain: None, photo: None, film: None, say: Say::default(), fps, time: 0.0, plays: true, follows: false, show };
         let seed = if let Show::Motif { seed, .. } = s.show { seed } else { 1 };
         let size = ((w as f32 * part) as u32, (high as f32 * part) as u32);
         s.say = Say::new(size.0, size.1, seed, crate::ui::wall::inks(crate::ui::dark()));
@@ -116,10 +118,13 @@ impl Stage {
     fn draw(&mut self, gpu: &mut Gpu) -> windows::core::Result<()> {
         let Some((chain, view, size)) = &self.chain else { return Ok(()) };
         self.say.time = self.time;
-        if self.say.deep > 0.0 { look_at(&mut self.say.eye, &self.screen, 1.0 / self.fps as f32); }
         gpu.draw(if let Show::Motif { kind, .. } = self.show { kind } else { PHOTO }, view, *size, &self.say, self.photo.as_ref())?;
         unsafe { chain.Present(0, DXGI_PRESENT(0)).ok() }
     }
+    /// Looks for the pointer, also between two pictures
+    fn look(&mut self, step: f32) { if self.say.deep > 0.0 && self.chain.is_some() { self.follows = look_at(&mut self.say.eye, &self.screen, step); } }
+    /// Few pictures while everything only drifts, more while it follows the pointer
+    fn rate(&self) -> u32 { if self.follows { self.fps.max(QUICK) } else { self.fps } }
     fn play(&mut self, on: bool) { if on != self.plays { self.plays = on; if let Some(f) = &self.film { f.play(on); } } }
     /// The film is ready: fills the screen, and the edges are cut off
     fn filmed(&self) {
@@ -169,27 +174,46 @@ fn asleep(dark: bool) -> bool {
         match OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) { Ok(d) => { let _ = CloseDesktop(d); false } Err(_) => true }
     }
 }
-/// A window fills the screen or the part beside the bars
-fn hidden(s: &Screen) -> bool {
-    struct Look<'a> { s: &'a Screen, found: bool }
-    extern "system" fn each(h: HWND, l: LPARAM) -> windows::core::BOOL {
-        let l = unsafe { &mut *(l.0 as *mut Look) };
-        let (r, w) = (win::rect_of(h), l.s.work);
-        // Maximised windows are a few pixels larger, and snapped ones a few smaller
-        if r.left <= w.left + 8 && r.top <= w.top + 8 && r.right >= w.right - 8 && r.bottom >= w.bottom - 8 && !unsafe { IsIconic(h) }.as_bool() && open::is_window(h) { l.found = true; }
-        (!l.found).into()
+/// How much of a screen is free of windows, 0 to 1. Several small windows can hide it as well as a large one.
+fn free(s: &Screen, desktop: impl Fn(HWND) -> bool) -> f32 {
+    const N: (i32, i32) = (14, 8);
+    let (w, h) = (s.work.right - s.work.left, s.work.bottom - s.work.top);
+    let mut n = 0;
+    for i in 0..N.0 * N.1 {
+        let p = POINT { x: s.work.left + (i % N.0 * 2 + 1) * w / (N.0 * 2), y: s.work.top + (i / N.0 * 2 + 1) * h / (N.1 * 2) };
+        n += desktop(unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) }) as i32;
     }
-    let mut l = Look { s, found: false };
-    unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut l as *mut Look as isize)); }
-    l.found
+    n as f32 / (N.0 * N.1) as f32
 }
-/// Follows the pointer softly. On another screen it goes back to the middle.
-fn look_at(eye: &mut [f32; 2], s: &Screen, step: f32) {
+fn hidden(s: &Screen) -> bool { free(s, |h| matches!(win::class_of(h).as_str(), "Progman" | "WorkerW")) < 0.06 }
+/// Nobody has touched the PC for three minutes
+fn away() -> bool { use windows::Win32::{System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO}}; let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { GetLastInputInfo(&mut i).as_bool() && GetTickCount().wrapping_sub(i.dwTime) > 180_000 } }
+/// Whether other programs need the processor. Starts at 80 %, ends below 60 %.
+#[derive(Default)]
+struct Busy { idle: u64, all: u64, on: bool }
+impl Busy {
+    fn look(&mut self) -> bool {
+        let (mut i, mut k, mut u) = Default::default();
+        if unsafe { GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)) }.is_err() { return false; }
+        let long = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+        self.told(long(i), long(k) + long(u))
+    }
+    fn told(&mut self, idle: u64, all: u64) -> bool {
+        let (di, da) = (idle.saturating_sub(self.idle), all.saturating_sub(self.all));
+        if self.all > 0 && da > 0 { let load = 1.0 - di as f32 / da as f32; self.on = load > if self.on { 0.6 } else { 0.8 }; }
+        (self.idle, self.all) = (idle, all);
+        self.on
+    }
+}
+/// Follows the pointer softly. On another screen it goes back to the middle. `true`: it is not there yet.
+fn look_at(eye: &mut [f32; 2], s: &Screen, step: f32) -> bool {
     let (mut p, r) = (POINT::default(), s.all);
     let here = unsafe { GetCursorPos(&mut p) }.is_ok() && p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
     let part = |v: i32, a: i32, b: i32| (v - a) as f32 / (b - a).max(1) as f32 * 2.0 - 1.0;
     let to = if here { [part(p.x, r.left, r.right), -part(p.y, r.top, r.bottom)] } else { [0.0; 2] };
-    for (e, t) in eye.iter_mut().zip(to) { *e += (t - *e) * (1.0 - (-step * 3.2).exp()); }
+    let mut far = 0.0f32;
+    for (e, t) in eye.iter_mut().zip(to) { far = far.max((t - *e).abs()); *e += (t - *e) * (1.0 - (-step * 3.2).exp()); }
+    far > 0.04
 }
 /// Milliseconds between frames, a whole number of screen refreshes, so that it runs evenly
 fn pace(fps: u32, refresh: u32) -> f32 { let r = if refresh < 24 { 60 } else { refresh } as f32; (r / fps.clamp(1, 60) as f32).round().max(1.0) * 1000.0 / r }
@@ -234,25 +258,24 @@ pub fn run() {
         let mut gpu = None;
         let mut stages = build(me, &mut gpu, vec![]);
         let (mut looked, mut hub, mut hour, mut wait) = (None::<Instant>, Instant::now(), Instant::now(), 0.0f32);
-        let mut last = Instant::now();
+        let (mut last, mut busy) = (Instant::now(), Busy::default());
         loop {
             if looked.is_none_or(|t| t.elapsed().as_millis() >= LOOK) {
                 looked = Some(Instant::now());
                 if !win::hub().is_invalid() { hub = Instant::now(); } else if hub.elapsed().as_millis() > ALONE { break; }
-                let asleep = asleep(ear.borrow().dark);
+                let asleep = busy.look() || away() || asleep(ear.borrow().dark);
                 for s in &mut stages { let on = !asleep && !hidden(&s.screen); s.play(on); }
                 // Explorer has restarted and took the windows with it, or a folder of videos has another turn
                 if stages.iter().any(|s| !IsWindow(Some(s.me)).as_bool()) || stages.is_empty() && hour.elapsed().as_secs() > 20 || hour.elapsed().as_secs() > 600 { hour = Instant::now(); stages = build(me, &mut gpu, stages); wait = 0.0; }
-                let fps = stages.iter().filter(|s| s.plays && s.chain.is_some()).map(|s| s.fps).max();
-                let now = fps.map_or(0.0, |f| pace(f, refresh));
-                if now != wait { wait = now; last = Instant::now(); if wait > 0.0 { let _ = SetWaitableTimer(timer, &-((wait * 10_000.0) as i64), 0, None, None, false); } else { let _ = CancelWaitableTimer(timer); crate::trim(); } }
             }
+            let now = stages.iter().filter(|s| s.plays && s.chain.is_some()).map(Stage::rate).max().map_or(0.0, |f| pace(f, refresh));
+            if now != wait { wait = now; last = Instant::now(); if wait > 0.0 { let _ = SetWaitableTimer(timer, &-((wait * 10_000.0) as i64), 0, None, None, false); } else { let _ = CancelWaitableTimer(timer); crate::trim(); } }
             let r = MsgWaitForMultipleObjectsEx(Some(&[timer][..if wait > 0.0 { 1 } else { 0 }]), LOOK as u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if wait > 0.0 && r == WAIT_OBJECT_0 {
                 let _ = SetWaitableTimer(timer, &-((wait * 10_000.0 - last.elapsed().as_micros() as f32 * 10.0 % (wait * 10_000.0)).max(10_000.0) as i64), 0, None, None, false);
                 let step = last.elapsed().as_secs_f32().min(0.1);
                 last = Instant::now();
-                for s in stages.iter_mut().filter(|s| s.plays) { s.time += step; if let Some(g) = &mut gpu && let Err(e) = s.draw(g) { crate::log(&format!("animated wallpaper: {}", e.message())); (gpu, looked) = (None, None); break; } }
+                for s in stages.iter_mut().filter(|s| s.plays) { s.time += step; s.look(step); if let Some(g) = &mut gpu && let Err(e) = s.draw(g) { crate::log(&format!("animated wallpaper: {}", e.message())); (gpu, looked) = (None, None); break; } }
                 if gpu.is_none() { stages.clear(); std::thread::sleep(std::time::Duration::from_secs(2)); stages = build(me, &mut gpu, vec![]); wait = 0.0; }
             }
             let mut m = MSG::default();
@@ -323,12 +346,59 @@ mod tests {
         let s = win::screens()[0];
         let far = Screen { all: RECT { left: -9000, top: -9000, right: -8000, bottom: -8000 }, ..s };
         let mut eye = [1.0, -0.6];
-        look_at(&mut eye, &far, 1.0 / 24.0);
+        assert!(look_at(&mut eye, &far, 1.0 / 24.0));
         assert!(eye[0] > 0.8 && eye[0] < 1.0, "no jump: {eye:?}");
         for _ in 0..90 { look_at(&mut eye, &far, 1.0 / 24.0); }
+        assert!(!look_at(&mut eye, &far, 1.0 / 24.0), "and then it needs few pictures again");
         assert!(eye.iter().all(|e| e.abs() < 0.01), "back to the middle, the pointer is on another screen");
         for _ in 0..90 { look_at(&mut eye, &s, 1.0 / 24.0); }
         assert!(eye.iter().all(|e| (-1.0..=1.0).contains(e)));
+    }
+    #[test]
+    fn stands_still_when_others_need_the_pc() {
+        let mut b = Busy::default();
+        let (mut idle, mut all) = (1000, 5000);
+        let mut at = |load: u64| { idle += 100 - load; all += 100; b.told(idle, all) };
+        assert!(!at(50) && !at(75) && at(90) && at(70) && !at(50) && !at(75), "on above 80 %, off below 60 %");
+    }
+    /// Windows that cover a screen only together
+    #[test]
+    fn sees_how_much_is_free() {
+        monkey::apart("alivefree");
+        let s = win::screens()[0];
+        let (w, h) = (s.work.right - s.work.left, s.work.bottom - s.work.top);
+        let place = |l: i32, t: i32, r: i32, b: i32| { let (h, _) = win::open(Desk, Style { class: "AntiBloat.Test.Desk", title: "", style: WS_POPUP, ex: WS_EX_NOACTIVATE, rect: RECT { left: s.work.left + l, top: s.work.top + t, right: s.work.left + r, bottom: s.work.top + b }, owner: None }).unwrap(); unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let ours = |h: HWND| win::class_of(h) != "AntiBloat.Test.Desk";
+        assert!(free(&s, ours) > 0.99);
+        let a = place(0, 0, w / 2, h);
+        let half = free(&s, ours);
+        assert!((half - 0.5).abs() < 0.1, "{half}");
+        let b = place(w / 2, 0, w, h);
+        assert!(free(&s, ours) < 0.01);
+        win::close(a); win::close(b);
+    }
+    /// Processor time for ten seconds of each kind, without the desktop's own part
+    #[test]
+    #[ignore = "measures"]
+    fn what_a_second_costs() {
+        monkey::apart("alivecost");
+        let s = monkey::furnish(true, "dark");
+        let photo = config::home().join("alive-cost.jpg");
+        std::fs::create_dir_all(config::home()).unwrap();
+        let p = wall::paint("saturn", 1920, 1080, 3, BLACK);
+        picture::save((p.w, p.h, &p.data), &photo).unwrap();
+        let (desk, _) = win::open(Desk, Style { class: "AntiBloat.Test.Desk", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: s.all, owner: None }).unwrap();
+        let used = || unsafe { let (mut a, mut b, mut k, mut u) = Default::default(); GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u).unwrap(); ((k.dwLowDateTime as u64 + u.dwLowDateTime as u64) + ((k.dwHighDateTime as u64 + u.dwHighDateTime as u64) << 32)) as f32 / 10_000.0 };
+        let mut g = Gpu::new().unwrap();
+        for (n, k) in wall::FX.iter().enumerate() {
+            let mut st = Stage::open(&mut g, s, Show::Picture(photo.clone(), n), |h, s| under(h, desk, HWND_TOP, s), HWND::default(), 0).unwrap();
+            unsafe { let _ = ShowWindow(st.me, SW_SHOWNA); let _ = ShowWindow(desk, SW_SHOWNA); }
+            let (a, count) = (used(), 60);
+            for i in 0..count { st.time = i as f32 / 20.0; st.draw(&mut g).unwrap(); std::thread::sleep(std::time::Duration::from_millis(8)); }
+            let each = (used() - a) / count as f32;
+            println!("{:7} {each:5.2} ms each, {:2} a second: {:4.1} % of one core", k.0, st.fps, each * st.fps as f32 / 10.0);
+        }
+        win::close(desk);
     }
     /// Time per frame on the graphics card, in the size and number used for the animation
     #[test]

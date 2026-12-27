@@ -15,7 +15,7 @@ pub fn watch(h: HWND, message: u32) -> Arc<AtomicBool> {
         let mut meter = Meter::default();
         let (mut last, mut ids, mut looks) = (None::<(u64, u64, Instant)>, vec![], 0u32);
         while mine.load(SeqCst) {
-            let mut n = Hardware { gpu: meter.read().gpu, heat: stats::heat(), ..Default::default() };
+            let mut n = Hardware { gpu: meter.read(true).gpu, heat: stats::heat(), ..Default::default() };
             if looks.is_multiple_of(10) { ids = super::nets::adapters().into_keys().collect::<Vec<_>>(); }
             looks += 1;
             let (i, o, t) = (traffic(&ids), Instant::now(), last.is_none());

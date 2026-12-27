@@ -218,6 +218,8 @@ impl Tasks {
         if matches!(self.page, 0 | 4 | 5 | 8) { self.arrange(); }
         self.paint();
     }
+    /// In the background every two seconds are enough
+    fn every(&self) -> u32 { match pace() { 0 => 0, p => if self.active { p } else { p.max(2000) } } }
     fn say(&mut self, s: impl Into<String>, fix: bool) { self.toast = Some((s.into(), fix)); win::timer(self.me, TOAST, if fix { 7000 } else { 2600 }); self.paint(); }
     fn told(&mut self, r: Result<(), No>, good: &str) {
         match r { Ok(()) => if !good.is_empty() { self.say(good, false) }, Err(No::Rights) if !self.admin => self.say("This needs administrator rights", true), Err(No::Rights) => self.say("Windows protects this process", false), Err(No::Gone) => self.say("It has ended already", false), Err(No::Other(e)) => self.say(e, false) }
@@ -251,7 +253,7 @@ impl Tasks {
         if system || tree && ids.len() > 1 { return self.ask(format!("End {name}?"), if tree { format!("{} processes end at once. Work that is not saved in them is lost.", ids.len()) } else { "This belongs to Windows. Something may stop working until the next start.".into() }, "End", move |v| { let r = act::end(&ids); v.told(r, "Ended") }); }
         let r = act::end(&ids);
         self.told(r, &format!("{name} ended"));
-        if let Some(s) = &self.sampler { s.pace(pace()); }
+        if let Some(s) = &self.sampler { s.pace(self.every()); }
     }
     fn ask(&mut self, title: String, text: String, yes: &'static str, what: impl FnOnce(&mut Tasks) + 'static) { self.sheet = Some(Sheet::Ask { title, text, yes, what: Box::new(what) }); self.paint(); }
     fn rest(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.raw.asleep); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::rest(*w, on))); self.told(r, if on { "Suspended" } else { "Running again" }); }
@@ -426,7 +428,7 @@ impl Tasks {
             VK_HOME => { self.sel = None; self.step(1); } VK_END => { self.sel = None; self.step(-1); }
             VK_LEFT | VK_RIGHT => if let Some(n) = self.place_of() && self.lines[n].fold == Some(k == VK_LEFT) { self.fold(n); },
             VK_RETURN | VK_SPACE => match self.place_of() { Some(n) if self.lines[n].on.is_some() => self.act(Hit::Switch(n)), Some(n) => self.fold(n), None => {} },
-            VK_DELETE => self.end(shift), VK_APPS => self.menu(), VK_F5 => if let Some(s) = &self.sampler { s.pace(1); s.pace(pace()); },
+            VK_DELETE => self.end(shift), VK_APPS => self.menu(), VK_F5 => if let Some(s) = &self.sampler { s.pace(1); s.pace(self.every()); },
             _ => return false,
         }
         true
@@ -465,11 +467,11 @@ impl View for Tasks {
             WM_NCMOUSELEAVE => { if self.hover == Some(Hit::Max) { self.hover = None; self.paint(); } return None; }
             WM_NCLBUTTONDOWN if w.0 as u32 == HTMAXBUTTON => {}
             WM_NCLBUTTONUP if w.0 as u32 == HTMAXBUTTON => self.act(Hit::Max),
-            WM_SIZE => { let small = w.0 as u32 == SIZE_MINIMIZED; if let Some(s) = &self.sampler { s.pace(if small { 0 } else { pace() }); }
+            WM_SIZE => { let small = w.0 as u32 == SIZE_MINIMIZED; if let Some(s) = &self.sampler { s.pace(if small { 0 } else { self.every() }); }
                 if small { crate::trim(); } else { self.resize(); self.arrange(); self.paint(); } }
             WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
             WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (560.0 * self.scale) as i32, y: (400.0 * self.scale) as i32 }; },
-            WM_ACTIVATE => { self.active = w.0 & 0xFFFF != 0; self.paint(); return None; }
+            WM_ACTIVATE => { self.active = w.0 & 0xFFFF != 0; if !unsafe { IsIconic(self.me) }.as_bool() && let Some(s) = &self.sampler { s.pace(self.every()); } self.paint(); return None; }
             WM_SETTINGCHANGE | shell::RELOAD => { config::reload(); ops::menus_dark(crate::ui::theme().dark); self.paint(); if m == WM_SETTINGCHANGE { return None; } }
             shell::ICON => { shell::icon_arrived(w); self.paint(); }
             SNAP => { let s = *unsafe { Box::from_raw(w.0 as *mut Snap) }; self.heard(s); }

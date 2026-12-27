@@ -18,14 +18,15 @@ macro_rules! kinds {
     ($($id:literal $name:literal $group:literal $how:ident $part:literal $fps:literal),* $(,)?) => { pub const KINDS: &[Kind] = &[$(Kind { id: $id, name: $name, group: $group, code: code!("" $id), baked: kinds!(@ $id $how), part: $part, fps: $fps }),*]; }
 }
 kinds! {
-    "hole" "Black hole" "wall_k_space" live 0.5 24, "planet" "Planet" "wall_k_space" live 0.5 15, "saturn" "Rings" "wall_k_space" live 1.0 15, "moon" "Moon" "wall_k_space" live 0.5 6, "chrome" "Liquid metal" "wall_k_abstract" live 0.5 30, "silk" "Silk" "wall_k_abstract" live 0.75 24,
-    "peaks" "Mountains" "wall_k_nature" baked 1.0 20, "dunes" "Dunes" "wall_k_nature" baked 1.0 20, "smoke" "Smoke" "wall_k_abstract" live 0.5 24, "waves" "Particles" "wall_k_abstract" live 0.6 20, "lines" "Ridges" "wall_k_abstract" live 0.66 12,
+    "hole" "Black hole" "wall_k_space" live 0.5 18, "planet" "Planet" "wall_k_space" live 0.5 10, "saturn" "Rings" "wall_k_space" live 1.0 10, "moon" "Moon" "wall_k_space" live 0.5 6, "chrome" "Liquid metal" "wall_k_abstract" live 0.5 20, "silk" "Silk" "wall_k_abstract" live 0.75 18,
+    "peaks" "Mountains" "wall_k_nature" baked 1.0 14, "dunes" "Dunes" "wall_k_nature" baked 1.0 14, "smoke" "Smoke" "wall_k_abstract" live 0.5 18, "waves" "Particles" "wall_k_abstract" live 0.6 18, "lines" "Ridges" "wall_k_abstract" live 0.66 12,
 }
 const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vs.cso"));
 const STILL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_still.cso"));
 
 /// Effects for pictures while they are animated. The place in the list is the number in the shader.
-pub const FX: &[(&str, &str)] = &[("off", "None"), ("dust", "Dust"), ("rain", "Rain"), ("snow", "Snow"), ("petals", "Petals"), ("embers", "Embers"), ("stars", "Stars"), ("glow", "Fireflies"), ("water", "Water"), ("flow", "Flowing"), ("fog", "Mist"), ("neon", "Neon and rain"), ("light", "Passing light")];
+/// Id, name, pictures per second: slow things need few.
+pub const FX: &[(&str, &str, u32)] = &[("off", "None", 8), ("dust", "Dust", 12), ("rain", "Rain", 24), ("snow", "Snow", 20), ("petals", "Petals", 20), ("embers", "Embers", 20), ("stars", "Stars", 10), ("glow", "Fireflies", 12), ("water", "Water", 15), ("flow", "Flowing", 12), ("fog", "Mist", 10), ("neon", "Neon and rain", 24), ("light", "Passing light", 15)];
 pub fn effect(id: &str) -> usize { FX.iter().position(|f| f.0 == id).unwrap_or(1) }
 /// Writes into the alpha of a picture how near each part is. Subjects stand out from a flat ground, in landscapes the lower part is nearer.
 pub fn depth(p: &mut Pixels, white: bool) {
@@ -94,7 +95,7 @@ impl Gpu {
     fn with(kind: D3D_DRIVER_TYPE) -> windows::core::Result<Gpu> {
         unsafe {
             let (mut d, mut c) = (None, None);
-            D3D11CreateDevice(None, kind, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, Some(&[D3D_FEATURE_LEVEL_11_0]), D3D11_SDK_VERSION, Some(&mut d), None, Some(&mut c))?;
+            D3D11CreateDevice(None, kind, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, Some(&[D3D_FEATURE_LEVEL_11_0]), D3D11_SDK_VERSION, Some(&mut d), None, Some(&mut c))?;
             let (device, on) = (d.ok_or(E_FAIL)?, c.ok_or(E_FAIL)?);
             let (mut vertex, mut say, mut sampler) = (None, None, None);
             device.CreateVertexShader(VERTEX, None, Some(&mut vertex))?;
@@ -267,7 +268,7 @@ mod tests {
             let mut p = disc(480, 270, white);
             depth(&mut p, white);
             let v = g.picture(&p).unwrap();
-            for (n, (id, _)) in FX.iter().enumerate() {
+            for (n, (id, ..)) in FX.iter().enumerate() {
                 let mut at = |time: f32| g.still(PHOTO, 480, 270, Say { time, fx: n as f32, deep: 1.0, ..Say::new(480, 270, 1, inks(!white)) }, Some(&v)).unwrap();
                 let (a, b) = (at(5.0), at(7.5));
                 assert!(a.data != b.data, "{id} stands still");
@@ -292,7 +293,7 @@ mod tests {
             let v = g.picture(&p).unwrap();
             let near = Pixels { w: p.w, h: p.h, data: p.data.chunks_exact(4).flat_map(|c| [c[3], c[3], c[3], 255]).collect() };
             if let Some(d) = std::env::var_os("AB_PICTURES") { crate::viewer::picture::save((near.w, near.h, &near.data), &std::path::Path::new(&d).join(format!("fx{m}-depth.png"))).unwrap(); }
-            for (n, (id, _)) in FX.iter().enumerate() {
+            for (n, (id, ..)) in FX.iter().enumerate() {
                 let say = Say { time: 23.4, fx: n as f32, deep: 1.0, ink, eye: [0.4, 0.2], ..Say::new(1920, 1080, 1, inks(!white)) };
                 let q = g.still(PHOTO, 1920, 1080, say, Some(&v)).unwrap();
                 println!("{id:7} {:.2} ms", cost(&mut g, PHOTO, (1920, 1080), &say, Some(&v)));

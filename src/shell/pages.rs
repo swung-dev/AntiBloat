@@ -134,6 +134,8 @@ impl Kit<'_> {
 impl Pages {
     fn begin(&mut self) {
         self.open = true;
+        // The numbers come every second now
+        win::post(sh(|s| s.hub), WM_TIMER, super::TICK, 0);
         self.screen = win::screen_at(win::pointer());
         let (w, h) = measure(self.screen.scale);
         self.surface.size(w, h);
