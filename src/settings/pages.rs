@@ -422,7 +422,7 @@ impl Settings {
     }
 
     fn cleaning(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        k.button("What takes space", x + w, y + 2.0, false, Act::Space);
+        k.button("Disk usage", x + w, y + 2.0, false, Act::Space);
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Clean up", "Files you no longer need. Your own files are never touched, and you can still roll back a Windows update.");
         for (n, p) in cleanup::PLACES.iter().enumerate() {

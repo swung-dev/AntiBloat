@@ -213,7 +213,10 @@ impl Pages {
         let (mut hots, mut places) = (vec![], vec![]);
         self.surface.at.set(Some(self.stands()));
         let at = self.stands();
-        self.surface.draw(self.screen.scale, |c| { hang::body(c, &t, rect(SIDE, 0.0, W, H), 24.0 * t.corner / 14.0, &self.screen, at.x); c.moved(SIDE, 0.0, || {
+        // Below a bar in pieces it floats
+        let floats = hang::edge(&self.screen).is_none() && cfg().on("bar") && cfg().get("bar_edge") == "top";
+        let round = 24.0 * t.corner / 14.0;
+        self.surface.draw(self.screen.scale, |c| { if floats { let r = rect(SIDE, 4.0, W, H - 4.0); c.shadow(r, round, 16.0, t.shade(0.45)); t.ground(c, r, round); t.edge(c, r, round); } else { hang::body(c, &t, rect(SIDE, 0.0, W, H), round, &self.screen, at.x); } c.moved(SIDE, 0.0, || {
             let k = Kit { c, t, p: self, hots: Default::default() };
             c.round(bx(18.0, 13.0, 46.0, 41.0), k.round(9.0), t.strong);
             c.glyph(TABS[self.tab].0, bx(18.0, 13.0, 46.0, 41.0), 14.0, t.back.a(1.0));
@@ -718,6 +721,7 @@ mod tests {
                     p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(VPNS)); p.shown.jump(1.0);
                     p.paint();
                     p.surface.save(&format!("page-vpn-{theme}-{n}.bmp"));
+                    if theme == "dark" && stand == Stand::On { p.surface.save("readme-page-mullvad.bmp"); }
                     for (r, id) in &p.hots { assert!(r.x >= 0.0 && r.right() <= W && r.bottom() <= H, "{id:?} {r:?}"); }
                     for c in "malmo".encode_utf16() { p.message(WM_CHAR, WPARAM(c as usize), LPARAM(0)); }
                     assert_eq!(p.places.lines.len(), 1);

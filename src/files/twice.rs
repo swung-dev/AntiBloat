@@ -107,7 +107,7 @@ impl Files {
     pub(super) fn paint_twice(&self, k: &Kit, w: &Twice, a: Rect) {
         let (c, t) = (k.c, k.t);
         let waste: u64 = w.list.iter().map(|s| s.size * (s.files.len() as u64 - 1)).sum();
-        k.head(a, "\u{E8C8}", "There twice", &if w.done { if w.list.is_empty() { "Nothing here is there twice".into() } else { format!("{} files more than once, {} could be free", w.list.len(), list::size_text(waste)) } } else { format!("Comparing {} files", w.seen) });
+        k.head(a, "\u{E8C8}", "Duplicates", &if w.done { if w.list.is_empty() { "No duplicates found".into() } else { format!("{} files more than once, {} could be free", w.list.len(), list::size_text(waste)) } } else { format!("Comparing {} files", w.seen) });
         let body = rect(a.x, a.y + 46.0, a.w, a.h - 46.0 - 48.0);
         c.clipped(body, || {
             let mut at = 0;

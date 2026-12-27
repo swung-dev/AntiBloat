@@ -103,7 +103,7 @@ impl Settings {
 
     pub(super) fn rights_page(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
-        y = self.head(k, x, y, w, "Who may what", "Which app may use your microphone, your camera, your place and more, and when it last did. These are the switches of Windows itself.");
+        y = self.head(k, x, y, w, "App permissions", "Which apps can use your microphone, camera, location and more, and when they last did. These are the switches of Windows itself.");
         if let Some(n) = &self.note { k.say(n, x, y, w, text(12.5), t.warn); y += 26.0; }
         let when = |last: u64, now: bool| if now { "Right now".to_string() } else if last == 0 { "Never yet".into() } else { time_text(last) };
         for (i, r) in self.rights.iter().enumerate() {

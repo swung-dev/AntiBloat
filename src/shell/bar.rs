@@ -56,6 +56,8 @@ pub fn percent(v: f32) -> String { format!("{}%", (v * 100.0).round() as i32) }
 pub fn sound_sign(v: Option<(f32, bool)>) -> &'static str { match v { None | Some((_, true)) => sign::MUTE, Some((l, _)) => sign::SOUND[if l < 0.01 { 0 } else if l < 0.34 { 1 } else if l < 0.67 { 2 } else { 3 }] } }
 pub fn net_sign(n: Option<Net>) -> &'static str { match n { Some(Net::Wifi) => sign::WIFI, Some(Net::None) => sign::OFFLINE, _ => sign::CABLE } }
 
+/// Previews have made-up windows
+fn title(h: isize) -> String { if super::postcard::drawing() { sh(|s| s.windows.iter().find(|w| w.h == h).map(|w| w.title.clone())).unwrap_or_default() } else { win::title_of(HWND(h as _)) } }
 fn fresh(screen: Screen) -> Bar { Bar { me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let b = fresh(screen);
@@ -359,7 +361,7 @@ impl Bar {
                     let a = super::dock::address(&e.id);
                     let px = (icon * sc).round() as i32;
                     if e.id == "start" { super::start_mark(g, z.inset(-2.0), t.strong, t.ring); } else if let Some(p) = super::icon(&a, px) { g.image(&p, z, 0.0, 1.0); } else if super::bare(&a, px) { super::tile(g, z, &e.name); }
-                    if wd > one { g.text(&win::title_of(HWND(w.unwrap_or(0) as _)), rect(ix + icon + 8.0, 0.0, wd - icon - 25.0, h - 1.0), f, if lit { t.strong } else { t.text }, Align::Left); }
+                    if wd > one { g.text(&title(w.unwrap_or(0)), rect(ix + icon + 8.0, 0.0, wd - icon - 25.0, h - 1.0), f, if lit { t.strong } else { t.text }, Align::Left); }
                     if w.is_some() { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
                     x += wd;
                 }

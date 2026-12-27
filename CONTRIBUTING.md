@@ -1,51 +1,48 @@
-# Working on AntiBloat
+# Contributing
 
 ## Build
 
 ```
-.\build.cmd -Install      fetches Rust and the C++ build tools if they are missing, then builds
-.\build.cmd -Test -Run    runs the tests, builds, and starts the program
-.\release.ps1             also packs dist\AntiBloat-<version>.zip
+.\build.cmd -Install      installs Rust and the C++ build tools if needed, then builds
+.\build.cmd -Test -Run    tests, builds and starts
+.\release.ps1             also creates dist\AntiBloat-<version>.zip
 ```
 
-You can use cargo directly as well. You need the current stable Rust (1.100 or newer) and "Desktop development with C++" from the Visual Studio Build Tools, which brings the linker and the Windows SDK. `build.rs` builds the library in `look/` and puts it into the program.
+Plain cargo works too. You need stable Rust 1.100 or newer and the "Desktop development with C++" workload. `build.rs` compiles the DLL in `look/` and embeds it.
 
 ## Tests
 
-| Command | What it does |
+| Command | |
 |---|---|
-| `cargo test` | About 150 tests. They open their windows on a desktop you do not see, and change nothing on your PC |
-| `cargo test hold -- --ignored` | Clicks and types at random in each window |
-| `cargo test real_run -- --ignored` | Makes real changes to your own account and takes them back |
-| `cargo clippy --all-targets` | Has to stay silent |
+| `cargo test` | About 270 tests on a hidden desktop. They don't change your system |
+| `cargo test hold -- --ignored` | Random clicks and keys in every window |
+| `cargo test real_run -- --ignored` | Applies and reverts real changes in your account |
+| `cargo clippy --all-targets` | Must be clean |
 
-In tests the constant `DRY` is on. It switches off everything that reaches outside: starting programs, pressing keys, saving settings, the clipboard. Check it when you add something of that kind.
+Tests run with `DRY` set, which disables everything outside of the process: starting programs, input, settings, clipboard. Check it when you add code like that.
 
-Set `AB_PICTURES` to a folder, and the tests save what they draw there as pictures. `cargo test look -- --ignored` draws the windows only for that. The pictures of the readme come from `cargo test for_the_readme -- --ignored`, with made-up drives, hardware and wallpapers. No picture in this repository may show a real PC.
+With `AB_PICTURES` set to a folder, tests save what they draw. `cargo test look -- --ignored` renders the windows, `cargo test for_the_readme -- --ignored` the pictures for the readme. Pictures in this repository must only show made-up data.
 
-The Discord part has a page built like Discord to test against (`src/sys/discord/standin.html`). It needs [Electron](https://github.com/electron/electron/releases), because a normal browser stops working while its window is minimised. Set `AB_BROWSER` to your `electron.exe` and run `cargo test sys::discord -- --ignored --test-threads 1`.
+The Discord code is tested against a stand-in page, `src/sys/discord/standin.html`. That needs [Electron](https://github.com/electron/electron/releases), because browsers throttle minimised windows: set `AB_BROWSER` to `electron.exe` and run `cargo test sys::discord -- --ignored --test-threads 1`.
 
-## A new debloat entry
+## Adding a debloat entry
 
-1. Add it to `catalog/catalog.txt`. The first lines of the file explain the format.
-2. Say what the user loses (`!`, yellow). The tests ask for that in the levels *Strong* and *Maximum*.
-3. If it can break something for people who do not expect it, say so with `!!`. AntiBloat shows that in red and asks once more. Such an entry has the level `hand`, so that no level contains it. `CAREFUL` in `src/debloat/never.rs` lists what has to be red.
-4. Run `$env:AB_WRITE=1; cargo test the_page_is_current` to renew `docs/DEBLOAT.md`.
-5. Run `cargo test`. One test makes and undoes each registry change on a play registry and compares every value.
+1. Add it to `catalog/catalog.txt`. The format is described at the top.
+2. State what the user loses with `!`. If it can break something, use `!!` and the level `hand`.
+3. Run `$env:AB_WRITE=1; cargo test the_page_is_current` to update `docs/DEBLOAT.md`.
+4. Run `cargo test`. Every registry change is applied and reverted on a test hive.
 
-`src/debloat/never.rs` lists what no entry may touch. Name the page of Microsoft that documents a setting, or the tools that use it. Settings that only promise speed stay out.
+Things that must never be touched are listed in `src/debloat/never.rs`. Please link Microsoft's documentation or a tool that uses the setting. Placebo tweaks aren't accepted.
 
-## A new language for Notepad
+## Adding a language to Notepad
 
-Add an entry to `LANGS` in `src/notepad/code.rs`: name, endings, comments, quotes, words. The flags above the table switch on what is special, such as `$names` or tags in code. Then add a line to the tests below it.
+Add an entry to `LANGS` in `src/notepad/code.rs` and a line to the tests below it.
 
 ## Style
 
-- Lines are long on purpose, and `cargo fmt` leaves the code alone.
-- A comment says why, in plain words. It does not repeat the code.
-- No new dependency without a reason that is hard to argue with. At the moment there are two: `windows` and `serde`.
-- Nothing may ask Windows over and over for something Windows can report.
+- The code isn't formatted with rustfmt.
+- Comments explain why, not what.
+- The only dependencies are `windows` and `serde`. Please ask before adding one.
+- Prefer events over polling.
 
-## Pull requests
-
-Keep them to one thing, add a line to `CHANGELOG.md`, and attach a picture if something looks different.
+Keep pull requests to one topic, add a line to `CHANGELOG.md`, and attach a screenshot for visual changes.

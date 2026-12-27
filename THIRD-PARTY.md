@@ -1,10 +1,10 @@
-# Work of others in AntiBloat
+# Third party
 
-The debloat entries were compared with the settings of Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer (all MIT), privacy.sexy, Optimizer, Atlas (GPL and AGPL), Winhance and ReviOS. AntiBloat contains no code or text of these projects, except for what stands below.
+The debloat entries were compared with Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer (all MIT), privacy.sexy, Optimizer, Atlas (GPL and AGPL), Winhance, ReviOS and the feature list of X-Lite. Apart from what is listed here, no code or text of these projects is included.
 
 ## Colours
 
-Six of the themes use the colours of well-known palettes. Some values are a little darker or lighter here, so that all text can be read. The code of these projects is not in AntiBloat.
+Six themes use these palettes. Some values are adjusted for contrast.
 
 | Theme | By | Licence |
 |---|---|---|
@@ -17,7 +17,11 @@ Six of the themes use the colours of well-known palettes. Some values are a litt
 
 ## Weather
 
-The weather comes from [Open-Meteo](https://open-meteo.com), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), only if you switch it on.
+[Open-Meteo](https://open-meteo.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Optional.
+
+## Wallpapers
+
+Pictures from [wallhaven.cc](https://wallhaven.cc) are uploaded by its users and belong to their authors. AntiBloat downloads them for personal use and includes none. Settings > Wallpaper links to the page of the current one. Optional.
 
 ## Win11Debloat
 

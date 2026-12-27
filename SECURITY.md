@@ -1,12 +1,11 @@
 # Security
 
-Please do not open a public issue for a security problem. Use [Report a vulnerability](https://github.com/swung-dev/AntiBloat/security/advisories/new) instead. Only swung-dev sees it there.
+Please report security problems through [GitHub's private form](https://github.com/swung-dev/AntiBloat/security/advisories/new), not in a public issue. Only the latest version gets fixes.
 
-Fixes go into the latest version. Older versions get none.
+## Relevant parts
 
-## What is worth a look
-
-- **The engine** (`src/debloat/engine.rs`) is the only part with administrator rights. Windows asks you each time. It takes names from the built-in catalogue and no commands.
-- **The journal** in `C:\ProgramData\AntiBloat` is writable for administrators only, so that no other program can plant a change in it.
-- **Spotify:** if you use Spicetify, an extension talks to AntiBloat on 127.0.0.1 with a random key. AntiBloat accepts no other page.
-- **Updates:** AntiBloat does not look for updates and downloads nothing by itself. Each release has the SHA-256 of its zip.
+- `src/debloat/engine.rs` is the only code that runs elevated. It accepts ids from the built-in catalogue, never commands.
+- The journal in `C:\ProgramData\AntiBloat` is writable by administrators only.
+- The Spicetify extension connects to 127.0.0.1 with a random key. Other origins are rejected.
+- `src/sys/net.rs` is the only code that uses the internet: HTTPS, with a list of allowed hosts.
+- The update check is off by default. It verifies the SHA-256 of the download.

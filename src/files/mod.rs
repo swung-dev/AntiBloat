@@ -586,9 +586,9 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             l.push(item("\u{E756}", "Terminal here", move || terminal(&p)));
             l.push(self.pin_entry(d));
             let p = d.clone();
-            l.push(self.entry("\u{E9F9}", "What takes space here", move |f| f.space_begin(p)));
+            l.push(self.entry("\u{E9F9}", "Disk usage of this folder", move |f| f.space_begin(p)));
             let p = d.clone();
-            l.push(self.entry("\u{E8C8}", "What is there twice", move |f| f.twice_begin(p)));
+            l.push(self.entry("\u{E8C8}", "Find duplicates", move |f| f.twice_begin(p)));
             l.push(self.entry(if self.beside.is_some() { sign::CHECK } else { "\u{E89F}" }, "Two folders side by side", |f| f.side_by_side()));
             let p = d.clone();
             l.push(item(sign::OPEN, "Open in File Explorer", move || sys::start("explorer.exe", &format!("\"{}\"", p.display()))));
@@ -624,7 +624,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         // The menu also covers the case where a long list leaves no empty space
         if matches!(self.tab().place, Place::Dir(_)) { m.extend(self.entries_new()); m.push(line()); }
         if one && first.dir && cfg().on("dock") { let id = format!("dir:{}", first.path.display()); let on = cfg().pins.iter().flatten().any(|p| *p == id); m.push(self.entry("\u{E90E}", if on { "Take it out of the dock" } else { "Put it in the dock" }, move |_| { config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(win::hub(), crate::shell::RELOAD, 0, 0); })); }
-        if one && first.dir { let p = first.path.clone(); m.push(self.entry("\u{E9F9}", "What takes space", move |f| f.space_begin(p))); if cfg().on("files_colors") { let p = first.path.clone(); m.push(self.entry("\u{E790}", "Colour", move |f| f.menu_colors(p))); } }
+        if one && first.dir { let p = first.path.clone(); m.push(self.entry("\u{E9F9}", "Disk usage", move |f| f.space_begin(p))); if cfg().on("files_colors") { let p = first.path.clone(); m.push(self.entry("\u{E790}", "Colour", move |f| f.menu_colors(p))); } }
         if one && first.dir { m.push(self.pin_entry(&first.path)); let p = first.path.clone(); m.push(item("\u{E756}", "Terminal here", move || terminal(&p))); }
         if one && matches!(first.ext().as_str(), "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "iso") { let p = first.path.clone(); m.push(self.entry("\u{F012}", "Extract", move |f| f.job(Job::Unzip(p)))); }
         let paths = self.chosen();
@@ -997,7 +997,7 @@ impl Files {
         let q = p.clone();
         let mut l = vec![self.entry(sign::APPS, "Open in a new tab", move |f| { f.open_tab(q); f.paint(); })];
         if p == Place::Bin { l.push(self.entry(sign::BIN, "Empty the bin", |f| f.job(Job::Empty))); }
-        if let Place::Dir(d) = &p { let q = d.clone(); l.push(self.entry("\u{E9F9}", "What takes space", move |f| f.space_begin(q))); if cfg().places.iter().any(|x| Path::new(x) == d) { l.push(self.pin_entry(d)); } let d = d.clone(); l.push(self.entry("\u{E946}", "Properties", move |f| ops::properties(f.me, &[d]))); }
+        if let Place::Dir(d) = &p { let q = d.clone(); l.push(self.entry("\u{E9F9}", "Disk usage", move |f| f.space_begin(q))); if cfg().places.iter().any(|x| Path::new(x) == d) { l.push(self.pin_entry(d)); } let d = d.clone(); l.push(self.entry("\u{E946}", "Properties", move |f| ops::properties(f.me, &[d]))); }
         menu::show(l, win::pointer(), false);
     }
 }

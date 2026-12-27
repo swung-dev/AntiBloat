@@ -32,7 +32,7 @@ const TOAST: usize = 1;
 /// Samples per graph
 const PAST: usize = 61;
 
-pub const PAGES: [(&str, &str, &str); 9] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}"), ("slow", "What is slow", "\u{E9D2}"), ("online", "Who is online", "\u{E774}")];
+pub const PAGES: [(&str, &str, &str); 9] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}"), ("slow", "What's slow", "\u{E9D2}"), ("online", "Connections", "\u{E774}")];
 const SPANS: [(&str, usize); 3] = [("Today", 1), ("7 days", 7), ("30 days", 30)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]

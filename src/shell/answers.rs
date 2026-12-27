@@ -167,7 +167,7 @@ pub fn show_desktop() { unsafe { use windows::Win32::{System::Com::*, UI::Shell:
 pub fn options(d: &Deed) -> Vec<menu::Item> {
     match d.clone() {
         Deed::Clip(id) => { let on = clips::pinned(id); vec![menu::item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin" } else { "Pin" }, move || clips::pin(id, !on)), menu::item(sign::BIN, "Forget this", move || clips::forget(Some(id))), menu::item(sign::BIN, "Forget everything that is not pinned", || clips::forget(None))] }
-        Deed::Window(h) => vec![menu::item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))],
+        Deed::Window(h) => vec![menu::item("\u{E7B3}", "Live thumbnail on top", move || super::eye::begin(HWND(h as _)))],
         Deed::Url(u) => vec![menu::item("\u{E8C8}", "Copy the address", move || { crate::ui::field::copy(HWND::default(), &u); })],
         _ => vec![],
     }

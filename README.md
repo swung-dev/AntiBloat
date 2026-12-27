@@ -4,286 +4,258 @@
 
 # AntiBloat
 
-**A light desktop and an exact debloater for Windows 11, in one program of 4 MB.**
+A lightweight desktop shell and debloater for Windows 11. One exe, about 4 MB.
 
 [![Release](https://img.shields.io/github/v/release/swung-dev/AntiBloat?color=ff6b1a&label=release)](https://github.com/swung-dev/AntiBloat/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
 [![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-[Build it](#build-it-from-source-recommended) · [Download](https://github.com/swung-dev/AntiBloat/releases/latest) · [All debloat entries](docs/DEBLOAT.md) · [How it works](docs/ARCHITECTURE.md) · [Changes](CHANGELOG.md)
+[Install](#install) · [Debloat entries](docs/DEBLOAT.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-<img src="docs/images/desktop.jpg" alt="A desktop in the theme Catppuccin with frosted glass and the page Music">
+<img src="docs/images/desktop.jpg" alt="Desktop with the Music page open">
 
 </div>
 
-## Start
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer and a task manager. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-**I recommend building AntiBloat from source.** It changes deep settings of your PC, so you should be able to see what it does. You run exactly the code you can read here, and Windows shows no warning for a program you built yourself. One command does the work.
+It's written in Rust and uses Direct2D. There is no Electron, no web view, no account and no telemetry.
 
-### Build it from source (recommended)
+## Install
 
-**1. Open a terminal.** Press Windows + X and choose *Terminal*.
+### Build from source
 
-**2. Get the source.**
+This is what I recommend, since the debloater changes system settings and you can read what it does first. SmartScreen also doesn't complain about something you built yourself.
 
 ```powershell
-winget install --exact --id Git.Git      # only if you do not have Git
+winget install --exact --id Git.Git      # if you don't have Git
 git clone https://github.com/swung-dev/AntiBloat
 cd AntiBloat
-```
-
-Open a new terminal after installing Git. Without Git: click *Code*, *Download ZIP* at the top of this page, unpack it, and open a terminal in that folder.
-
-**3. Build.**
-
-```powershell
 .\build.cmd -Install
-```
-
-The script looks for Rust and Microsoft's C++ build tools and fetches what is missing with `winget`. Windows asks for permission. The build tools need several gigabytes, and the first run takes a while. Later runs take one to three minutes.
-
-**4. Start it.**
-
-```powershell
 .\dist\AntiBloat.exe
 ```
 
-**5. Keep it.** In AntiBloat go to Settings, AntiBloat, *Install*. You need no administrator rights for that.
+`build.cmd -Install` gets Rust and the C++ build tools through winget if they're missing. That is a download of several GB, so the first build takes a while. After that it's one to three minutes.
 
-**Update later:** `git pull`, then `.\build.cmd` and install again.
-**Check it first:** `.\build.cmd -Test` runs about 180 tests before it builds. They change nothing on your PC.
+To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights. To update, run `git pull` and `.\build.cmd`, then install again.
+
+`.\build.cmd -Test` runs the test suite before building. The tests run on a hidden desktop and don't change your system.
 
 <details>
-<summary>The build does not work</summary>
+<summary>Build problems</summary>
 
-| You see | Do this |
+| Error | Fix |
 |---|---|
-| `winget` is not recognized | Install *App Installer* from the Microsoft Store, or get [Rust](https://rustup.rs) and the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (tick *Desktop development with C++*) yourself |
-| Rust or the build tools are still missing after `-Install` | Close the terminal, open a new one and run `.\build.cmd` again |
-| `linker link.exe not found` | The C++ part of the Build Tools is missing. Run `.\build.cmd -Install` |
-| `rustc 1.x is not supported` | Run `rustup update` |
-| Access denied to `dist\AntiBloat.exe` | AntiBloat from this folder is still running. Quit it with a right click on its bar |
+| `winget` is not recognized | Install *App Installer* from the Microsoft Store, or install [Rust](https://rustup.rs) and the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (*Desktop development with C++*) manually |
+| Tools are still missing after `-Install` | Open a new terminal and run `.\build.cmd` again |
+| `linker link.exe not found` | The C++ workload is missing, run `.\build.cmd -Install` |
+| `rustc 1.x is not supported` | `rustup update` |
+| Access denied to `dist\AntiBloat.exe` | It's still running. Right click the bar and quit |
 
-You can also build with `cargo build --release`. The program is then in `target\release`.
+`cargo build --release` works too.
 </details>
 
-### Or take the finished program
+### Download
 
-[Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
+Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.11.0.zip
+Get-FileHash .\AntiBloat-1.12.0.zip
 ```
 
-AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
+Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
 
-## Debloat with a way back
+## Debloater
 
-<img src="docs/images/debloat.png" alt="The page Debloat" width="820">
+<img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-AntiBloat has [235 entries](docs/DEBLOAT.md), from ads and telemetry to apps, services and small settings. You pick a level and change what you like:
+There are [250 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
-| Level | What goes |
+| Level | |
 |---|---|
-| **Light** | Ads, suggestions, telemetry. Nothing you use stops working |
-| **Recommended** | Also AI, widgets and preinstalled apps that few people open |
-| **Strong** | Also background services and features that some people use |
-| **Maximum** | Also apps and comforts you may miss. Nothing breaks |
+| Light | Ads, suggestions, telemetry. No feature stops working |
+| Recommended | Also AI, widgets and preinstalled apps hardly anyone opens |
+| Strong | Also background services and features some people use |
+| Maximum | Also apps and conveniences you might miss |
 
-- **Yellow and red.** A yellow line says what you lose. A red one says what can break, for example "You cannot print any more". No level contains a red entry. If you pick one yourself, AntiBloat asks you to confirm it before it starts.
-- **Exact undo.** AntiBloat notes your own value before each change and puts that one back, not a "Windows default".
-- **It checks your PC first.** If you play Xbox games or own a printer, the levels leave those parts alone and tell you why.
-- **It checks itself.** AntiBloat reads each value back from Windows and reports what did not stick.
-- **Nothing left behind.** After the uninstaller of a program AntiBloat looks for its folders, shortcuts and lines in autostart. It says why each one belongs to that program, and ticks only what is sure.
-- **Who may what.** One page shows which app may use your microphone, camera, location and more, and when it last did.
-- **A setup for a new PC.** One file holds what you took out of Windows, your programs and your look. On the new PC you see the list before anything starts.
-- **Hard limits.** No entry can switch off updates, the firewall, Defender's protection, SmartScreen or the question for administrator rights. A test fails if one tries.
+- Every entry says what you lose. Entries that can break something are red, aren't part of any level and need a second confirmation.
+- The previous value of each setting is saved, and undo restores exactly that value.
+- Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
+- Each change is read back after it was made. You get a list of what didn't work.
+- After a Windows update, AntiBloat tells you what came back.
+- Updates, Defender, the firewall, SmartScreen and UAC can't be turned off with it. There's a test for that.
 
-<img src="docs/images/careful.png" alt="Red entries need a second confirmation" width="820">
+<img src="docs/images/careful.png" alt="Second confirmation for red entries" width="820">
 
-**Where the entries come from.** I compared ten open debloaters value by value: Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas and ReviOS. Then I checked the settings against Microsoft's own [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider). What only claims to make a PC faster stayed out.
+The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider) and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
 
-## A desktop of its own
+There are also pages for leftovers of uninstalled programs, app permissions, autostart, cleanup, installing apps through winget, and a setup file to repeat everything on another PC.
 
-<img src="docs/images/looks.jpg" alt="Four looks: Islands in Rosé Pine, Classic in Graphite, Islands in Forest with icons in one colour, Linux in Tokyo Night" width="820">
+## Desktop
 
-- **Five templates.** *Clean* with large icons, *Linux* with a small dock and a panel from the top, *Islands* with a bar in floating pieces, *Classic* with one bar at the bottom and your windows by name, and *Bare* with nothing until you touch the edge of the screen. You can change each part of all of them.
-- **Fourteen themes.** From plain black and white to Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine and Tokyo Night. One press changes the desktop, Files, Notepad with its code, and Task Manager. The colours can also come from your wallpaper or from the song.
-- **Frosted glass, clear or paper**, icons in one colour or on tiles, your font, round corners for the whole screen.
-- **Wallpapers it paints itself**, in the colours of your theme and the size of your screen. They can follow the light of the day. Your own comes back exactly.
-- **Share your look.** Settings, Look copies all of it as one line of text. Paste one from somebody else and you see it before you take it.
-- **Live spot.** The middle of the bar shows a timer, the volume, a drive you plug in, or a program that has just entered itself into autostart. An orange or green dot says that something uses your microphone or camera, and which program it is.
-- **Dock.** Below, left or right, on one screen or on all. If you like with the Recycle Bin, with folders that show their newest files, and with the number of new messages. Drop files on an icon to open them with that app.
-- **Scenes.** *Work*, *Evening*, *Game*: look, volume, VPN and open apps in their places under one name. Leaving a scene puts back what it has changed.
-- **Start in groups.** Chat, Games, Internet, Music and more. Start leaves out uninstallers, manuals and links; the search finds them.
-- **Right click an app.** You get what the app itself offers, like *New private window* in your browser.
-- **Panel.** Time, load, music, a mixer for each app, and your calls.
-- **Light and dark.** By hand or by the clock. AntiBloat switches Windows and your apps too. Light turns the brightness of your wallpaper round and keeps its colours.
+<img src="docs/images/looks.jpg" alt="Islands in Rosé Pine, Classic in Graphite, Islands in Forest, Linux in Tokyo Night" width="820">
 
-## Things on the wallpaper
+- Five layouts (Clean, Linux, Islands, Classic, Bare) and fourteen themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine and Tokyo Night
+- Bar at the top or bottom with workspaces, media, tray, weather, load, or the output of your own script
+- Dock at the bottom or the sides, with previews, folders, unread counts and drag and drop
+- Dark and light mode by hand or by time, also for Windows and other apps
+- Live activities in the bar for timers, volume, file copies, and microphone or camera use
+- Window overview, Alt + Tab replacement, snap zones, hot corners
+- Scenes that switch look, volume, VPN and open apps together
+- Screenshots with annotations, OCR, colour picker, ruler and screen recording
+- Share your setup as one line of text
 
-<img src="docs/images/things.jpg" alt="A desktop with a clock, weather, the song and its words, a photo and the days until summer on the wallpaper" width="820">
+### Wallpapers
 
-A clock with five faces, the song and its words, the weather, the month, the load, a photo or a folder of them, the days until something, and your last quick note. They lie below all windows and let every click through. All of them are off until you switch them on.
+<img src="docs/images/walls.jpg" alt="Generated wallpapers: planet, moon, silk, dunes, heights, city, orbits" width="820">
 
-## Windows
+AntiBloat can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose what you like: anime, nature, space, cities, minimal, art, animals, cars, games. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, it generates its own.
 
-- **Overview.** All open windows as live pictures. Type to filter them, press W to close one. AntiBloat can take Win + Tab and Alt + Tab for it.
-- **Places.** Hold Shift while you drag a window, and drop it on a half, a third or a quarter of the screen.
-- **Your order comes back.** AntiBloat can remember where your windows stand, for each set of screens. An app can always open in the same place or stay on top.
-- **Keep an eye on it.** Right click an app in the dock: its window becomes a small live picture that stays on top.
+Your previous wallpaper is restored when you turn this off or quit.
 
-## Pictures of the screen
+### Widgets
 
-Type `screenshot` in Start, or give the key Print to AntiBloat. Choose a window or an area, draw arrows, boxes and numbers on it, cover what nobody should see, copy it, save it or pin it to the screen. It also reads text out of a picture, with the text recognition of Windows on your PC, picks colours, measures between edges, and films an area as MP4 for up to five minutes.
+<img src="docs/images/things.jpg" alt="Clock, weather, song with lyrics, photo and countdown on the wallpaper" width="820">
 
-## Start answers
+Clock, song and lyrics, weather, calendar, load, photos, countdown, notes and an audio visualiser. All off by default.
 
-<img src="docs/images/start.png" alt="Start calculates, and finds emoji" width="820">
+### Start
 
-| Type | You get |
+<img src="docs/images/start.png" alt="Start as a calculator and emoji picker" width="820">
+
+| Input | Result |
 |---|---|
-| `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The result. Enter copies it |
-| `10 min`, `pizza 12 min` | A timer in the bar |
-| `nord`, `desktop dots`, `theme light` | Any switch of AntiBloat, turned right there |
-| `lock`, `next song`, `mute`, `restart` | It is done. What ends your work asks twice |
-| `:heart`, `:rocket`, `:euro` | Emoji and signs, put where you write |
-| `yt cats`, `gh rust`, `w berlin` | A search on that site, in your browser |
-| `note buy milk` | Kept as a quick note |
-| `clip`, `snip` | What you copied, and texts you need again. The clipboard history is off until you switch it on, stays in memory, and never keeps what password managers copy |
+| `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The answer, Enter copies it |
+| `10 min`, `pizza 12 min` | Timer |
+| `nord`, `desktop dots`, `theme light` | AntiBloat's own settings |
+| `lock`, `next song`, `mute`, `restart` | Runs the command |
+| `:heart`, `:rocket`, `:euro` | Emoji and symbols |
+| `yt cats`, `gh rust`, `w berlin` | Web search |
+| `vpn malmö` | Changes the Mullvad location |
+| `note buy milk` | Quick note |
+| `clip`, `snip` | Clipboard history (off by default) and text snippets |
 
-## Music you can see
+### Music, Discord, Mullvad
 
-<img src="docs/images/music.png" alt="The page Music with bars that stand on the line of the song" width="620">
+<img src="docs/images/music.png" alt="Music page with visualiser" width="620">
 
-The bars stand on the line of the song and move with its real sound. AntiBloat listens to your player alone, never to the microphone, and only while you look. There is a wave and a ring around the cover too. Press the cover and the music gets the whole page.
+The panel drops down from the bar. The Music page works with any player. With [Spicetify](https://spicetify.app) it also controls Spotify's volume and shows likes, queue and lyrics.
 
-It works with any player. With [Spicetify](https://spicetify.app) in Spotify you also get likes, the queue and lyrics.
+<img src="docs/images/calls.png" alt="Two Discord calls in the panel" width="620">
 
-## Mullvad without opening Mullvad
+The Call page shows who is in your Discord call and lets you mute, deafen, leave or change someone's volume. It reads Discord's window through UI Automation, the interface screen readers use. No token is involved.
 
-<img src="docs/images/mullvad.png" alt="The panel for Mullvad with countries, cities and servers" width="620">
+<img src="docs/images/mullvad.png" alt="Mullvad page" width="620">
 
-A small lock in the bar shows where you are connected. Press it, type `mal`, press Enter, and you are in Malmö. AntiBloat asks Mullvad's own command line tool, so the Mullvad app does not have to run. Your account, lockdown mode and DNS are never touched, and your address and place are written down nowhere.
+If you use Mullvad, you can connect and switch locations without opening its app.
 
-## Discord calls without opening Discord
-
-<img src="docs/images/calls.png" alt="Two Discord calls in the panel" width="820">
-
-See who is in the call and who speaks. Mute, deafen or leave. Right click somebody for the menu Discord has for them, with volume and mute. If Discord, Canary and PTB are each in a call, you see them side by side. Discord stays in the background, also minimised.
-
-AntiBloat reads the window of Discord the way a screen reader does. It uses no token, no account and no key, and sends nothing anywhere.
-
-## Notepad for text and code
-
-<img src="docs/images/notepad.png" alt="Notepad with a Rust file" width="820">
-
-- **Opens anything.** 300 MB with 4.5 million lines are there in half a second and scroll like a page. Encoding and line ends stay as they were.
-- **Reads code.** Colours for over 40 languages, also for scripts and styles inside of HTML. Brackets show their partner.
-- **Edits like a code editor.** Several carets at once, moving and doubling lines, comments with one key, search and replace with patterns.
-- **Finds everything.** Ctrl + Shift + P lists every command, Ctrl + P opens a file of the folder by a few letters, Ctrl + Shift + F searches in all of its files.
-- **Markdown and comparing.** F9 shows Markdown as a page beside the text. F8 compares with the saved file, and you take over single places with a press.
-- **Loses nothing.** Close it, and tabs and unsaved text are there again next time. If another program changes your file, Notepad asks before it writes.
-
-It opens when you start Notepad or open a text file in Files. Your code editor keeps its own files. Settings, Files, *Built-in Notepad* switches it off.
-
-## Files, viewer, Task Manager
+## Apps
 
 <table>
 <tr>
 <td width="50%"><img src="docs/images/files.png" alt="Files"></td>
-<td width="50%"><img src="docs/images/tasks.png" alt="Task Manager"></td>
+<td width="50%"><img src="docs/images/notepad.png" alt="Notepad"></td>
 </tr>
 <tr>
-<td><b>Files.</b> Tabs, search, previews, undo, drag and drop. It renames many files at once, shows on a map what takes space, finds files that are there twice, and puts two folders side by side. The copying is done by Windows' own engine. Type <code>cmd</code> into the path to open it in that folder.</td>
-<td><b>Task Manager.</b> All pages of the one in Windows, and two more: what is slow right now, in plain sentences, and which program is connected where. Each process says what it is for, and the rows stand still while your pointer is on them.</td>
+<td><b>Files</b>: tabs, split view, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
+<td><b>Notepad</b>: over 40 languages, multiple cursors, regex search, command palette, Markdown preview, diff. Opens a 300 MB file in half a second and restores unsaved tabs</td>
 </tr>
 <tr>
+<td><img src="docs/images/tasks.png" alt="Task Manager"></td>
 <td><img src="docs/images/viewer.png" alt="Viewer"></td>
-<td><img src="docs/images/light.jpg" alt="The Clean template in the light"></td>
 </tr>
 <tr>
-<td><b>Viewer.</b> Pictures, videos and music. The arrow keys follow the order you see in Files. X cuts a picture, C compares two of them.</td>
-<td><b>Quick panel.</b> Time, sound, music, load and calendar under the clock, here in the light.</td>
+<td><b>Task Manager</b>: everything Windows' has, plus network connections and a page that explains why the PC is slow</td>
+<td><b>Viewer</b>: images, video and music. Crop and compare</td>
 </tr>
 </table>
 
-<img src="docs/images/space.png" alt="A map of a made-up drive: games, videos, a backup, pictures and music as areas" width="820">
+<img src="docs/images/space.png" alt="Disk usage map" width="820">
 
-What takes space: each area is as large as what is in it. A press goes inside, a right click moves it to the Recycle Bin.
+## Resource use
 
-## What it costs you
+On an i5-12400 with music playing: 0.14 % CPU, 0.1 % GPU and 23 MB of memory, including the watchdog process that restores the taskbar if AntiBloat crashes. The other windows are separate processes and end when you close them.
 
-Measured on an i5-12400 with music playing: 0.14 % of the processor, 0.1 % of the graphics card, 23 MB of memory for the desktop and its guard. The guard is a second, tiny process that brings the Windows taskbar back if AntiBloat ever crashes.
+## Privacy
 
-AntiBloat has no browser engine, no account and no telemetry. By itself it opens no connection to the internet. Two things do so once you switch them on: the weather asks open-meteo.com for the place you typed, and the check for new versions asks GitHub. *What it touches* in the settings lists every change, file and connection. It puts no code into other programs unless you switch on *Windows' own parts as well* (Settings, Look), which gives File Explorer and quick settings the same look. Leave that off if you play games with anti-cheat.
+AntiBloat makes no connections on its own. These features do, once you turn them on:
 
-## Keys
-
-| Key | Opens |
+| Feature | Connects to |
 |---|---|
-| Windows key | Start |
+| Weather | open-meteo.com, with the place you typed in |
+| Update check | api.github.com |
+| Wallpapers | wallhaven.cc |
+
+Settings > *What it touches* lists every change, file and connection.
+
+The option *Windows' own parts as well* loads a DLL into Explorer to theme it. It's off by default. Leave it off if you play games with anti-cheat.
+
+## Shortcuts
+
+| Key | |
+|---|---|
+| Win | Start |
 | Alt + Space | Panel |
 | Ctrl + Shift + Esc | Task Manager |
-| Ctrl + T | Files. In browsers, editors and games the key keeps its own meaning |
-| Ctrl + E | Search (Linux look) |
-| Win + V | Clipboard history, if you switch it on |
-| Win + Tab, Alt + Tab, Print, Win + N | Overview, windows, picture of the screen, quick note, if you switch them on |
-| Shift + Left / Right | Next desktop (Linux look) |
+| Ctrl + T | Files, unless the active program uses it |
+| Ctrl + E | Search (Linux layout) |
+| Shift + Left / Right | Switch desktop (Linux layout) |
+| Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
 
-You can change or turn off all of them under Settings, Keys.
+All of them can be changed in Settings > Keys.
 
 <details>
-<summary>Keys in Notepad, Files, the viewer and Task Manager</summary>
+<summary>Files, Notepad, viewer, Task Manager</summary>
 
-**Notepad:** Ctrl + N new tab, Ctrl + O open, Ctrl + S save, Ctrl + Shift + S save as, Ctrl + W close the tab, Ctrl + Shift + T open it again, Ctrl + F find, Ctrl + H replace, F3 next, Ctrl + G line, Ctrl + D select the next match, Alt + F3 all of them, Ctrl + click or Ctrl + Alt + Up and Down more carets, Alt + drag a column, Alt + Up and Down move the line, Ctrl + Shift + D double it, Ctrl + Shift + K delete it, Ctrl + L select it, Ctrl + J join lines, Ctrl + / comment, Tab and Shift + Tab indent, Ctrl + Shift + P all commands, Ctrl + P a file of the folder, Ctrl + Shift + F search in all files, Ctrl + B folder at the side, F9 page, F8 compare, Ctrl + M map, Alt + Z word wrap, Ctrl + wheel zoom, F5 time and date, F11 whole screen.
+**Files:** Space preview, F2 rename (several files: batch rename), F8 split view, F5 / F6 copy / move to the other side, Tab switch side, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search, Ctrl + Shift + N new folder, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows navigate, F11 full screen
 
-**Files:** Space shows the chosen file, F2 renames it or all that are chosen, F8 two folders side by side (then F5 copies and F6 moves across, Tab changes the side), Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search (Enter looks in all folders below), Ctrl + Shift + N new folder, F2 rename, F11 whole screen, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows back, forward and up.
+**Notepad:** Ctrl + Shift + P commands, Ctrl + P go to file, Ctrl + Shift + F search in files, Ctrl + B folder tree, Ctrl + F find, Ctrl + H replace, Ctrl + G go to line, Ctrl + D select next match, Alt + F3 select all matches, Ctrl + click add cursor, Alt + drag column selection, Alt + Up / Down move line, Ctrl + Shift + D duplicate, Ctrl + Shift + K delete line, Ctrl + J join lines, Ctrl + / comment, Ctrl + Shift + T reopen tab, F8 diff, F9 Markdown preview, Ctrl + M minimap, Alt + Z word wrap, F5 date and time, F11 full screen
 
-**Viewer:** Left and Right previous and next file, Space play or pause, Up and Down volume, mouse wheel zoom, + and - zoom, 0 fit, 1 real size, R turn, H mirror, X cut, C compare, G small pictures, I details, M mute, L repeat, Ctrl + arrows five seconds, F5 slideshow, F11 whole screen, Del recycle bin, Esc close.
+**Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
 
-**Task Manager:** type to search, Del ends a task, Shift + Del with everything it started, Ctrl + 1 to 9 pages, Ctrl + N run a new task, F5 look again.
+**Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 
 </details>
 
-## Questions
+## FAQ
 
 <details>
-<summary>There is no taskbar and no AntiBloat</summary>
+<summary>The taskbar is gone and AntiBloat isn't running</summary>
 
-Press Ctrl + Shift + Esc, choose *Run new task* and type `AntiBloat.exe --restore` with its full path, or `explorer.exe`.
+Press Ctrl + Shift + Esc, choose *Run new task* and enter the full path of `AntiBloat.exe` followed by `--restore`, or just `explorer.exe`.
 </details>
 
 <details>
-<summary>How do I get rid of it?</summary>
+<summary>How do I uninstall it?</summary>
 
-Undo your changes first if you want them gone: Settings, *History and undo*. Then right click the bar and choose *Quit AntiBloat*. If you installed it, remove it in the Windows settings under Apps.
+If you want your Windows changes reverted, do that first in Settings > *History and undo*. Then quit AntiBloat from the bar's context menu and uninstall it like any other app.
 </details>
 
 <details>
-<summary>Where does it keep things?</summary>
+<summary>Where are the files?</summary>
 
-| Place | What |
+| Path | Content |
 |---|---|
-| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app, what you chose in Start, snippets, quick notes, a wallpaper it has painted, and in `notepad` your tabs and unsaved text (you can turn both off) |
-| `C:\ProgramData\AntiBloat` | The journal with your old values. Only administrators can write to it |
-| `%LOCALAPPDATA%\Programs\AntiBloat` | The program, once you have installed it |
+| `%APPDATA%\AntiBloat` | Settings, log, notes, snippets, wallpapers, app usage, unsaved Notepad tabs |
+| `C:\ProgramData\AntiBloat` | Journal of the debloater, writable by administrators only |
+| `%LOCALAPPDATA%\Programs\AntiBloat` | The program, if installed |
 </details>
 
 <details>
-<summary>Files cannot change anything in Pictures or Documents</summary>
+<summary>Files can't change anything in Documents or Pictures</summary>
 
-"Controlled folder access" is on in Windows Security. Allow AntiBloat there, under *Ransomware protection*.
+Controlled folder access is on. Allow AntiBloat in Windows Security > *Ransomware protection*.
 </details>
 
-## Limits
+## Known limits
 
-AntiBloat runs on Windows 11 with an Intel or AMD processor. Nobody has tried it yet with several screens, with HDR or on a laptop, and nobody has removed Edge or OneDrive with it on a real PC. Programs that run as administrator do not let AntiBloat move their windows. If Discord renames parts of its page, the call page shows "Not in a call" until the next version of AntiBloat.
+- Windows 11 on x64 only
+- Not tested yet with several monitors, HDR or on laptops
+- Removing Edge and OneDrive is implemented, but hasn't been tried on a real PC
+- Windows of elevated programs can't be moved
+- The Call page depends on Discord's page structure and can break with a Discord update
 
-Want to work on it? [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the layout of the code. Found something? [Open an issue](https://github.com/swung-dev/AntiBloat/issues/new/choose).
+Bug reports are welcome in the [issues](https://github.com/swung-dev/AntiBloat/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to work on it.
 
-## Credits
+## Licence
 
-AntiBloat is made by [swung-dev](https://github.com/swung-dev) and free under the [MIT licence](LICENSE). [THIRD-PARTY.md](THIRD-PARTY.md) lists what comes from others.
-
-AntiBloat has no connection to Microsoft, Discord or Spotify.
+[MIT](LICENSE). Third party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Microsoft, Discord, Spotify, Mullvad or wallhaven.

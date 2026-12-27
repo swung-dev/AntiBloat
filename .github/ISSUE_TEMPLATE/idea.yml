@@ -1,12 +1,11 @@
-name: An idea
-description: Something AntiBloat should do or do differently.
+name: Feature request
+description: Suggest something new or an improvement
 labels: [enhancement]
 body:
   - type: textarea
     id: what
     attributes:
-      label: What would you like to do?
-      description: Describe what you want to reach. How it could look can come after that.
+      label: What do you want to do?
     validations:
       required: true
   - type: textarea

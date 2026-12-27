@@ -373,9 +373,9 @@ impl Dock {
         let e = &self.list[n];
         if e.id == "start" { self.aside(); return super::bar::settings_menu(self.above(n), self.up()); }
         let (id, wins, pinned) = (e.id.clone(), e.windows.clone(), e.pinned);
-        if id.starts_with("gap:") { return self.menu(vec![item(sign::CLOSE, "Take the gap away", move || pin(&id, false))], n); }
+        if id.starts_with("gap:") { return self.menu(vec![item(sign::CLOSE, "Remove spacer", move || pin(&id, false))], n); }
         if id == "own:bin" { let me = self.me.0 as isize; return self.menu(vec![item(sign::OPEN, "Open", || sys::ourselves("--files shell:recyclebinfolder")), item(sign::BIN, "Empty the Recycle Bin", move || super::answers::empty_bin(HWND(me as _))), line(), item(sign::CLOSE, "Take it out of the dock", || { config::change(|c| c.set("dock_bin", "off")); win::post(sh(|s| s.hub), RELOAD, 0, 0); })], n); }
-        if let Some(d) = id.strip_prefix("dir:") { let d = d.to_string(); return self.menu(vec![item(sign::FOLDER, "Open in Files", move || sys::ourselves(&format!("--files \"{d}\""))), item("\u{E784}", "Put a gap after it", { let id = id.clone(); move || gap(&id) }), line(), item(sign::UNPIN, "Take it out of the dock", move || pin(&id, false))], n); }
+        if let Some(d) = id.strip_prefix("dir:") { let d = d.to_string(); return self.menu(vec![item(sign::FOLDER, "Open in Files", move || sys::ourselves(&format!("--files \"{d}\""))), item("\u{E784}", "Add spacer after it", { let id = id.clone(); move || gap(&id) }), line(), item(sign::UNPIN, "Take it out of the dock", move || pin(&id, false))], n); }
         let mut l: Vec<menu::Item> = wins.iter().take(8).map(|h| { let h = *h; item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect();
         if !l.is_empty() { l.push(line()); }
         let own = super::offers(&id, &wins, self.screen.scale, || {});
@@ -384,9 +384,9 @@ impl Dock {
         if !own.is_empty() { l.extend(own); l.push(line()); }
         if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let (id, new) = (id.clone(), !wins.is_empty()); move || if new { super::begin_app(&id) } else { super::launch(&id) } })); }
         if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
-        if pinned && id != "own:view" { l.push(item("\u{E784}", "Put a gap after it", { let id = id.clone(); move || gap(&id) })); }
+        if pinned && id != "own:view" { l.push(item("\u{E784}", "Add spacer after it", { let id = id.clone(); move || gap(&id) })); }
         if !wins.is_empty() {
-            if wins.len() == 1 { let h = wins[0]; l.push(item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))); if let Some(w) = sh(|s| s.windows.iter().find(|w| w.h == h).cloned()) { l.extend(super::scenes::lines(&w)); } }
+            if wins.len() == 1 { let h = wins[0]; l.push(item("\u{E7B3}", "Live thumbnail on top", move || super::eye::begin(HWND(h as _)))); if let Some(w) = sh(|s| s.windows.iter().find(|w| w.h == h).cloned()) { l.extend(super::scenes::lines(&w)); } }
             l.push(line());
             l.push(item(sign::CLOSE, if wins.len() > 1 { "Close all windows" } else { "Close window" }, { let w = wins.clone(); move || for h in w { open::end(HWND(h as _)); } }));
             l.push(item(sign::POWER, "End task", move || { for h in wins.into_iter().filter(|_| !crate::DRY) { let id = open::process_of(HWND(h as _)); unsafe { use windows::Win32::System::Threading::*; if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); } } } }));

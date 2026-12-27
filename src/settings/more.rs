@@ -111,20 +111,20 @@ impl Settings {
         y = head(y, "In Windows");
         let n = self.records.iter().map(|r| &r.entry).collect::<BTreeSet<_>>().len();
         y = line(y, &if n == 0 { "Nothing from the debloater".into() } else if n == 1 { "1 entry of the debloater".into() } else { format!("{n} entries of the debloater") }, "Each with the value that was there before. Every one can be put back", Some(("Look", Act::Page("history"))));
-        let own = cf.get("wall") != "own" || !crate::ui::dark() && cf.on("look_wallpaper");
-        y = line(y, if own { "Your wallpaper is another one" } else { "Your wallpaper is your own" }, "Your picture is noted and comes back when you choose it, or when AntiBloat closes", Some(("Wallpaper", Act::Page("wall"))));
+        let own = cf.get("wall") != "own" || cf.on("wall_auto") || !crate::ui::dark() && cf.on("look_wallpaper");
+        y = line(y, if own { "Your wallpaper is replaced" } else { "Your wallpaper is your own" }, "Your picture is noted and comes back when you choose it, or when AntiBloat closes", Some(("Wallpaper", Act::Page("wall"))));
         y = head(y, "On this PC");
         y = line(y, "Settings, log and notes", "In %APPDATA%\\AntiBloat. Nobody else reads them", Some(("Open", Act::Folder(0))));
         y = line(y, "The journal", "In C:\\ProgramData\\AntiBloat, where only administrators can write", Some(("Open", Act::Folder(1))));
         y = head(y, "On the internet");
         for (name, about, on) in [
-            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
+            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Wallpapers", "Searches wallhaven.cc for the kinds you picked and downloads one", cf.on("wall_auto") && cf.on("wall_web")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
         ] {
             let r = rect(x, y, w, 50.0);
             k.card(r);
             c.text(name, rect(x + 18.0, y, 130.0, 50.0), medium(13.5), t.strong, Align::Left);
             c.text(about, rect(x + 160.0, y, w - 290.0, 50.0), text(12.0), t.ash, Align::Left);
-            c.text(if on { "On" } else if matches!(name, "New versions" | "Weather" | "Your own text") { "Off" } else { "Only when you ask" }, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
+            c.text(if on { "On" } else if matches!(name, "New versions" | "Weather" | "Wallpapers" | "Your own text") { "Off" } else { "Only when you ask" }, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
             y += 56.0;
         }
         y = head(y, "What it never does");

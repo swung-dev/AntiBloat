@@ -173,7 +173,7 @@ impl Files {
     pub(super) fn paint_space(&self, k: &Kit, s: &Space, a: Rect) {
         let (c, t) = (k.c, k.t);
         let Some(n) = s.here() else {
-            k.head(a, "\u{E9F9}", "What takes space", &named(&s.at));
+            k.head(a, "\u{E9F9}", "Disk usage", &named(&s.at));
             c.text(&format!("{} files counted", s.seen.load(SeqCst)), rect(a.x, a.y + a.h / 2.0 - 20.0, a.w, 30.0), medium(15.0), t.strong, Align::Center);
             return;
         };

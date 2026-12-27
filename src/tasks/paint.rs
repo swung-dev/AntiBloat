@@ -236,7 +236,7 @@ impl Tasks {
             k.card(b);
             let ink = match s.how { slow::How::Bad => t.bad, slow::How::Warn => t.warn, slow::How::Fine => t.good };
             c.glyph(s.sign, rect(b.x + 10.0, b.y, 40.0, b.h), 18.0, ink);
-            let (name, ways) = match &s.then { slow::Then::Show(_) => ("Show it", 84.0), slow::Then::Clean => ("Clean up", 92.0), slow::Then::Place(_) => ("What takes space", 142.0), slow::Then::None => ("", 0.0) };
+            let (name, ways) = match &s.then { slow::Then::Show(_) => ("Show it", 84.0), slow::Then::Clean => ("Clean up", 92.0), slow::Then::Place(_) => ("Disk usage", 142.0), slow::Then::None => ("", 0.0) };
             k.say(&s.title, rect(b.x + 60.0, b.y + 11.0, w - 80.0 - ways, 22.0), medium(14.0), t.strong);
             c.lines(&s.text, rect(b.x + 60.0, b.y + 34.0, w - 80.0 - ways, 36.0), text(12.0), t.ash);
             if ways > 0.0 { let q = rect(b.right() - ways - 6.0, b.y + 22.0, ways - 6.0, 30.0); c.round(q, k.round(8.0), if k.over(Hit::Then(n)) { t.over() } else { t.fold }); c.text(name, q, medium(12.5), t.strong, Align::Center); k.hot(q, Hit::Then(n)); }

@@ -214,7 +214,7 @@ impl View for Overview {
             WM_MBUTTONUP => if let Some(Hit::Card(n) | Hit::Close(n)) = self.hit(l) { self.end(n) },
             WM_RBUTTONUP => if let Some(Hit::Card(n) | Hit::Close(n)) = self.hit(l) && let Some(h) = self.seen.get(n).map(|n| self.all[*n].w.h) {
                 let me = self.me.0 as isize;
-                menu::show(vec![menu::item("\u{E7B3}", "Keep an eye on it", move || { win::post(HWND(me as _), super::OVERVIEW, TOGGLE, 0); super::eye::begin(HWND(h as _)); }), menu::item(sign::CLOSE, "Close window", move || open::end(HWND(h as _)))], win::pointer(), false);
+                menu::show(vec![menu::item("\u{E7B3}", "Live thumbnail on top", move || { win::post(HWND(me as _), super::OVERVIEW, TOGGLE, 0); super::eye::begin(HWND(h as _)); }), menu::item(sign::CLOSE, "Close window", move || open::end(HWND(h as _)))], win::pointer(), false);
             },
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.close(None); } return None; }
             WM_CLOSE if w.0 == 0 => self.close(None),
