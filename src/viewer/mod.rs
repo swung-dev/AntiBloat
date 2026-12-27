@@ -2,6 +2,7 @@
 mod paint;
 pub mod picture;
 mod play;
+mod trim;
 
 use crate::{
     config::{self, cfg}, files::{self, ops},
@@ -44,9 +45,9 @@ struct Loaded { path: PathBuf, turn: usize, got: Result<(picture::Read, Option<P
 enum Want { /** Now, for a stage this large. */ See(PathBuf, usize, (u32, u32)), /** The next one, before somebody asks for it. */ Ahead(PathBuf, (u32, u32)), About(PathBuf, usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Back, Next, /** The arrows beside what is shown. */ Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other }
+enum Hit { Min, Max, Close, Back, Next, /** The arrows beside what is shown. */ Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Cutting: a shape, a size, and what becomes of it. */ Ratio(usize), Size(usize), Cancel, Save, /** Between two pictures. */ Line }
 #[derive(Clone, Copy, PartialEq)]
-enum Drag { /** Where the pointer was. */ Pan((f32, f32)), Seek, Loud }
+enum Drag { /** Where the pointer was. */ Pan((f32, f32)), Seek, Loud, Line }
 
 /// Only a place for the video. The pointer goes through it to the window behind.
 struct Stage;
@@ -72,7 +73,7 @@ struct Viewer {
     shot: Option<Rc<Shot>>, /** The picture with exactly the pixels it takes on the screen. */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
     /** Real pixels for one of the picture. `None`: as large as fits. */ zoom: Option<f32>, /** What of the picture is in the middle. */ mid: (f32, f32), frame: usize,
     play: Option<Player>, shape: Option<(u32, u32)>, about: Vec<(&'static str, String)>,
-    drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
+    trim: Option<trim::Trim>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
 }
 
 pub fn run(path: &str) {
@@ -98,7 +99,7 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         me: HWND::default(), stage: HWND::default(), lid: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), float: Surface::default(),
         hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, to, kept: vec![],
         shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, about: vec![],
-        drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
+        trim: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
     };
     // What the video window covers is not drawn over
     let style = win::Style { class: "AntiBloat.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -180,6 +181,7 @@ impl Viewer {
         self.at = n.min(self.list.len() - 1);
         self.turn = NOW.fetch_add(1, SeqCst) + 1;
         (self.shot, self.sharp, self.wrong, self.play, self.shape, self.zoom, self.frame, self.drag) = (None, None, None, None, None, None, 0, None);
+        (self.trim, self.pair) = (None, None);
         self.about.clear();
         self.since = Instant::now();
         for t in [FILM, CLOCK] { win::stop(self.me, t); }
@@ -217,6 +219,7 @@ impl Viewer {
                 // This one and its two neighbours are enough. A photo can take ninety megabytes
                 self.kept.retain(|k| k.0 != l.path);
                 self.kept.push((l.path, s.clone()));
+                self.pair_loaded();
                 let n = self.list.len().max(1);
                 let near: Vec<&PathBuf> = [n - 1, 0, 1].iter().filter_map(|d| self.list.get((self.at + d) % n)).collect();
                 self.kept.retain(|k| near.contains(&&k.0));
@@ -350,6 +353,7 @@ impl Viewer {
             item("\u{E8C8}", "Copy", move || { ops::put(HWND(me as _), &[c], false); }),
             act("\u{E71B}", "Copy path", |v| { let t = v.path().to_string_lossy().to_string(); crate::ui::field::copy(v.me, &t); v.say("Path copied"); }),
         ];
+        if self.kind() == Kind::Picture { l.extend([act("\u{E7A8}", "Cut and make smaller", |v| v.trim_begin()), act("\u{E89F}", if self.pair.is_some() { "End comparing" } else { "Compare with the next one" }, |v| v.pair_begin())]); }
         if self.kind() == Kind::Picture { l.push(item("\u{E771}", "Set as background", move || { if let Err(e) = background(&d) { crate::log(&format!("background: {e}")); } })); }
         l.extend([act("\u{E786}", if self.slides { "End slideshow" } else { "Slideshow" }, |v| v.slideshow()), line(), act(sign::BIN, "Delete", |v| v.delete()), act("\u{E946}", "Properties", |v| ops::properties(v.me, &[v.path().to_path_buf()]))]);
         menu::show(l, win::pointer(), true);
@@ -369,7 +373,8 @@ impl Viewer {
             Hit::Strip => { self.keep(|v| v.strip ^= true); self.changed(); } Hit::Info => { self.keep(|v| v.info ^= true); self.changed(); }
             Hit::Full => self.whole_screen(), Hit::More => self.menu(), Hit::Bin => self.delete(),
             Hit::Other => { let p = self.path().to_string_lossy().to_string(); sys::start(&p, ""); }
-            Hit::Seek | Hit::Loud => {}
+            Hit::Ratio(_) | Hit::Size(_) | Hit::Cancel | Hit::Save => self.trim_act(h),
+            Hit::Seek | Hit::Loud | Hit::Line => {}
         }
     }
     /// The stage has another size.
@@ -377,6 +382,9 @@ impl Viewer {
     fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let (ctrl, shift, media) = (win::held(VK_CONTROL), win::held(VK_SHIFT), self.play.is_some());
         match k {
+            VK_ESCAPE if self.trim.is_some() => self.trim_act(Hit::Cancel), VK_RETURN if self.trim.is_some() => self.trim_act(Hit::Save), _ if self.trim.is_some() && !ctrl => {}
+            VK_ESCAPE if self.pair.is_some() => { self.pair = None; self.paint(); } VK_LEFT | VK_PRIOR if self.pair.is_some() => self.pair_go(-1), VK_RIGHT | VK_NEXT | VK_SPACE if self.pair.is_some() => self.pair_go(1),
+            VK_B if self.pair.is_some() => { if let Some(p) = &mut self.pair { p.beside ^= true; } self.paint(); }
             VK_LEFT if ctrl && media => self.seek_by(-5.0), VK_RIGHT if ctrl && media => self.seek_by(5.0),
             VK_LEFT | VK_PRIOR => self.go(-1), VK_RIGHT | VK_NEXT => self.go(1), VK_HOME => self.show(0), VK_END => self.show(usize::MAX),
             VK_SPACE if media => self.pause(), VK_SPACE => self.go(1),
@@ -386,6 +394,7 @@ impl Viewer {
             VK_C if ctrl => { ops::put(self.me, &[self.path().to_path_buf()], false); self.say("Copied"); } VK_W if ctrl => self.act(Hit::Close),
             _ if ctrl => return false,
             VK_R if !media => self.turn(if shift { WICBitmapTransformRotate270 } else { WICBitmapTransformRotate90 }), VK_H if !media => self.act(Hit::Flip),
+            VK_X if !media => self.trim_begin(), VK_C if !media => self.pair_begin(),
             VK_M => self.act(Hit::Mute), VK_L => self.act(Hit::Again), VK_G => self.act(Hit::Strip), VK_I => self.act(Hit::Info),
             VK_F | VK_F11 | VK_RETURN => self.whole_screen(), VK_F5 => self.slideshow(), VK_DELETE => self.delete(), VK_APPS => self.menu(),
             VK_ESCAPE if self.full.is_some() => { if self.slides { self.slideshow(); } self.whole_screen(); } VK_ESCAPE => self.act(Hit::Close),
@@ -404,11 +413,13 @@ impl Viewer {
             Some(Drag::Seek) => { let p = self.along(Hit::Seek, at.0, lid) as f64; if let Some(e) = &self.play { e.seek(p * e.long()); } self.paint(); }
             Some(Drag::Loud) => { let p = self.along(Hit::Loud, at.0, lid); self.louder(p, false); }
             Some(Drag::Pan(was)) => { let k = self.scale / self.z(); let l = self.lies(); let r = self.inner(); self.mid = ((r.x + r.w / 2.0 - l.x) * k - (at.0 - was.0) * k, (r.y + r.h / 2.0 - l.y) * k - (at.1 - was.1) * k); self.drag = Some(Drag::Pan(at)); self.paint(); }
+            Some(Drag::Line) => { let r = self.inner(); if let Some(p) = &mut self.pair { p.line = ((at.0 - r.x) / r.w).clamp(0.02, 0.98); } self.paint(); }
             None => {}
         }
     }
     fn point(&mut self, m: u32, at: (f32, f32), lid: bool) {
         let h = if lid { self.over(at) } else { self.hit(at) };
+        if self.trim.is_some() && !lid && (h.is_none() || self.trim.as_ref().is_some_and(|t| t.held.is_some())) && self.trim_point(m, at) { return; }
         match m {
             WM_MOUSEMOVE => {
                 // Windows tells about the pointer also when it only thinks that it could have moved
@@ -419,7 +430,7 @@ impl Viewer {
             }
             WM_LBUTTONDBLCLK if h.is_none() && !lid && at.1 > self.stage_top() => { if self.kind() == Kind::Picture && self.full.is_none() && self.wrong.is_none() { let to = if self.zoom.is_some() { None } else { Some(if self.whole() < 0.99 { 1.0 } else { 2.0 }) }; match to { Some(z) => self.zoom_to(z, Some(at)), None => { self.zoom = None; self.sharpen_soon(); self.paint(); } } } else { self.whole_screen() } }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                self.drag = match h { Some(Hit::Seek) => Some(Drag::Seek), Some(Hit::Loud) => Some(Drag::Loud), None if !lid && self.shot.is_some() => Some(Drag::Pan(at)), _ => None };
+                self.drag = match h { Some(Hit::Seek) => Some(Drag::Seek), Some(Hit::Loud) => Some(Drag::Loud), Some(Hit::Line) => Some(Drag::Line), None if !lid && self.shot.is_some() => Some(Drag::Pan(at)), _ => None };
                 unsafe { SetCapture(if lid { self.lid } else { self.me }); }
                 if !matches!(self.drag, Some(Drag::Pan(_))) { self.pull(at, lid); }
                 self.was = at;
@@ -507,7 +518,9 @@ impl View for Viewer {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR {
         if self.full.is_some() && !self.lit { return PCWSTR::null(); }
-        match self.hit(win::spot(l, self.scale)) { Some(_) => IDC_HAND, None => if self.shot.is_some() && self.zoom.is_some_and(|z| z > self.whole()) { IDC_SIZEALL } else { IDC_ARROW } }
+        // The arrows say which way an edge goes
+        if self.hit(win::spot(l, self.scale)).is_none() && let Some(e) = self.trim_edges(win::spot(l, self.scale)) { return match e { [1, 1, 1, 1] => IDC_SIZEALL, [1, 1, 0, 0] | [0, 0, 1, 1] => IDC_SIZENWSE, [0, 1, 1, 0] | [1, 0, 0, 1] => IDC_SIZENESW, [_, 0, _, 0] => IDC_SIZEWE, _ => IDC_SIZENS }; }
+        match self.hit(win::spot(l, self.scale)) { Some(Hit::Line) => IDC_SIZEWE, Some(_) => IDC_HAND, None => if self.shot.is_some() && self.zoom.is_some_and(|z| z > self.whole()) { IDC_SIZEALL } else { IDC_ARROW } }
     }
     fn frame(&mut self) -> bool { self.paint(); self.strip.moving() }
 }
@@ -587,6 +600,28 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
     /// Real files from AB_FOLDER, played without a sound: the time goes on, stops, and jumps.
+    /// Cuts a picture, saves it as a copy, and compares two. The file itself stays as it was.
+    #[test]
+    fn cuts_and_compares() {
+        crate::monkey::apart("viewercut");
+        crate::monkey::furnish(true, "dark");
+        unsafe { let _ = OleInitialize(None); }
+        let d = std::env::temp_dir().join(format!("antibloat-viewercut-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, k, s) in [("a.jpg", "hills", 3), ("b.png", "waves", 5)] { let p = crate::ui::wall::paint(k, 1200, 800, s, crate::ui::wall::EXAMPLES[0]); picture::save((p.w, p.h, &p.data), &d.join(n)).unwrap(); }
+        let before = std::fs::read(d.join("a.jpg")).unwrap();
+        let (h, v) = window(&d.join("a.jpg"), 1.0).unwrap();
+        until("the picture", || v.borrow().shot.is_some());
+        { let mut v = v.borrow_mut(); v.pair_begin(); }
+        until("the second one", || v.borrow().pair.as_ref().is_some_and(|p| p.shot.is_some()));
+        { let mut v = v.borrow_mut(); v.toast = None; v.paint(); v.surface.save("view-line.bmp"); let r = v.hots.iter().find(|h| h.1 == Hit::Line).unwrap().0; let y = r.y + 100.0; v.point(WM_LBUTTONDOWN, (r.x + 14.0, y), false); v.point(WM_MOUSEMOVE, (r.x - 150.0, y), false); v.point(WM_LBUTTONUP, (r.x - 150.0, y), false); assert!(v.pair.as_ref().unwrap().line < 0.4); assert!(v.key(VK_B)); v.surface.save("view-beside.bmp"); assert!(v.key(VK_ESCAPE)); assert!(v.pair.is_none()); }
+        { let mut v = v.borrow_mut(); v.trim_begin(); v.act(Hit::Ratio(1)); let l = v.lies(); v.point(WM_LBUTTONDOWN, (l.x + l.w * 0.5, l.y + l.h * 0.5), false); v.point(WM_MOUSEMOVE, (l.x + l.w * 0.4, l.y + l.h * 0.5), false); v.point(WM_LBUTTONUP, (l.x + l.w * 0.4, l.y + l.h * 0.5), false); v.act(Hit::Size(3)); v.paint(); v.surface.save("view-cut.bmp"); v.act(Hit::Save); }
+        until("the copy", || v.borrow().path().file_name().is_some_and(|n| n == "a cut.jpg") && v.borrow().shot.is_some());
+        assert_eq!((v.borrow().shot.as_ref().unwrap().real, v.borrow().list.len()), ((800, 800), 3));
+        assert_eq!(std::fs::read(d.join("a.jpg")).unwrap(), before);
+        win::close(h);
+        std::fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     #[ignore = "needs real videos and music"]
     fn plays() {

@@ -12,9 +12,10 @@ const INFO: f32 = 224.0;
 const B: f32 = 30.0; // a button
 const EDGE: f32 = 18.0; // room for the shadow of the bar that floats
 
-struct Kit<'a> { c: &'a Canvas<'a>, t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
+pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
 impl Kit<'_> {
-    fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
+    pub(super) fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
+    pub(super) fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
     fn button(&self, s: &str, x: f32, y: f32, size: f32, lit: bool, h: Hit) {
         let (r, over) = (rect(x, y, B, B), self.hover == Some(h));
         if over { self.c.round(r, self.t.corner.min(8.0), self.t.over()); } else if lit { self.c.round(r, self.t.corner.min(8.0), self.t.fold); }
@@ -107,7 +108,7 @@ impl Viewer {
         c.text(&after, rect(14.0 + n + 12.0, 0.0, more + 4.0, TOP), text(12.0), if self.toast.is_some() { t.strong } else { t.ash }, Align::Left);
     }
     fn paint_sides(&self, k: &Kit) {
-        if self.list.len() < 2 { return; }
+        if self.list.len() < 2 || self.trim.is_some() { return; }
         let r = self.room();
         for (s, x, h) in [(sign::LEFT, r.x, Hit::Left), (sign::RIGHT, r.right() - SIDE, Hit::Right)] {
             let over = k.hover == Some(h);
@@ -134,7 +135,9 @@ impl Viewer {
             let l = self.lies();
             if s.clear { c.checker(l, 9.0, if t.dark { [Color(0x1C1C1C, 1.0), Color(0x2A2A2A, 1.0)] } else { [Color(0xFFFFFF, 1.0), Color(0xE6E6E6, 1.0)] }); }
             let sharp = self.sharp.as_ref().filter(|i| self.wanted().is_some_and(|(w, h)| (w.abs_diff(i.w), h.abs_diff(i.h)) <= (1, 1)));
-            return c.image(sharp.unwrap_or(&s.film[self.frame.min(s.film.len() - 1)].0), l, 0.0, 1.0);
+            c.image(sharp.unwrap_or(&s.film[self.frame.min(s.film.len() - 1)].0), l, 0.0, 1.0);
+            self.paint_pair(k);
+            return self.paint_trim(k);
         }
         if self.kind() != Kind::Music { return; }
         // Music: its cover, large, with title and artist
@@ -153,6 +156,7 @@ impl Viewer {
     }
 
     fn paint_bar(&self, k: &Kit, r: Rect) {
+        if self.trim.is_some() { return self.paint_trim_bar(k, r); }
         let (c, t) = (k.c, k.t);
         let y = r.y + (r.h - B) / 2.0;
         let (mut l, mut e) = (r.x + 8.0, r.right() - 8.0);
