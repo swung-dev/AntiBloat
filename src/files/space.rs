@@ -53,7 +53,7 @@ pub(super) fn scan(at: &Path, stop: &AtomicBool, seen: &AtomicUsize) -> Node {
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<Vec<Node>>> = Mutex::new(dirs.iter().map(|_| vec![]).collect());
     let many = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
-    std::thread::scope(|s| for _ in 0..many { s.spawn(|| loop { let Some((n, d)) = todo.get(next.fetch_add(1, SeqCst)) else { break }; let r = w.all(d); if let Ok(mut l) = done.lock() { l[*n].push(r); } }); });
+    std::thread::scope(|s| for _ in 0..many { s.spawn(|| while let Some((n, d)) = todo.get(next.fetch_add(1, SeqCst)) { let r = w.all(d); if let Ok(mut l) = done.lock() { l[*n].push(r); } }); });
     let done = done.into_inner().unwrap_or_default();
     let kids = dirs.iter().zip(firsts).zip(done).map(|((d, (files, _, shut)), more)| closed(named(d), files.into_iter().chain(more).collect(), shut)).chain(files).collect();
     closed(at.to_string_lossy().to_string(), kids, shut)

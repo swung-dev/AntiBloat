@@ -16,7 +16,12 @@ fn sum(p: &Path, most: u64, on: &dyn Fn() -> bool) -> Option<[u8; 32]> {
     let mut h = H(BCRYPT_HASH_HANDLE::default());
     unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h.0, None, None, 0).ok().ok()?; }
     let mut b = vec![0u8; 256 << 10];
-    loop { if !on() { return None; } let n = f.read(&mut b).ok()?; if n == 0 { break; } unsafe { BCryptHashData(h.0, &b[..n], 0).ok().ok()?; } }
+    loop {
+        if !on() { return None; }
+        let n = f.read(&mut b).ok()?;
+        if n == 0 { break; }
+        unsafe { BCryptHashData(h.0, &b[..n], 0).ok().ok()?; }
+    }
     let mut o = [0u8; 32];
     unsafe { BCryptFinishHash(h.0, &mut o, 0).ok().ok()?; }
     Some(o)

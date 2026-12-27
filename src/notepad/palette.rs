@@ -139,7 +139,9 @@ impl Notepad {
             VK_RETURN => { let at = p.at; self.palette_go(at); return true; }
             VK_DOWN if n > 0 => p.at = (p.at + 1) % n, VK_UP if n > 0 => p.at = (p.at + n - 1) % n,
             VK_NEXT => p.at = (p.at + SHOWN - 1).min(n.saturating_sub(1)), VK_PRIOR => p.at = p.at.saturating_sub(SHOWN - 1),
-            _ => { let me = self.me; let d = p.field.key(k, me); if d == Did::Changed { self.palette_look(); } if d != Did::No { self.paint(); } return d != Did::No; }
+            _ => { let me = self.me; let d = p.field.key(k, me); if d == Did::Changed { self.palette_look(); }
+                if d != Did::No { self.paint(); }
+                return d != Did::No; }
         }
         p.top = p.top.clamp((p.at + 1).saturating_sub(SHOWN), p.at);
         self.paint();

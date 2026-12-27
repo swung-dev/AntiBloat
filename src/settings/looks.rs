@@ -17,6 +17,15 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
 
 /// What came with the last versions: sign, name, what it does, and the switch or the page for it.
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E8B7}", "Files can do more", "Rename many at once with F2. In the menu of a folder: what takes space, what is there twice, two folders side by side, and colours for folders.", "files_colors"),
+    ("\u{E70F}", "Notepad can do more", "Ctrl + Shift + P finds every command. A folder at the side, search in all files, a page for Markdown, comparing, a map, printing.", ""),
+    ("\u{E8B9}", "Viewer", "Press X to cut a picture and C to compare two. What you save is a copy, without place and camera.", ""),
+    ("\u{E9D9}", "Task Manager", "What is slow, in plain sentences. Who is online, and where. And a small meter that stays on top.", "meter"),
+    ("\u{E714}", "Films of the screen", "Type film in Start, choose an area, press Stop. The ruler beside it measures between edges.", "film_sound"),
+    ("\u{E767}", "Sound on the wallpaper", "Bars along the lower edge that move with your music.", "page:desk"),
+    ("\u{E8D7}", "Who may what", "Which app may use your microphone, camera or location, and when it last did.", "page:rights"),
+    ("\u{E74D}", "What a program left behind", "After its uninstaller AntiBloat finds folders, shortcuts and autostart that stayed. In the settings under Apps.", "page:apps"),
+    ("\u{E8A9}", "A setup for a new PC", "One file with what you took out of Windows, your programs and your look.", "page:get"),
     ("\u{E121}", "On the wallpaper", "A clock with five faces, the song and its words, weather, month, load, a photo, days until something, your last note.", "page:desk"),
     ("\u{E7C4}", "All windows at a glance", "An overview, our own Alt + Tab, places for windows with Shift, corners that do something, rules for apps. Keep an eye on any window as a small live picture.", "page:windows"),
     ("\u{E7A8}", "Pictures of the screen", "Choose, draw on it, hide something, copy its text, pin it. In Start under screenshot, and on the key Print if you like.", "key_print"),

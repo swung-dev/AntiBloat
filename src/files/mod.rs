@@ -1420,6 +1420,24 @@ mod tests {
             f.go(Place::Home);
             f.paint();
             f.surface.save(&format!("readme-home-{theme}.bmp"));
+            // The map of a drive that nobody has
+            let gb = |n: f64| (n * 1e9) as u64;
+            let one = |n: &str, s: f64| space::Node { name: n.into(), size: gb(s), files: 1, ..Default::default() };
+            let dir = |n: &str, k: Vec<space::Node>| { let mut k = k; k.sort_by_key(|x| std::cmp::Reverse(x.size)); space::Node { name: n.into(), size: k.iter().map(|x| x.size).sum(), files: k.iter().map(|x| x.files).sum::<u32>() * 37, kids: k, dir: true, shut: false } };
+            let root = dir("D:\\", vec![
+                dir("Games", vec![dir("Space Sample", vec![one("world.pak", 48.0), one("sounds.pak", 14.0), one("game.exe", 1.2)]), dir("Racing Example", vec![one("tracks.pak", 31.0), one("cars.pak", 22.0)]), dir("Small Puzzle", vec![one("data.pak", 4.0)])]),
+                dir("Videos", vec![one("Holiday.mp4", 21.0), one("Birthday.mp4", 13.0), one("Screen film.mp4", 6.0), one("Old camera.avi", 9.0)]),
+                dir("Pictures", vec![dir("2026", vec![one("Mountains.dng", 5.0), one("Lake.dng", 4.2), one("Evening.jpg", 2.0), one("Morning.jpg", 1.7)]), dir("2025", vec![one("Trip.dng", 6.5), one("Garden.jpg", 2.4)])]),
+                dir("Music", vec![one("Live set.flac", 5.5), one("Album.flac", 4.4), one("Mix.mp3", 2.6)]),
+                dir("Backup", vec![one("Laptop.vhdx", 38.0), one("Phone.zip", 11.0)]), one("Handbook.pdf", 3.0),
+            ]);
+            f.go(Place::Dir("D:\\".into()));
+            f.space_begin("D:\\".into());
+            f.space_done(root);
+            f.hover = None;
+            f.paint();
+            f.surface.save(&format!("readme-space-{theme}.bmp"));
+            f.over = None;
             drop(f);
             win::close(h);
             pump(100);

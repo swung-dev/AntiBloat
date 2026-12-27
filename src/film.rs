@@ -137,7 +137,7 @@ impl Sign {
             let r = rect(0.5, 0.5, 147.0, 35.0);
             c.round(r, 17.5, Color(0x141414, 0.96));
             c.edge(r, 17.5, Color(0xFFFFFF, 0.16), 1.0);
-            c.round(rect(13.0, 13.0, 10.0, 10.0), 5.0, Color(0xFF3B30, if s % 2 == 0 { 1.0 } else { 0.45 }));
+            c.round(rect(13.0, 13.0, 10.0, 10.0), 5.0, Color(0xFF3B30, if s.is_multiple_of(2) { 1.0 } else { 0.45 }));
             c.text(&format!("{}:{:02}", s / 60, s % 60), rect(31.0, 0.0, 44.0, 36.0), medium(13.5), Color(0xFFFFFF, 1.0), Align::Left);
             let b = rect(80.0, 5.0, 62.0, 26.0);
             c.round(b, 13.0, Color(0xFFFFFF, if self.hover { 0.26 } else { 0.14 }));

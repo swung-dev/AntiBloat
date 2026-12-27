@@ -72,7 +72,7 @@ You can also build with `cargo build --release`. The program is then in `target\
 [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
 
 ```powershell
-Get-FileHash .\AntiBloat-1.10.0.zip
+Get-FileHash .\AntiBloat-1.11.0.zip
 ```
 
 AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
@@ -94,6 +94,9 @@ AntiBloat has [235 entries](docs/DEBLOAT.md), from ads and telemetry to apps, se
 - **Exact undo.** AntiBloat notes your own value before each change and puts that one back, not a "Windows default".
 - **It checks your PC first.** If you play Xbox games or own a printer, the levels leave those parts alone and tell you why.
 - **It checks itself.** AntiBloat reads each value back from Windows and reports what did not stick.
+- **Nothing left behind.** After the uninstaller of a program AntiBloat looks for its folders, shortcuts and lines in autostart. It says why each one belongs to that program, and ticks only what is sure.
+- **Who may what.** One page shows which app may use your microphone, camera, location and more, and when it last did.
+- **A setup for a new PC.** One file holds what you took out of Windows, your programs and your look. On the new PC you see the list before anything starts.
 - **Hard limits.** No entry can switch off updates, the firewall, Defender's protection, SmartScreen or the question for administrator rights. A test fails if one tries.
 
 <img src="docs/images/careful.png" alt="Red entries need a second confirmation" width="820">
@@ -132,7 +135,7 @@ A clock with five faces, the song and its words, the weather, the month, the loa
 
 ## Pictures of the screen
 
-Type `screenshot` in Start, or give the key Print to AntiBloat. Choose a window or an area, draw arrows, boxes and numbers on it, cover what nobody should see, copy it, save it or pin it to the screen. It also reads text out of a picture, with the text recognition of Windows on your PC, and picks colours.
+Type `screenshot` in Start, or give the key Print to AntiBloat. Choose a window or an area, draw arrows, boxes and numbers on it, cover what nobody should see, copy it, save it or pin it to the screen. It also reads text out of a picture, with the text recognition of Windows on your PC, picks colours, measures between edges, and films an area as MP4 for up to five minutes.
 
 ## Start answers
 
@@ -178,6 +181,8 @@ AntiBloat reads the window of Discord the way a screen reader does. It uses no t
 - **Opens anything.** 300 MB with 4.5 million lines are there in half a second and scroll like a page. Encoding and line ends stay as they were.
 - **Reads code.** Colours for over 40 languages, also for scripts and styles inside of HTML. Brackets show their partner.
 - **Edits like a code editor.** Several carets at once, moving and doubling lines, comments with one key, search and replace with patterns.
+- **Finds everything.** Ctrl + Shift + P lists every command, Ctrl + P opens a file of the folder by a few letters, Ctrl + Shift + F searches in all of its files.
+- **Markdown and comparing.** F9 shows Markdown as a page beside the text. F8 compares with the saved file, and you take over single places with a press.
 - **Loses nothing.** Close it, and tabs and unsaved text are there again next time. If another program changes your file, Notepad asks before it writes.
 
 It opens when you start Notepad or open a text file in Files. Your code editor keeps its own files. Settings, Files, *Built-in Notepad* switches it off.
@@ -190,18 +195,22 @@ It opens when you start Notepad or open a text file in Files. Your code editor k
 <td width="50%"><img src="docs/images/tasks.png" alt="Task Manager"></td>
 </tr>
 <tr>
-<td><b>Files.</b> Tabs, search, previews, undo, drag and drop. The copying is done by Windows' own engine. Type <code>cmd</code> into the path to open it in that folder.</td>
-<td><b>Task Manager.</b> All pages of the one in Windows. Each process says what it is for, and the rows stand still while your pointer is on them.</td>
+<td><b>Files.</b> Tabs, search, previews, undo, drag and drop. It renames many files at once, shows on a map what takes space, finds files that are there twice, and puts two folders side by side. The copying is done by Windows' own engine. Type <code>cmd</code> into the path to open it in that folder.</td>
+<td><b>Task Manager.</b> All pages of the one in Windows, and two more: what is slow right now, in plain sentences, and which program is connected where. Each process says what it is for, and the rows stand still while your pointer is on them.</td>
 </tr>
 <tr>
 <td><img src="docs/images/viewer.png" alt="Viewer"></td>
 <td><img src="docs/images/light.jpg" alt="The Clean template in the light"></td>
 </tr>
 <tr>
-<td><b>Viewer.</b> Pictures, videos and music. The arrow keys follow the order you see in Files.</td>
+<td><b>Viewer.</b> Pictures, videos and music. The arrow keys follow the order you see in Files. X cuts a picture, C compares two of them.</td>
 <td><b>Quick panel.</b> Time, sound, music, load and calendar under the clock, here in the light.</td>
 </tr>
 </table>
+
+<img src="docs/images/space.png" alt="A map of a made-up drive: games, videos, a backup, pictures and music as areas" width="820">
+
+What takes space: each area is as large as what is in it. A press goes inside, a right click moves it to the Recycle Bin.
 
 ## What it costs you
 
@@ -227,13 +236,13 @@ You can change or turn off all of them under Settings, Keys.
 <details>
 <summary>Keys in Notepad, Files, the viewer and Task Manager</summary>
 
-**Notepad:** Ctrl + N new tab, Ctrl + O open, Ctrl + S save, Ctrl + Shift + S save as, Ctrl + W close the tab, Ctrl + Shift + T open it again, Ctrl + F find, Ctrl + H replace, F3 next, Ctrl + G line, Ctrl + D select the next match, Alt + F3 all of them, Ctrl + click or Ctrl + Alt + Up and Down more carets, Alt + drag a column, Alt + Up and Down move the line, Ctrl + Shift + D double it, Ctrl + Shift + K delete it, Ctrl + L select it, Ctrl + J join lines, Ctrl + / comment, Tab and Shift + Tab indent, Alt + Z word wrap, Ctrl + wheel zoom, F5 time and date, F11 whole screen.
+**Notepad:** Ctrl + N new tab, Ctrl + O open, Ctrl + S save, Ctrl + Shift + S save as, Ctrl + W close the tab, Ctrl + Shift + T open it again, Ctrl + F find, Ctrl + H replace, F3 next, Ctrl + G line, Ctrl + D select the next match, Alt + F3 all of them, Ctrl + click or Ctrl + Alt + Up and Down more carets, Alt + drag a column, Alt + Up and Down move the line, Ctrl + Shift + D double it, Ctrl + Shift + K delete it, Ctrl + L select it, Ctrl + J join lines, Ctrl + / comment, Tab and Shift + Tab indent, Ctrl + Shift + P all commands, Ctrl + P a file of the folder, Ctrl + Shift + F search in all files, Ctrl + B folder at the side, F9 page, F8 compare, Ctrl + M map, Alt + Z word wrap, Ctrl + wheel zoom, F5 time and date, F11 whole screen.
 
-**Files:** Space shows the chosen file, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search (Enter looks in all folders below), Ctrl + Shift + N new folder, F2 rename, F11 whole screen, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows back, forward and up.
+**Files:** Space shows the chosen file, F2 renames it or all that are chosen, F8 two folders side by side (then F5 copies and F6 moves across, Tab changes the side), Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search (Enter looks in all folders below), Ctrl + Shift + N new folder, F2 rename, F11 whole screen, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows back, forward and up.
 
-**Viewer:** Left and Right previous and next file, Space play or pause, Up and Down volume, mouse wheel zoom, + and - zoom, 0 fit, 1 real size, R turn, H mirror, G small pictures, I details, M mute, L repeat, Ctrl + arrows five seconds, F5 slideshow, F11 whole screen, Del recycle bin, Esc close.
+**Viewer:** Left and Right previous and next file, Space play or pause, Up and Down volume, mouse wheel zoom, + and - zoom, 0 fit, 1 real size, R turn, H mirror, X cut, C compare, G small pictures, I details, M mute, L repeat, Ctrl + arrows five seconds, F5 slideshow, F11 whole screen, Del recycle bin, Esc close.
 
-**Task Manager:** type to search, Del ends a task, Shift + Del with everything it started, Ctrl + 1 to 7 pages, Ctrl + N run a new task, F5 look again.
+**Task Manager:** type to search, Del ends a task, Shift + Del with everything it started, Ctrl + 1 to 9 pages, Ctrl + N run a new task, F5 look again.
 
 </details>
 

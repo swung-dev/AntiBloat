@@ -109,7 +109,7 @@ mod tests {
             let v = win::find(h).unwrap();
             let used = || unsafe { use windows::Win32::System::Threading::*; let (mut a, mut b, mut k, mut u) = Default::default(); let _ = GetThreadTimes(GetCurrentThread(), &mut a, &mut b, &mut k, &mut u); let l = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64; (l(k) + l(u)) as f64 / 1e7 };
             let from = used();
-            for n in 0..750u32 { let mut v = v.borrow_mut(); let x = unsafe { &mut *(&mut *v as *mut dyn View as *mut Hum) }; let many = x.show.bars.len(); for i in 0..many { x.show.bars[i] = (0.25 + 0.3 * ((i as f32 * 0.4 + n as f32 * 0.2).sin())).max(0.03); } x.step(); }
+            for n in 0..750u32 { let mut v = v.borrow_mut(); let x = unsafe { &mut *(&mut *v as *mut dyn View as *mut Hum) }; for (i, b) in x.show.bars.iter_mut().enumerate() { *b = (0.25 + 0.3 * ((i as f32 * 0.4 + n as f32 * 0.2).sin())).max(0.03); } x.step(); }
             println!("{kind}: {:.2} % of one core at {} steps a second", (used() - from) / 750.0 * (1000 / PACE) as f64 * 100.0, 1000 / PACE);
             crate::config::set_for_test("wall_sound", "off");
             build(s);

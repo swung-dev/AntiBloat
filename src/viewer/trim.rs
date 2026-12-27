@@ -70,7 +70,8 @@ impl Viewer {
         match m {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => { let Some(e) = edges else { return false }; t.held = Some((e, at, t.area)); unsafe { SetCapture(self.me); } }
             WM_MOUSEMOVE => { let Some((e, from, was)) = t.held else { return false }; t.area = pulled(was, e, ((at.0 - from.0) / l.w.max(1.0), (at.1 - from.1) / l.h.max(1.0)), RATIOS[t.ratio].1, wide); self.paint(); }
-            WM_LBUTTONUP => { if t.held.take().is_none() { return false; } unsafe { let _ = ReleaseCapture(); } }
+            WM_LBUTTONUP => { if t.held.take().is_none() { return false; }
+                unsafe { let _ = ReleaseCapture(); } }
             _ => return false,
         }
         true

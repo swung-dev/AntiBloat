@@ -40,7 +40,7 @@ fn icon(n: usize) -> Vec<u8> {
         body.extend([1, 0, 32, 0]);
         body.extend([0u8; 24]);
         // From the lowest line up, with the colours as they are and not multiplied
-        for row in p.data.chunks_exact(s as usize * 4).rev() { for x in row.chunks_exact(4) { let a = x[3] as u32; let f = |v: u8| if a == 0 { 0 } else { (v as u32 * 255 / a).min(255) as u8 }; body.extend([f(x[0]), f(x[1]), f(x[2]), x[3]]); } }
+        for row in p.data.chunks_exact(s as usize * 4).rev() { for x in row.chunks_exact(4) { let a = x[3] as u32; let f = |v: u8| (v as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8; body.extend([f(x[0]), f(x[1]), f(x[2]), x[3]]); } }
         body.extend(std::iter::repeat_n(0u8, mask));
     }
     head.extend(body);

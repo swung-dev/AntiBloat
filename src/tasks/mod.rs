@@ -211,7 +211,7 @@ impl Tasks {
         self.stepped = Instant::now();
         if self.page == 6 { self.serve(); }
         if self.page == 4 { self.people = people(); }
-        if self.page == 7 && self.ticks % 2 == 0 { self.judge(); }
+        if self.page == 7 && self.ticks.is_multiple_of(2) { self.judge(); }
         if self.page == 8 { self.links = online::links(); }
         if matches!(self.page, 0 | 4 | 5 | 8) { self.arrange(); }
         self.paint();

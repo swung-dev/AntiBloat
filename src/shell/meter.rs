@@ -64,7 +64,7 @@ impl View for Meter {
             super::RELOAD => { self.shown.clear(); self.paint(); }
             super::REDRAW => {
                 // The temperature moves slowly, and asking for it costs more than the rest
-                if self.looks % 3 == 0 && !crate::DRY { self.heat = crate::sys::stats::heat(); }
+                if self.looks.is_multiple_of(3) && !crate::DRY { self.heat = crate::sys::stats::heat(); }
                 self.looks = self.looks.wrapping_add(1);
                 let s = format!("{:?}", self.parts().iter().map(|p| &p.1).collect::<Vec<_>>());
                 if s != self.shown { self.shown = s; self.paint(); }

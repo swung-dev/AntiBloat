@@ -13,7 +13,7 @@ One Rust program without a framework. It draws with Direct2D into plain windows 
 | `--view <file>` | The viewer for a picture, video or song | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--tasks [page]` | Task Manager | User, or administrator if you ask for it |
-| `--capture [area, words, color]` | A picture of the screen, with its tools | User |
+| `--capture [area, words, color, ruler, film]` | A picture or a film of the screen, with its tools | User |
 | `--engine <job>` | Makes the changes of the debloater | Administrator, asked each time |
 | `--restore` | Emergency exit: the Windows taskbar comes back | User |
 
@@ -126,3 +126,14 @@ Settings can draw a picture of the desktop, and the readme uses the same code (`
 ## The internet
 
 `src/sys/net.rs` is the only way out. It takes https only, and only hosts that the caller names. `fresh.rs` asks GitHub for a newer version, compares the SHA-256 of what it loads and lets the new program install itself. `weather.rs` asks Open-Meteo. Both are off until somebody switches them on.
+
+## Files and Notepad in detail
+
+- **Many names at once** (`src/files/many.rs`). Files may take each other's names. Whoever goes to a name that is still taken steps aside under another one first, and the undo goes the same way back.
+- **What takes space** (`space.rs`). The upper two floors are handed out to several threads. Links are not followed, and what lies only in the cloud does not count. Of a folder the 70 largest parts keep their names.
+- **Comparing** (`src/notepad/compare.rs`) finds the shortest way from one text to the other (Myers), with a limit. A test turns hundreds of random texts into each other with it.
+- **Leftovers** (`src/debloat/gone.rs`). A folder is sure only if the program itself has named it, no other program lives in or around it, it is no link, and it is none of the places that belong to everybody. A test holds ten made-up programs with traps against that.
+
+## Films
+
+`src/film.rs` copies the area thirty times a second and hands it to the H.264 encoder of Windows. A picture that comes late is left out. The sign with the time and the red frame are kept off the film by Windows (`SetWindowDisplayAffinity`).

@@ -1,5 +1,35 @@
 # Changes
 
+## 1.11.0
+
+**Files**
+- F2 with several files gives all of them new names: numbers, dates, search and replace, patterns. Every new name stands beside the old one first, and one Ctrl + Z takes all of it back.
+- What takes space: a map of a drive or a folder.
+- What is there twice: compares size, beginning and everything. Nothing is marked by itself, and one of each always stays.
+- Two folders side by side with F8, widths of columns, colours for folders that File Explorer shows as well.
+
+**Notepad**
+- Every command in one list with Ctrl + Shift + P. A folder at the side, files by a few letters, search in all files.
+- Markdown as a page beside the text, comparing with the saved file or another tab, a map of the text.
+- Printing, a second window, other fonts, patterns over several lines, and commands that sort lines or take out double ones.
+
+**Viewer and pictures of the screen**
+- Cut and make smaller, always as a copy, without place and camera. Two pictures with a line between them or side by side.
+- Films of an area as MP4, with or without the sound of the PC. A ruler that finds edges by itself.
+
+**Task Manager**
+- What is slow, in plain sentences. Who is online: which program is connected where.
+- A small meter for processor, graphics card, memory and temperature that stays on top.
+
+**Debloater**
+- What a program left behind after its uninstaller. Only what is sure is ticked, files go to the Recycle Bin, keys are copied into a file first.
+- Who may what: microphone, camera, location and more, with the switches of Windows.
+- What the last update of Windows brought back, and what in it is new.
+- A setup for a new PC in one file.
+
+**Wallpaper**
+- The sound of your music along the lower edge.
+
 ## 1.10.0
 
 **On the wallpaper**

@@ -591,7 +591,10 @@ impl Surface {
     /// Nothing on it any more.
     pub fn wipe(&self) { if self.bits.get() != 0 { unsafe { let _ = GdiFlush(); std::ptr::write_bytes(self.bits.get() as *mut u8, 0, (self.w * self.h * 4) as usize); } } }
     /// The dots as they lie in memory: blue, green, red, solid. From the upper line down.
-    pub fn raw(&self) -> &[u8] { if self.bits.get() == 0 { return &[]; } unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits.get() as *const u8, (self.w * self.h * 4) as usize) } }
+    pub fn raw(&self) -> &[u8] {
+        if self.bits.get() == 0 { return &[]; }
+        unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits.get() as *const u8, (self.w * self.h * 4) as usize) }
+    }
     /// The pointer, which is on no picture of the screen by itself. `x`, `y`: where on the screen this picture begins.
     pub fn take_pointer(&self, x: i32, y: i32) {
         use windows::Win32::UI::WindowsAndMessaging::*;
