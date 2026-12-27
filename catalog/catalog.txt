@@ -609,11 +609,11 @@ app Microsoft.WindowsAlarms
 app Microsoft.YourPhone
 app MicrosoftWindows.CrossDevice
 
-# apps.camera | Camera | hand
+# apps.camera | Camera | xlite
 > Removes the app. Other programs can still use the camera.
 app Microsoft.WindowsCamera
 
-# apps.media | Media Player | hand
+# apps.media | Media Player | xlite
 > Removes the new player. The old Windows Media Player stays.
 app Microsoft.ZuneMusic
 
@@ -631,27 +631,27 @@ reg HKLM\~POL\Windows\OneDrive :: DisableFileSyncNGSC = dword:1
 ? keep onedrive
 special onedrive
 
-# apps.paint | Paint | hand
+# apps.paint | Paint | xlite
 > Removes the app.
 ! Paint and its edits in Snipping Tool.
 app Microsoft.Paint
 
-# apps.snip | Snipping Tool | hand
+# apps.snip | Snipping Tool | xlite
 > Removes the app.
 ! Screenshots with Win + Shift + S.
 app Microsoft.ScreenSketch
 
-# apps.photos | Photos | hand
+# apps.photos | Photos | xlite
 > Removes the app.
 ! The viewer that pictures open in, unless you have set another one.
 app Microsoft.Windows.Photos
 
-# apps.calculator | Calculator | hand
+# apps.calculator | Calculator | xlite
 > Removes the app.
 ! The calculator, also on the key for it.
 app Microsoft.WindowsCalculator
 
-# apps.notepad | Notepad | hand
+# apps.notepad | Notepad | xlite
 > Removes the app.
 ! The editor that text files open in, unless you have set another one.
 app Microsoft.WindowsNotepad
@@ -681,7 +681,7 @@ app SpotifyAB.SpotifyMusic
 ! Messages on this PC. Your phone keeps them.
 app 5319275A.WhatsAppDesktop
 
-# apps.terminal | Windows Terminal | hand
+# apps.terminal | Windows Terminal | xlite
 > Removes the app. Commands open in the old window again.
 !! Shortcuts and tools that expect the terminal can fail to open.
 ! Tabs and settings of the terminal.
@@ -699,10 +699,11 @@ app Microsoft.Xbox.TCUI
 !! You cannot install or update Store apps, and Windows cannot repair its own. Undo asks Windows to download the Store again.
 app Microsoft.WindowsStore
 
-# apps.edge | Microsoft Edge | hand
+# apps.edge | Microsoft Edge | xlite
 > Runs Edge's own uninstaller, also where Windows does not offer it. The part that other programs show web pages with stays.
 !! Bookmarks and passwords that are not synced are gone. Some programs, help pages and widgets open only in Edge.
 ? needs edge
+? keep onlyedge
 special edge
 
 == maker | Apps from the maker of your PC | Only what is installed here shows up.
@@ -839,6 +840,15 @@ reg HKCU\~CV\Search :: SearchboxTaskbarMode = dword:3
 > What stands beside the Start button.
 ? one search
 reg HKCU\~CV\Search :: SearchboxTaskbarMode = dword:2
+
+# start.actions | Suggested actions when you copy something | recommended
+> No bar with suggestions after you copy a phone number or a date.
+reg HKCU\~CV\SmartActionPlatform\SmartClipboard :: Disabled = dword:1
+
+# start.seconds | Seconds in the taskbar clock | hand
+> Shows seconds in the clock of the Windows taskbar.
+? restart explorer
+reg HKCU\~CV\Explorer\Advanced :: ShowSecondsInSystemClock = dword:1
 
 # start.last | A click goes to the last window | hand
 > Clicking an app on the Windows taskbar opens the window you used last, without the little pictures first.
@@ -1373,7 +1383,7 @@ svc WpcMonSvc manual
 ? keep printer
 svc Spooler disabled
 
-# services.search | Search index | hand
+# services.search | Search index | xlite
 > No indexing in the background.
 !! The Windows search gets slow and misses files. Outlook no longer finds old mail.
 svc WSearch disabled
@@ -1412,7 +1422,7 @@ svc MixedRealityOpenXRSvc manual
 svc TermService disabled
 svc UmRdpService disabled
 
-== updates | Windows Update | Updates stay on. AntiBloat never switches them off.
+== updates | Windows Update | Updates stay on, unless you pause them under Security.
 
 # updates.reboot | Automatic restarts while you are signed in | light
 > Windows waits until you restart it yourself.
@@ -1513,7 +1523,7 @@ reg HKLM\~CV\Policies\Explorer :: SettingsPageVisibility = sz:hide:home
 ! The cleaning. "Clean up" here does it when you ask for it.
 reg HKCU\~CV\StorageSense\Parameters\StoragePolicy :: 01 = dword:0
 
-# system.bitlocker | Automatic encryption of the drive | hand
+# system.bitlocker | Automatic encryption of the drive | xlite
 > Windows does not encrypt the drive on its own. One that is encrypted already stays as it is.
 !! Somebody who steals the PC can read everything on it, if the drive is not encrypted yet.
 reg HKLM\System\CurrentControlSet\Control\BitLocker :: PreventDeviceEncryption = dword:1
@@ -1565,6 +1575,16 @@ reg HKCU\Control Panel\Desktop :: JPEGImportQuality = dword:100
 > Shaking a window no longer minimises all others.
 reg HKCU\~CV\Explorer\Advanced :: DisallowShaking = dword:1
 
+# system.sound | Startup sound | hand
+> Windows starts without its sound.
+reg HKLM\~CV\Authentication\LogonUI\BootAnimation :: DisableStartupSound = dword:1
+reg HKLM\~CV\EditionOverrides :: UserSetting_DisableStartupSound = dword:1
+
+# system.lighting | Dynamic Lighting | hand
+> Windows leaves the lights of keyboards and mice to the maker's program.
+! The colours you set in Windows for them.
+reg HKCU\Software\Microsoft\Lighting :: AmbientLightingEnabled = dword:0
+
 # system.print | Print key opens the Snipping Tool | hand
 > The key copies the whole screen, as it used to.
 reg HKCU\Control Panel\Keyboard :: PrintScreenKeyForSnippingEnabled = dword:0
@@ -1586,7 +1606,7 @@ reg HKCU\Control Panel\Accessibility\ToggleKeys :: Flags = sz:58
 reg HKCU\Control Panel\Accessibility\MouseKeys :: Flags = sz:58
 reg HKCU\Control Panel\Accessibility\HighContrast :: Flags = sz:122
 
-# system.throttle | Saving power for programs in the back | hand
+# system.throttle | Saving power for programs in the back | xlite
 > Windows no longer slows down programs you do not look at.
 ! A laptop runs shorter on its battery and gets warmer.
 ? keep battery
@@ -1656,7 +1676,7 @@ feature VirtualMachinePlatform
 
 == security | Security | Recommended: keep all of these on. They are here for people who know the risk and want less running in the background, or fewer prompts.
 
-# security.defender | Microsoft Defender's real-time protection | hand
+# security.defender | Microsoft Defender's real-time protection | xlite
 > Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it.
 !! Recommended: keep this on. Nothing checks your files for malware any more, unless you install another antivirus.
 ? keep tamper
@@ -1671,7 +1691,7 @@ task \Microsoft\Windows\Windows Defender\Windows Defender Verification
 task \Microsoft\Windows\Windows Defender\Windows Defender Cleanup
 task \Microsoft\Windows\Windows Defender\Windows Defender Cache Maintenance
 
-# security.smartscreen | SmartScreen | hand
+# security.smartscreen | SmartScreen | xlite
 > Windows, Edge and Store apps no longer check programs and websites with Microsoft. smartscreen.exe is not started for that any more.
 !! Recommended: keep this on. Nothing warns you about dangerous downloads and fake websites.
 ? restart explorer
@@ -1680,8 +1700,19 @@ reg HKLM\~CV\Explorer :: SmartScreenEnabled = sz:Off
 reg HKLM\~POL\Edge :: SmartScreenEnabled = dword:0
 reg HKCU\~CV\AppHost :: EnableWebContentEvaluation = dword:0
 
-# security.uac | Prompts for administrator rights (UAC) | hand
+# security.uac | Prompts for administrator rights (UAC) | xlite
 > Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process.
 !! Recommended: keep this on. Any program, including malware, can take over the whole PC without you noticing.
 reg HKLM\~CV\Policies\System :: ConsentPromptBehaviorAdmin = dword:0
 reg HKLM\~CV\Policies\System :: PromptOnSecureDesktop = dword:0
+
+# security.updates | Windows updates | xlite
+> Pauses all updates until the year 3000. "Resume updates" in the Windows settings starts them again at any time.
+!! Recommended: keep this on. Security holes in Windows stay open.
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: FlightSettingsMaxPauseDays = dword:356000
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseUpdatesStartTime = sz:2026-01-01T00:00:00Z
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseUpdatesExpiryTime = sz:3000-01-01T00:00:00Z
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseFeatureUpdatesStartTime = sz:2026-01-01T00:00:00Z
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseFeatureUpdatesEndTime = sz:3000-01-01T00:00:00Z
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseQualityUpdatesStartTime = sz:2026-01-01T00:00:00Z
+reg HKLM\Software\Microsoft\WindowsUpdate\UX\Settings :: PauseQualityUpdatesEndTime = sz:3000-01-01T00:00:00Z

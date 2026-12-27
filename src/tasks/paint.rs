@@ -67,11 +67,14 @@ impl Tasks {
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
-            if self.page == 1 { self.paint_devices(&k); } else if self.page == 7 { self.paint_said(&k); } else {
+            let come = self.come.now();
+            c.fade.set(come);
+            c.moved(0.0, self.side_of * 40.0 * (1.0 - come), || if self.page == 1 { self.paint_devices(&k); } else if self.page == 7 { self.paint_said(&k); } else {
                 self.paint_lines(&k);
                 self.paint_head(&k);
                 if self.pane() > 0.0 { self.paint_pane(&k); }
-            }
+            });
+            c.fade.set(1.0);
             self.paint_rail(&k);
             self.paint_top(&k);
             self.paint_toast(&k);

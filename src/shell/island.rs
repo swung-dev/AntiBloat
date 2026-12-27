@@ -119,7 +119,7 @@ impl Island {
     }
     fn stands(&self) -> POINT { let (s, sc, float) = (self.screen.all, self.screen.scale, cfg().num("dock_float")); POINT { x: s.right - self.surface.w + ((ROOM - if float > 0.0 { 8.0 } else { 0.0 }) * sc) as i32, y: s.bottom - self.surface.h + ((ROOM - float) * sc) as i32 } }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    fn fold(&mut self, open: bool) { if open != self.open { self.open = open; self.more.go(open as i32 as f32, 160.0); win::animate(self.me); } }
+    fn fold(&mut self, open: bool) { if open != self.open { self.open = open; self.more.slide(open as i32 as f32, 360.0); win::animate(self.me); } }
 }
 
 impl View for Island {
@@ -128,7 +128,7 @@ impl View for Island {
             SHOW => {
                 let out = w.0 == 1;
                 if out { self.last = self.state(); self.paint(); unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); } win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); } else { self.fold(false); }
-                self.shown.go(out as i32 as f32, if out { 220.0 } else { 180.0 });
+                self.shown.slide(out as i32 as f32, if out { 440.0 } else { 320.0 });
                 win::animate(self.me);
             }
             REDRAW => if self.shown.to > 0.0 { let s = self.state(); if s != self.last { self.last = s; self.paint(); } },

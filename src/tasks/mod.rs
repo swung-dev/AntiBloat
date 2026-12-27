@@ -42,7 +42,7 @@ enum Sheet { Ask { title: String, text: String, yes: &'static str, what: Box<dyn
 
 struct Tasks {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, sampler: Option<Sampler>,
-    page: usize, snap: Snap, lines: Vec<Line>, /** Column, descending, per page */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
+    page: usize, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, snap: Snap, lines: Vec<Line>, /** Column, descending, per page */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
     /** History by name */ past: HashMap<String, Vec<f32>>, /** History per process: CPU, memory */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
     device: usize, span: usize, said: Vec<slow::Said>, links: Vec<online::Link>, drives: Vec<crate::files::list::Drive>, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
     sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool,
@@ -76,7 +76,7 @@ fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<Re
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
     let v = Tasks {
         me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, sampler: None,
-        page: page.unwrap_or(c.tasks.page.min(8)), snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false), (0, false), (1, true)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
+        page: page.unwrap_or(c.tasks.page.min(8)), come: Glide::at(1.0), side_of: 1.0, snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false), (0, false), (1, true)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
         past: HashMap::new(), each: HashMap::new(), ticks: 0, stepped: Instant::now(),
         device: 0, span: 0, said: vec![], links: vec![], drives: vec![], startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
         sheet: None, toast: None, admin: act::elevated(),
@@ -134,6 +134,7 @@ impl Tasks {
     }
     fn go(&mut self, page: usize) {
         if page == self.page && page != 2 { return; }
+        if page != self.page && win::visible(self.me) { self.side_of = if page > self.page { 1.0 } else { -1.0 }; self.come.jump(0.0); self.come.slide(1.0, 480.0); win::animate(self.me); }
         self.page = page.min(8);
         (self.sel, self.hover) = (None, None);
         self.lines.clear();
@@ -513,7 +514,7 @@ impl View for Tasks {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Order) => IDC_IBEAM, Some(Hit::Row(_) | Hit::Bar | Hit::Sheet) | None => IDC_ARROW, _ => IDC_HAND } }
     fn touched(&mut self) { self.paint(); }
-    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() }
+    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() || self.come.moving() }
 }
 
 #[cfg(test)]

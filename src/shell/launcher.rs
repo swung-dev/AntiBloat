@@ -54,7 +54,7 @@ impl Launcher {
         let (w, h) = self.measure();
         self.surface.size(((w + 2.0 * EDGE) * self.screen.scale) as i32, ((h + 2.0 * EDGE) * self.screen.scale) as i32);
         self.look();
-        self.shown.go(1.0, if self.linux { 180.0 } else { 200.0 });
+        self.shown.slide(1.0, 420.0);
         self.paint();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
@@ -70,7 +70,7 @@ impl Launcher {
         self.query.up();
         Field::beat(self.me, false);
         search::cancel();
-        self.shown.go(0.0, 130.0);
+        self.shown.slide(0.0, 240.0);
         win::animate(self.me);
         win::post(sh(|s| s.dock), REDRAW, 0, 0);
     }
@@ -354,7 +354,7 @@ impl Launcher {
     }
     fn put(&self) {
         let (p, at) = (self.shown.now(), self.stands());
-        self.surface.show(self.me, at.x, at.y + ((1.0 - p) * 18.0 * self.screen.scale) as i32, p);
+        self.surface.show(self.me, at.x, at.y + ((1.0 - p) * 30.0 * self.screen.scale) as i32, p);
     }
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);

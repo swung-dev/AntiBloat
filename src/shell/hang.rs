@@ -8,6 +8,9 @@ use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::HWND_TOPMOST};
 pub const CURVE: f32 = 13.0;
 /// Popups within this distance attach
 const NEAR: f32 = 12.0;
+/// Time for sliding out and back, longer for tall ones
+pub fn out(high: f32) -> f32 { (360.0 + high * 0.4).min(620.0) }
+pub fn back(high: f32) -> f32 { out(high) * 0.62 }
 thread_local!(/** Window, left, right */ static ALL: RefCell<Vec<(isize, i32, i32)>> = const { RefCell::new(vec![]) });
 
 /// Bottom edge of the bar. `None`: bar at the bottom, in pieces, transparent, or off.
@@ -17,7 +20,8 @@ pub fn edge(s: &Screen) -> Option<i32> {
     let usual = s.all.top + (c.num("bar_height") * s.scale).round() as i32;
     if super::postcard::drawing() { return Some(usual); }
     let bar = sh(|x| x.bars.iter().map(|b| win::rect_of(*b)).find(|r| r.left >= s.all.left && r.left < s.all.right && r.bottom > s.all.top - 400 && r.top < s.all.bottom))?;
-    Some(if c.get("bar_hide") == "auto" { usual } else { bar.bottom })
+    // It may be sliding in
+    Some(if c.get("bar_hide") == "auto" { usual } else { bar.bottom.max(usual) })
 }
 pub fn from(s: &Screen, at: POINT) -> Option<i32> { edge(s).filter(|b| at.y <= b + (NEAR * s.scale) as i32) }
 
@@ -76,6 +80,42 @@ pub fn below_bar(h: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Frames of the panel sliding out and changing its page, side by side
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn motion_look() {
+        use crate::{monkey, shell::{bar, pages}};
+        monkey::apart("motion");
+        let s = monkey::furnish(true, "dark");
+        let b = bar::open(s).unwrap();
+        sh(|x| x.bars = vec![b]);
+        let p = pages::open(s).unwrap();
+        sh(|x| x.panel = p);
+        let run = |ms: u128| { let t = std::time::Instant::now(); while t.elapsed().as_millis() < ms { monkey::pump(4); for x in [p, b] { if let Some(v) = win::find(x) { v.borrow_mut().frame(); } } } };
+        let mut strip = Surface::default();
+        let (w, h) = (800, 450);
+        strip.size(w * 4, h * 5);
+        let left = (s.all.right - s.all.left - w) / 2;
+        let mut n = 0;
+        let mut shot = |strip: &Surface| {
+            let at = ((n % 4 * w) as f32, (n / 4 * h) as f32);
+            strip.touch(1.0, rect(at.0, at.1, w as f32 - 4.0, h as f32 - 4.0), |c| {
+                c.fill(rect(at.0, at.1, w as f32, h as f32), Color(0x35506A, 1.0));
+                for x in [p, b] { if win::visible(x) { let (i, r) = (monkey::seen(x), win::rect_of(x)); c.image(&i, rect(at.0 + (r.left - s.all.left - left) as f32, at.1 + (r.top - s.all.top) as f32, i.w as f32, i.h as f32), 0.0, 1.0); } }
+            });
+            n += 1;
+        };
+        win::post(p, crate::shell::PANEL, 0, 0);
+        for _ in 0..8 { run(45); shot(&strip); }
+        run(1300);
+        win::post(p, windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN, 0x27, 0);
+        for _ in 0..8 { run(45); shot(&strip); }
+        run(1300);
+        win::post(p, windows::Win32::UI::WindowsAndMessaging::WM_KEYDOWN, 0x1B, 0);
+        for _ in 0..4 { run(35); shot(&strip); }
+        strip.save("motion.bmp");
+        win::close(p); win::close(b);
+    }
     #[test]
     fn one_line_with_the_bar() {
         use crate::{config, monkey, shell::{bar, menu, panel}};

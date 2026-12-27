@@ -496,7 +496,7 @@ impl Hub {
         // The Linux template uses other classes for these
         let other = std::mem::replace(&mut self.linux, c.linux()) != c.linux();
         take(anew || other, true, &|s| vec![std::mem::take(&mut s.launcher), std::mem::take(&mut s.panel)]);
-        if c.on("bar") && sh(|s| s.bars.is_empty()) { for s in &self.screens { match bar::open(*s) { Ok(h) => sh(|x| x.bars.push(h)), Err(e) => crate::log(&format!("bar: {e}")) } } }
+        if c.on("bar") && sh(|s| s.bars.is_empty()) { for s in &self.screens { match bar::come(*s) { Ok(h) => sh(|x| x.bars.push(h)), Err(e) => crate::log(&format!("bar: {e}")) } } }
         let Some(main) = self.screens.first().copied() else { return };
         // Hide the taskbar if the dock or the bar replaces it
         let apps = c.on("bar") && c.get("bar_windows") != "off";
@@ -950,7 +950,7 @@ mod tests {
         assert!(taken_by(&s, far, &[far, film]) && !taken_by(&s, far, &[far, small, film]), "the keyboard is on another screen");
         assert!(taken_by(&s, HWND::default(), &[film]) && !taken_by(&s, HWND::default(), &[]), "nothing is in front for a moment");
         let bar = bar::open(s).unwrap();
-        let shows = |list: &[HWND]| { sh(|x| x.windows = list.iter().map(|h| Window { h: h.0 as isize, title: String::new(), app: String::new(), exe: String::new() }).collect()); unsafe { SendMessageW(bar, REDRAW, None, None); } (win::visible(bar), win::rect_of(bar)) };
+        let shows = |list: &[HWND]| { sh(|x| x.windows = list.iter().map(|h| Window { h: h.0 as isize, title: String::new(), app: String::new(), exe: String::new() }).collect()); unsafe { SendMessageW(bar, REDRAW, None, None); } let v = win::find(bar).unwrap(); let t = std::time::Instant::now(); while v.borrow_mut().frame() { assert!(t.elapsed().as_secs() < 3, "it never rests"); crate::monkey::pump(5); } (win::visible(bar), win::rect_of(bar)) };
         let there = shows(&[]);
         assert!(there.0 && there.1.top == top, "{there:?}");
         assert_eq!(shows(&[film]), (false, there.1));

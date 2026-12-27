@@ -79,7 +79,7 @@ impl Files {
             self.paint_side(&k);
             let come = self.come.now();
             c.fade.set(0.35 + 0.65 * come);
-            c.moved(0.0, (1.0 - come) * 9.0, || match self.tab().place { Place::Home => self.paint_home(&k), _ if matches!(self.view, See::Small | See::Tiles | See::List) => self.paint_tiles(&k), _ if self.grid() => self.paint_grid(&k), _ => self.paint_list(&k) });
+            c.moved(0.0, (come - 1.0) * 22.0, || match self.tab().place { Place::Home => self.paint_home(&k), _ if matches!(self.view, See::Small | See::Tiles | See::List) => self.paint_tiles(&k), _ if self.grid() => self.paint_grid(&k), _ => self.paint_list(&k) });
             c.fade.set(1.0);
             self.paint_empty(&k);
             self.paint_beside(&k);

@@ -119,16 +119,27 @@ pub fn ms(full: f32) -> f32 {
     match cfg().get("motion") { "full" if !cfg().chosen("motion") && !*MOVES => 0.0, "full" => full, "quick" => full * 0.5, _ => 0.0 }
 }
 
-/// Eased animation from one value to another
+/// Animation from one value to another
 #[derive(Clone, Copy)]
-pub struct Glide { from: f32, pub to: f32, since: Instant, ms: f32 }
+pub struct Glide { from: f32, pub to: f32, since: Instant, ms: f32, /** Per ms, at the start of a spring. `None`: eased. */ speed: Option<f32> }
 impl Glide {
-    pub fn at(v: f32) -> Glide { Glide { from: v, to: v, since: Instant::now(), ms: 0.0 } }
-    pub fn go(&mut self, to: f32, full: f32) { if to != self.to { *self = Glide { from: self.now(), to, since: Instant::now(), ms: ms(full) }; } }
+    pub fn at(v: f32) -> Glide { Glide { from: v, to: v, since: Instant::now(), ms: 0.0, speed: None } }
+    pub fn go(&mut self, to: f32, full: f32) { if to != self.to { *self = Glide { from: self.now(), to, since: Instant::now(), ms: ms(full), speed: None }; } }
+    /// Critically damped spring for things that slide. Turned around halfway, it keeps its speed. `full`: until it rests, 95 % is done after half of it.
+    pub fn slide(&mut self, to: f32, full: f32) { if to != self.to { *self = Glide { from: self.now(), to, since: Instant::now(), ms: ms(full), speed: Some(self.speed()) }; } }
+    fn spring(&self, v: f32) -> (f32, f32, f32, f32) { let (w, a) = (9.2 / self.ms, self.from - self.to); let t = self.part() * self.ms; (w, a, v + w * a, t) }
+    fn speed(&self) -> f32 {
+        let p = self.part();
+        if p >= 1.0 { return 0.0; }
+        match self.speed { Some(v) => { let (w, a, b, t) = self.spring(v); (b - w * (a + b * t)) * (-w * t).exp() } None => (self.to - self.from) * 4.0 * (1.0 - p).powi(3) / self.ms }
+    }
     pub fn jump(&mut self, to: f32) { *self = Glide::at(to); }
     fn part(&self) -> f32 { if self.ms <= 0.0 { 1.0 } else { (self.since.elapsed().as_secs_f32() * 1000.0 / self.ms).min(1.0) } }
-    pub fn now(&self) -> f32 { let p = 1.0 - (1.0 - self.part()).powi(4); self.from + (self.to - self.from) * p }
-    pub fn moving(&self) -> bool { self.part() < 1.0 && self.from != self.to }
+    pub fn now(&self) -> f32 {
+        if let Some(v) = self.speed { if self.part() >= 1.0 { return self.to; } let (w, a, b, t) = self.spring(v); return self.to + (a + b * t) * (-w * t).exp(); }
+        let p = 1.0 - (1.0 - self.part()).powi(4); self.from + (self.to - self.from) * p
+    }
+    pub fn moving(&self) -> bool { self.part() < 1.0 && (self.from != self.to || self.speed.is_some_and(|v| v != 0.0)) }
 }
 
 /// Segoe Fluent Icons
@@ -144,4 +155,24 @@ pub mod sign {
     pub const WARNING: &str = "\u{E7BA}"; pub const MOON: &str = "\u{E708}"; pub const RESTART: &str = "\u{E777}"; pub const LEAVE: &str = "\u{F3B1}"; pub const PAINT: &str = "\u{E790}";
     pub const PLAY: &str = "\u{F5B0}"; pub const PAUSE: &str = "\u{F8AE}"; pub const BACK: &str = "\u{F8AC}"; pub const NEXT: &str = "\u{F8AD}";
     pub const NOTE: &str = "\u{E8D6}"; pub const PULSE: &str = "\u{E9D9}"; pub const OPEN: &str = "\u{E8A7}"; pub const BATTERY: u32 = 0xEBA0; pub const CHARGING: u32 = 0xEBAB;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn after(g: &Glide, ms: u64) -> Glide { Glide { since: g.since.checked_sub(std::time::Duration::from_millis(ms)).unwrap(), ..*g } }
+    /// Never runs over its end, rests exactly there, and doesn't jump when it is turned around
+    #[test]
+    fn slides_like_a_spring() {
+        let mut g = Glide::at(0.0);
+        g.slide(1.0, 500.0);
+        let way: Vec<f32> = (0..=50).map(|n| after(&g, n * 10).now()).collect();
+        assert!(way.windows(2).all(|w| w[1] >= w[0]) && way.iter().all(|v| (0.0..=1.0).contains(v)), "{way:?}");
+        assert!(way[2] < 0.1 && way[25] > 0.93 && (1.0 - way[49]).abs() < 0.002 && way[50] == 1.0 && !after(&g, 500).moving(), "{way:?}");
+        let mut back = after(&g, 80);
+        let (at, speed) = (back.now(), back.speed());
+        back.slide(0.0, 300.0);
+        assert!((back.now() - at).abs() < 0.02 && speed > 0.0 && (back.speed() - speed).abs() < speed * 0.3, "{at} {speed} {}", back.speed());
+        assert!(after(&back, 300).now() == 0.0);
+    }
 }

@@ -602,6 +602,9 @@ impl Canvas<'_> {
         CLIPS.with_borrow(|l| for k in l { let (x, y) = (r.x.max(k.x), r.y.max(k.y)); r = rect(x, y, r.right().min(k.right()) - x, r.bottom().min(k.bottom()) - y); });
         if r.w > 0.5 && r.h > 0.5 { TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.push((r, f.0 == Face::Icon, s.to_string())); }); }
     }
+    pub fn here(&self) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { self.on.GetTransform(&mut m); } m }
+    /// Everything drawn from now on is shifted, counted from `from`
+    pub fn drift(&self, from: &Matrix3x2, x: f32, y: f32) { unsafe { self.on.SetTransform(&Matrix3x2 { m31: from.m31 + x * from.m11, m32: from.m32 + y * from.m11, ..*from }); } }
     pub fn moved(&self, x: f32, y: f32, f: impl FnOnce()) {
         unsafe {
             let mut was = Matrix3x2::default();

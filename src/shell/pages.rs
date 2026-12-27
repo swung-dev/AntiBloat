@@ -49,7 +49,7 @@ struct Pages {
     me: HWND, screen: Screen, surface: Surface, blind: hang::Blind, places: super::vpn::Places, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
     cpu: Glide, gpu: Glide, ram: Glide, history: Vec<f32>, stepped: Instant, hard: Option<Hardware>, watch: Option<Arc<AtomicBool>>, name: String, voices: Vec<Voice>, player: String, level: Option<(f32, bool)>, cover: Option<Rc<Image>>, before: Option<Rc<Image>>, turned: Instant,
     mixer: Option<live::Mixer>, /** Smoothed peak levels */ loud: Vec<f32>, down: Glide, side_view: u8, /** Current lyric line, and its scroll animation */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** Scroll position per call */ rolls: [Glide; live::COLUMNS], /** Time of the last click on a Discord button */ pressed: Option<Instant>,
-    lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** Background below the visualiser */ ground: Surface, large: bool, danced: Instant, /** Slide animation is done */ placed: bool,
+    lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** Background below the visualiser */ ground: Surface, large: bool, danced: Instant, /** Slide animation is done */ placed: bool, /** The page before, while it slides out */ old: Option<Image>, over: Glide,
 }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
@@ -76,7 +76,7 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
 }
 fn fresh(screen: Screen) -> Pages {
     let (n, z) = (Instant::now(), Glide::at(0.0));
-    Pages { me: HWND::default(), screen, surface: Surface::default(), blind: Default::default(), places: super::vpn::Places::new(LIST.h), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
+    Pages { old: None, over: Glide::at(1.0), me: HWND::default(), screen, surface: Surface::default(), blind: Default::default(), places: super::vpn::Places::new(LIST.h), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
 }
 fn ms_since(t: Instant) -> f32 { t.elapsed().as_secs_f32() * 1000.0 }
 /// Ease out
@@ -92,9 +92,11 @@ impl Kit<'_> {
     fn round(&self, k: f32) -> f32 { k * self.t.corner / 14.0 }
     /// Staggered entrance
     fn arrive(&self, n: usize, f: impl FnOnce()) {
-        let p = part(ms_since(self.p.entered) - n as f32 * crate::ui::ms(45.0), 380.0);
-        self.c.fade.set(p);
-        if self.p.side != 0.0 { self.c.moved(30.0 * self.p.side * (1.0 - p), 0.0, f) } else { self.c.moved(0.0, 18.0 * (1.0 - p), f) }
+        // Follows the panel down, or the page sideways
+        let p = part(ms_since(self.p.entered) - n as f32 * crate::ui::ms(24.0), 460.0);
+        if self.p.side != 0.0 { return self.c.moved(44.0 * self.p.side * (1.0 - p), 0.0, f); }
+        self.c.fade.set(part(ms_since(self.p.entered) - n as f32 * crate::ui::ms(12.0), 240.0));
+        self.c.moved(0.0, -16.0 * (1.0 - p), f);
         self.c.fade.set(1.0);
     }
     fn card(&self, r: Rect) {
@@ -141,7 +143,8 @@ impl Pages {
         self.enter();
         self.step();
         (self.placed, self.large) = (false, false);
-        self.shown.go(1.0, 264.0);
+        (self.old, self.over) = (None, Glide::at(1.0));
+        self.shown.slide(1.0, hang::out(H));
         self.paint();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         hang::below_bar(self.me);
@@ -150,7 +153,7 @@ impl Pages {
         win::timer(self.me, BEAT, 1000);
         win::animate(self.me);
     }
-    fn end(&mut self) { if self.open { self.open = false; self.closed = Some(Instant::now()); self.leave(); win::stop(self.me, BEAT); self.placed = false; self.shown.go(0.0, 165.0); win::animate(self.me); } }
+    fn end(&mut self) { if self.open { self.open = false; self.closed = Some(Instant::now()); self.leave(); win::stop(self.me, BEAT); self.placed = false; self.shown.slide(0.0, hang::back(H)); win::animate(self.me); } }
     /// Starts what the page needs, `leave` stops it
     fn enter(&mut self) {
         self.down.jump(0.0);
@@ -188,10 +191,18 @@ impl Pages {
     fn go(&mut self, tab: usize) {
         if tab == SETTINGS { self.end(); return sys::ourselves("--settings"); }
         if tab == self.tab { return; }
+        if self.surface.w > 0 && crate::ui::ms(1.0) > 0.0 {
+            let (mut s, t) = (Surface::default(), theme());
+            s.size(self.surface.w, self.surface.h);
+            s.draw(self.screen.scale, |c| c.moved(SIDE, 0.0, || self.page(&Kit { c, t, p: self, hots: Default::default() }, &mut vec![])));
+            self.old = Some(Image::new(s.w as u32, s.h as u32, s.pixels()));
+            self.over.jump(0.0);
+            self.over.slide(1.0, 520.0);
+        }
         self.leave();
         self.side = if tab > self.tab { 1.0 } else { -1.0 };
         (self.tab, self.entered, self.hover) = (tab, Instant::now(), None);
-        self.dot.go(place(tab), 260.0);
+        self.dot.slide(place(tab), 480.0);
         self.enter();
         self.paint();
         win::animate(self.me);
@@ -205,7 +216,7 @@ impl Pages {
         if let Some(g) = self.hard.and_then(|h| h.gpu).or(l.gpu) { self.gpu.go(g, 320.0); }
         self.stepped = Instant::now();
     }
-    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.dot.moving() || self.tab == SYSTEM && (self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0) || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() || self.tab == VPNS && self.places.moving() }
+    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.over.moving() || self.dot.moving() || self.tab == SYSTEM && (self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0) || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() || self.tab == VPNS && self.places.moving() }
 
     fn paint(&mut self) {
         if self.surface.w == 0 { return; }
@@ -224,7 +235,15 @@ impl Pages {
             k.say(TABS[self.tab].1, bx(56.0, 13.0, 62.0 + title, 41.0), semi(15.0), t.strong, Align::Left);
             c.fill(rect(70.0 + title, 19.0, 1.0, 16.0), t.raised);
             k.say(&bar::date_text(w!("dddd, d MMM")), bx(84.0 + title, 13.0, 420.0, 41.0), text(13.0), t.ash, Align::Left);
-            match self.tab { 0 => self.home(&k), SYSTEM => self.system(&k), MUSIC => self.music(&k), MIXER => self.mix(&k), CALL => self.call(&k), VPNS => self.vpn(&k, &mut places), _ => self.quick(&k) }
+            // The old page leaves on one side while the new one comes from the other
+            c.clipped(bx(0.0, 46.0, W, H - 1.0), || match self.old.as_ref().filter(|_| self.over.moving()) {
+                Some(old) => {
+                    let (s, k2) = (self.over.now(), self.screen.scale);
+                    c.image(old, rect(-SIDE - self.side * W * s, 0.0, old.w as f32 / k2, old.h as f32 / k2), 0.0, 1.0);
+                    c.moved(self.side * W * (1.0 - s), 0.0, || self.page(&k, &mut places));
+                }
+                None => self.page(&k, &mut places),
+            });
             let (step, y) = (44.0, 344.0);
             let tabs = tabs();
             let wide = tabs.len() as f32 * step + 8.0;
@@ -244,6 +263,9 @@ impl Pages {
         self.put();
     }
 
+    fn page(&self, k: &Kit, places: &mut Vec<(Rect, super::vpn::Hit)>) {
+        match self.tab { 0 => self.home(k), SYSTEM => self.system(k), MUSIC => self.music(k), MIXER => self.mix(k), CALL => self.call(k), VPNS => self.vpn(k, places), _ => self.quick(k) }
+    }
     fn home(&self, k: &Kit) {
         let (c, t) = (k.c, k.t);
         k.arrive(0, || {
@@ -634,6 +656,7 @@ impl View for Pages {
     fn frame(&mut self) -> bool {
         let moves = self.open && self.moving();
         if moves { self.paint(); } else if self.shown.moving() || !self.placed { self.put(); self.placed = !self.shown.moving(); }
+        if !self.over.moving() { self.old = None; }
         if !self.open && !self.shown.moving() { win::hide(self.me); hang::tell(self.me, None); self.surface.free(); self.ground.free(); (self.cover, self.before, self.hard) = (None, None, None); crate::trim(); return false; }
         let dances = self.open && self.dance(moves);
         self.shown.moving() || moves || dances
@@ -666,7 +689,7 @@ mod tests {
         for tab in 0..SETTINGS {
             with(h, |p| p.go(tab));
             monkey::pump(if tab == MIXER { 400 } else { 30 });
-            with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(tab)); let l = monkey::smudges(|| p.paint()); assert!(l.is_empty(), "page {tab}: {l:?}"); assert!(p.hots.len() > 8, "page {tab}"); for (r, id) in &p.hots { assert!(r.x >= -0.1 && r.right() <= W + 0.1 && r.bottom() <= H + 0.1, "{tab}: {id:?} {r:?}"); } });
+            with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(tab)); p.over.jump(1.0); let l = monkey::smudges(|| p.paint()); assert!(l.is_empty(), "page {tab}: {l:?}"); assert!(p.hots.len() > 8, "page {tab}"); for (r, id) in &p.hots { assert!(r.x >= -0.1 && r.right() <= W + 0.1 && r.bottom() <= H + 0.1, "{tab}: {id:?} {r:?}"); } });
         }
         with(h, |p| {
             p.go(CALL);
@@ -718,7 +741,7 @@ mod tests {
                     p.go(CALL); p.next_to(1);
                     assert_eq!(p.tab, VPNS);
                     p.places.fill_for_test();
-                    p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(VPNS)); p.shown.jump(1.0);
+                    p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(VPNS)); p.over.jump(1.0); p.shown.jump(1.0);
                     p.paint();
                     p.surface.save(&format!("page-vpn-{theme}-{n}.bmp"));
                     if theme == "dark" && stand == Stand::On { p.surface.save("readme-page-mullvad.bmp"); }

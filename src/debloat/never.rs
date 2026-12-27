@@ -25,6 +25,7 @@ pub const KEYS: &[&str] = &[
     r"system\currentcontrolset\control\lsa", r"system\currentcontrolset\control\safeboot", r"system\currentcontrolset\services\", r"software\microsoft\windows nt\currentversion\winlogon", r"software\microsoft\windows nt\currentversion\image file execution options",
     r"software\policies\microsoft\windows\windowsupdate\au|noautoupdate", r"software\policies\microsoft\windows\windowsupdate|disablewindowsupdateaccess", r"software\policies\microsoft\windows\windowsupdate|wuserver",
     r"software\policies\microsoft\windows defender|disableantispyware", r"software\policies\microsoft\windows defender\real-time protection", r"software\microsoft\windows\currentversion\policies\system|enablelua", r"software\policies\microsoft\windowsstore",
+    r"windowsupdate\ux\settings|pause", r"windowsupdate\ux\settings|flightsettingsmaxpausedays",
     // SmartScreen and UAC
     "smartscreen", r"policies\system|consentpromptbehavioradmin", r"policies\system|promptonsecuredesktop", r"software\policies\microsoft\windows defender security center", "|savezoneinformation", "|scanwithantivirus",
 ];
@@ -35,11 +36,12 @@ pub const RISKY: &[&str] = &[
     r"software\policies\microsoft\windows defender\real-time protection|disableioavprotection", r"software\policies\microsoft\windows defender\real-time protection|disablescanonrealtimeenable",
     r"software\policies\microsoft\windows\system|enablesmartscreen", r"software\microsoft\windows\currentversion\explorer|smartscreenenabled", r"software\policies\microsoft\edge|smartscreenenabled",
     r"software\microsoft\windows\currentversion\policies\system|consentpromptbehavioradmin", r"software\microsoft\windows\currentversion\policies\system|promptonsecuredesktop",
+    r"software\microsoft\windowsupdate\ux\settings|flightsettingsmaxpausedays", r"software\microsoft\windowsupdate\ux\settings|pauseupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pauseupdatesexpirytime", r"software\microsoft\windowsupdate\ux\settings|pausefeatureupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pausefeatureupdatesendtime", r"software\microsoft\windowsupdate\ux\settings|pausequalityupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pausequalityupdatesendtime",
 ];
 
 /// Entries that touch these must carry a red warning
 #[cfg(test)]
-pub const CAREFUL: &[&str] = &[r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
+pub const CAREFUL: &[&str] = &[r"ux\settings|pause", r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
 #[cfg(test)]
 pub fn careful(what: &str) -> bool { let w = what.to_lowercase(); CAREFUL.iter().any(|c| w.contains(c)) }
 

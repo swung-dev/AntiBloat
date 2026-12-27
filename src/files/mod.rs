@@ -366,7 +366,7 @@ impl Files {
             if self.beside == Some(n) { let hidden = cfg().on("files_hidden"); let t = &mut self.tabs[n]; t.items = t.all.iter().filter(|i| hidden || !i.hidden).cloned().collect(); list::sort(&mut t.items, By::Name, false); self.paint(); }
             return;
         }
-        if self.tabs[n].items.is_empty() { self.come = Glide::at(0.0); self.come.go(1.0, 190.0); win::animate(self.me); }
+        if self.tabs[n].items.is_empty() { self.come = Glide::at(0.0); self.come.slide(1.0, 400.0); win::animate(self.me); }
         self.arrange();
         // Select new files, and start renaming a new folder
         if let Some((l, name)) = self.tab_mut().then.take() {

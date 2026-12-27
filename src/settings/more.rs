@@ -52,7 +52,7 @@ pub fn clean(log: &str, user: &str) -> String {
     }).collect::<Vec<_>>().join("\n")
 }
 
-const NEVER: [&str; 6] = ["Send telemetry, or anything you have not switched on or asked for yourself", "Read passwords, messages or what you type in other programs", "Turn off updates or the firewall, or any protection without asking you twice", "Use your Discord token or your Mullvad account", "Keep what a password manager puts into the clipboard", "Change something in Windows without noting the old value first"];
+const NEVER: [&str; 6] = ["Send telemetry, or anything you have not switched on or asked for yourself", "Read passwords, messages or what you type in other programs", "Turn off the firewall, or updates and protection without asking you twice", "Use your Discord token or your Mullvad account", "Keep what a password manager puts into the clipboard", "Change something in Windows without noting the old value first"];
 
 impl Settings {
     pub(super) fn get_apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {

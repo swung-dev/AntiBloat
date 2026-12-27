@@ -70,7 +70,7 @@ fn show(under: POINT, keys: bool, from: Option<(PathBuf, Vec<PathBuf>, usize)>, 
     OPEN.set(h.0 as isize);
     let mut v = v.borrow_mut();
     v.me = h;
-    v.shown.go(1.0, 180.0);
+    v.shown.slide(1.0, super::hang::out(300.0));
     v.paint();
     let own = v.from.is_none();
     drop(v);
@@ -154,7 +154,7 @@ impl View for Shelf {
             WM_RBUTTONUP => match self.hit(l).filter(|n| *n < MOST).and_then(|n| self.of(n).pop()) { Some(p) => { let (a, b) = (p.clone(), p.clone()); menu::show(vec![item(sign::OPEN, "Open", move || sys::start(&a.to_string_lossy(), "")), item(sign::FOLDER, "Show in Files", move || sys::ourselves(&format!("--files \"{}\"", b.display()))), line(), item(sign::CLOSE, "Take it off the shelf", move || { LIST.with_borrow_mut(|l| l.retain(|x| *x != p)); add(vec![]); })], win::pointer(), false); } None => more() },
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => win::post(self.me, WM_CLOSE, 0, 0),
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
-            WM_CLOSE if w.0 == 0 => if !self.going { self.going = true; self.shown.go(0.0, 120.0); win::animate(self.me); },
+            WM_CLOSE if w.0 == 0 => if !self.going { self.going = true; self.shown.slide(0.0, super::hang::back(300.0)); win::animate(self.me); },
             WM_DESTROY => { super::hang::tell(self.me, None); accept(self.me, false); OPEN.set(0); return None; }
             _ => return None,
         }
@@ -194,7 +194,7 @@ mod tests {
         let h = HWND(OPEN.get() as _);
         { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); let s = unsafe { &mut *(&mut *v as *mut dyn View as *mut Shelf) }; s.shown.jump(1.0); s.hover = Some(0); s.paint(); s.surface.save("shelf.bmp"); assert_eq!((s.of(0), s.of(ALL).len(), s.of(5).len()), (vec![PathBuf::from(r"C:\a.txt")], 2, 0)); }
         win::post(h, WM_CLOSE, 0, 0);
-        for _ in 0..40 { crate::monkey::pump(6); if let Some(v) = win::find(h) { v.borrow_mut().frame(); } }
+        for _ in 0..90 { crate::monkey::pump(6); if let Some(v) = win::find(h) { v.borrow_mut().frame(); } }
         assert_eq!(OPEN.get(), 0);
         LIST.with_borrow_mut(|l| l.clear());
     }

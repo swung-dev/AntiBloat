@@ -54,7 +54,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
-    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
@@ -107,7 +107,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            places: crate::shell::vpn::Places::new(1e6), shown: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
@@ -233,7 +233,11 @@ impl Settings {
     }
     /// The listener only runs while the page is open
     fn listen(&mut self) { let on = self.page == "vpn"; sys::mullvad::want(on, self.me, crate::shell::VPN); if on { self.places = crate::shell::vpn::Places::new(1e6); self.places.begin(self.me); } }
+    /// The new page slides in, from below if it is further down in the list
+    fn turn(&mut self, side: f32) { if win::visible(self.me) { self.side_of = side; self.come.jump(0.0); self.come.slide(1.0, 480.0); win::animate(self.me); } }
     fn go(&mut self, page: &'static str) {
+        let at = |p: &str| PAGES.iter().position(|x| x.0 == p);
+        if page != self.page { self.turn(if at(page) > at(self.page) { 1.0 } else { -1.0 }); }
         self.page = page;
         self.listen();
         self.side_to();
@@ -268,8 +272,8 @@ impl Settings {
             Act::Sure => self.sure ^= true,
             Act::Unsafe => self.unsafe_ok ^= true,
             Act::Tamper => sys::start("windowsdefender://threatsettings", ""),
-            Act::Review => { self.review = true; (self.sure, self.unsafe_ok) = (false, false); self.scroll.jump(0.0); }
-            Act::Cancel => self.review = false,
+            Act::Review => { self.turn(1.0); self.review = true; (self.sure, self.unsafe_ok) = (false, false); self.scroll.jump(0.0); }
+            Act::Cancel => { self.turn(-1.0); self.review = false; }
             Act::Point => self.point ^= true,
             Act::Apply => { let j = Job { make: self.to_make().iter().map(|e| e.id.clone()).collect(), undo: self.to_undo().iter().map(|e| e.id.clone()).collect(), restore_point: self.point, unprotect: self.unsafe_ok, ..Default::default() }; self.begin(j); }
             Act::UndoEntry(id) => self.begin(Job { undo: vec![id], ..Default::default() }),
@@ -463,7 +467,7 @@ impl View for Settings {
     }
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.hit(l).map(|n| &self.hots[n].1) { Some(Act::Type(_)) => IDC_IBEAM, a => win::hand(a.is_some_and(|a| *a != Act::Nothing)) } }
     fn touched(&mut self) { self.paint(); }
-    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() || self.side.moving() }
+    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() || self.side.moving() || self.come.moving() }
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -547,7 +551,7 @@ mod monkey {
         v.choose(Level::Recommended);
         assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
     }
-    /// Protection is only turned off by hand, after two confirmations, and never by a level, a setup or a copied choice
+    /// Protection is only turned off after two confirmations, and never by a setup or a copied choice
     #[test]
     fn protection_needs_two_yeses() {
         crate::monkey::apart("guarded");
@@ -559,21 +563,27 @@ mod monkey {
                 let mut v = v.borrow_mut();
                 (v.me, v.records, v.pick) = (me, vec![], BTreeSet::new());
                 for e in &CATALOG.entries { v.states.insert(&e.id, State::Open); }
-                v.facts.insert("tamper", true);
+                v.facts.insert("tamper", true); v.facts.insert("onlyedge", false);
                 v.resize();
                 let guarded = |v: &Settings| v.to_make().iter().filter(|e| e.guarded()).count();
                 v.choose(Level::Max);
                 assert_eq!(guarded(&v), 0);
+                v.choose(Level::XLite);
+                assert!(guarded(&v) == 3 && v.left(Level::XLite) > v.left(Level::Max) && ["apps.edge", "services.search", "apps.photos"].iter().all(|i| v.pick.contains(i)) && !v.pick.contains("apps.store"));
+                v.paint();
+                v.surface.save(&format!("xlite-{theme}.bmp"));
+                v.choose(Level::Light);
+                assert_eq!(guarded(&v), 0, "back to a lower level");
                 v.pick.clear();
-                for id in ["defender", "smartscreen", "uac"] { v.act(Act::Pick(format!("security.{id}"))); }
-                assert_eq!(guarded(&v), 2, "Defender is locked while Tamper Protection is on");
+                for id in ["defender", "smartscreen", "uac", "updates"] { v.act(Act::Pick(format!("security.{id}"))); }
+                assert_eq!(guarded(&v), 3, "Defender is locked while Tamper Protection is on");
                 v.find.put("Recommended: keep");
                 v.paint();
                 assert!(v.hots.iter().any(|h| h.1 == Act::Tamper) && !v.hots.iter().any(|h| h.1 == Act::Pick("security.defender".into())));
                 v.surface.save(&format!("security-{theme}-locked.bmp"));
                 v.facts.insert("tamper", false);
                 v.act(Act::Pick("security.defender".into()));
-                assert_eq!(guarded(&v), 3);
+                assert_eq!(guarded(&v), 4);
                 v.paint();
                 v.surface.save(&format!("security-{theme}.bmp"));
                 v.act(Act::Review);

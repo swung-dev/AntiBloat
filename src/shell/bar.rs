@@ -12,7 +12,26 @@ enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize)
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
-struct Bar { me: HWND, screen: Screen, /** May be below other app bars */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, level: [f32; 6], top: f32, bars: Rect, /** Heights currently on the screen */ steps: [i32; 6], /** Background below the bars, if it isn't a solid colour */ under: Surface, /** Pre-rendered bars and their colours */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Registered as an app bar */ kept: bool, /** Trigger window for auto-hide */ edge: HWND, /** Revealed by the pointer */ near: bool, slide: Glide, /** Apps in the bar */ apps: Option<Box<super::dock::Dock>> }
+/// A bar item on its way to its place
+struct Ride { x: Glide, fall: Glide, seen: bool }
+#[derive(Default)]
+struct Rides { list: std::collections::HashMap<String, Ride>, /** Nothing was drawn yet */ first: bool }
+impl Rides {
+    fn begin(&mut self) { self.first = self.list.is_empty(); for r in self.list.values_mut() { r.seen = false; } }
+    /// Offset and opacity. New items drop in from above, others slide to their new place.
+    fn at(&mut self, key: String, x: f32) -> (f32, f32) {
+        let first = self.first;
+        let r = self.list.entry(key).or_insert_with(|| { let mut fall = Glide::at(if first { 1.0 } else { 0.0 }); fall.slide(1.0, 460.0); Ride { x: Glide::at(x), fall, seen: true } });
+        r.seen = true;
+        // Numbers of different width shouldn't make the bar tremble
+        if (r.x.to - x).abs() < 3.0 { if !r.x.moving() { r.x.jump(x); } } else { r.x.slide(x, 420.0); }
+        (r.x.now() - r.x.to, r.fall.now())
+    }
+    fn end(&mut self) { self.list.retain(|_, r| r.seen); }
+    fn moving(&self) -> bool { self.list.values().any(|r| r.x.moving() || r.fall.moving()) }
+}
+
+struct Bar { rides: Rides, me: HWND, screen: Screen, /** May be below other app bars */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, level: [f32; 6], top: f32, bars: Rect, /** Heights currently on the screen */ steps: [i32; 6], /** Background below the bars, if it isn't a solid colour */ under: Surface, /** Pre-rendered bars and their colours */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Registered as an app bar */ kept: bool, /** Trigger window for auto-hide */ edge: HWND, /** Revealed by the pointer */ near: bool, slide: Glide, /** Apps in the bar */ apps: Option<Box<super::dock::Dock>> }
 
 pub fn time_text(seconds: bool) -> String {
     let c = cfg();
@@ -58,15 +77,20 @@ pub fn net_sign(n: Option<Net>) -> &'static str { match n { Some(Net::Wifi) => s
 
 /// Previews have made-up windows
 fn title(h: isize) -> String { if super::postcard::drawing() { sh(|s| s.windows.iter().find(|w| w.h == h).map(|w| w.title.clone())).unwrap_or_default() } else { win::title_of(HWND(h as _)) } }
-fn fresh(screen: Screen) -> Bar { Bar { me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
-pub fn open(screen: Screen) -> windows::core::Result<HWND> {
+fn fresh(screen: Screen) -> Bar { Bar { rides: Rides::default(), me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
+#[cfg(test)]
+pub fn open(screen: Screen) -> windows::core::Result<HWND> { begin(screen, false) }
+/// Slides in
+pub fn come(screen: Screen) -> windows::core::Result<HWND> { begin(screen, true) }
+fn begin(screen: Screen, slides: bool) -> windows::core::Result<HWND> {
     let b = fresh(screen);
     let (h, v) = win::open(b, win::floating("AntiBloat.Bar"))?;
     let mut b = v.borrow_mut();
     b.me = h;
     b.settle();
-    b.paint();
     b.covered = b.away();
+    if slides && !b.covered { b.slide.jump(0.0); b.slide.slide(1.0, 700.0); win::animate(h); }
+    b.paint();
     if !b.covered { unsafe { let _ = ShowWindow(h, SW_SHOWNA); } }
     Ok(h)
 }
@@ -129,14 +153,16 @@ impl Bar {
     fn cover(&mut self, now: bool) {
         if now == self.covered { return; }
         (self.covered, self.hover) = (now, None);
-        // Auto-hide slides, full screen hides at once
-        let glides = cfg().get("bar_hide") == "auto" && !super::taken(&self.screen);
-        if now { if glides { self.slide.go(0.0, 170.0); win::animate(self.me); } else { win::hide(self.me); } return; }
-        if glides { self.slide.jump(0.0); self.slide.go(1.0, 200.0); } else { self.slide.jump(1.0); }
+        // It always slides in, but full screen hides it at once
+        let glides = !now || !super::taken(&self.screen);
+        if now { if glides { self.slide.slide(0.0, 320.0); win::animate(self.me); } else { win::hide(self.me); } return; }
+        if !win::visible(self.me) { self.slide.jump(0.0); }
+        self.slide.slide(1.0, 460.0);
         self.shown.clear();
         self.update();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
-        if glides { win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); win::animate(self.me); }
+        win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
+        win::animate(self.me);
     }
     fn put(&self) {
         let off = ((1.0 - self.slide.now()) * (self.surface.h + 1) as f32) as i32;
@@ -175,6 +201,9 @@ impl Bar {
         let spot = if c.on("live") { live::now() } else { None };
         let mut found: Vec<Rect> = vec![];
         let mut seats: Vec<POINT> = vec![];
+        let mut rides = std::mem::take(&mut self.rides);
+        rides.begin();
+        let rides = std::cell::RefCell::new(rides);
         // Pieces: the first pass measures, the second draws
         for _ in 0..1 + pieces as usize {
         hots.clear();
@@ -185,7 +214,11 @@ impl Bar {
             let piece = |a: f32, b: f32| rect(a, 3.0, b - a, h - 6.0);
             if clear && !pieces { let i = if t.dark { 0 } else { 0xFFFFFF }; g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(i, 0.30)), (1.0, Color(i, 0.0))]); }
             if !clear && !pieces { g.rail(if low { 0.5 } else { h - 0.5 }, (0.0, wide), &gaps, super::hang::CURVE, &t.rail()); }
-            let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
+            // Each item begins with this, so what follows is shifted along with it
+            let home = g.here();
+            let ride = |key: String, x: f32| { let (dx, p) = rides.borrow_mut().at(key, x); g.drift(&home, dx, (1.0 - p) * if low { h } else { -h }); g.fade.set(p); };
+            let rest = || { g.drift(&home, 0.0, 0.0); g.fade.set(1.0); };
+            let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { ride(format!("{id:?}"), x + w); if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
 
@@ -284,11 +317,11 @@ impl Bar {
                         let long = |l: &[(&str, f32)]| l.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
                         while !parts.is_empty() && x - 16.0 - long(&parts) < floor { parts.remove(0); }
                         if parts.is_empty() { continue; }
-                        g.fill(rect(x, mid - 7.0, 1.0, 14.0), t.faint);
-                        let end = x - 6.0;
+                        let (line, end) = (x, x - 6.0);
                         x -= 14.0;
                         let total: f32 = parts.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
                         hot(&mut hots, x - total + 8.0, end - x + total - 8.0, Hit::Stats);
+                        g.fill(rect(line, mid - 7.0, 1.0, 14.0), t.faint);
                         for (name, v) in parts {
                             let nw = width(name, f);
                             x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
@@ -310,6 +343,7 @@ impl Bar {
                 _ => {}
             } }
 
+            rest();
             found.push(piece(x - 8.0, wide - 8.0));
             let edge = x - 14.0;
 
@@ -353,6 +387,7 @@ impl Bar {
                     let r = rect(x, 3.0, wd - 2.0, h - 6.0);
                     let lit = w.is_some() && if names { w == Some(front) } else { e.windows.contains(&front) };
                     let k = t.corner.min(9.0);
+                    ride(format!("{}|{}", e.id, if names { w.unwrap_or(0) } else { 0 }), x);
                     if hover == Some(id) { g.round(r, k, t.over()); } else if lit { g.round(r, k, t.fold); }
                     hots.push((rect(x, 0.0, wd, h), id));
                     if i == 0 { seats[n] = POINT { x: self.place.left + ((x + wd / 2.0) * sc) as i32, y: if low { self.place.top - (4.0 * sc) as i32 } else { self.place.bottom + (4.0 * sc) as i32 } }; }
@@ -365,6 +400,7 @@ impl Bar {
                     if w.is_some() { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
                     x += wd;
                 }
+                rest();
                 x += 10.0;
             }
             if x > begin { found.push(piece(8.0, (x + 4.0).min(edge - 4.0))); }
@@ -383,6 +419,7 @@ impl Bar {
                 let r = rect(((wide - w) / 2.0).min(edge - w).max(end), 4.0, w, h - 9.0);
                 middle = r.x;
                 let ink = match n.ink { live::Ink::Plain => t.strong, live::Ink::Good => t.good, live::Ink::Warn => t.warn, live::Ink::Bad => t.bad };
+                ride("live".into(), 0.0);
                 if !pieces { g.round(r, t.corner.min(r.h / 2.0), if hover == Some(Hit::Live) { t.over() } else { t.fold }); }
                 found.push(piece(r.x - 4.0, r.right() + 4.0));
                 hots.push((rect(r.x, 0.0, r.w, h), Hit::Live));
@@ -398,6 +435,7 @@ impl Bar {
                 middle = x - 6.0 - sticks;
                 found.push(piece(x - if c.on("bar_moves") { 46.0 } else { 14.0 }, fixed + 119.0 + 75.0 + 10.0));
                 hots.push((rect(x - 6.0, 0.0, fixed - x, h), Hit::Track));
+                ride("song".into(), 0.0);
                 if c.on("bar_moves") { let whole = |v: f32| (v * sc).round() / sc; bars = rect(whole(x - 33.0), whole(mid - 9.0), 23.0, 17.0); hots.push((rect(x - 39.0, 0.0, 33.0, h), Hit::Track)); if flat { sound(g, bars, &level, t.sound.a(if song.playing { 1.0 } else { 0.5 })); } }
                 let r = rect(x, mid - 11.5, 22.0, 22.0);
                 match sh(|s| s.cover.clone()) { Some(i) => { g.image(&i, r, t.corner.min(5.0), 1.0); g.edge(r, t.corner.min(5.0), t.strong.a(0.1), 1.0); } None => { g.round(r, t.corner.min(5.0), t.fold); g.glyph(sign::NOTE, r, 11.0, t.ash); } }
@@ -414,11 +452,16 @@ impl Bar {
                 let mut x = fixed + 119.0;
                 for (s, id) in [(sign::BACK, Hit::Back), (if song.playing { sign::PAUSE } else { sign::PLAY }, Hit::Play), (sign::NEXT, Hit::Next)] { hot(&mut hots, x, 25.0, id); g.glyph(s, rect(x, 0.0, 25.0, h - 1.0), 11.5 * t.give(hover == Some(id)), t.strong); x += 25.0; }
             }
+            rest();
             if c.on("bar_title") && middle - end > 60.0 { let s = win::title_of(HWND(sh(|s| s.front) as _)); g.text(&s, rect(end, 0.0, (middle - end - 16.0).min(420.0), h - 1.0), f, t.ash, Align::Left); }
         });
         }
         if let Some(d) = &mut self.apps { d.seats = Some((seats, low)); }
         self.hots = hots;
+        self.rides = rides.into_inner();
+        self.rides.end();
+        // The sound bars are copied to a fixed place, so they wait
+        if self.rides.moving() { bars = Rect::default(); if !self.me.is_invalid() { win::animate(self.me); } }
         (self.bars, self.steps) = (bars, [-1; 6]);
         if !flat && bars.w > 0.0 {
             let p = self.around(bars);
@@ -564,7 +607,7 @@ impl View for Bar {
         match m {
             REDRAW => {
                 self.cover(self.away());
-                if self.dot.to != desktops::now() as f32 { self.dot.go(desktops::now() as f32, 240.0); win::animate(self.me); }
+                if self.dot.to != desktops::now() as f32 { self.dot.slide(desktops::now() as f32, 440.0); win::animate(self.me); }
                 self.update();
             }
             SOUND => self.hum(),
@@ -629,15 +672,35 @@ impl View for Bar {
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.hit(l).is_some_and(|h| h != Hit::Seek || sh(|s| s.song.can_seek))) }
     fn touched(&mut self) { if !self.covered { self.paint(); } }
     fn frame(&mut self) -> bool {
-        if self.dot.moving() { self.paint(); } else { self.put(); }
+        let rides = self.rides.moving();
+        if rides || self.dot.moving() { self.paint(); if rides && !self.rides.moving() { self.paint(); } } else { self.put(); }
         if self.covered && !self.slide.moving() { win::hide(self.me); return false; }
-        self.dot.moving() || self.slide.moving()
+        self.dot.moving() || self.slide.moving() || self.rides.moving()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// New items drop in, the others slide aside, and everything ends where it belongs
+    #[test]
+    fn items_ride_to_their_place() {
+        let mut r = Rides::default();
+        r.begin();
+        assert_eq!(r.at("a".into(), 100.0), (0.0, 1.0), "nothing moves in the first picture");
+        r.end();
+        r.begin();
+        let (new, old) = (r.at("b".into(), 100.0), r.at("a".into(), 60.0));
+        r.end();
+        assert!(new.0 == 0.0 && new.1 < 0.1 && old.0 > 30.0 && old.1 == 1.0 && r.moving(), "{new:?} {old:?}");
+        std::thread::sleep(std::time::Duration::from_millis(480));
+        r.begin();
+        assert_eq!((r.at("b".into(), 100.0), r.at("a".into(), 61.0)), ((0.0, 1.0), (0.0, 1.0)), "one pixel is no reason to move");
+        r.begin();
+        r.at("a".into(), 61.0);
+        r.end();
+        assert!(!r.moving() && r.list.len() == 1);
+    }
     /// The copied bars must match the drawn ones
     #[test]
     fn copied_bars_look_like_drawn_ones() {

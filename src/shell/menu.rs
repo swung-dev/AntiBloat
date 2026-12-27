@@ -52,10 +52,11 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     let front = unsafe { GetForegroundWindow() };
     if win::class_of(front).starts_with("AntiBloat.") && win::class_of(front) != "AntiBloat.Menu" { style.owner = Some(front); }
     let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, hangs: bar.map(|_| s), blind: Default::default(), surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
+    let h_of = ph as f32 / s.scale;
     OPEN.set(h.0 as isize);
     let mut m = v.borrow_mut();
     m.me = h;
-    m.shown.go(1.0, 160.0);
+    m.shown.slide(1.0, super::hang::out(h_of));
     m.paint();
     drop(m);
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
@@ -121,7 +122,7 @@ impl Menu {
         });
         let p = self.shown.now();
         if self.hangs.is_some() { return self.blind.show(&self.surface, self.me, POINT { x: self.x, y: self.y }, p, rect(EDGE, EDGE, self.surface.w as f32 / sc - 2.0 * EDGE, self.surface.h as f32 / sc - 2.0 * EDGE), sc); }
-        let slide = ((1.0 - p) * 8.0 * sc) as i32 * if self.up { 1 } else { -1 };
+        let slide = ((1.0 - p) * 14.0 * sc) as i32 * if self.up { 1 } else { -1 };
         self.surface.show(self.me, self.x, self.y + slide, p);
     }
     fn rail(&self, row: Rect) -> Rect { rect(row.x + 14.0, row.bottom() - 13.0, row.w - 28.0, 4.0) }

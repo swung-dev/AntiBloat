@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.14.0
+
+**Debloater**
+- New level "X-Lite": everything from Maximum plus what Windows X-Lite removes. That adds Edge, the built-in apps, the search index, drive encryption, power throttling, Defender, SmartScreen, UAC and updates.
+- It leaves the Store in place, because undo needs it for the other apps, and Edge if it is your only browser
+- Protection and updates still need a second confirmation. Every change is listed under History and undo; removed apps come back through the Store.
+- New entries: pause updates, suggested actions, seconds in the clock, startup sound, Dynamic Lighting. 258 in total.
+
+**Animations**
+- Panel, menus and popups slide out of the bar in one movement, and reverse smoothly if you close them halfway
+- Pages in the panel push each other aside instead of just appearing
+- The bar slides in at startup and after full screen. New items drop in, the others move over.
+- Pages in Settings and Task Manager slide in too
+- Settings > Look > Animations still makes all of it faster or turns it off
+
 ## 1.13.0
 
 **Debloater**

@@ -55,7 +55,7 @@ fn open(under: POINT) -> windows::core::Result<HWND> {
     OPEN.set(h.0 as isize);
     let mut v = v.borrow_mut();
     v.me = h;
-    v.shown.go(1.0, 200.0);
+    v.shown.slide(1.0, super::hang::out(HEAD + FIND + LIST));
     v.p.begin(h);
     v.paint();
     drop(v);
@@ -319,7 +319,7 @@ impl Vpn {
         if self.hangs { return self.blind.show(&self.surface, self.me, POINT { x: self.x, y: self.y }, p, rect(EDGE, EDGE, W, HEAD + FIND + LIST + 12.0), self.screen.scale); }
         self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 14.0 * self.screen.scale) as i32, p);
     }
-    fn close(&mut self) { if !self.going { self.going = true; Field::beat(self.me, false); self.shown.go(0.0, 130.0); win::animate(self.me); } }
+    fn close(&mut self) { if !self.going { self.going = true; Field::beat(self.me, false); self.shown.slide(0.0, super::hang::back(HEAD + FIND + LIST)); win::animate(self.me); } }
 }
 
 impl View for Vpn {

@@ -58,7 +58,7 @@ impl Panel {
         if self.unfolded { live::collect(self.me, MIXED); }
         super::calls(true, false);
         self.layout();
-        self.shown.go(1.0, 220.0);
+        self.shown.slide(1.0, super::hang::out(self.high));
         self.paint();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
@@ -78,7 +78,7 @@ impl Panel {
         let room = (s.all.bottom - s.all.top) as f32 / s.scale - if vpn().is_some() { 858.0 } else { 800.0 } - sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0;
         self.mixer.as_ref().filter(|_| self.unfolded).map_or(0, |m| m.list.len().min(8).min((room / 34.0).max(1.0) as usize))
     }
-    fn end(&mut self) { if self.open { self.mixer = None; super::calls(false, false); self.open = false; self.closed = Some(Instant::now()); self.shown.go(0.0, 140.0); win::animate(self.me); } }
+    fn end(&mut self) { if self.open { self.mixer = None; super::calls(false, false); self.open = false; self.closed = Some(Instant::now()); self.shown.slide(0.0, super::hang::back(self.high)); win::animate(self.me); } }
     fn paint(&mut self) {
         let (t, sc) = (theme(), self.screen.scale);
         let (song, cover, load, volume) = sh(|s| (s.song.clone(), s.cover.clone(), s.load, s.volume));

@@ -10,6 +10,7 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("battery", "This is a laptop or tablet"),
     ("spotlight", "Your desktop background comes from Windows Spotlight"),
     ("insider", "This PC gets test versions of Windows"),
+    ("onlyedge", "Edge is the only browser here"),
     ("tamper", "Turn off Tamper Protection in Windows Security first, Defender ignores this otherwise"),
     ("edge", ""), ("brave", ""), ("chrome", ""), ("firefox", ""), ("office", ""), ("nvidia", ""),
 ];
@@ -24,11 +25,12 @@ pub fn look() -> Facts {
     let games = ["C", "D", "E", "F", "G"].iter().any(|d| std::fs::read_dir(format!(r"{d}:\XboxGames")).is_ok_and(|mut l| l.any(|e| e.is_ok_and(|e| e.path().is_dir() && e.file_name() != "GameSave"))));
     let printer = reg::keys(Root::Machine, r"SYSTEM\CurrentControlSet\Control\Print\Printers").iter().any(|p| !["Microsoft Print to PDF", "Microsoft XPS Document Writer", "Fax", "OneNote"].iter().any(|v| p.starts_with(v)));
     let onedrive = reg::keys(Root::User, r"Software\Microsoft\OneDrive\Accounts").iter().any(|a| reg::string(Root::User, &format!(r"Software\Microsoft\OneDrive\Accounts\{a}"), "UserFolder").is_some_and(|f| Path::new(&f).exists()));
+    let other = [Root::Machine, Root::User].iter().any(|r| reg::keys(*r, r"Software\Clients\StartMenuInternet").iter().any(|k| !k.starts_with("Microsoft Edge") && !k.eq_ignore_ascii_case("IEXPLORE.EXE")));
     BTreeMap::from([
         ("xbox", games), ("printer", printer), ("onedrive", onedrive), ("battery", crate::sys::stats::battery().is_some()),
         ("spotlight", reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(3)),
         ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")), ("firefox", program("firefox.exe")), ("office", program("winword.exe") || program("excel.exe")),
-        ("tamper", tamper()), ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
+        ("tamper", tamper()), ("onlyedge", !other), ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
     ])
 }
 /// Only the user can turn it off, in Windows Security. Odd values mean on.

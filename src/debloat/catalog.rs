@@ -3,7 +3,7 @@ use crate::sys::reg::Raw;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Level { Light, Recommended, Strong, /** Everything that can go without breaking something */ Max, Hand }
+pub enum Level { Light, Recommended, Strong, /** Everything that can go without breaking something */ Max, /** What Windows X-Lite removes on top of that */ XLite, Hand }
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** Deletes a key below HKLM */ Gone(String) }
 #[derive(Debug)]
@@ -17,7 +17,7 @@ impl Catalog { pub fn get(&self, id: &str) -> Option<&Entry> { self.entries.iter
 impl Entry {
     /// "What: Choice" split in two
     pub fn choice(&self) -> (&str, &str) { if self.one.is_empty() { (&self.title, "") } else { self.title.split_once(": ").unwrap_or((&self.title, "")) } }
-    /// Turns off protection. Never preselected, imported or repeated automatically.
+    /// Turns off protection or updates. Never imported or repeated automatically, only the X-Lite level preselects it.
     pub fn guarded(&self) -> bool { self.id.starts_with("security.") }
     pub fn against(&self, o: &Entry) -> bool { !self.one.is_empty() && self.one == o.one && self.id != o.id }
 }
@@ -56,7 +56,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
     if word == "#" {
         let p: Vec<&str> = rest.split('|').map(str::trim).collect();
         let [id, title, level] = p[..] else { return Err("needs three parts".into()) };
-        let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
+        let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "xlite" => Level::XLite, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
         let group = c.groups.len().checked_sub(1).ok_or("no group yet")?;
         c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, steps: vec![] });
         return Ok(());
@@ -111,11 +111,11 @@ mod tests {
             if matches!(e.level, Level::Strong | Level::Max) { assert!(!e.loss.is_empty() || e.steps.iter().all(|s| matches!(s, Step::Service { start: 3, .. } | Step::Task(_))), "{} says nothing of a loss", e.id); }
         }
     }
-    /// Dangerous entries are marked, explained and never part of a level
+    /// Dangerous entries are marked, explained and in no level but X-Lite
     #[test]
     fn red_is_never_chosen_for_you() {
         for e in &CATALOG.entries {
-            assert!(e.danger.is_empty() || e.level == Level::Hand && e.danger.ends_with('.'), "{} is dangerous and in a level", e.id);
+            assert!(e.danger.is_empty() || e.level >= Level::XLite && e.danger.ends_with('.'), "{} is dangerous and in a level", e.id);
             for s in &e.steps { let careful = match s { Step::Reg { path, name, .. } => never::careful(&format!("{path}|{name}")), Step::Service { name, start: 4 } => never::careful(&format!("service|{name}")), Step::App(a) => never::last(a), Step::Special(n) => ["edge", "onedrive"].contains(&n.as_str()), _ => false }; assert!(!careful || !e.danger.is_empty(), "{} has to be red: {s:?}", e.id); }
         }
     }
@@ -145,12 +145,12 @@ mod tests {
         for (p, n) in [(r"Software\Policies\Microsoft\Windows Defender", "DisableAntiSpyware"), (r"Software\Policies\Microsoft\Windows Defender\Real-Time Protection", "Other"), (r"Software\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA"), (r"Software\Policies\Microsoft\Windows\System", "ShellSmartScreenLevel")] { assert!(never::key(p, n), "{n}"); }
         assert!(never::app("Microsoft.StorePurchaseApp_1") && never::service("wuauserv"));
     }
-    /// Protection can only be turned off by hand, by entries that advise against it, and every exception in `never` belongs to one of them
+    /// Protection can only be turned off by entries that advise against it, and every exception in `never` belongs to one of them
     #[test]
     fn security_is_kept_apart() {
         let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.guarded()).collect();
-        assert_eq!(l.len(), 3);
-        for e in &l { assert!(e.level == Level::Hand && e.danger.starts_with("Recommended: keep this on.") && CATALOG.groups[e.group].id == "security" && CATALOG.groups[e.group].about.starts_with("Recommended: keep"), "{}", e.id); }
+        assert_eq!(l.len(), 4);
+        for e in &l { assert!(e.level == Level::XLite && e.danger.starts_with("Recommended: keep this on.") && CATALOG.groups[e.group].id == "security" && CATALOG.groups[e.group].about.starts_with("Recommended: keep"), "{}", e.id); }
         let used: Vec<String> = CATALOG.entries.iter().flat_map(|e| e.steps.iter().filter_map(move |s| if let Step::Reg { path, name, .. } = s && never::risky(path, name) { assert!(e.guarded(), "{}", e.id); Some(format!("{path}|{name}").to_lowercase()) } else { None })).collect();
         for r in never::RISKY { assert!(used.iter().any(|u| u == r), "{r} is allowed for nobody"); }
     }
@@ -162,10 +162,10 @@ mod tests {
     /// Generates docs/DEBLOAT.md
     fn page() -> String {
         let c = &*CATALOG;
-        let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" };
+        let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::XLite => "X-Lite", Level::Hand => "By hand" };
         let count = |l: Level| c.entries.iter().filter(|e| e.level == l).count();
         let link = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).collect::<String>().replace(' ', "-");
-        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| Maximum | {} | Also apps and comforts you may miss. Nothing breaks |\n| By hand | {} | Your choice, never part of a level |\n\n🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are {} of them.\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Max), count(Level::Hand), c.entries.iter().filter(|e| !e.danger.is_empty()).count());
+        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| Maximum | {} | Also apps and comforts you may miss. Nothing breaks |\n| X-Lite | {} | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |\n| By hand | {} | Your choice, never part of a level |\n\n🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are {} of them.\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Max), count(Level::XLite), count(Level::Hand), c.entries.iter().filter(|e| !e.danger.is_empty()).count());
         for g in &c.groups { t += &format!("- [{}](#{})\n", g.title, link(&g.title)); }
         for (n, g) in c.groups.iter().enumerate() {
             t += &format!("\n## {}\n\n{}\n\n| Entry | Level | What it does | What you lose |\n|---|---|---|---|\n", g.title, g.about);

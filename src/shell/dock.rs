@@ -294,7 +294,7 @@ impl Dock {
     }
     fn follow(&mut self) {
         let want = self.wanted();
-        if want != self.out { if want { self.refresh(); } self.out = want; let l = cfg().linux(); self.shown.go(want as i32 as f32, if want { if l { 220.0 } else { 260.0 } } else if l { 180.0 } else { 200.0 }); win::post(sh(|s| s.island), SHOW, want as usize, 0); if !want { preview::close(); }
+        if want != self.out { if want { self.refresh(); } self.out = want; self.shown.slide(want as i32 as f32, if want { 460.0 } else { 340.0 }); win::post(sh(|s| s.island), SHOW, want as usize, 0); if !want { preview::close(); }
             if want { win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); } else { self.point(None); } win::animate(self.me); }
         let game = win::covered(&self.screen);
         if win::visible(self.edge) == game { unsafe { let _ = ShowWindow(self.edge, if game { SW_HIDE } else { SW_SHOWNA }); } }

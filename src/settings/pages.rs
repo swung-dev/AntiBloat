@@ -30,8 +30,8 @@ pub fn small_desktop(c: &Canvas, s: Rect, h: &crate::ui::themes::Half, linux: bo
     });
 }
 fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
-fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" } }
-const LEVELS: [(Level, &str); 4] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list.")];
+fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::XLite => "X-Lite", Level::Hand => "By hand" } }
+const LEVELS: [(Level, &str); 5] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list."), (Level::XLite, "What Windows X-Lite removes: also Edge, built-in apps, indexing and protection.")];
 
 /// Describes a step with its registry path or name
 fn words(s: &Step) -> String {
@@ -77,12 +77,15 @@ impl Settings {
             let w = (view.w - 72.0).min(880.0);
             let x = NAV + ((view.w - w) / 2.0).clamp(36.0, 60.0);
             let mut end = 0.0;
-            c.clipped(view, || {
+            let come = self.come.now();
+            c.fade.set(come);
+            c.clipped(view, || c.moved(0.0, self.side_of * 46.0 * (1.0 - come), || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
                     match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
-            });
+            }));
+            c.fade.set(1.0);
             let most = end + foot;
             if most > self.h + 1.0 { let part = view.h / end; let h = (view.h * part).max(36.0); let y = self.scroll.now() / (most - self.h) * (view.h - h - 8.0); c.round(rect(self.w - 8.0, 4.0 + y, 4.0, h), 2.0, t.faint); }
             if pending {
@@ -168,9 +171,10 @@ impl Settings {
         k.say("Remove bloat", x, y, w, bold(16.0), t.strong);
         k.say("Nothing happens until you have seen the list. Everything can be undone.", x, y + 24.0, w, text(13.0), t.ash);
         y += 58.0;
-        let cw = (w - 3.0 * g) / 4.0;
+        let per = if w < 740.0 { 3 } else { LEVELS.len() };
+        let cw = (w - (per - 1) as f32 * g) / per as f32;
         for (i, (l, about)) in LEVELS.into_iter().enumerate() {
-            let r = rect(x + i as f32 * (cw + g), y, cw, 176.0);
+            let r = rect(x + (i % per) as f32 * (cw + g), y + (i / per) as f32 * (176.0 + g), cw, 176.0);
             let a = Act::Level(l);
             c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
             c.text(level_name(l), rect(r.x + 18.0, r.y + 16.0, cw - 30.0, 24.0), bold(16.0), t.strong, Align::Left);
@@ -179,7 +183,7 @@ impl Settings {
             c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(r.x + 18.0, r.y + 140.0, cw - 30.0, 20.0), medium(13.0), if left == 0 { t.good } else { t.strong }, Align::Left);
             k.hot(r, a);
         }
-        y += 200.0;
+        y += 200.0 + ((LEVELS.len() - 1) / per) as f32 * (176.0 + g);
         k.say("Desktop", x, y, w, bold(16.0), t.strong);
         y += 34.0;
         let on = !win::hub().is_invalid();
@@ -194,10 +198,11 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Debloat", "Choose a level, then change what you like. A locked entry stays as it is, whatever level you choose.");
         let all = |l: Level| CATALOG.entries.iter().all(|e| !self.may(e) || self.kept(e).is_some() || self.taken(e) || e.level == Level::Hand || self.pick.contains(e.id.as_str()) == (e.level <= l));
-        let level = LEVELS.into_iter().map(|l| l.0).find(|l| self.left(Level::Max) > 0 && all(*l));
-        k.field(rect(x, y, 260.0, 32.0), "find", &self.find, "Find an entry");
+        let level = LEVELS.into_iter().map(|l| l.0).find(|l| self.left(Level::XLite) > 0 && all(*l));
+        k.field(rect(x, y, (w - 440.0).clamp(110.0, 260.0), 32.0), "find", &self.find, "Find an entry");
         k.picks(x + w, y, &LEVELS.map(|(l, _)| (level_name(l), level == Some(l), Act::Level(l))));
         y += 50.0;
+        if level == Some(Level::XLite) { self.red(k, "X-Lite also turns off protection and pauses updates. Take out what you want to keep, or confirm it on the next page.", x + 2.0, y - 4.0, w); y += 26.0; }
         let q = self.find.to_lowercase();
         for (n, g) in CATALOG.groups.iter().enumerate() {
             let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {} {}", e.title, e.about, e.loss, e.danger, g.title).to_lowercase().contains(&q))).collect();

@@ -2,17 +2,18 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-253 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+258 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
 | Light | 36 | Ads, suggestions, telemetry. Nothing you use stops working |
-| Recommended | 57 | Also AI, widgets and preinstalled apps that few people open |
+| Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
 | Strong | 27 | Also background services and features that some people use |
 | Maximum | 28 | Also apps and comforts you may miss. Nothing breaks |
-| By hand | 105 | Your choice, never part of a level |
+| X-Lite | 16 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
+| By hand | 93 | Your choice, never part of a level |
 
-🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are 20 of them.
+🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 21 of them.
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -144,24 +145,24 @@ Each can be installed again from the Store.
 | To Do and Sticky Notes | Maximum | Removes both. | Notes that are not synced with your account. |
 | Sound Recorder and Alarms | Maximum | Removes both. | Alarms and timers you have set. |
 | Phone Link | Maximum | Removes the app and its background process. | Messages and calls of your phone on this PC. |
-| Camera | By hand | Removes the app. Other programs can still use the camera. |  |
-| Media Player | By hand | Removes the new player. The old Windows Media Player stays. |  |
+| Camera | X-Lite | Removes the app. Other programs can still use the camera. |  |
+| Media Player | X-Lite | Removes the new player. The old Windows Media Player stays. |  |
 | OneDrive | Maximum | Takes OneDrive out of autostart and stops it. The program stays, your files too. | Syncing, until you open OneDrive yourself. |
 | The OneDrive program | By hand | Runs OneDrive's own uninstaller. Files that are on this PC stay. | 🔴 Files that are only in the cloud vanish from this PC, and nothing backs up your folders any more. |
-| Paint | By hand | Removes the app. | Paint and its edits in Snipping Tool. |
-| Snipping Tool | By hand | Removes the app. | Screenshots with Win + Shift + S. |
-| Photos | By hand | Removes the app. | The viewer that pictures open in, unless you have set another one. |
-| Calculator | By hand | Removes the app. | The calculator, also on the key for it. |
-| Notepad | By hand | Removes the app. | The editor that text files open in, unless you have set another one. |
+| Paint | X-Lite | Removes the app. | Paint and its edits in Snipping Tool. |
+| Snipping Tool | X-Lite | Removes the app. | Screenshots with Win + Shift + S. |
+| Photos | X-Lite | Removes the app. | The viewer that pictures open in, unless you have set another one. |
+| Calculator | X-Lite | Removes the app. | The calculator, also on the key for it. |
+| Notepad | X-Lite | Removes the app. | The editor that text files open in, unless you have set another one. |
 | Whiteboard | Maximum | Removes the app. | Boards that are not synced with your account. |
 | Remote Desktop and Windows 365 | Maximum | Removes both apps. The old Remote Desktop program stays. | The newer app for connecting to other PCs. |
 | Surface Hub | Maximum | Removes the app. | The settings of a Surface Hub. |
 | Spotify from the Store | By hand | Removes the version that often comes with a PC. One from Spotify's website stays. |  |
 | WhatsApp | By hand | Removes the app. | Messages on this PC. Your phone keeps them. |
-| Windows Terminal | By hand | Removes the app. Commands open in the old window again. | Tabs and settings of the terminal. 🔴 Shortcuts and tools that expect the terminal can fail to open. |
+| Windows Terminal | X-Lite | Removes the app. Commands open in the old window again. | Tabs and settings of the terminal. 🔴 Shortcuts and tools that expect the terminal can fail to open. |
 | Xbox sign-in | By hand | Removes the two parts that sign games in to Xbox. | 🔴 Minecraft, Forza, Sea of Thieves and other games no longer start or save. |
 | Microsoft Store | By hand | Removes the Store. | 🔴 You cannot install or update Store apps, and Windows cannot repair its own. Undo asks Windows to download the Store again. |
-| Microsoft Edge | By hand | Runs Edge's own uninstaller, also where Windows does not offer it. The part that other programs show web pages with stays. | 🔴 Bookmarks and passwords that are not synced are gone. Some programs, help pages and widgets open only in Edge. |
+| Microsoft Edge | X-Lite | Runs Edge's own uninstaller, also where Windows does not offer it. The part that other programs show web pages with stays. | 🔴 Bookmarks and passwords that are not synced are gone. Some programs, help pages and widgets open only in Edge. |
 
 ## Apps from the maker of your PC
 
@@ -190,6 +191,8 @@ How Windows' own search, Start menu and taskbar behave when AntiBloat is closed.
 | Task View and Chat on the taskbar | Recommended | A clean Windows taskbar for when AntiBloat is closed. The shortcuts still work. |  |
 | "End task" on the taskbar | Light | Adds End task to the right-click menu of the Windows taskbar, for programs that hang. |  |
 | Search on the Windows taskbar | Recommended | What stands beside the Start button. One of: Hidden, Icon, Icon and text, Box. |  |
+| Suggested actions when you copy something | Recommended | No bar with suggestions after you copy a phone number or a date. |  |
+| Seconds in the taskbar clock | By hand | Shows seconds in the clock of the Windows taskbar. |  |
 | A click goes to the last window | By hand | Clicking an app on the Windows taskbar opens the window you used last, without the little pictures first. |  |
 | Windows taskbar on the left | By hand | The Start button moves to the corner, as in Windows 10. |  |
 | Windows of one app on the taskbar | By hand | Whether they share a button. Only on their own do they have names. One of: One button, When full, On their own. |  |
@@ -283,7 +286,7 @@ Nothing here touches the games themselves.
 | Compatibility assistant | Strong | Watches old programs and suggests fixes. | The prompt that asks whether an old program was installed correctly. |
 | Parental controls | Strong | The service behind Family Safety. | Time limits for children's accounts. |
 | Printing | By hand | Stops the print service, which several attacks have used. | 🔴 You cannot print any more, not even to a PDF file. |
-| Search index | By hand | No indexing in the background. | 🔴 The Windows search gets slow and misses files. Outlook no longer finds old mail. |
+| Search index | X-Lite | No indexing in the background. | 🔴 The Windows search gets slow and misses files. Outlook no longer finds old mail. |
 | Preloading apps (SysMain) | By hand | Helps PCs with a hard disk. With an SSD it changes little either way. | Apps you use often may open a moment later. |
 | Collectors for diagnosis | Strong | Two services that gather data for Microsoft's support and for developers. | The troubleshooters in the Settings app. |
 | Offline files | Strong | For folders of a company server that go along on a laptop. | Working on files of a company server without a connection to it. |
@@ -293,7 +296,7 @@ Nothing here touches the games themselves.
 
 ## Windows Update
 
-Updates stay on. AntiBloat never switches them off.
+Updates stay on, unless you pause them under Security.
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|
@@ -322,7 +325,7 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Lock screen | By hand | The PC starts with the password at once. | The picture before it. The password stays. |
 | Home page of the Settings app | By hand | Settings opens with "System". |  |
 | Storage Sense | Maximum | Windows no longer cleans up on its own. | The cleaning. "Clean up" here does it when you ask for it. |
-| Automatic encryption of the drive | By hand | Windows does not encrypt the drive on its own. One that is encrypted already stays as it is. | 🔴 Somebody who steals the PC can read everything on it, if the drive is not encrypted yet. |
+| Automatic encryption of the drive | X-Lite | Windows does not encrypt the drive on its own. One that is encrypted already stays as it is. | 🔴 Somebody who steals the PC can read everything on it, if the drive is not encrypted yet. |
 | Network while the PC sleeps | By hand | Saves battery on laptops that stay online in sleep. | Mail, messages and updates during sleep. |
 | Remote Assistance | Recommended | Nobody can be invited to look at your screen through the old tool of Windows. Quick Assist is another one. | Help through Remote Assistance. |
 | Quieter music during calls | Recommended | Windows no longer turns other sounds down when you talk to somebody. |  |
@@ -333,11 +336,13 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Delay before a menu opens | By hand | Menus of Windows open at once instead of after 0.4 seconds. |  |
 | Compressing the wallpaper | By hand | Your picture keeps its full quality. |  |
 | Shaking a window | By hand | Shaking a window no longer minimises all others. |  |
+| Startup sound | By hand | Windows starts without its sound. |  |
+| Dynamic Lighting | By hand | Windows leaves the lights of keyboards and mice to the maker's program. | The colours you set in Windows for them. |
 | Print key opens the Snipping Tool | By hand | The key copies the whole screen, as it used to. |  |
 | Details on the blue screen | By hand | A crash shows its numbers, which helps when you look for the reason. |  |
 | Messages while Windows starts and stops | By hand | Windows says what it is doing instead of "Please wait". |  |
 | Keys for accessibility | By hand | Holding Shift, holding Num Lock and similar no longer ask anything in the middle of a game. | 🔴 People who need filter keys, toggle keys, mouse keys or high contrast can no longer switch them on from the keyboard. The Settings app still can. |
-| Saving power for programs in the back | By hand | Windows no longer slows down programs you do not look at. | A laptop runs shorter on its battery and gets warmer. |
+| Saving power for programs in the back | X-Lite | Windows no longer slows down programs you do not look at. | A laptop runs shorter on its battery and gets warmer. |
 | Automatic maintenance | By hand | Windows does nothing by itself at night. | 🔴 Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late. |
 | System Restore | By hand | Frees the space that restore points take. | 🔴 If a driver or an update breaks Windows, you have no earlier state to go back to. AntiBloat's own undo keeps working. |
 
@@ -369,6 +374,7 @@ Recommended: keep all of these on. They are here for people who know the risk an
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|
-| Microsoft Defender's real-time protection | By hand | Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it. | 🔴 Recommended: keep this on. Nothing checks your files for malware any more, unless you install another antivirus. |
-| SmartScreen | By hand | Windows, Edge and Store apps no longer check programs and websites with Microsoft. smartscreen.exe is not started for that any more. | 🔴 Recommended: keep this on. Nothing warns you about dangerous downloads and fake websites. |
-| Prompts for administrator rights (UAC) | By hand | Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process. | 🔴 Recommended: keep this on. Any program, including malware, can take over the whole PC without you noticing. |
+| Microsoft Defender's real-time protection | X-Lite | Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it. | 🔴 Recommended: keep this on. Nothing checks your files for malware any more, unless you install another antivirus. |
+| SmartScreen | X-Lite | Windows, Edge and Store apps no longer check programs and websites with Microsoft. smartscreen.exe is not started for that any more. | 🔴 Recommended: keep this on. Nothing warns you about dangerous downloads and fake websites. |
+| Prompts for administrator rights (UAC) | X-Lite | Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process. | 🔴 Recommended: keep this on. Any program, including malware, can take over the whole PC without you noticing. |
+| Windows updates | X-Lite | Pauses all updates until the year 3000. "Resume updates" in the Windows settings starts them again at any time. | 🔴 Recommended: keep this on. Security holes in Windows stay open. |
