@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.12.0.zip
+Get-FileHash .\AntiBloat-1.13.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -68,7 +68,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [250 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [253 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -82,7 +82,8 @@ There are [250 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 - Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
 - Each change is read back after it was made. You get a list of what didn't work.
 - After a Windows update, AntiBloat tells you what came back.
-- Updates, Defender, the firewall, SmartScreen and UAC can't be turned off with it. There's a test for that.
+- Updates and the firewall can't be turned off with it. There's a test for that.
+- Defender's real-time protection, SmartScreen and UAC can be turned off, but I recommend keeping them on. No level or setup file includes them, and they need an extra confirmation. For Defender you have to turn off Tamper Protection in Windows Security yourself first.
 
 <img src="docs/images/careful.png" alt="Second confirmation for red entries" width="820">
 

@@ -17,6 +17,8 @@ impl Catalog { pub fn get(&self, id: &str) -> Option<&Entry> { self.entries.iter
 impl Entry {
     /// "What: Choice" split in two
     pub fn choice(&self) -> (&str, &str) { if self.one.is_empty() { (&self.title, "") } else { self.title.split_once(": ").unwrap_or((&self.title, "")) } }
+    /// Turns off protection. Never preselected, imported or repeated automatically.
+    pub fn guarded(&self) -> bool { self.id.starts_with("security.") }
     pub fn against(&self, o: &Entry) -> bool { !self.one.is_empty() && self.one == o.one && self.id != o.id }
 }
 
@@ -140,7 +142,17 @@ mod tests {
             _ => {}
         } } }
         assert!(never::key(r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoUpdate"));
+        for (p, n) in [(r"Software\Policies\Microsoft\Windows Defender", "DisableAntiSpyware"), (r"Software\Policies\Microsoft\Windows Defender\Real-Time Protection", "Other"), (r"Software\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA"), (r"Software\Policies\Microsoft\Windows\System", "ShellSmartScreenLevel")] { assert!(never::key(p, n), "{n}"); }
         assert!(never::app("Microsoft.StorePurchaseApp_1") && never::service("wuauserv"));
+    }
+    /// Protection can only be turned off by hand, by entries that advise against it, and every exception in `never` belongs to one of them
+    #[test]
+    fn security_is_kept_apart() {
+        let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.guarded()).collect();
+        assert_eq!(l.len(), 3);
+        for e in &l { assert!(e.level == Level::Hand && e.danger.starts_with("Recommended: keep this on.") && CATALOG.groups[e.group].id == "security" && CATALOG.groups[e.group].about.starts_with("Recommended: keep"), "{}", e.id); }
+        let used: Vec<String> = CATALOG.entries.iter().flat_map(|e| e.steps.iter().filter_map(move |s| if let Step::Reg { path, name, .. } = s && never::risky(path, name) { assert!(e.guarded(), "{}", e.id); Some(format!("{path}|{name}").to_lowercase()) } else { None })).collect();
+        for r in never::RISKY { assert!(used.iter().any(|u| u == r), "{r} is allowed for nobody"); }
     }
     #[test]
     fn no_step_twice() {

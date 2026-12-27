@@ -29,13 +29,22 @@ pub const KEYS: &[&str] = &[
     "smartscreen", r"policies\system|consentpromptbehavioradmin", r"policies\system|promptonsecuredesktop", r"software\policies\microsoft\windows defender security center", "|savezoneinformation", "|scanwithantivirus",
 ];
 
+/// Exceptions for the group "security": exact values only, and each entry has to say that it isn't recommended
+pub const RISKY: &[&str] = &[
+    r"software\policies\microsoft\windows defender\real-time protection|disablerealtimemonitoring", r"software\policies\microsoft\windows defender\real-time protection|disablebehaviormonitoring", r"software\policies\microsoft\windows defender\real-time protection|disableonaccessprotection",
+    r"software\policies\microsoft\windows defender\real-time protection|disableioavprotection", r"software\policies\microsoft\windows defender\real-time protection|disablescanonrealtimeenable",
+    r"software\policies\microsoft\windows\system|enablesmartscreen", r"software\microsoft\windows\currentversion\explorer|smartscreenenabled", r"software\policies\microsoft\edge|smartscreenenabled",
+    r"software\microsoft\windows\currentversion\policies\system|consentpromptbehavioradmin", r"software\microsoft\windows\currentversion\policies\system|promptonsecuredesktop",
+];
+
 /// Entries that touch these must carry a red warning
 #[cfg(test)]
-pub const CAREFUL: &[&str] = &["service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
+pub const CAREFUL: &[&str] = &[r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
 #[cfg(test)]
 pub fn careful(what: &str) -> bool { let w = what.to_lowercase(); CAREFUL.iter().any(|c| w.contains(c)) }
 
 pub fn service(name: &str) -> bool { SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name)) }
 pub fn app(name: &str) -> bool { let n = name.to_lowercase(); APPS.iter().any(|a| n.starts_with(&a.to_lowercase())) }
 pub fn last(name: &str) -> bool { let n = name.to_lowercase(); LAST.iter().any(|a| n.starts_with(&a.to_lowercase())) }
-pub fn key(path: &str, name: &str) -> bool { let k = format!("{path}|{name}").to_lowercase(); KEYS.iter().any(|x| k.contains(x)) }
+pub fn risky(path: &str, name: &str) -> bool { let k = format!("{path}|{name}").to_lowercase(); RISKY.contains(&k.as_str()) }
+pub fn key(path: &str, name: &str) -> bool { let k = format!("{path}|{name}").to_lowercase(); KEYS.iter().any(|x| k.contains(x)) && !risky(path, name) }

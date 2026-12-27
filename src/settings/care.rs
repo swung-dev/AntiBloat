@@ -13,12 +13,12 @@ impl Setup {
     fn mine(ticked: Vec<String>) -> Setup { let here = gone::all(); let has = |n: &str| { let n = n.to_lowercase(); here.iter().any(|k| { let t = k.title.to_lowercase(); t == n || t.starts_with(&format!("{n} ")) || t.ends_with(&format!(" {n}")) }) }; Setup { entries: ticked, apps: more::apps().iter().filter(|a| has(a.name)).map(|a| a.id.to_string()).collect(), look: Some(cfg().look_code()) } }
     fn text(&self) -> String { serde_json::to_string_pretty(&serde_json::json!({ "antibloat": 1, "debloat": self.entries, "apps": self.apps, "look": self.look })).unwrap_or_default() }
     /// Ids and names that aren't in our own lists are dropped
-    fn read(t: &str) -> Result<Setup, String> {
+    pub(super) fn read(t: &str) -> Result<Setup, String> {
         if t.len() > 200_000 { return Err("This file is too large for that".into()); }
         let v: serde_json::Value = serde_json::from_str(t.trim_start_matches('\u{FEFF}')).map_err(|_| "This is no setup of AntiBloat")?;
         if v["antibloat"].as_u64() != Some(1) { return Err("This is no setup of AntiBloat".into()); }
         let l = |k: &str| v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>();
-        let s = Setup { entries: l("debloat").into_iter().filter(|e| CATALOG.get(e).is_some()).collect(), apps: l("apps").into_iter().filter(|a| more::apps().iter().any(|x| x.id == a)).collect(), look: v["look"].as_str().filter(|s| config::read_look(s).is_ok()).map(String::from) };
+        let s = Setup { entries: l("debloat").into_iter().filter(|e| CATALOG.get(e).is_some_and(|e| !e.guarded())).collect(), apps: l("apps").into_iter().filter(|a| more::apps().iter().any(|x| x.id == a)).collect(), look: v["look"].as_str().filter(|s| config::read_look(s).is_ok()).map(String::from) };
         if s == Setup::default() { return Err("There is nothing in it that this version knows".into()); }
         Ok(s)
     }
@@ -182,7 +182,7 @@ impl Settings {
         self.note = None;
         let me = self.me.0 as isize;
         match n {
-            0 => { let t = Setup::mine(self.records.iter().map(|r| r.entry.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).text(); if !crate::DRY { file(me, Some(t)); } }
+            0 => { let t = Setup::mine(self.records.iter().filter(|r| CATALOG.get(&r.entry).is_none_or(|e| !e.guarded())).map(|r| r.entry.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).text(); if !crate::DRY { file(me, Some(t)); } }
             1 => if !crate::DRY { file(me, None); },
             2 | 3 => if let Some(s) = self.setup.take() {
                 for id in &s.entries { if let Some(e) = CATALOG.get(id) && self.may(e) && matches!(self.state(&e.id), super::State::Open | super::State::Part) && self.pick.insert(&e.id) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } } }

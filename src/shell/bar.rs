@@ -95,7 +95,7 @@ impl Bar {
     fn busy(&self) -> bool {
         let (p, r) = (win::pointer(), self.place);
         let on = p.x >= r.left && p.x < r.right && if self.low() { p.y >= r.top - 6 } else { p.y <= r.bottom + 6 } && p.y >= self.screen.all.top && p.y < self.screen.all.bottom;
-        on || menu::is_open() || win::visible(sh(|s| s.panel)) || super::vpn::is_open() || self.seek.is_some()
+        on || menu::is_open() || win::visible(sh(|s| s.panel)) || super::vpn::is_open() || self.seek.is_some() || !super::hang::gaps(&self.screen).is_empty()
     }
     /// Registers as an app bar, so maximised windows leave room
     fn settle(&mut self) {

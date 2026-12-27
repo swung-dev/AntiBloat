@@ -1653,3 +1653,35 @@ feature Containers-DisposableClientVM
 ? restart pc
 feature Microsoft-Windows-Subsystem-Linux
 feature VirtualMachinePlatform
+
+== security | Security | Recommended: keep all of these on. They are here for people who know the risk and want less running in the background, or fewer prompts.
+
+# security.defender | Microsoft Defender's real-time protection | hand
+> Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it.
+!! Recommended: keep this on. Nothing checks your files for malware any more, unless you install another antivirus.
+? keep tamper
+? restart pc
+reg HKLM\~POL\Windows Defender\Real-Time Protection :: DisableRealtimeMonitoring = dword:1
+reg HKLM\~POL\Windows Defender\Real-Time Protection :: DisableBehaviorMonitoring = dword:1
+reg HKLM\~POL\Windows Defender\Real-Time Protection :: DisableOnAccessProtection = dword:1
+reg HKLM\~POL\Windows Defender\Real-Time Protection :: DisableIOAVProtection = dword:1
+reg HKLM\~POL\Windows Defender\Real-Time Protection :: DisableScanOnRealtimeEnable = dword:1
+task \Microsoft\Windows\Windows Defender\Windows Defender Scheduled Scan
+task \Microsoft\Windows\Windows Defender\Windows Defender Verification
+task \Microsoft\Windows\Windows Defender\Windows Defender Cleanup
+task \Microsoft\Windows\Windows Defender\Windows Defender Cache Maintenance
+
+# security.smartscreen | SmartScreen | hand
+> Windows, Edge and Store apps no longer check programs and websites with Microsoft. smartscreen.exe is not started for that any more.
+!! Recommended: keep this on. Nothing warns you about dangerous downloads and fake websites.
+? restart explorer
+reg HKLM\~POL\Windows\System :: EnableSmartScreen = dword:0
+reg HKLM\~CV\Explorer :: SmartScreenEnabled = sz:Off
+reg HKLM\~POL\Edge :: SmartScreenEnabled = dword:0
+reg HKCU\~CV\AppHost :: EnableWebContentEvaluation = dword:0
+
+# security.uac | Prompts for administrator rights (UAC) | hand
+> Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process.
+!! Recommended: keep this on. Any program, including malware, can take over the whole PC without you noticing.
+reg HKLM\~CV\Policies\System :: ConsentPromptBehaviorAdmin = dword:0
+reg HKLM\~CV\Policies\System :: PromptOnSecureDesktop = dword:0

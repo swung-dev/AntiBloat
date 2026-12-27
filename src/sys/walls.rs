@@ -233,6 +233,9 @@ fn fetch(k: &Kind, dark: bool, size: (u32, u32)) -> Result<Pick, String> {
     Err(format!("nothing new for {}", k.name))
 }
 
+/// For tests that share walls.json
+#[cfg(test)]
+pub static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 pub fn put_for_test(p: &Pixels, dark: bool, kind: &str, page: &str) { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let p = keep(p, dark, "test", kind, page.into()).unwrap(); change(|s| *s.of_mut(dark) = vec![p]); }
 #[cfg(test)]
@@ -278,6 +281,7 @@ mod tests {
     }
     #[test]
     fn stays_or_changes_as_the_user_wants() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         crate::monkey::apart("walls");
         config::set_for_test("wall_auto", "on");
         *STATE.lock().unwrap() = Some(State::default());

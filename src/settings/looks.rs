@@ -16,6 +16,7 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E7BA}", "Defender, SmartScreen and UAC", "They can be turned off now, at the end of the debloater. Recommended: keep them on.", "page:debloat"),
     ("\u{E91B}", "AntiBloat picks your wallpaper", "Black pictures in the dark theme, white ones in the light theme. Anime, space, nature and more, changed as often as you like.", "page:wall"),
     ("\u{E72E}", "Mullvad moved", "It has its own page in the panel and here in the settings. The lock in the bar is optional now.", "page:vpn"),
     ("\u{E7F4}", "Apps open where you are", "Start an app on Desktop 2 and it stays on Desktop 2.", "apps_here"),

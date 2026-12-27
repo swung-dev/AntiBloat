@@ -42,7 +42,7 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
-    Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
+    Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -55,7 +55,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
-    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
+    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
@@ -109,7 +109,7 @@ impl Settings {
         let mut v = Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
-            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
+            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
@@ -151,7 +151,9 @@ impl Settings {
     /// Reason why an entry is locked on this PC
     fn kept(&self, e: &Entry) -> Option<&'static str> { e.keep.iter().find(|k| self.facts.get(k.as_str()) == Some(&true)).map(|k| facts::reason(k)) }
     fn locked(&self, e: &Entry) -> bool { cfg().locked.contains(&e.id) }
-    fn may(&self, e: &Entry) -> bool { !self.locked(e) && !matches!(self.state(&e.id), State::NotHere | State::Already) }
+    /// Windows would ignore the change
+    fn blocked(&self, e: &Entry) -> bool { e.keep.iter().any(|k| k == "tamper") && self.facts.get("tamper") == Some(&true) && self.state(&e.id) != State::Ours }
+    fn may(&self, e: &Entry) -> bool { !self.locked(e) && !self.blocked(e) && !matches!(self.state(&e.id), State::NotHere | State::Already) }
 
     /// Preselects a level. Leaves "by hand" entries and things in use alone.
     fn choose(&mut self, l: Level) {
@@ -264,13 +266,15 @@ impl Settings {
             Act::Lock(id) => { if let Some(e) = CATALOG.get(&id) { if self.state(&id) == State::Open { self.pick.remove(e.id.as_str()); } config::change(|c| if let Some(n) = c.locked.iter().position(|x| *x == id) { c.locked.remove(n); } else { c.locked.push(id) }); } }
             Act::Unfold(id) => if !self.open.remove(&id) { self.open.insert(id); },
             Act::Sure => self.sure ^= true,
-            Act::Review => { self.review = true; self.sure = false; self.scroll.jump(0.0); }
+            Act::Unsafe => self.unsafe_ok ^= true,
+            Act::Tamper => sys::start("windowsdefender://threatsettings", ""),
+            Act::Review => { self.review = true; (self.sure, self.unsafe_ok) = (false, false); self.scroll.jump(0.0); }
             Act::Cancel => self.review = false,
             Act::Point => self.point ^= true,
-            Act::Apply => { let j = Job { make: self.to_make().iter().map(|e| e.id.clone()).collect(), undo: self.to_undo().iter().map(|e| e.id.clone()).collect(), restore_point: self.point, ..Default::default() }; self.begin(j); }
+            Act::Apply => { let j = Job { make: self.to_make().iter().map(|e| e.id.clone()).collect(), undo: self.to_undo().iter().map(|e| e.id.clone()).collect(), restore_point: self.point, unprotect: self.unsafe_ok, ..Default::default() }; self.begin(j); }
             Act::UndoEntry(id) => self.begin(Job { undo: vec![id], ..Default::default() }),
             Act::UndoAll => { let mut l: Vec<String> = self.records.iter().map(|r| r.entry.clone()).collect(); l.dedup(); self.begin(Job { undo: l, ..Default::default() }); }
-            Act::Again => { let l = CATALOG.entries.iter().filter(|e| self.state(&e.id) == State::Part).map(|e| e.id.clone()).collect(); self.begin(Job { make: l, ..Default::default() }); }
+            Act::Again => { let l = CATALOG.entries.iter().filter(|e| self.state(&e.id) == State::Part && !e.guarded()).map(|e| e.id.clone()).collect(); self.begin(Job { make: l, ..Default::default() }); }
             Act::Start(n) => if let Some(p) = self.startup.get(n) {
                 let c = startup::Change { name: p.name.clone(), place: p.place, on: !p.on };
                 if p.place.machine() { self.begin(Job { startup: vec![c], ..Default::default() }); } else { if let Err(e) = startup::set(&c, &Whom(None)) { crate::log(&format!("startup: {e}")); } self.startup = startup::list(); }
@@ -372,7 +376,7 @@ impl View for Settings {
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
             // The shell may have changed the file
-            WM_ACTIVATE if w.0 & 0xFFFF != 0 => { config::reload(); self.frame_colors(); self.paint(); return None; }
+            WM_ACTIVATE if w.0 & 0xFFFF != 0 => { if !crate::DRY { self.facts.insert("tamper", facts::tamper()); } config::reload(); self.frame_colors(); self.paint(); return None; }
             WM_SIZE => { self.tiny = w.0 as u32 == SIZE_MINIMIZED; if !self.tiny { self.resize(); let most = (self.tall - self.h).max(0.0); if self.scroll.to > most { self.scroll.jump(most); } self.paint(); } }
             WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
             WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (860.0 * self.scale) as i32, y: (520.0 * self.scale) as i32 }; },
@@ -543,6 +547,54 @@ mod monkey {
         v.choose(Level::Recommended);
         assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
     }
+    /// Protection is only turned off by hand, after two confirmations, and never by a level, a setup or a copied choice
+    #[test]
+    fn protection_needs_two_yeses() {
+        crate::monkey::apart("guarded");
+        for theme in ["dark", "light"] {
+            crate::monkey::furnish(theme == "dark", theme);
+            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+            let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
+            {
+                let mut v = v.borrow_mut();
+                (v.me, v.records, v.pick) = (me, vec![], BTreeSet::new());
+                for e in &CATALOG.entries { v.states.insert(&e.id, State::Open); }
+                v.facts.insert("tamper", true);
+                v.resize();
+                let guarded = |v: &Settings| v.to_make().iter().filter(|e| e.guarded()).count();
+                v.choose(Level::Max);
+                assert_eq!(guarded(&v), 0);
+                v.pick.clear();
+                for id in ["defender", "smartscreen", "uac"] { v.act(Act::Pick(format!("security.{id}"))); }
+                assert_eq!(guarded(&v), 2, "Defender is locked while Tamper Protection is on");
+                v.find.put("Recommended: keep");
+                v.paint();
+                assert!(v.hots.iter().any(|h| h.1 == Act::Tamper) && !v.hots.iter().any(|h| h.1 == Act::Pick("security.defender".into())));
+                v.surface.save(&format!("security-{theme}-locked.bmp"));
+                v.facts.insert("tamper", false);
+                v.act(Act::Pick("security.defender".into()));
+                assert_eq!(guarded(&v), 3);
+                v.paint();
+                v.surface.save(&format!("security-{theme}.bmp"));
+                v.act(Act::Review);
+                let may = |v: &mut Settings| { v.paint(); v.hots.iter().any(|h| h.1 == Act::Apply) };
+                assert!(!may(&mut v));
+                v.act(Act::Sure);
+                assert!(!may(&mut v), "one yes isn't enough");
+                v.act(Act::Unsafe);
+                assert!(may(&mut v));
+                v.surface.save(&format!("security-{theme}-review.bmp"));
+                v.act(Act::Sure);
+                assert!(!may(&mut v));
+                v.act(Act::Cancel);
+                v.act(Act::Review);
+                assert!(!v.unsafe_ok && !may(&mut v), "both start again");
+            }
+            win::close(me);
+        }
+        let ids: Vec<String> = CATALOG.entries.iter().filter(|e| e.guarded()).map(|e| e.id.clone()).collect();
+        assert!(care::Setup::read(&format!(r#"{{"antibloat":1,"debloat":{ids:?}}}"#)).is_err() && more::unpack(&more::pack(&ids.iter().map(String::as_str).collect::<Vec<_>>())).unwrap().is_empty());
+    }
     #[test]
     #[ignore = "only draws, for a look"]
     fn debloat_look() {
@@ -602,6 +654,7 @@ mod monkey {
     #[test]
     fn chooses_the_wallpaper() {
         use sys::walls;
+        let _alone = walls::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         crate::monkey::apart("settingswall");
         for theme in ["dark", "light"] {
             crate::monkey::furnish(true, theme);

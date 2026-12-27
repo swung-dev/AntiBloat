@@ -10,6 +10,7 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("battery", "This is a laptop or tablet"),
     ("spotlight", "Your desktop background comes from Windows Spotlight"),
     ("insider", "This PC gets test versions of Windows"),
+    ("tamper", "Turn off Tamper Protection in Windows Security first, Defender ignores this otherwise"),
     ("edge", ""), ("brave", ""), ("chrome", ""), ("firefox", ""), ("office", ""), ("nvidia", ""),
 ];
 pub type Facts = BTreeMap<&'static str, bool>;
@@ -27,9 +28,11 @@ pub fn look() -> Facts {
         ("xbox", games), ("printer", printer), ("onedrive", onedrive), ("battery", crate::sys::stats::battery().is_some()),
         ("spotlight", reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(3)),
         ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")), ("firefox", program("firefox.exe")), ("office", program("winword.exe") || program("excel.exe")),
-        ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
+        ("tamper", tamper()), ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
     ])
 }
+/// Only the user can turn it off, in Windows Security. Odd values mean on.
+pub fn tamper() -> bool { reg::dword(Root::Machine, r"SOFTWARE\Microsoft\Windows Defender\Features", "TamperProtection").is_none_or(|v| v & 1 == 1) }
 pub fn reason(name: &str) -> &'static str { KNOWN.iter().find(|k| k.0 == name).map_or("", |k| k.1) }
 
 #[cfg(test)]

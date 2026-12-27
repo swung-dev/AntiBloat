@@ -9,7 +9,7 @@ use windows::{
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
-pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change> }
+pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, /** The user confirmed that protection may be turned off */ pub unprotect: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change> }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
 
@@ -111,7 +111,7 @@ pub fn run(path: &str) {
 pub fn work(job: &Job) {
     let sid_ok = job.sid.starts_with("S-1-") && job.sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     let whom = Whom((sid_ok && job.sid != sid()).then(|| job.sid.clone()));
-    let entries: Vec<_> = job.make.iter().filter_map(|id| CATALOG.get(id)).collect();
+    let entries: Vec<_> = job.make.iter().filter_map(|id| CATALOG.get(id)).filter(|e| job.unprotect || !e.guarded()).collect();
     let back: Vec<_> = journal::standing().into_iter().filter(|r| job.undo.contains(&r.entry)).rev().collect();
     let count = entries.iter().map(|e| e.steps.len()).sum::<usize>() + back.len() + job.clean.len() + job.startup.len();
     say(News::Begin { sign: job.sign.clone(), steps: count });
@@ -244,7 +244,7 @@ mod tests {
             let pure: Vec<String> = here.iter().filter(|e| e.steps.iter().all(reg)).map(|e| e.id.clone()).collect();
             if odd { for (i, (_, s)) in steps.iter().enumerate() { if let Step::Reg { user, path, name, .. } = s { reg::write(if *user { Root::User } else { Root::Machine }, path, name, &[Raw::text("old"), Raw { kind: 3, data: vec![1, 2, 3] }, Raw::dword(77), Raw::text("")][i % 4]).unwrap(); } else if let Step::Gone(p) = s { reg::write(Root::Machine, p, "", &Raw::text("Removable Drives")).unwrap(); } } }
             let before = now();
-            work(&Job { sign: "a".into(), sid: sid(), make: pure.clone(), ..Default::default() });
+            work(&Job { sign: "a".into(), sid: sid(), make: pure.clone(), unprotect: true, ..Default::default() });
             let mixed: Vec<_> = steps.iter().filter(|(id, _)| !pure.iter().any(|p| p == id)).collect();
             for (id, s) in &mixed { let w = was(s, &me, &[]).unwrap(); let n = journal::note("a", id, s, &w).unwrap(); match make(s, &me, &w) { Ok(t) => if let Some(t) = t { journal::key(n, t); }, Err(e) => panic!("{id}: {e} {s:?}") } }
             for (id, s) in &steps { assert_eq!(how(s, &me, &[]), How::Done, "{id} {s:?}"); }
@@ -262,6 +262,8 @@ mod tests {
         reg::write(Root::User, &path, &name, &Raw::dword(7)).unwrap();
         let job = |make: &str, undo: &str| { work(&Job { sign: "c".into(), sid: sid(), make: vec![make.into()], undo: vec![undo.into()], ..Default::default() }); (now(), journal::standing().len()) };
         assert_eq!([job("start.combine.full", ""), job("start.combine.never", "start.combine.full"), job("", "start.combine.never")], [(Some(1), 1), (Some(2), 1), (Some(7), 0)]);
+        // Without the second confirmation, protection stays on
+        for e in CATALOG.entries.iter().filter(|e| e.guarded()) { assert_eq!(job(&e.id, ""), (Some(7), 0), "{}", e.id); }
         let _ = std::fs::remove_dir_all(journal::folder());
     }
     #[test]

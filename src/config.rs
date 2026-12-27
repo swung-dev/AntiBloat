@@ -362,7 +362,11 @@ pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
 
 pub fn first_time() -> bool { !file().exists() }
 fn file() -> PathBuf { home().join("settings.json") }
-pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AntiBloat") }
+/// Tests get a folder of their own, they must never read or write the user's
+pub fn home() -> PathBuf {
+    if crate::DRY { return std::env::temp_dir().join(format!("antibloat-home-{}", std::process::id())); }
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AntiBloat")
+}
 
 thread_local!(static NOW: RefCell<Rc<Config>> = RefCell::new(Rc::new(Config::load())));
 pub fn cfg() -> Rc<Config> { NOW.with(|c| c.borrow().clone()) }

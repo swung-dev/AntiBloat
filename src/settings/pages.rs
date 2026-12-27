@@ -233,7 +233,7 @@ impl Settings {
         let (state, lock, kept) = (self.state(&e.id), self.locked(e), self.kept(e));
         let tw = w - 250.0;
         let open = self.open.contains(&e.id);
-        let note = match (kept, state) { (Some(r), State::Open | State::Part) => format!("{r}. Levels leave this alone."), _ if !e.loss.is_empty() => format!("You lose: {}", e.loss), _ => String::new() };
+        let note = match (kept, state) { (Some(r), State::Open | State::Part) if self.blocked(e) => format!("{r}."), (Some(r), State::Open | State::Part) => format!("{r}. Levels leave this alone."), _ if !e.loss.is_empty() => format!("You lose: {}", e.loss), _ => String::new() };
         let (ha, hb) = (height(&e.about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
         let hr = if e.danger.is_empty() { 0.0 } else { height(&e.danger, medium(12.5), tw - 20.0) + 3.0 };
         let hb = hb + hr;
@@ -246,10 +246,12 @@ impl Settings {
         c.lines(&e.about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
         if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
         if hr > 0.0 { self.red(k, &e.danger, x + 18.0, y + 36.0 + ha + hb - hr, tw); }
-        let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open if hr > 0.0 => ("Careful", t.bad), State::Open => (level_name(e.level), t.ash) };
+        let (label, color) = match state { State::Ours => ("Done", t.good), State::Open | State::Part if self.blocked(e) => ("", t.ash), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open if e.guarded() => ("Not recommended", t.bad), State::Open if hr > 0.0 => ("Careful", t.bad), State::Open => (level_name(e.level), t.ash) };
         let fixed = matches!(state, State::NotHere | State::Already);
         c.text(label, rect(x + w - if fixed { 138.0 } else { 226.0 }, y + 12.0, if fixed { 120.0 } else { 110.0 }, 20.0), text(12.0), color, Align::Right);
-        if !fixed {
+        if self.blocked(e) && !fixed {
+            k.button("Windows Security", x + w - 16.0, y + 8.0, false, Act::Tamper);
+        } else if !fixed {
             k.small(if lock { sign::LOCK } else { "\u{E785}" }, x + w - 104.0, y + 7.0, lock, Act::Lock(e.id.clone()));
             k.switch(x + w - 58.0, y + 11.0, self.pick.contains(e.id.as_str()), !lock, Act::Pick(e.id.clone()));
         }
@@ -305,7 +307,9 @@ impl Settings {
         y = self.head(k, x, y, w, "Before it starts", "This is everything that will change. Windows asks for administrator rights next.");
         // Dangerous entries need a second confirmation
         let red = make.iter().filter(|e| !e.danger.is_empty()).count();
-        let go = red == 0 || self.sure;
+        // Turning off protection needs one more
+        let open = make.iter().filter(|e| e.guarded()).count();
+        let go = (red == 0 || self.sure) && (open == 0 || self.unsafe_ok);
         if go { k.button("Start", x + w, y, true, Act::Apply); } else { let b = width("Start", medium(13.0)) + 30.0; let r = rect(x + w - b, y, b, 32.0); c.round(r, t.corner.min(9.0), t.card); c.text("Start", r, medium(13.0), t.faint, Align::Center); }
         let b = width("Start", medium(13.0)) + 40.0;
         k.button("Back", x + w - b, y, false, Act::Cancel);
@@ -314,13 +318,14 @@ impl Settings {
         y += 54.0;
         if red > 0 {
             let s = format!("{} can break something you use. Read the red lines below.", many(red, "entry"));
-            let r = rect(x, y - 6.0, w, 74.0);
+            let r = rect(x, y - 6.0, w, if open > 0 { 102.0 } else { 74.0 });
             c.round(r, t.corner.min(12.0), t.bad.a(0.12));
             c.glyph(sign::WARNING, rect(x + 14.0, r.y, 30.0, 40.0), 16.0, t.bad);
             c.text(&s, rect(x + 50.0, r.y + 9.0, w - 70.0, 22.0), medium(13.5), t.bad, Align::Left);
             k.tick(x + 52.0, r.y + 41.0, self.sure, Act::Sure);
             c.text("I have read them and want this anyway", rect(x + 82.0, r.y + 40.0, w - 100.0, 22.0), text(13.0), t.text, Align::Left);
-            y += 88.0;
+            if open > 0 { k.tick(x + 52.0, r.y + 69.0, self.unsafe_ok, Act::Unsafe); c.text("Turn off protection on this PC, although it isn't recommended", rect(x + 82.0, r.y + 68.0, w - 100.0, 22.0), text(13.0), t.text, Align::Left); }
+            y += r.h + 14.0;
         }
         let (danger, make): (Vec<_>, Vec<_>) = make.into_iter().partition(|e| !e.danger.is_empty());
         for (title, l) in [("Careful", danger), ("Changed", make), ("As it was before", undo)] {

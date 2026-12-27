@@ -2,7 +2,7 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-250 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+253 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
@@ -10,9 +10,9 @@
 | Recommended | 57 | Also AI, widgets and preinstalled apps that few people open |
 | Strong | 27 | Also background services and features that some people use |
 | Maximum | 28 | Also apps and comforts you may miss. Nothing breaks |
-| By hand | 102 | Your choice, never part of a level |
+| By hand | 105 | Your choice, never part of a level |
 
-🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are 17 of them.
+🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are 20 of them.
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -29,6 +29,7 @@
 - [Speed and system](#speed-and-system)
 - [Old parts of Windows](#old-parts-of-windows)
 - [Parts to switch on](#parts-to-switch-on)
+- [Security](#security)
 
 ## Ads and suggestions
 
@@ -361,3 +362,13 @@ Windows has them, but leaves them off.
 |---|---|---|---|
 | Windows Sandbox | By hand | A small Windows in a window, for trying out programs. It forgets everything when you close it. Not in the Home edition. |  |
 | Linux (WSL) | By hand | The two parts of Windows that Linux needs. After the restart, "wsl --install" fetches a Linux. |  |
+
+## Security
+
+Recommended: keep all of these on. They are here for people who know the risk and want less running in the background, or fewer prompts.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
+| Microsoft Defender's real-time protection | By hand | Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it. | 🔴 Recommended: keep this on. Nothing checks your files for malware any more, unless you install another antivirus. |
+| SmartScreen | By hand | Windows, Edge and Store apps no longer check programs and websites with Microsoft. smartscreen.exe is not started for that any more. | 🔴 Recommended: keep this on. Nothing warns you about dangerous downloads and fake websites. |
+| Prompts for administrator rights (UAC) | By hand | Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process. | 🔴 Recommended: keep this on. Any program, including malware, can take over the whole PC without you noticing. |

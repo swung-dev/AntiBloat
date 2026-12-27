@@ -52,7 +52,7 @@ pub fn clean(log: &str, user: &str) -> String {
     }).collect::<Vec<_>>().join("\n")
 }
 
-const NEVER: [&str; 6] = ["Send telemetry, or anything you have not switched on or asked for yourself", "Read passwords, messages or what you type in other programs", "Switch off updates, the firewall, Defender, SmartScreen or the administrator question", "Use your Discord token or your Mullvad account", "Keep what a password manager puts into the clipboard", "Change something in Windows without noting the old value first"];
+const NEVER: [&str; 6] = ["Send telemetry, or anything you have not switched on or asked for yourself", "Read passwords, messages or what you type in other programs", "Turn off updates or the firewall, or any protection without asking you twice", "Use your Discord token or your Mullvad account", "Keep what a password manager puts into the clipboard", "Change something in Windows without noting the old value first"];
 
 impl Settings {
     pub(super) fn get_apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
@@ -178,7 +178,7 @@ impl Settings {
             }
             Act::Fresh => { self.fresh = Some(Err(String::new())); if !crate::DRY { std::thread::spawn(move || win::post(HWND(me as _), super::ASKED, Box::into_raw(Box::new(fresh::look())) as usize, 0)); } }
             Act::TakeFresh => if let Some(Ok(Some(n))) = self.fresh.clone() { self.fresh = Some(Err(String::new())); if !crate::DRY { std::thread::spawn(move || if let Err(e) = fresh::take(&n) { win::post(HWND(me as _), super::ASKED, Box::into_raw(Box::new(Err::<Option<fresh::News>, String>(e))) as usize, 0); }); } },
-            Act::CopyPick => { let ids: Vec<&str> = self.pick.iter().copied().collect(); let ok = field::copy(self.me, &pack(&ids)); self.note = Some(if ok { format!("{} entries copied", ids.len()) } else { "The clipboard is in use, try again".into() }); }
+            Act::CopyPick => { let ids: Vec<&str> = self.pick.iter().copied().filter(|i| CATALOG.get(i).is_some_and(|e| !e.guarded())).collect(); let ok = field::copy(self.me, &pack(&ids)); self.note = Some(if ok { format!("{} entries copied", ids.len()) } else { "The clipboard is in use, try again".into() }); }
             Act::PastePick => match field::pasted(self.me).ok_or(String::new()).and_then(|s| unpack(&s)) {
                 Ok(ids) => {
                     // Only preselects, nothing starts on its own
@@ -194,15 +194,15 @@ impl Settings {
     }
 }
 /// Entry ids in one line, no commands
-fn pack(ids: &[&str]) -> String { let t = ids.join(","); format!("ABD1-{}-{}", web::base64(t.as_bytes()).trim_end_matches('='), &web::hex(&web::sha1(t.as_bytes()))[..6]) }
-fn unpack(s: &str) -> Result<Vec<String>, String> {
+pub(super) fn pack(ids: &[&str]) -> String { let t = ids.join(","); format!("ABD1-{}-{}", web::base64(t.as_bytes()).trim_end_matches('='), &web::hex(&web::sha1(t.as_bytes()))[..6]) }
+pub(super) fn unpack(s: &str) -> Result<Vec<String>, String> {
     let bad = || "not a choice".to_string();
     if s.len() > 20_000 { return Err(bad()); }
     let p: Vec<&str> = s.trim().split('-').collect();
     let [_, body, sum] = p[..] else { return Err(bad()) };
     let t = web::from_base64(body).filter(|_| p[0] == "ABD1").ok_or_else(bad)?;
     if sum.len() != 6 || !web::hex(&web::sha1(&t)).starts_with(sum) { return Err(bad()); }
-    Ok(String::from_utf8(t).map_err(|_| bad())?.split(',').filter(|i| CATALOG.get(i).is_some()).map(String::from).collect())
+    Ok(String::from_utf8(t).map_err(|_| bad())?.split(',').filter(|i| CATALOG.get(i).is_some_and(|e| !e.guarded())).map(String::from).collect())
 }
 /// Before and after as a picture, measured values only
 fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixels {

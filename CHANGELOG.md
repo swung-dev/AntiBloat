@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.0
+
+**Debloater**
+- New group "Security": turn off Defender's real-time protection, SmartScreen or UAC prompts. Recommended: keep all three on.
+- These entries aren't part of any level, setup file or copied choice, and need a second confirmation. 253 entries in total.
+- Defender's entry stays locked until you turn off Tamper Protection in Windows Security
+
+**Fixed**
+- A bar that hides itself stays open while something hangs from it
+- Tests no longer write into the settings folder of the installed version
+
 ## 1.12.0
 
 **Wallpapers**
