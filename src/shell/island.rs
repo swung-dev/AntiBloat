@@ -1,6 +1,6 @@
 //! Corner island of the Linux template: tray icons, microphone, network, sound, battery. Shown together with the dock.
 use super::{REDRAW, SHOW, bar, menu, sh, tray};
-use crate::{config::cfg, sys::{audio, kinds, stats::Net, reg::{self, Root}}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{audio, kinds, stats::Net, reg::{self, Root}}, ui::{Glide, draw::*, ground::{Material, material}, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,7 +39,7 @@ impl Island {
         let icons = tray::list();
         let (battery, net, volume, mic) = (sh(|s| s.battery), sh(|s| s.net), sh(|s| s.volume), mic());
         let mut cells: Vec<(Hit, f32)> = vec![];
-        if !icons.is_empty() { cells.push((Hit::Arrow, 28.0)); }
+        if !icons.is_empty() { cells.push((Hit::Arrow, 36.0)); }
         if mic { cells.push((Hit::Mic, 32.0)); }
         cells.extend([(Hit::Net, 34.0), (Hit::Sound, 34.0)]);
         if battery.is_some() { cells.push((Hit::Battery, 34.0)); }
@@ -67,7 +67,7 @@ impl Island {
                 let k = t.give(hover == Some(*id));
                 if hover == Some(*id) { let k = (cw - 2.0).min(h - 8.0); c.round(rect(x + (cw - k) / 2.0, all.y + (h - k) / 2.0, k, k), t.corner.min(9.0), t.over()); }
                 match id {
-                    Hit::Arrow => c.glyph(if self.open { sign::DOWN } else { sign::UP }, r, 10.5 * k, t.strong),
+                    Hit::Arrow => c.glyph(if self.open { sign::DOWN } else { sign::UP }, r, 12.0 * k, t.strong),
                     Hit::Mic => c.glyph("\u{E720}", r, 15.5 * k, t.ash),
                     Hit::Net => c.glyph(bar::net_sign(net), r, 15.5 * k, t.strong),
                     Hit::Sound => c.glyph(bar::sound_sign(volume), r, 15.5 * k, t.strong),
@@ -90,7 +90,11 @@ impl Island {
                 c.fade.set(more);
                 let up = (1.0 - more) * 10.0;
                 let b = rect((all.x + 20.0 - fw / 2.0).clamp(ROOM, self.wide - ROOM - 8.0 - fw), ROOM + up, fw, fh);
-                t.island(c, b);
+                // Icons and names need a ground, also when everything else is clear
+                if material() == Material::Clear { t.ground(c, b, t.corner * 1.36); c.edge(b, t.corner * 1.36, t.line, 1.0); } else { t.island(c, b); }
+                // The way up from the arrow belongs to it, or it would close on the way
+                let from = b.bottom() - t.corner * 1.36;
+                c.fill(rect(b.x, from, b.w, all.y - from + 1.0), TOUCH);
                 let mut y = b.y + 6.0;
                 for (k, l) in &groups {
                     if head > 0.0 { c.text(kinds::KINDS[*k].1, rect(b.x + 16.0, y + 4.0, fw - 24.0, 18.0), medium(11.0), t.ash, Align::Left); y += head; }
@@ -165,6 +169,30 @@ impl View for Island {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Windows passes clicks through pixels that are fully transparent, and between the signs of the corner nothing was drawn with "Clear"
+    #[test]
+    fn takes_clicks_in_every_material() {
+        crate::monkey::apart("islandclicks");
+        for material in ["solid", "frost", "clear", "paper"] { for float in ["0", "8"] {
+            let s = crate::monkey::furnish(true, "dark");
+            for (k, v) in [("material", material), ("dock_float", float)] { crate::config::set_for_test(k, v); }
+            sh(|s| (s.volume, s.battery) = (Some((0.6, false)), Some((70, false))));
+            let (_, v) = win::open(Island { me: HWND::default(), screen: s, surface: Surface::default(), shown: Glide::at(1.0), more: Glide::at(0.0), open: false, hover: None, hots: vec![], last: String::new(), wide: 0.0 }, win::floating("AntiBloat.Test")).unwrap();
+            let mut v = v.borrow_mut();
+            sh(|s| s.tray = tray::some());
+            v.paint();
+            let whole = |v: &Island, what: &str| for (r, h) in &v.hots { assert_eq!(v.surface.holes(s.scale, r.inset(5.0)), 0, "{material}, {float}, {what}: {h:?}"); };
+            assert!(v.hots.iter().any(|h| h.1 == Hit::Arrow && h.0.w >= 34.0));
+            whole(&v, "closed");
+            (v.open, v.more) = (true, Glide::at(1.0));
+            v.paint();
+            whole(&v, "open");
+            v.surface.save(&format!("island-open-{material}-{float}.bmp"));
+            // The way from the arrow up to the icons
+            let (a, l) = (v.hots.iter().find(|h| h.1 == Hit::Arrow).unwrap().0, v.hots.iter().filter(|h| matches!(h.1, Hit::Tray(_))).map(|h| h.0.bottom()).fold(0.0, f32::max));
+            assert_eq!(v.surface.holes(s.scale, rect(a.x + 8.0, l, a.w - 16.0, a.y - l)), 0, "{material}, {float}: a hole on the way to the icons");
+        } }
+    }
     #[test]
     fn island_is_drawn() {
         crate::monkey::apart("island");

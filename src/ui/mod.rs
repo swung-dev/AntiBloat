@@ -90,7 +90,7 @@ impl Theme {
     pub fn base(&self, c: &draw::Canvas, r: draw::Rect, gap: f32, corner: bool) {
         if gap > 0.0 { return self.island(c, r); }
         let g = ground::of(self, c, self.back, true);
-        if matches!(g, ground::Ground::Nothing) { return; }
+        if matches!(g, ground::Ground::Nothing) { return c.fill_with(r, 0.0, &g); }
         let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
         c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, &g, self.shade(0.4), &self.wash(), &line);
     }

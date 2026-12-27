@@ -1127,6 +1127,7 @@ mod tests {
     #[test]
     fn a_walk() {
         unsafe { let _ = OleInitialize(None); }
+        crate::monkey::no_keys();
         for (k, v) in [("design", "linux"), ("theme", std::env::var("AB_THEME").as_deref().unwrap_or("dark")), ("files_view", "list")] { config::set_for_test(k, v); }
         let d = std::env::temp_dir().join(format!("antibloat-walk-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Holiday pictures")).unwrap();
@@ -1137,7 +1138,7 @@ mod tests {
         { let mut f = v.borrow_mut(); f.me = h; sh(|s| s.hub = h); f.resize(); f.scale = 1.0; f.sidebar(); f.open_tab(Place::Home); }
         pump(1500);
         { let mut f = v.borrow_mut(); f.paint(); f.surface.save("files-home.bmp"); f.open_tab(Place::Dir(d.clone())); }
-        pump(1200);
+        for _ in 0..400 { pump(25); let f = v.borrow(); if matches!(&f.tab().place, Place::Dir(p) if *p == d) && f.tab().items.len() == 7 { break; } }
         let send = |m: u32, w: usize, l: (f32, f32)| { v.borrow_mut().message(m, WPARAM(w), LPARAM((l.0 as isize) | (l.1 as isize) << 16)); };
         let spot = |f: &Files, h: &Hit| { let r = f.hots.iter().rev().find(|x| x.1 == *h).unwrap().0; (r.x + 60.0, r.y + r.h / 2.0) };
         { let mut f = v.borrow_mut(); f.paint(); let l: Vec<&str> = f.tab().items.iter().map(|i| i.name.as_str()).collect(); assert_eq!(l, ["Holiday pictures", "a very long name of a document that does not fit.pdf", "budget 2026.xlsx", "notes.txt", "setup.exe", "song 2.mp3", "song 10.mp3"]); }

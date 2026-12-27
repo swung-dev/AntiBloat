@@ -6,6 +6,8 @@ use windows::{
     core::HSTRING,
 };
 
+/// The keys that somebody holds down while the tests run are not meant for them
+pub fn no_keys() { unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState(&[0u8; 256]); } }
 pub fn apart(name: &str) {
     unsafe {
         let d = CreateDesktopW(&HSTRING::from(format!("AntiBloat test {name} {}", std::process::id())), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).expect("no desktop");
@@ -13,6 +15,7 @@ pub fn apart(name: &str) {
         SetThreadDesktop(d).expect("no way to it");
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
+    no_keys();
 }
 /// Without a console window, which would flash up on the real desktop
 pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command { use std::os::windows::process::CommandExt; let mut c = std::process::Command::new(program); c.creation_flags(0x0800_0000); c }

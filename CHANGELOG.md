@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.1
+
+- Fixed: with the material "Clear", clicks on the bar, the dock and the corner went to the window behind unless they hit a sign exactly, and the corner hid itself while you moved to the arrow
+- The arrow for the app icons is larger, and its popup has a background with "Clear", too
+
 ## 1.18.0
 
 **Wallpapers**

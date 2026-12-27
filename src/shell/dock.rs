@@ -547,6 +547,23 @@ impl View for Dock {
 mod tests {
     use super::*;
     #[test]
+    fn takes_clicks_in_every_material() {
+        crate::monkey::apart("dockclicks");
+        let screen = crate::monkey::furnish(true, "dark");
+        for material in ["solid", "frost", "clear", "paper"] { for float in ["0", "8"] {
+            for (k, v) in [("material", material), ("dock_float", float)] { config::set_for_test(k, v); }
+            let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+            let mut d = v.borrow_mut();
+            d.list = ["start", "a", "b", "c"].map(|id| Entry { id: id.into(), name: id.into(), windows: vec![], pinned: false, kind: 0, lift: Glide::at(0.0), mark: Glide::at(0.0), hop: None }).into();
+            let w = d.width();
+            d.wide.jump(w);
+            d.paint();
+            let (b, at, k) = (d.body(), d.stands(), screen.scale);
+            let r = rect((b.left - at.x) as f32 / k, (b.top - at.y) as f32 / k, (b.right - b.left) as f32 / k, d.high());
+            assert_eq!(d.surface.holes(k, Rect { x: r.x + 14.0, y: r.y + 8.0, w: r.w - 28.0, h: r.h - 16.0 }), 0, "{material}, {float}");
+        } }
+    }
+    #[test]
     fn icons_have_room() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         config::set_for_test("design", "linux");

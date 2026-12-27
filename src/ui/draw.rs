@@ -25,6 +25,8 @@ impl Rect {
 /// 0xRRGGBB and opacity
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Color(pub u32, pub f32);
+/// Cannot be seen, but Windows gives the clicks to us and not to the window behind
+pub const TOUCH: Color = Color(0, 1.4 / 255.0);
 impl Color {
     pub fn a(self, part: f32) -> Color { Color(self.0, self.1 * part) }
     pub fn mix(self, o: Color, t: f32) -> Color {
@@ -288,7 +290,7 @@ impl Canvas<'_> {
     pub fn scale(&self) -> f32 { self.scale }
     fn brushes(&self, g: &Ground) -> Vec<ID2D1Brush> {
         match g {
-            Ground::Nothing => vec![],
+            Ground::Nothing => self.paint(TOUCH).cast().into_iter().collect(),
             Ground::Flat(c) => self.paint(*c).cast().into_iter().collect(),
             Ground::Glass(i, r, veil) => {
                 self.made(i);
@@ -726,6 +728,13 @@ impl Surface {
     }
     #[cfg(test)]
     pub fn dc(&self) -> HDC { self.dc }
+    /// Pixels in `r` that let clicks through to the window behind
+    #[cfg(test)]
+    pub fn holes(&self, scale: f32, r: Rect) -> usize {
+        let p = self.pixels();
+        let at = |v: f32, most: i32| ((v * scale).round() as i32).clamp(0, most) as usize;
+        (at(r.y, self.h)..at(r.bottom(), self.h)).flat_map(|y| (at(r.x, self.w)..at(r.right(), self.w)).map(move |x| (x, y))).filter(|(x, y)| p[(y * self.w as usize + x) * 4 + 3] == 0).count()
+    }
     pub fn pixels(&self) -> Vec<u8> {
         let mut b = vec![0u8; (self.w * self.h * 4) as usize];
         let mut i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.w, biHeight: -self.h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };

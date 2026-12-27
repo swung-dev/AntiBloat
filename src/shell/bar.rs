@@ -337,7 +337,7 @@ impl Bar {
                     if !trays.is_empty() {
                         let show = c.get("bar_tray") == "show" || unfolded;
                         if show { for n in trays.iter().rev() { if x - 52.0 < floor { break; } x -= 26.0; hot(&mut hots, x, 26.0, Hit::Tray(*n)); if let Some(i) = sh(|s| s.tray.get(*n).and_then(|i| i.image.clone())) { g.image(&i, rect(x + 5.0, mid - 8.5, 16.0, 16.0), 0.0, 1.0); } } }
-                        if c.get("bar_tray") == "fold" && x - 24.0 >= floor { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
+                        if c.get("bar_tray") == "fold" && x - 32.0 >= floor { x -= 32.0; hot(&mut hots, x, 32.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 32.0, h - 1.0), 11.5, t.ash); }
                     }
                 }
                 _ => {}
@@ -702,6 +702,24 @@ mod tests {
         r.at("a".into(), 61.0);
         r.end();
         assert!(!r.moving() && r.list.len() == 1);
+    }
+    #[test]
+    fn takes_clicks_in_every_material() {
+        crate::monkey::apart("barclicks");
+        let screen = crate::monkey::furnish(true, "dark");
+        for (k, v) in [("bar_media", "on"), ("bar_status", "on"), ("bar_tray", "fold")] { crate::config::set_for_test(k, v); }
+        sh(|s| { s.song.title = "A".into(); s.song.playing = true; s.tray = tray::some(); });
+        for material in ["solid", "frost", "clear", "paper"] { for shape in ["whole", "pieces"] {
+            for (k, v) in [("material", material), ("bar_shape", shape)] { crate::config::set_for_test(k, v); }
+            let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
+            let mut b = v.borrow_mut();
+            (b.me, b.unfolded) = (h, true);
+            b.settle();
+            b.paint();
+            assert!(b.hots.iter().any(|h| h.1 == Hit::Arrow) && b.hots.iter().any(|h| matches!(h.1, Hit::Tray(_))));
+            // The rects are as high as the window, pieces are a little lower
+            for (r, h) in &b.hots { assert_eq!(b.surface.holes(screen.scale, r.inset(8.0)), 0, "{material}, {shape}: {h:?}"); }
+        } }
     }
     /// The copied bars must match the drawn ones
     #[test]
