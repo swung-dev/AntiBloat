@@ -100,7 +100,9 @@ impl Tools {
         if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
         let own = HSTRING::from(crate::config::cfg().get("font"));
         let own = windows::core::PCWSTR(own.as_ptr());
-        let family = match f.0 { Face::Text if !crate::config::cfg().get("font").is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
+        let code = HSTRING::from(CODE_FONT.with_borrow(|c| c.0.clone()));
+        let code = windows::core::PCWSTR(code.as_ptr());
+        let family = match f.0 { Face::Mono if CODE_FONT.with_borrow(|c| !c.0.is_empty()) && self.has(code) => code, Face::Text if !crate::config::cfg().get("font").is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
         unsafe {
             let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
             let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -169,6 +171,50 @@ pub fn height(s: &str, f: Font, w: f32) -> f32 {
     TOOLS.with(|t| unsafe { let l = t.layout(s, f, w, 9999.0, true); let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP); let mut m = DWRITE_TEXT_METRICS::default(); let _ = l.GetMetrics(&mut m); m.height })
 }
 
+pub const BOLD: u8 = 1;
+pub const ITALIC: u8 = 2;
+pub const CODE: u8 = 4;
+pub const STRIKE: u8 = 8;
+pub const LINK: u8 = 16;
+/// Text that wraps, with parts that are bold, slanted, code, struck out or a link.
+pub struct Rich { l: IDWriteTextLayout, pub h: f32 }
+impl Rich {
+    /// `spans`: from, how many, style. Counted in halves of UTF-16.
+    pub fn new(s: &str, f: Font, w: f32, spans: &[(u32, u32, u8)], link: Color) -> Rich {
+        TOOLS.with(|t| unsafe {
+            let u: Vec<u16> = s.encode_utf16().collect();
+            let l = t.write.CreateTextLayout(&u, &t.format(f), w.max(1.0), 1e6).expect("text");
+            let _ = l.SetWordWrapping(if f.0 == Face::Mono { DWRITE_WORD_WRAPPING_NO_WRAP } else { DWRITE_WORD_WRAPPING_WRAP });
+            let _ = l.SetTrimming(&DWRITE_TRIMMING::default(), None);
+            let high = (f.1 * if f.1 > 18.0 { 1.3 } else { 1.52 }).round();
+            let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, high, (high / 2.0 + f.1 * 0.36).round());
+            for (from, n, st) in spans {
+                let r = DWRITE_TEXT_RANGE { startPosition: *from, length: *n };
+                if st & BOLD != 0 { let _ = l.SetFontWeight(DWRITE_FONT_WEIGHT(f.2.max(400) + 280), r); }
+                if st & ITALIC != 0 { let _ = l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r); }
+                if st & CODE != 0 { let _ = l.SetFontFamilyName(if t.has(w!("Cascadia Mono")) { w!("Cascadia Mono") } else { w!("Consolas") }, r); let _ = l.SetFontSize(f.1 * 0.9, r); }
+                if st & STRIKE != 0 { let _ = l.SetStrikethrough(true, r); }
+                if st & LINK != 0 {
+                    let mut b = t.brushes.borrow_mut();
+                    if !b.contains_key(&link.0) && let Ok(new) = t.dc.CreateSolidColorBrush(&Color(link.0, 1.0).d2d(), None) { b.insert(link.0, new); }
+                    if let Some(b) = b.get(&link.0) { let _ = l.SetDrawingEffect(b, r); }
+                }
+            }
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = l.GetMetrics(&mut m);
+            Rich { l, h: m.height }
+        })
+    }
+}
+/// The font for code that somebody has chosen, and whether signs like => grow together. For the windows of this thread.
+pub fn code_font(name: &str, plain: bool) {
+    let new = (name.to_string(), plain);
+    if CODE_FONT.with_borrow(|c| *c == new) { return; }
+    CODE_FONT.set(new);
+    TOOLS.with(|t| { t.fonts.borrow_mut().clear(); t.texts.borrow_mut().clear(); t.widths.borrow_mut().clear(); t.rows.borrow_mut().clear(); });
+}
+thread_local!(static CODE_FONT: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) });
+
 /// One row of an editor. It is set once with its colours and then knows where its characters stand. They are counted in halves of UTF-16, as DirectWrite does.
 pub struct Row { l: IDWriteTextLayout, n: u32, pub wide: f32, /** All characters are this wide, so nobody has to be asked. */ even: Option<f32>, /** Emoji take half a millisecond each, every time. A row with some is drawn once and kept as a picture, with its height: for which scale and colour. */ keeps: Option<f32>, pic: RefCell<Option<(f32, Color, ID2D1Bitmap)>> }
 /// Width of a character and height of a row in the font for code.
@@ -185,6 +231,10 @@ pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
             // Signs from other fonts must not push the row down
             let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, high, high / 2.0 + f.1 * 0.35);
             let _ = l.SetIncrementalTabStop(w * tab.max(1) as f32);
+            if CODE_FONT.with_borrow(|c| c.1) && let Ok(y) = t.write.CreateTypography() {
+                for tag in [DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES] { let _ = y.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: tag, parameter: 0 }); }
+                let _ = l.SetTypography(&y, DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 });
+            }
             let mut at = 0;
             for (to, c) in inks {
                 let mut b = t.brushes.borrow_mut();
@@ -441,6 +491,8 @@ impl Canvas<'_> {
         }
     }
     /// What has no colour of its own gets `c`.
+    /// A text with parts in other styles.
+    pub fn rich(&self, r: &Rich, x: f32, y: f32, c: Color) { unsafe { self.on.DrawTextLayout(Vector2 { x, y }, &r.l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT); } }
     pub fn row(&self, r: &Row, x: f32, y: f32, c: Color) {
         const EDGE: f32 = 4.0; // signs reach a little over their row
         unsafe {

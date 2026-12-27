@@ -6,7 +6,7 @@ type Shared = Rc<RefCell<Notepad>>;
 fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 20, "never: {what}"); pump(5); } }
 fn begin(name: &str, paths: &[PathBuf]) -> (HWND, Shared) {
     let l: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
-    let (h, v) = window(&l, 1.0).unwrap();
+    let (h, v) = window(&l, 1.0, false).unwrap();
     until(name, || v.borrow().can_write());
     (h, v)
 }
@@ -49,7 +49,7 @@ fn writes_saves_and_goes_on_later() {
     unsafe { SendMessageW(h, WM_CLOSE, None, None); }
     assert!(!unsafe { IsWindow(Some(h)) }.as_bool(), "closes without a question");
     drop(v);
-    let (h, v) = window(&[], 1.0).unwrap();
+    let (h, v) = window(&[], 1.0, false).unwrap();
     until("the text of last time", || v.borrow().can_write());
     assert_eq!((v.borrow().sheets.len(), v.borrow().at, all(&v)), (3, 2, "just a thought".into()));
     press(h, CTRL, VK_1);
@@ -270,7 +270,7 @@ fn a_very_large_file() {
     { use std::io::Write; let mut f = std::io::BufWriter::new(fs::File::create(&p).unwrap()); let mut n = 0u64; let mut all = 0; while all < mb << 20 { let s = format!("2026-12-26 09:{:02}:{:02} INFO  worker {n} has done its work in {} ms\r\n", n / 60 % 60, n % 60, n % 977); all += s.len(); n += 1; f.write_all(s.as_bytes()).unwrap(); } }
     let t = Instant::now();
     let took = |what: &str, most: u128, t: Instant| { let ms = t.elapsed().as_micros() as f64 / 1000.0; println!("{what}: {ms:.1} ms"); if !cfg!(debug_assertions) { assert!(ms < most as f64, "{what}"); } };
-    let (h, v) = window(&[p.to_string_lossy().to_string()], 1.0).unwrap();
+    let (h, v) = window(&[p.to_string_lossy().to_string()], 1.0, false).unwrap();
     until("the file", || v.borrow().can_write());
     took("open", 8000, t);
     println!("{} lines", v.borrow().sheet().text().lines());
@@ -361,5 +361,59 @@ fn emoji_are_drawn_once() {
     drop(v2);
     win::close(h);
     keep::clear();
+    fs::remove_dir_all(d).unwrap();
+}
+
+/// The command list, the folder at the side, searching in all files, the page for Markdown, the map and comparing. Drawn as well.
+#[test]
+fn more_tools() {
+    apart("notepadmore");
+    furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+    keep::clear();
+    let d = folder("notepad-more");
+    fs::create_dir_all(d.join("src")).unwrap();
+    let code: String = (0..160).map(|n| format!("/// Adds {n} to a number.\nfn add_{n}(x: u32) -> u32 {{\n    let y = \"text\"; // {n}\n    x + {n}\n}}\n\n")).collect();
+    fs::write(d.join("src/lib.rs"), &code).unwrap();
+    fs::write(d.join("src/main.rs"), "fn main() {\n    println!(\"needle\");\n}\n").unwrap();
+    fs::write(d.join("README.md"), "# A page\n\nSome **bold** words, *slanted* ones, `code` and [a link](https://example.com).\n\n## What it does\n\n- one thing\n- [x] another one that is done and that is long enough to go on in a second line of the page\n  - and a part of it\n1. first\n2. second\n\n> Said by somebody\n\n```rust\nfn main() { println!(\"hello\"); }\n```\n\n| Name | Size |\n|---|---|\n| One | 12 MB |\n| Two | 3 MB |\n\n---\n\nThe end, with the word needle in it.\n").unwrap();
+    let (h, v) = window(&[d.join("src/lib.rs").to_string_lossy().to_string()], 1.0, false).unwrap();
+    until("the file", || v.borrow().can_write());
+    { let mut n = v.borrow_mut(); (n.w, n.h, n.scale) = (1100.0, 700.0, 1.0); n.surface.size(1100, 700); }
+    let shot = |name: &str| { let mut n = v.borrow_mut(); n.paint(); n.surface.save(&format!("note-{name}.bmp")); };
+    // Commands
+    { let mut n = v.borrow_mut(); n.ask_for(palette::Kind::Commands); for c in "map".chars() { n.char(c as u32); } assert_eq!(n.palette.as_ref().unwrap().rows[0].name, "Map of the text"); }
+    { let mut n = v.borrow_mut(); assert!(n.key(VK_RETURN)); assert!(n.palette.is_none() && cfg().notepad.map && n.typing.is_none()); }
+    { let mut n = v.borrow_mut(); n.tree_at(&d); let t = n.tree.as_mut().unwrap(); t.turn(0); assert_eq!(t.list.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["src", "lib.rs", "main.rs", "README.md"]); }
+    shot("side");
+    { let mut n = v.borrow_mut(); let g = n.geo(); assert!(g.body.x > tree::WIDE && g.body.right() < 1100.0 - 92.0); let to = n.map_part(g.body.bottom()); n.sheet_mut().go_part(to, &g); assert!(n.sheet().top > 0); n.paint(); }
+    // A file by a few letters, and a word in all files
+    { let mut n = v.borrow_mut(); n.ask_for(palette::Kind::Files); }
+    until("the files", || v.borrow().palette.as_ref().is_some_and(|p| p.files.len() == 3));
+    { let mut n = v.borrow_mut(); n.palette_shut(); n.ask_for(palette::Kind::Inside); for c in "needle".chars() { n.char(c as u32); } }
+    until("the words", || v.borrow().palette.as_ref().is_some_and(|p| p.rows.len() == 2));
+    shot("inside");
+    { let mut n = v.borrow_mut(); let at = n.palette.as_ref().unwrap().rows.iter().position(|r| r.more.starts_with("src")).unwrap(); n.palette_go(at); }
+    until("the place", || { let n = v.borrow(); n.can_write() && n.goes.is_none() && n.sheet().title == "main.rs" });
+    { let n = v.borrow(); let d = &n.sheet().doc; assert_eq!((d.text.line_of(d.sel().at), d.sel().at - d.text.start(1)), (1, 14)); }
+    // The page beside Markdown, which other files do not have
+    { let mut n = v.borrow_mut(); n.page_turn(); assert!(n.page.is_none()); n.open(&d.join("README.md")); }
+    until("the readme", || v.borrow().can_write());
+    { let mut n = v.borrow_mut(); n.page_turn(); assert!(n.page.is_some() && n.page_wide() > 300.0); n.write(|d| { d.one(0, 0); d.insert("Words before.\n\n"); }); }
+    shot("page");
+    // Compared with the file on the disk, and one place taken back
+    { let mut n = v.borrow_mut(); n.write(|d| { let e = d.text.len(); d.one(e, e); d.insert("One more line\n"); }); n.compare_saved(); assert_eq!(n.compare.as_ref().unwrap().hunks.len(), 2); }
+    shot("compare");
+    { let mut n = v.borrow_mut(); n.compare_take(0); assert_eq!(n.compare.as_ref().unwrap().hunks.len(), 1); n.compare_take(0); assert!(n.compare.is_none(), "nothing is different any more"); }
+    { let n = v.borrow(); assert_eq!(n.sheet().text().slice(0..n.sheet().text().len()), fs::read_to_string(d.join("README.md")).unwrap()); }
+    // Whole lines
+    { let mut n = v.borrow_mut(); n.blank(); n.write(|d| d.insert("b\nA\nb\nc  \n")); n.lines(|l| l.sort_by_key(|s| s.to_lowercase())); }
+    let all = || { let n = v.borrow(); let t = n.sheet().text(); t.slice(0..t.len()).replace("\r\n", "\n") };
+    assert_eq!(all(), "A\nb\nb\nc  \n");
+    { let mut n = v.borrow_mut(); for name in ["Take out lines that are there twice", "Take away spaces at the ends of lines", "Turn lines round"] { let c = palette::COMMANDS.iter().find(|c| c.0 == name).unwrap(); c.2(&mut n); } }
+    assert_eq!(all(), "c\nb\nA\n");
+    // A pattern over two lines
+    { let mut n = v.borrow_mut(); n.keep(|c| c.pattern = true); n.strip_open(Strip::Replace); n.what.put(r"^b\nA$"); n.with.put("x"); n.seek(); n.replace(true); }
+    assert_eq!(all(), "c\nx\n");
+    win::close(h);
     fs::remove_dir_all(d).unwrap();
 }

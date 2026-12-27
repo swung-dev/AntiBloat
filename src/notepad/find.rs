@@ -1,4 +1,4 @@
-//! Looks for words and patterns. Patterns are looked for line by line, with what most editors understand: classes, groups, choices, repeats, lazy repeats, ^ $ \b.
+//! Looks for words and patterns. Patterns are looked for line by line, or over several lines if \n is in them, with what most editors understand: classes, groups, choices, repeats, lazy repeats, ^ $ \b.
 use super::text::Text;
 use std::ops::Range;
 
@@ -7,7 +7,7 @@ pub struct Query { pub what: String, pub case: bool, pub whole: bool, pub patter
 
 /// The place of a hit, and in a pattern those of its groups.
 pub type Hit = (Range<usize>, Vec<Option<Range<usize>>>);
-pub struct Finder { q: Query, needle: Vec<char>, code: Vec<Op>, groups: usize, slots: usize }
+pub struct Finder { q: Query, needle: Vec<char>, code: Vec<Op>, groups: usize, slots: usize, /** The pattern has a line end in it, so it is tried on the whole text. */ pub lines: bool }
 
 fn low(c: char) -> char { if c.is_ascii() { c.to_ascii_lowercase() } else { let mut l = c.to_lowercase(); match (l.next(), l.next()) { (Some(x), None) => x, _ => c } } }
 fn word(c: char) -> bool { c.is_alphanumeric() || c == '_' }
@@ -16,7 +16,7 @@ fn edge(s: &str, i: usize) -> bool { s[..i].chars().next_back().is_some_and(word
 
 impl Finder {
     pub fn new(q: &Query) -> Result<Finder, String> {
-        let mut f = Finder { needle: q.what.chars().map(|c| if q.case { c } else { low(c) }).collect(), q: q.clone(), code: vec![], groups: 0, slots: 0 };
+        let mut f = Finder { needle: q.what.chars().map(|c| if q.case { c } else { low(c) }).collect(), q: q.clone(), code: vec![], groups: 0, slots: 0, lines: q.pattern && q.what.contains("\\n") };
         if q.pattern { let mut p = Parser { c: q.what.chars().collect(), i: 0, groups: 1, slots: 0, deep: 0 }; let n = p.either()?; if p.i < p.c.len() { return Err("There is a ) too many".into()); } (f.groups, f.slots) = (p.groups, p.groups * 2 + p.slots); f.code.push(Op::Save(0)); emit(&n, &mut f.code, p.groups * 2)?; f.code.extend([Op::Save(1), Op::Done]); }
         Ok(f)
     }
@@ -47,8 +47,9 @@ impl Finder {
     /// All hits in a piece of text that ends with a line, none over another.
     pub fn each(&self, s: &str, mut hear: impl FnMut(Hit) -> bool) -> bool {
         let mut base = 0;
-        for l in if self.q.pattern { s.split_inclusive('\n').collect() } else { vec![s] } {
-            let body = if self.q.pattern { l.strip_suffix('\n').map_or(l, |x| x.strip_suffix('\r').unwrap_or(x)) } else { l };
+        let apart = self.q.pattern && !self.lines;
+        for l in if apart { s.split_inclusive('\n').collect() } else { vec![s] } {
+            let body = if apart { l.strip_suffix('\n').map_or(l, |x| x.strip_suffix('\r').unwrap_or(x)) } else { l };
             let mut at = 0;
             while let Some((r, g)) = self.first(body, at) {
                 // A pattern can fit nothing at all. Then it goes on one character further
@@ -63,6 +64,8 @@ impl Finder {
     }
     /// All hits in a whole text. `hear` gets the text around as well, and says whether to go on.
     pub fn all(&self, t: &Text, mut hear: impl FnMut(&str, usize, Hit) -> bool) {
+        // Over several lines nobody can say where to cut
+        if self.lines { let b = t.slice(0..t.len()); self.each(&b, |(r, g)| hear(&b, 0, (r, g))); return; }
         let (mut b, mut base) = (String::new(), 0);
         let mut pieces = t.pieces().peekable();
         while let Some(p) = pieces.next() {
@@ -101,6 +104,8 @@ impl Finder {
                 *left = left.checked_sub(1)?;
                 let next = || s[at..].chars().next();
                 match &self.code[pc] {
+                    Op::Char('\n') if self.lines => if s[at..].starts_with("\r\n") { at += 2; pc += 1; } else if s[at..].starts_with('\n') { at += 1; pc += 1; } else { break },
+                    Op::Any if self.lines && matches!(next(), Some('\n' | '\r')) => break,
                     Op::Char(c) => match next() { Some(x) if *c == if self.q.case { x } else { low(x) } || !self.q.case && low(*c) == low(x) => { at += x.len_utf8(); pc += 1; } _ => break },
                     Op::Any => match next() { Some(x) => { at += x.len_utf8(); pc += 1; } None => break },
                     Op::Set(set, not) => match next() { Some(x) if (set.iter().any(|p| p.has(x)) || !self.q.case && set.iter().any(|p| p.has(low(x)) || x.to_uppercase().next().is_some_and(|u| p.has(u)))) != *not => { at += x.len_utf8(); pc += 1; } _ => break },
@@ -109,8 +114,8 @@ impl Finder {
                     Op::Save(n) => { todo.push(Try::Undo(*n, caps[*n])); caps[*n] = at; pc += 1; }
                     // A round of a repeat that has taken nothing would go on for ever
                     Op::Moved(n) => if caps[*n] == at { break } else { pc += 1 },
-                    Op::Begin => if at == 0 { pc += 1 } else { break },
-                    Op::End => if at == s.len() { pc += 1 } else { break },
+                    Op::Begin => if at == 0 || self.lines && s.as_bytes()[at - 1] == b'\n' { pc += 1 } else { break },
+                    Op::End => if at == s.len() || self.lines && matches!(next(), Some('\n' | '\r')) { pc += 1 } else { break },
                     Op::Edge(yes) => if edge(s, at) == *yes { pc += 1 } else { break },
                     Op::Done => { let g = |n: usize| (caps[2 * n] != usize::MAX && caps[2 * n + 1] != usize::MAX).then(|| caps[2 * n]..caps[2 * n + 1]); return Some((caps[0]..caps[1], (1..self.groups).map(g).collect())); }
                 }
@@ -248,13 +253,22 @@ impl Parser {
     }
 }
 fn class(c: char) -> Option<Part> { Some(match c { 'd' => Part::Digit(true), 'D' => Part::Digit(false), 'w' => Part::Word(true), 'W' => Part::Word(false), 's' => Part::Space(true), 'S' => Part::Space(false), _ => return None }) }
-fn plain(c: char) -> Result<char, String> { match c { 't' => Ok('\t'), c if c.is_ascii_alphanumeric() => Err(format!("\\{c} is not understood")), c => Ok(c) } }
+fn plain(c: char) -> Result<char, String> { match c { 't' => Ok('\t'), 'n' => Ok('\n'), c if c.is_ascii_alphanumeric() => Err(format!("\\{c} is not understood")), c => Ok(c) } }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn all(q: &Query, s: &str) -> Vec<String> { let mut l = vec![]; Finder::new(q).unwrap().each(s, |h| { l.push(s[h.0].to_string()); true }); l }
     fn pat(p: &str, s: &str) -> Vec<String> { all(&Query { what: p.into(), case: true, pattern: true, ..Default::default() }, s) }
+    /// A pattern with a line end in it goes over several lines, whichever ends they have.
+    #[test]
+    fn over_several_lines() {
+        let all = |p: &str, s: &str| { let f = Finder::new(&Query { what: p.into(), pattern: true, ..Default::default() }).unwrap(); let mut l = vec![]; f.all(&Text::from(s), |s, b, h| { l.push(s[h.0.start - b..h.0.end - b].to_string()); true }); l };
+        assert_eq!(all(r"^b\nA$", "c\r\nb\r\nA\r\n"), ["b\r\nA"]);
+        assert_eq!(all(r"a.*\n+b", "a x\n\n\nb a\nb"), ["a x\n\n\nb", "a\nb"]);
+        assert_eq!(all(r"^\w+$", "one\ntwo"), ["one", "two"], "without one it stays line by line");
+        assert!(all(r"a.b\n", "a\nb\n").is_empty(), "a point is no line end");
+    }
     #[test]
     fn words() {
         let q = |w: &str, case, whole| Query { what: w.into(), case, whole, pattern: false };

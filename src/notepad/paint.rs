@@ -9,14 +9,16 @@ const BAR: f32 = 34.0; // searching, one row of it
 const NEWS: f32 = 30.0;
 const SCROLL: f32 = 12.0;
 const TAB: f32 = 56.0; // no tab is narrower
+const MAP: f32 = 92.0;
+const STEP: f32 = 2.5; // one line on the map
 
-struct Kit<'a> { c: &'a Canvas<'a>, t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
+pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
 impl Kit<'_> {
-    fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
-    fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
-    fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
+    pub(super) fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
+    pub(super) fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
+    pub(super) fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
     fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
-    fn button(&self, s: &str, r: Rect, f: Font, lit: bool, h: Hit) {
+    pub(super) fn button(&self, s: &str, r: Rect, f: Font, lit: bool, h: Hit) {
         if self.over(h) { self.c.round(r, self.round(7.0), self.t.over()); } else if lit { self.c.round(r, self.round(7.0), self.t.raised); }
         self.c.text(s, r, f, if lit || self.over(h) { self.t.strong } else { self.t.ash }, Align::Center);
         self.hot(r, h);
@@ -46,6 +48,18 @@ struct Seen { n: usize, b: Range<usize>, rows: Rc<Rows>, y: f32, inks: Rc<Vec<(u
 impl Notepad {
     fn below_tabs(&self) -> f32 { TOP + if self.sheet().news.is_some() { NEWS } else { 0.0 } }
     fn strip_high(&self) -> f32 { match self.strip { None => 0.0, Some(Strip::Replace) => 2.0 * BAR - 4.0, _ => BAR } }
+    fn map_wide(&self) -> f32 { if cfg().notepad.map && self.w > 480.0 { MAP } else { 0.0 } }
+    /// Where the part with the text ends: at the map, at the page, or at the window.
+    pub fn text_end(&self) -> f32 { self.w - self.page_wide() - self.map_wide() }
+    /// The first line on the map, how many there are, and the place of the map.
+    fn map_from(&self, g: &Geo) -> (usize, usize, Rect) {
+        let r = rect(self.text_end(), g.body.y, MAP, g.body.h);
+        let (all, fit) = (self.sheet().text().lines(), (r.h / STEP) as usize);
+        let (at, part) = self.sheet().part(g);
+        (if all > fit && part < 1.0 { ((all - fit) as f64 * at) as usize } else { 0 }, fit.min(all), r)
+    }
+    /// A press on the map: which part of the text comes to the middle.
+    pub fn map_part(&self, y: f32) -> f64 { let g = self.geo(); let (from, _, r) = self.map_from(&g); let all = self.sheet().text().lines() as f64; let rows = (g.body.h / g.high) as f64; ((from as f64 + ((y - r.y) / STEP) as f64 - rows / 2.0) / (all - rows).max(1.0)).clamp(0.0, 1.0) }
     /// Where the text stands, and how large.
     pub fn geo(&self) -> Geo {
         let font = Font(Face::Mono, self.letters() as f32, 400);
@@ -53,7 +67,8 @@ impl Notepad {
         let Some(s) = self.sheets.get(self.at) else { return Geo { font, adv, high, tab: 4, wrap: None, body: rect(0.0, 0.0, 1.0, 1.0) } };
         let gutter = if self.numbers() { (s.text().lines().to_string().len().max(2)) as f32 * adv * 0.86 + 26.0 } else { 12.0 };
         let y = self.below_tabs() + 4.0;
-        let body = rect(gutter, y, (self.w - gutter - SCROLL - 4.0).max(40.0), (self.h - y - FOOT - self.strip_high()).max(high));
+        let gutter = gutter + if self.tree.is_some() { super::tree::WIDE } else { 0.0 };
+        let body = rect(gutter, y, (self.text_end() - gutter - SCROLL - 4.0).max(40.0), (self.h - y - FOOT - self.strip_high()).max(high));
         Geo { font, adv, high, tab: s.doc.indent.size, wrap: self.wraps().then(|| (body.w / adv).floor().max(4.0)), body }
     }
     fn seen(&mut self, g: &Geo) -> Vec<Seen> {
@@ -76,20 +91,48 @@ impl Notepad {
 
     pub fn paint(&mut self) {
         if self.surface.w == 0 || self.sheets.is_empty() { return; }
+        // The text became another one while it was compared
+        if self.compare.as_ref().is_some_and(|c| c.of != (self.sheet().id, self.sheet().doc.version)) && let Some(c) = self.compare.take() { return self.compare_with(c.name, c.other); }
         let (t, g) = (theme(), self.geo());
         let ready = self.can_write();
         let seen = if ready { self.seen(&g) } else { vec![] };
+        // The lines of the map with their colours. Of a line only the beginning is on it
+        let map: Vec<Vec<(f32, f32, Ink)>> = if ready && self.map_wide() > 0.0 {
+            let (from, many, _) = self.map_from(&g);
+            let tab = g.tab.max(1) as f32;
+            (from..from + many).map(|n| {
+                let s = self.sheet_mut();
+                let b = s.text().line(n);
+                if b.len() > PALE { return vec![]; }
+                let head = s.text().slice(b.start..s.text().whole((b.start + 160).min(b.end)));
+                let inks = s.inks(n);
+                let (mut out, mut x, mut i): (Vec<(f32, f32, Ink)>, f32, usize) = (vec![], 0.0, 0);
+                for (at, ch) in head.char_indices() {
+                    while i < inks.len() && inks[i].0 as usize <= at { i += 1; }
+                    let w = if ch == '\t' { tab } else { 1.0 };
+                    if !ch.is_whitespace() { let ink = inks.get(i).map_or(Ink::Plain, |x| x.1); match out.last_mut() { Some(l) if l.2 == ink && (l.0 + l.1 - x).abs() < 0.1 => l.1 += w, _ => out.push((x, w, ink)) } }
+                    x += w;
+                    if x > 100.0 { break; }
+                }
+                out
+            }).collect()
+        } else { vec![] };
+        self.page_lay();
         let pair = if ready && self.sheet().code() && !self.sheet().doc.sel().any() { self.sheet_mut().partner() } else { None };
         let (hots, carets, wide) = (RefCell::new(vec![]), RefCell::new(vec![]), std::cell::Cell::new(0.0f32));
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             c.fill(rect(0.0, 0.0, self.w, self.h), t.back.a(1.0 / t.back.1.max(0.01)));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
-            if ready { self.paint_text(&k, &g, &seen, pair, &carets, &wide); self.paint_bars(&k, &g); } else { self.paint_empty(&k, &g); }
+            if ready { self.paint_text(&k, &g, &seen, pair, &carets, &wide); self.paint_bars(&k, &g); if !map.is_empty() { self.paint_map(&k, &g, &map); } self.paint_page(&k, &g); } else { self.paint_empty(&k, &g); }
+            self.paint_tree(&k);
+            if ready { self.paint_compare(&k, &g); }
             self.paint_news(&k);
             self.paint_strip(&k);
             self.paint_foot(&k);
             self.paint_top(&k);
+            if self.palette.is_some() || self.compare.is_some() { carets.borrow_mut().clear(); }
+            self.paint_palette(&k);
             if self.ask.is_some() { k.hots.borrow_mut().clear(); carets.borrow_mut().clear(); self.paint_ask(&k); }
             hots.replace(k.hots.into_inner());
         });
@@ -128,17 +171,18 @@ impl Notepad {
         // Numbers
         if self.numbers() {
             let f = Font(Face::Mono, (g.font.1 * 0.86 * 4.0).round() / 4.0, 400);
-            c.clipped(rect(0.0, g.body.y, g.body.x - 6.0, g.body.h), || for l in seen { c.text(&(l.n + 1).to_string(), rect(0.0, l.y, g.body.x - 16.0, g.high), f, if l.n == main { t.strong } else { t.ash.a(0.75) }, Align::Right); });
+            let side = if self.tree.is_some() { super::tree::WIDE } else { 0.0 };
+            c.clipped(rect(side, g.body.y, g.body.x - side - 6.0, g.body.h), || for l in seen { c.text(&(l.n + 1).to_string(), rect(side, l.y, g.body.x - side - 16.0, g.high), f, if l.n == main { t.strong } else { t.ash.a(0.75) }, Align::Right); });
         }
-        c.clipped(rect(g.body.x - 4.0, g.body.y, self.w - g.body.x, g.body.h), || for l in seen {
+        c.clipped(rect(g.body.x - 4.0, g.body.y, self.text_end() - g.body.x, g.body.h), || for l in seen {
             if one && s.code() && l.n == main { c.fill(rect(g.body.x - 4.0, l.y, self.w, s.height(l.n, g)), t.strong.a(0.045)); }
-            let hits: Vec<Range<usize>> = match &finder { Some(f) if l.b.len() < PALE => { let mut h = vec![]; f.each(&d.text.slice(l.b.clone()), |x| { h.push(x.0.start + l.b.start..x.0.end + l.b.start); h.len() < 2000 }); h } _ => vec![] };
+            let hits: Vec<Range<usize>> = match &finder { Some(f) if f.lines => { let a = self.hits.partition_point(|h| h.end <= l.b.start); self.hits[a..].iter().take_while(|h| h.start < l.b.end).cloned().collect() } Some(f) if l.b.len() < PALE => { let mut h = vec![]; f.each(&d.text.slice(l.b.clone()), |x| { h.push(x.0.start + l.b.start..x.0.end + l.b.start); h.len() < 2000 }); h } _ => vec![] };
             for (n, from) in l.rows.starts.iter().enumerate() {
                 let (x, y) = if g.wrap.is_some() { (g.body.x, l.y + n as f32 * g.high) } else { (g.body.x - s.left + l.rows.xs[n], l.y) };
                 // Only what can be seen is set
                 if y >= low { break; }
                 if y + g.high <= g.body.y { continue; }
-                if x > self.w { break; }
+                if x > self.text_end() { break; }
                 if g.wrap.is_none() && l.rows.xs.get(n + 1).is_some_and(|e| g.body.x - s.left + e < 0.0) { continue; }
                 let span = s.span(&l.b, &l.rows, n);
                 let last = n + 1 == l.rows.starts.len();
@@ -169,8 +213,21 @@ impl Notepad {
         });
     }
 
+    fn paint_map(&self, k: &Kit, g: &Geo, map: &[Vec<(f32, f32, Ink)>]) {
+        let (from, _, r) = self.map_from(g);
+        let (c, t) = (k.c, k.t);
+        // The part that the window shows
+        let s = self.sheet();
+        let y = r.y + (s.top as f32 - from as f32) * STEP;
+        let rows = (g.body.h / g.high).min(s.text().lines() as f32);
+        c.clipped(r, || {
+            c.fill(rect(r.x, y, r.w, rows * STEP), t.strong.a(if k.over(Hit::Map) { 0.12 } else { 0.07 }));
+            for (n, l) in map.iter().enumerate() { let ry = r.y + n as f32 * STEP; for (x, w, i) in l { c.fill(rect(r.x + 7.0 + x * 0.8, ry, w * 0.8, STEP - 1.0), ink(&t, *i).a(0.72)); } }
+        });
+        k.hot(r, Hit::Map);
+    }
     // ---- bars
-    fn rail(&self, g: &Geo) -> Rect { rect(self.w - SCROLL, g.body.y - 2.0, SCROLL, g.body.h + 2.0) }
+    fn rail(&self, g: &Geo) -> Rect { rect(self.text_end() - SCROLL, g.body.y - 2.0, SCROLL, g.body.h + 2.0) }
     /// The thumb: where it begins and how long it is.
     fn thumb(&self, g: &Geo) -> Option<(f32, f32)> { let (at, part) = self.sheet().part(g); if part >= 1.0 { return None; } let r = self.rail(g); let long = (r.h * part as f32).max(28.0).min(r.h); Some((r.y + (r.h - long) * at as f32, long)) }
     /// Where in the thumb it was taken. Beside it: in its middle, so that it jumps there.

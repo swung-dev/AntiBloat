@@ -1,11 +1,16 @@
 //! Notepad: text and code in tabs. Reading, saving, searching and colouring a long file happen on other threads, so the window never waits.
 mod code;
+mod compare;
 mod doc;
 mod file;
 pub mod find;
 mod keep;
+mod page;
 mod paint;
+mod palette;
+mod print;
 mod text;
+mod tree;
 mod view;
 
 use crate::{
@@ -41,6 +46,12 @@ const DIALOG: u32 = win::APP + 166;
 /// A new version is about to be put in place: keep everything and go.
 pub const RENEW: u32 = win::APP + 167;
 const OPEN: usize = 0x4E42; // WM_COPYDATA: paths from a second start, one in each line
+const HEARD: u32 = win::APP + 168; // w: Box<palette::Heard>
+/// Stays in Windows until it is over as well.
+const PRINT: u32 = win::APP + 169;
+const PRINTED: u32 = win::APP + 170; // w 1: it worked, l: how many pages
+/// Instead of a file: a folder is to be chosen.
+const FOLDER: usize = usize::MAX;
 const TOAST: usize = 31;
 const KEEP: usize = 32;
 const PULL: usize = 33;
@@ -52,11 +63,11 @@ type Saved = (u64, u64, Result<Stamp, String>);
 type Inked = (u64, u64, usize, Vec<code::State>);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay }
+enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** The field of the command list, one of its rows, and the places that close it or not. */ Palette, Pick(usize), PaletteShut, PaletteStay, /** The folder at the side. */ Tree, Node(usize), TreeAgain, TreeOther, /** A line of the page beside the text. */ PageLine(usize), Take(usize), CompareShut, Map }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Strip { Find, Replace, Go }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Unit { Letter, Word, Line, Column(f32), Bar(f32), Flat(f32) }
+enum Unit { Letter, Word, Line, Column(f32), Bar(f32), Flat(f32), Map }
 /// What the left button holds: how it grows, and what was marked with the first press.
 #[derive(Clone)]
 struct Grip { unit: Unit, from: Range<usize>, rest: Vec<Sel> }
@@ -69,6 +80,7 @@ struct Notepad {
     strip: Option<Strip>, what: Field, with: Field, line: Field, /** The field that has the keyboard. */ typing: Option<Hit>,
     hits: Vec<Range<usize>>, /** For which file, version and words. */ hits_of: Option<(u64, u64, Query)>, waits: bool, want: Option<Want>, begun: usize, wrong: Option<String>,
     grip: Option<Grip>, pointer: (f32, f32), clicks: (Option<Instant>, usize), slide: Glide, slid: f32, carets: Vec<RECT>, lit: bool, high: u16,
+    palette: Option<palette::Palette>, tree: Option<tree::Tree>, page: Option<page::Page>, compare: Option<compare::Compare>, /** Where to go in a file that is still being read. */ goes: Option<(u64, usize, usize)>, /** A second window: it keeps nothing, and leaves the tabs to the first. */ alone: bool,
     toast: Option<String>, /** This file is asked about, and whether the window closes afterwards. */ ask: Option<(u64, bool)>, leaving: bool, /** Everything is going to be kept in a moment. */ keeps: bool, /** The search that still counts. */ seek: Arc<AtomicU64>, shut: Vec<PathBuf>, born: u64,
 }
 
@@ -96,9 +108,10 @@ fn looks_like_text(p: &Path) -> bool { use std::io::Read; let mut b = [0u8; 2048
 
 pub fn run(paths: &[String]) {
     unsafe { let _ = OleInitialize(None); }
-    let paths: Vec<String> = paths.iter().filter(|p| !p.is_empty()).map(|p| file::full(p).to_string_lossy().to_string()).collect();
+    let alone = paths.first().is_some_and(|p| p == "--alone");
+    let paths: Vec<String> = paths.iter().filter(|p| !p.is_empty() && *p != "--alone").map(|p| file::full(p).to_string_lossy().to_string()).collect();
     // One window with tabs. A second start opens one more of them
-    if !crate::first("AntiBloat.Notepad") {
+    if !alone && !crate::first("AntiBloat.Notepad") {
         if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Notepad"), None) } {
             let b: Vec<u16> = paths.join("\n").encode_utf16().collect();
             let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
@@ -107,15 +120,15 @@ pub fn run(paths: &[String]) {
         }
         return;
     }
-    let Ok((h, _view)) = window(&paths, 0.0).inspect_err(|e| crate::log(&format!("notepad: {e}"))) else { return };
+    let Ok((h, _view)) = window(&paths, 0.0, alone).inspect_err(|e| crate::log(&format!("notepad: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().notepad.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
-    win::run(|m| { if m.message == DIALOG { dialog(m.hwnd, m.wParam.0 as u64); } m.message == DIALOG });
+    win::run(|m| match m.message { DIALOG if m.wParam.0 == FOLDER => { folder_dialog(m.hwnd); true } DIALOG => { dialog(m.hwnd, m.wParam.0 as u64); true } PRINT => { print::ask(m.hwnd); true } _ => false });
     shell::forget_all();
     win::forget();
 }
 /// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
-fn window(paths: &[String], scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Notepad>>)> {
+fn window(paths: &[String], scale: f32, alone: bool) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Notepad>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
     let size = cfg().notepad.size.filter(|_| scale == 0.0).map_or((900.0, 600.0), |w| ((w.0 as f32).max(480.0), (w.1 as f32).max(300.0)));
@@ -126,6 +139,7 @@ fn window(paths: &[String], scale: f32) -> windows::core::Result<(HWND, Rc<std::
         me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), sheets: vec![], at: 0, count: 0, hots: vec![], hover: None, active: true, full: None,
         strip: None, what: write(), with: write(), line: Field::only(|c| (c.is_ascii_digit() || c == ':').then_some(c), 20), typing: None, hits: vec![], hits_of: None, waits: false, want: None, begun: 0, wrong: None,
         grip: None, pointer: (0.0, 0.0), clicks: (None, 0), slide: Glide::at(0.0), slid: 0.0, carets: vec![], lit: true, high: 0, toast: None, ask: None, leaving: false, keeps: false, seek: Arc::default(), shut: vec![],
+        palette: None, tree: None, page: None, compare: None, goes: None, alone: false,
         born: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
     };
     let style = win::Style { class: "AntiBloat.Notepad", title: "Notepad", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -140,8 +154,11 @@ fn window(paths: &[String], scale: f32) -> windows::core::Result<(HWND, Rc<std::
     win::bare(h);
     {
         let mut n = v.borrow_mut();
+        n.alone = alone;
+        n.letters_new();
         n.resize();
-        n.restore();
+        if !alone { n.restore(); }
+        if cfg().notepad.side && !alone && let Some(d) = cfg().notepad.folder.as_ref().map(PathBuf::from).filter(|p| p.is_dir()) { n.tree = Some(tree::Tree::new(d)); }
         for p in paths { n.open(Path::new(p)); }
         if n.sheets.is_empty() { n.blank(); }
         n.arrive();
@@ -189,7 +206,47 @@ fn dialog(h: HWND, id: u64) {
     });
 }
 
+fn folder_dialog(h: HWND) {
+    if crate::DRY { return; }
+    let p = unsafe {
+        (|| -> windows::core::Result<PathBuf> {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+            d.Show(Some(h))?;
+            let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let s = PathBuf::from(p.to_string().unwrap_or_default());
+            CoTaskMemFree(Some(p.0 as _));
+            Ok(s)
+        })()
+    };
+    if let Ok(p) = p { with(h, |n| n.tree_at(&p)); }
+}
 impl Notepad {
+    /// The font for code has changed.
+    fn letters_new(&mut self) { let c = cfg(); code_font(&c.notepad.font, c.notepad.plain); if !self.sheets.is_empty() { let g = self.geo(); self.sheet_mut().fresh(&g); self.see(false); } }
+    /// The fonts for code that this PC has.
+    fn menu_font(&mut self) {
+        let now = cfg().notepad.font.clone();
+        let l: Vec<Item> = ["", "Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code", "Hack", "Source Code Pro", "IBM Plex Mono", "Iosevka", "Lucida Console", "Courier New"].into_iter().filter(|f| has_font(f)).map(|f| self.entry(if now == f { sign::CHECK } else { "" }, if f.is_empty() { "Usual" } else { f }, "", move |n| { n.keep(|c| c.font = f.into()); n.letters_new(); })).collect();
+        menu::show(l, self.below(Hit::View, false), false);
+    }
+    /// The same file in a window of its own, which keeps nothing.
+    fn apart(&mut self) {
+        let s = self.sheet();
+        let (Some(p), false) = (s.path.clone(), s.doc.dirty()) else { return self.say("Save this text first. A second window only takes files") };
+        sys::ourselves(&format!("--edit --alone \"{}\"", p.display()));
+        self.drop_tab(self.at);
+    }
+    /// To a place in a file that may still be on its way.
+    fn go_when_there(&mut self, line: usize, col: usize) {
+        if !self.can_write() { self.goes = Some((self.sheet().id, line, col)); return; }
+        let t = self.sheet().text();
+        let r = t.line(line.min(t.lines() - 1));
+        let mut at = r.start;
+        for _ in 0..col { if at >= r.end { break; } at = t.next(at); }
+        self.sheet_mut().doc.one(at, at);
+        self.see(true);
+    }
     fn sheet(&self) -> &Sheet { &self.sheets[self.at] }
     fn sheet_mut(&mut self) -> &mut Sheet { &mut self.sheets[self.at] }
     fn find_id(&self, id: u64) -> Option<usize> { self.sheets.iter().position(|s| s.id == id) }
@@ -239,7 +296,7 @@ impl Notepad {
     fn arrive(&mut self) {
         let Some(s) = self.sheets.get_mut(self.at) else { return };
         let t = s.title.clone();
-        (self.grip, self.slide, self.slid) = (None, Glide::at(0.0), 0.0);
+        (self.grip, self.slide, self.slid, self.compare) = (None, Glide::at(0.0), 0.0, None);
         if std::mem::take(&mut s.asleep) { s.load = Some(0); let id = s.id; self.load(id, None); }
         unsafe { let _ = SetWindowTextW(self.me, &HSTRING::from(format!("{t} - Notepad"))); }
         self.seek();
@@ -294,6 +351,7 @@ impl Notepad {
         }
         self.keep_soon();
         self.seek();
+        if let Some((to, line, col)) = self.goes && to == id && self.sheet().id == id { self.goes = None; self.go_when_there(line, col); }
         self.paint();
     }
     /// Saves a tab. Without a name it is asked for first.
@@ -396,16 +454,17 @@ impl Notepad {
     /// A moment after the last change, on another thread.
     fn keep_soon(&mut self) {
         // Not put off by more typing. A long text is written less often
-        if !cfg().on("notepad_keep") || std::mem::replace(&mut self.keeps, true) { return; }
+        if self.alone || !cfg().on("notepad_keep") || std::mem::replace(&mut self.keeps, true) { return; }
         win::timer(self.me, KEEP, if self.sheets.iter().any(|s| s.doc.dirty() && s.text().len() > 4 << 20) { 20_000 } else { 2500 });
     }
     fn keep_now(&self) { let ((s, d), turn, home) = (self.session(), TURN.fetch_add(1, SeqCst), keep::home()); std::thread::spawn(move || if let Err(e) = keep::write(&home, turn, &s, &d) { crate::log(&format!("notepad, keeping: {e}")); }); }
     /// Before the window goes. `false`: somebody has to answer first, or a file is still being written.
     fn leave(&mut self, always: bool) -> bool {
-        let kept = always || cfg().on("notepad_keep");
+        let kept = !self.alone && (always || cfg().on("notepad_keep"));
         if self.sheets.iter().any(|s| s.saving) { self.leaving = true; return false; }
         let asks = |s: &Sheet| s.doc.dirty() && !(s.path.is_none() && s.text().len() == 0) && (!kept || s.text().len() > keep::MOST);
         if let Some(n) = self.sheets.iter().position(asks) { self.at = n; self.arrive(); self.ask = Some((self.sheet().id, true)); self.paint(); return false; }
+        if self.alone { return true; }
         let (s, d) = if kept { self.session() } else { Default::default() };
         if let Err(e) = keep::write(&keep::home(), TURN.fetch_add(1, SeqCst), &s, &d) {
             crate::log(&format!("notepad, keeping: {e}"));
@@ -491,10 +550,11 @@ impl Notepad {
     }
     fn strip_shut(&mut self) { self.strip = None; self.typing = None; self.seek(); self.see(false); }
     fn written(&mut self, d: Did) {
+        if d == Did::Changed && self.typing == Some(Hit::Palette) { self.palette_look(); }
         if d == Did::Changed && self.typing == Some(Hit::What) { self.seek(); self.want = Some(Want::From(self.begun)); if self.what.is_empty() { self.want = None; } }
         if d != Did::No { self.lit = true; self.paint(); }
     }
-    fn fields(&mut self) -> Option<&mut Field> { match self.typing? { Hit::What => Some(&mut self.what), Hit::With => Some(&mut self.with), Hit::Line => Some(&mut self.line), _ => None } }
+    fn fields(&mut self) -> Option<&mut Field> { match self.typing? { Hit::What => Some(&mut self.what), Hit::With => Some(&mut self.with), Hit::Line => Some(&mut self.line), Hit::Palette => self.palette.as_mut().map(|p| &mut p.field), _ => None } }
     fn replace(&mut self, all: bool) {
         self.seek();
         if !self.can_write() || self.wrong.is_some() || !self.searches() { return; }
@@ -512,7 +572,7 @@ impl Notepad {
         let d = &self.sheet().doc;
         let s = d.sel();
         // Only what is marked and fits, so that one sees what will change
-        let b = d.text.line(d.text.line_of(s.a()));
+        let b = if f.lines { s.a()..d.text.whole((s.b() + 4096).min(d.text.len())) } else { d.text.line(d.text.line_of(s.a())) };
         let line = d.text.slice(b.clone());
         let from = s.a() - b.start;
         if s.any() && let Some(h) = f.first(&line, from).filter(|h| h.0 == (from..s.b() - b.start)) {
@@ -615,6 +675,7 @@ impl Notepad {
             self.entry("\u{E710}", "New tab", "Ctrl+N", |n| { n.blank(); n.paint(); }), self.entry(sign::FOLDER, "Open", "Ctrl+O", |n| win::post(n.me, DIALOG, 0, 0)), line(),
             self.entry("\u{E74E}", "Save", "Ctrl+S", |n| n.save(n.at)), self.entry("\u{E792}", "Save as", "Ctrl+Shift+S", |n| win::post(n.me, DIALOG, n.sheet().id as usize, 0)), self.entry("", "Save all", "", |n| n.save_all()), line(),
         ];
+        l.extend([self.entry("\u{E749}", "Print", "", |n| win::post(n.me, PRINT, 0, 0)), self.entry("\u{E78B}", "Open in a second window", "", |n| n.apart()), line()]);
         if self.sheet().path.is_some() { l.extend(self.entries_path(self.at)); l.push(line()); }
         l.push(self.entry(sign::CLOSE, "Close tab", "Ctrl+W", |n| n.close_tab(n.at)));
         l.push(self.entry("", "Close window", "Alt+F4", |n| win::post(n.me, WM_CLOSE, 0, 0)));
@@ -645,6 +706,8 @@ impl Notepad {
         menu::show(vec![
             self.entry(tick(wraps), "Word wrap", "Alt+Z", |n| n.turn_wrap()), self.entry(tick(numbers), "Line numbers", "", move |n| { n.keep(|c| c.numbers = Some(!numbers)); n.see(false); }), line(),
             self.entry("\u{E8A3}", "Zoom in", "Ctrl++", |n| n.zoom(1)), self.entry("\u{E71F}", "Zoom out", "Ctrl+-", |n| n.zoom(-1)), self.entry("", "Usual size", "Ctrl+0", |n| n.zoom(0)), line(),
+            self.entry(tick(self.tree.is_some()), "Folder at the side", "Ctrl+B", |n| n.tree_turn()), self.entry(tick(cfg().notepad.map), "Map of the text", "Ctrl+M", |n| { n.keep(|c| c.map ^= true); n.see(false); }), self.entry(tick(self.page.is_some()), "Page beside the text", "F9", |n| n.page_turn()), self.entry(tick(self.compare.is_some()), "Compare with the saved file", "F8", |n| n.compare_saved()), line(),
+            self.entry("\u{E8D2}", "Font", "", |n| n.menu_font()), self.entry("\u{E756}", "All commands", "Ctrl+Shift+P", |n| n.ask_for(palette::Kind::Commands)), line(),
             self.entry("", "Full screen", "F11", |n| n.whole_screen()), item(sign::GEAR, "Settings", || sys::ourselves("--settings files")),
         ], self.below(Hit::View, false), false);
     }
@@ -694,7 +757,9 @@ impl Notepad {
             // From now on the one here counts
             Hit::Mine => { let s = self.sheet_mut(); s.stamp = s.path.as_deref().and_then(file::stamp); s.news = None; s.doc.soil(); self.paint(); }
             Hit::Save | Hit::Drop | Hit::Stay => self.answer(h),
-            Hit::What | Hit::With | Hit::Line | Hit::Bar | Hit::Flat => {}
+            Hit::Pick(n) => self.palette_go(n), Hit::PaletteShut => self.palette_shut(), Hit::Node(n) => self.tree_press(n), Hit::TreeAgain => { if let Some(t) = &mut self.tree { t.again(); } self.paint(); } Hit::TreeOther => win::post(self.me, DIALOG, FOLDER, 0),
+            Hit::PageLine(n) => self.page_press(n), Hit::Take(n) => self.compare_take(n), Hit::CompareShut => { self.compare = None; self.see(false); }
+            Hit::What | Hit::With | Hit::Line | Hit::Bar | Hit::Flat | Hit::Palette | Hit::PaletteStay | Hit::Tree | Hit::Map => {}
         }
     }
 
@@ -705,7 +770,9 @@ impl Notepad {
         // AltGr counts as Ctrl and Alt, and writes characters
         let ctrl = win::held(VK_CONTROL) && !alt;
         if self.ask.is_some() { match k { VK_RETURN | VK_S | VK_Y => self.answer(Hit::Save), VK_N | VK_D => self.answer(Hit::Drop), VK_ESCAPE | VK_C => self.answer(Hit::Stay), _ => {} } return true; }
-        let everywhere = ctrl && matches!(k, VK_F | VK_H | VK_G | VK_S | VK_O | VK_N | VK_T | VK_W | VK_TAB | VK_OEM_PLUS | VK_OEM_MINUS | VK_ADD | VK_SUBTRACT | VK_0 | VK_NUMPAD0 | VK_P) || matches!(k, VK_F3 | VK_F11 | VK_F5) || alt;
+        if self.palette.is_some() && !alt { return self.palette_key(k) || !ctrl; }
+        if self.compare.is_some() && !alt { match k { VK_ESCAPE | VK_F8 => { self.compare = None; self.see(false); return true; } VK_DOWN | VK_NEXT => { self.compare_wheel(if k == VK_DOWN { -0.4 } else { -8.0 }); return true; } VK_UP | VK_PRIOR => { self.compare_wheel(if k == VK_UP { 0.4 } else { 8.0 }); return true; } VK_Z if ctrl => { self.back(!shift); if let Some(c) = self.compare.take() { self.compare_with(c.name, c.other); } return true; } _ if !ctrl => return true, _ => {} } }
+        let everywhere = ctrl && matches!(k, VK_F | VK_H | VK_G | VK_S | VK_O | VK_N | VK_T | VK_W | VK_TAB | VK_OEM_PLUS | VK_OEM_MINUS | VK_ADD | VK_SUBTRACT | VK_0 | VK_NUMPAD0 | VK_P | VK_B | VK_M) || matches!(k, VK_F3 | VK_F11 | VK_F5 | VK_F8 | VK_F9) || alt;
         if let Some(t) = self.typing && !everywhere {
             match k {
                 VK_ESCAPE => self.strip_shut(),
@@ -729,6 +796,7 @@ impl Notepad {
             VK_W | VK_F4 if ctrl => self.close_tab(self.at), VK_TAB if ctrl => self.show((self.at + if shift { n - 1 } else { 1 }) % n),
             VK_NEXT if ctrl => self.show((self.at + 1) % n), VK_PRIOR if ctrl => self.show((self.at + n - 1) % n),
             VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 | VK_8 if ctrl => self.show((k.0 - VK_1.0) as usize), VK_9 if ctrl => self.show(n - 1),
+            VK_P if ctrl && shift => self.ask_for(palette::Kind::Commands), VK_P if ctrl => self.ask_for(palette::Kind::Files), VK_F if ctrl && shift => self.ask_for(palette::Kind::Inside), VK_B if ctrl => self.tree_turn(), VK_M if ctrl => { self.keep(|c| c.map ^= true); self.see(false); } VK_F8 => self.compare_saved(), VK_F9 => self.page_turn(),
             VK_F if ctrl => self.strip_open(Strip::Find), VK_H if ctrl => self.strip_open(Strip::Replace), VK_G if ctrl => self.strip_open(Strip::Go), VK_F3 => self.step(!shift),
             VK_OEM_PLUS | VK_ADD if ctrl => self.zoom(1), VK_OEM_MINUS | VK_SUBTRACT if ctrl => self.zoom(-1), VK_0 | VK_NUMPAD0 if ctrl => self.zoom(0),
             VK_Z if ctrl => self.back(!shift), VK_Y if ctrl => self.back(false),
@@ -768,8 +836,9 @@ impl Notepad {
         unsafe { SetCapture(self.me); }
         if self.ask.is_some() { return; }
         match hit {
-            Some(h @ (Hit::What | Hit::With | Hit::Line)) => { self.typing = Some(h); if let Some(f) = self.fields() { f.down(at.0, double); } self.lit = true; return self.paint(); }
+            Some(h @ (Hit::What | Hit::With | Hit::Line | Hit::Palette)) => { self.typing = Some(h); if let Some(f) = self.fields() { f.down(at.0, double); } self.lit = true; return self.paint(); }
             Some(Hit::Bar) => { self.grip = Some(Grip { unit: Unit::Bar(self.bar_grab(at)), from: 0..0, rest: vec![] }); return self.pull(at); }
+            Some(Hit::Map) => { self.grip = Some(Grip { unit: Unit::Map, from: 0..0, rest: vec![] }); return self.pull(at); }
             Some(Hit::Flat) => { self.grip = Some(Grip { unit: Unit::Flat(at.0), from: 0..0, rest: vec![] }); return; }
             Some(_) => return,
             None => {}
@@ -798,6 +867,7 @@ impl Notepad {
         self.pointer = at;
         let Some(grip) = self.grip.clone() else { return };
         let g = self.geo();
+        if grip.unit == Unit::Map { let p = self.map_part(at.1); self.sheet_mut().go_part(p, &g); return self.paint(); }
         match grip.unit { Unit::Bar(grab) => { let p = self.bar_part(at, grab); self.sheet_mut().go_part(p, &g); return self.paint(); } Unit::Flat(x) => { let k = self.flat_scale(); let s = self.sheet_mut(); s.left = (s.left + (at.0 - x) * k).max(0.0); self.grip = Some(Grip { unit: Unit::Flat(at.0), ..grip }); return self.paint(); } _ => {} }
         let s = self.sheet_mut();
         let p = s.near(at, &g);
@@ -925,12 +995,14 @@ impl View for Notepad {
                 if !self.sheets.is_empty() { self.paint(); }
                 return None;
             }
-            WM_SETTINGCHANGE | shell::RELOAD => { config::reload(); self.colors(); self.paint(); if m == WM_SETTINGCHANGE { return None; } }
+            WM_SETTINGCHANGE | shell::RELOAD => { config::reload(); self.colors(); let c = cfg(); code_font(&c.notepad.font, c.notepad.plain); self.paint(); if m == WM_SETTINGCHANGE { return None; } }
             LOADED => { let a = *unsafe { Box::from_raw(w.0 as *mut Got) }; self.loaded(a); }
             PERCENT => if let Some(n) = self.find_id(l.0 as u64) { if self.sheets[n].load.is_some() { self.sheets[n].load = Some(w.0 as u32); }
                 if n == self.at { self.paint(); } },
             SAVED => { let a = *unsafe { Box::from_raw(w.0 as *mut Saved) }; self.saved(a); }
             LOOKED => { let a = *unsafe { Box::from_raw(w.0 as *mut Vec<(u64, Stamp)>) }; self.looked(a); }
+            HEARD => { let h = *unsafe { Box::from_raw(w.0 as *mut palette::Heard) }; self.palette_heard(h); }
+            PRINTED => self.say(if w.0 == 1 { format!("Printed, {}", if l.0 == 1 { "1 page".into() } else { format!("{} pages", l.0) }) } else { "The printer did not take it.".into() }),
             FOUND => { let (t, a) = *unsafe { Box::from_raw(w.0 as *mut (u64, Vec<Range<usize>>)) }; self.found(t, a); }
             INKED => { let (id, version, from, a) = *unsafe { Box::from_raw(w.0 as *mut Inked) }; if let Some(n) = self.find_id(id) && self.sheets[n].doc.version == version { self.sheets[n].marked(from, a); self.paint(); } }
             WM_TIMER => match w.0 {
@@ -955,6 +1027,9 @@ impl View for Notepad {
             WM_LBUTTONUP => self.button_up(at),
             WM_MBUTTONUP => if let Some(Hit::Tab(n) | Hit::TabClose(n)) = self.hit(at) { self.close_tab(n) },
             WM_RBUTTONUP => self.right(at),
+            WM_MOUSEWHEEL if self.palette.is_some() => self.palette_wheel(win::wheel(w)),
+            WM_MOUSEWHEEL if self.compare.is_some() => self.compare_wheel(win::wheel(w)),
+            WM_MOUSEWHEEL if self.tree.is_some() && self.pointer.0 < tree::WIDE && self.pointer.1 > paint::TOP => self.tree_wheel(win::wheel(w)),
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 let by = win::wheel(w);
                 if win::held(VK_CONTROL) { self.zoom(if by > 0.0 { 1 } else { -1 }); return DONE; }
@@ -969,6 +1044,7 @@ impl View for Notepad {
             EDIT => { let me = self.me; let d = self.fields().map_or(Did::No, |f| f.command(w.0, me)); self.written(d); }
             WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); match self.fields() { Some(f) => f.compose(me, k, 0.0), None => self.compose() } return None; }
             RENEW => if self.leave(true) { win::close(self.me); },
+            WM_QUERYENDSESSION if self.alone => return Some(LRESULT(!self.sheets.iter().any(|s| s.doc.dirty()) as isize)),
             WM_QUERYENDSESSION => { let ((s, d), t) = (self.session(), TURN.fetch_add(1, SeqCst)); if let Err(e) = keep::write(&keep::home(), t, &s, &d) { crate::log(&format!("notepad, keeping: {e}")); } return Some(LRESULT(1)); }
             WM_CLOSE => { if !self.leave(false) { return DONE; }
                 if let Some(s) = win::size_to_keep(self.me, &self.full, self.scale) { self.keep(|c| c.size = Some(s)); } return None; }
@@ -979,7 +1055,7 @@ impl View for Notepad {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR {
         let at = win::spot(l, self.scale);
-        match self.hit(at) { Some(Hit::What | Hit::With | Hit::Line) => IDC_IBEAM, None if self.on_text(at) && at.0 >= self.geo().body.x - 4.0 => IDC_IBEAM, None | Some(Hit::Bar | Hit::Flat | Hit::Tab(_)) => IDC_ARROW, _ => IDC_HAND }
+        match self.hit(at) { Some(Hit::What | Hit::With | Hit::Line | Hit::Palette) => IDC_IBEAM, Some(Hit::Tree | Hit::PaletteShut | Hit::PaletteStay | Hit::Map) => IDC_ARROW, None if self.on_text(at) && at.0 >= self.geo().body.x - 4.0 => IDC_IBEAM, None | Some(Hit::Bar | Hit::Flat | Hit::Tab(_)) => IDC_ARROW, _ => IDC_HAND }
     }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool {

@@ -194,7 +194,7 @@ pub struct Viewer { pub size: Option<(i32, i32, bool)>, pub strip: bool, pub inf
 /// What Notepad keeps: its size, how large its letters are, what the user has switched away from the usual (long lines are wrapped in text and not in code, numbers stand beside code), and how it searches.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
-pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32>, pub text_long: bool, pub code_wraps: bool, pub numbers: Option<bool>, pub case: bool, pub whole: bool, pub pattern: bool }
+pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32>, pub text_long: bool, pub code_wraps: bool, pub numbers: Option<bool>, pub case: bool, pub whole: bool, pub pattern: bool, /** The narrow map beside the text. */ pub map: bool, /** The font of code, empty: the usual one. And without signs that grow together. */ pub font: String, pub plain: bool, /** The folder at the side, and whether it is shown. */ pub folder: Option<String>, pub side: bool }
 
 /// What Task Manager keeps: size, page, milliseconds between two looks, over all windows, without the details at the side, each core by itself.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
