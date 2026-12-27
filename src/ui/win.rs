@@ -36,6 +36,8 @@ thread_local! {
 pub const DONE: Option<LRESULT> = Some(LRESULT(0));
 /// What one part of the shell tells another.
 pub const APP: u32 = WM_APP + 100;
+/// To a window of ours: come to the desktop in use. Only its own process may move it.
+pub const HERE: u32 = APP + 190;
 
 pub fn find(h: HWND) -> Option<Shared> { VIEWS.try_with(|v| v.borrow().get(&(h.0 as isize)).cloned()).ok().flatten() }
 
@@ -43,6 +45,7 @@ extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let view = find(h);
     // Asked at any time, also while the view is busy, and the answer needs nothing of it
     if m == WM_NCCALCSIZE && w.0 == 1 && BARE.with(|b| b.borrow().contains(&(h.0 as isize))) { return frame_of(h, w, l); }
+    if m == HERE { crate::sys::desktops::come(h); return LRESULT(0); }
     if m == WM_NCDESTROY { VIEWS.with(|v| v.borrow_mut().remove(&(h.0 as isize))); }
     // A message that Windows sends while the view is in the middle of another one gets the usual treatment.
     if let Some(answer) = view.as_ref().and_then(|v| v.try_borrow_mut().ok().and_then(|mut v| v.message(m, w, l))) {
@@ -242,6 +245,8 @@ pub fn fills(h: HWND, s: &Screen) -> bool {
     }
 }
 
+/// Brings a window of another process of ours to the user, also from another desktop.
+pub fn call_over(h: HWND) { unsafe { SendMessageTimeoutW(h, HERE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 800, None); } focus(h); }
 /// Makes `h` the window with the keyboard. Windows allows that only to the program that had the last input, so an unused key is pressed first.
 pub fn focus(h: HWND) {
     unsafe {

@@ -70,8 +70,10 @@ pub fn run(path: &str) {
     unsafe { let _ = OleInitialize(None); }
     let path = path.trim_matches('"');
     // One window with tabs. A second start opens one more of them
-    if !crate::first("AntiBloat.Files") {
-        if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Files"), None) } {
+    let (first, (here, any)) = (crate::first("AntiBloat.Files"), crate::sys::windows::own("AntiBloat.Files"));
+    // On another desktop it gets a window of its own. The first one may also be on its way still
+    if here.is_some() || !first && !any {
+        if let Some(h) = here {
             let b: Vec<u16> = path.encode_utf16().collect();
             let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
             unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }

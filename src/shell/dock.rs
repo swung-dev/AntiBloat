@@ -362,7 +362,7 @@ impl Dock {
         let e = &self.list[n];
         match e.windows.as_slice() {
             [] => super::launch(&e.id),
-            _ if new => super::launch(&e.id),
+            _ if new => super::begin_app(&e.id),
             [one] => open::toggle(HWND(*one as _)),
             many => { let l = many.iter().map(|h| { let h = *h; menu::item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect(); self.menu(l, n); }
         }
@@ -383,7 +383,7 @@ impl Dock {
         // Most browsers have a line for this themselves. Our own windows open from the files they show, and Task Manager is there once
         let twice = !wins.is_empty() && (id.starts_with("own:") || own.iter().any(|i| i.text.to_lowercase().contains("new window")));
         if !own.is_empty() { l.extend(own); l.push(line()); }
-        if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let id = id.clone(); move || super::launch(&id) })); }
+        if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let (id, new) = (id.clone(), !wins.is_empty()); move || if new { super::begin_app(&id) } else { super::launch(&id) } })); }
         if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
         if pinned && id != "own:view" { l.push(item("\u{E784}", "Put a gap after it", { let id = id.clone(); move || gap(&id) })); }
         if !wins.is_empty() {

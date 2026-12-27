@@ -115,6 +115,7 @@ pub const OPTIONS: &[Opt] = &[
     o("windows", "key_overview", "Overview", "All open windows at a glance, live. Type to filter", Choice(&[("off", "Off"), ("win_tab", "Win + Tab"), ("ctrl_alt_space", "Ctrl + Alt + Space")]), "off"),
     o("windows", "alt_tab", "Alt + Tab shows ours", "Large live pictures. W closes a window. Over programs that run as administrator the one of Windows comes", Toggle, "off"),
     o("windows", "zones", "Places for windows", "Hold Shift while you drag a window, and let go over one of them", Choice(&[("off", "Off"), ("two", "Halves"), ("three", "Thirds"), ("four", "Quarters"), ("wide", "Wide middle"), ("main", "One large")]), "off"),
+    o("windows", "apps_here", "Apps open where you are", "On Desktop 2 a browser gets a new window there, and an app with one window comes over. The same with several screens", Toggle, "on"),
     o("windows", "arrange_auto", "Windows find their place again", "When a screen comes back, each window goes where it stood with these screens", Toggle, "off"),
     o("windows", "corner_tl", "Upper left corner", "When the pointer rests there", Choice(CORNER), "off"),
     o("windows", "corner_tr", "Upper right corner", "", Choice(CORNER), "off"),

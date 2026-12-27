@@ -253,8 +253,21 @@ pub fn dressed(address: String) -> String {
     let t = crate::ui::theme();
     match cfg().get("icon_style") { "one" => format!("one:{:06x}:{:06x}|{address}", t.fold.0, if t.accent.0 == 0xFFFFFF || t.accent.0 == 0x111111 { t.strong.0 } else { t.accent.0 }), "tile" => format!("tile:{:06x}|{address}", t.raised.0), _ => address }
 }
-/// Starts an app by its id. Task Manager and Notepad are ours, if the user wants that.
+thread_local!(/** What was started last, on which screen, and when. */ static STARTED: RefCell<Option<(String, win::Screen, std::time::Instant)>> = const { RefCell::new(None) });
+/// Opens an app where the user is. If it runs on another desktop only, Windows would go there: so it gets one more window here, or the one it has comes over.
 pub fn launch(id: &str) {
+    if cfg().on("apps_here") {
+        if win::screens().len() > 1 { STARTED.set(Some((id.into(), win::screen_at(win::pointer()), std::time::Instant::now()))); }
+        let list = sh(|s| s.apps.clone());
+        if !crate::DRY && desktops::count() > 1 && sh(|s| s.windows.iter().all(|w| app_id(w, &list) != id)) && let Some(w) = open::away().into_iter().find(|w| app_id(w, &list) == id) && !w.exe.ends_with(r"\antibloat.exe") {
+            // A page that a browser shows as an app is one window
+            return match open::one_more(&w.exe).filter(|_| !w.app.to_lowercase().contains("_crx_")) { Some(args) => crate::sys::start(&w.exe, args), None => open::fetch(w.h) };
+        }
+    }
+    begin_app(id);
+}
+/// Starts an app by its id, whatever is open. Task Manager and Notepad are ours, if the user wants that.
+pub fn begin_app(id: &str) {
     let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
     match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} "own:notepad" => crate::sys::ourselves("--edit"), _ if notepad(id) => crate::sys::ourselves("--edit"), _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
 }
@@ -329,7 +342,11 @@ impl Hub {
         let first = std::mem::replace(&mut self.scanned, true);
         let come: Vec<Window> = if first { sh(|s| list.iter().filter(|w| s.windows.iter().all(|o| o.h != w.h)).cloned().collect()) } else { vec![] };
         let new = sh(|s| { let n = s.windows != list || s.front != front; (s.windows, s.front) = (list, front); n });
-        if !come.is_empty() { scenes::meet(&come); }
+        if !come.is_empty() {
+            scenes::meet(&come);
+            let started = STARTED.take().filter(|s| s.2.elapsed().as_secs() < 12);
+            if let Some((id, screen, _)) = &started { let list = sh(|s| s.apps.clone()); if let Some(w) = come.iter().find(|w| app_id(w, &list) == *id) { open::carry(w.h, screen); } else { STARTED.set(started); } }
+        }
         if other { hum::tell(); widgets::front(HWND(front as _)); self.follow_front(HWND(front as _)); if cfg().on("history") { crate::tasks::history::front(&self.front_program()); } }
         // Also when the list is the same: a window that goes full screen changes nothing in it
         tell_all(REDRAW);

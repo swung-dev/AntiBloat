@@ -67,7 +67,7 @@ pub fn begin(name: &str) {
     let open: Vec<String> = wins.iter().map(|w| super::app_id(w, &list)).collect();
     arrange::back(&wins, &s.spots);
     let new: Vec<&String> = s.apps.iter().filter(|a| !open.contains(a)).collect();
-    if !new.is_empty() { WAITS.set(Some((s.spots.clone(), Instant::now() + Duration::from_secs(25)))); for a in new { if !crate::DRY { super::launch(a); } } }
+    if !new.is_empty() { WAITS.set(Some((s.spots.clone(), Instant::now() + Duration::from_secs(25)))); for a in new { if !crate::DRY { super::begin_app(a); } } }
     said(&s.name, "\u{E81E}");
 }
 /// Back to how it was. What somebody has changed in the meantime stays.

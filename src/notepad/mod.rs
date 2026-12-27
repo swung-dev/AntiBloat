@@ -111,8 +111,10 @@ pub fn run(paths: &[String]) {
     let alone = paths.first().is_some_and(|p| p == "--alone");
     let paths: Vec<String> = paths.iter().filter(|p| !p.is_empty() && *p != "--alone").map(|p| file::full(p).to_string_lossy().to_string()).collect();
     // One window with tabs. A second start opens one more of them
-    if !alone && !crate::first("AntiBloat.Notepad") {
-        if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Notepad"), None) } {
+    let (first, (here, any)) = (alone || crate::first("AntiBloat.Notepad"), if alone { (None, false) } else { sys::windows::own("AntiBloat.Notepad") });
+    let alone = alone || any && here.is_none();
+    if here.is_some() || !first && !any {
+        if let Some(h) = here {
             let b: Vec<u16> = paths.join("\n").encode_utf16().collect();
             let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
             unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }

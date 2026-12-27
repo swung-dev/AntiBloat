@@ -62,6 +62,22 @@ fn read() {
 pub fn count() -> usize { S.with(|s| s.borrow().count) }
 pub fn now() -> usize { S.with(|s| s.borrow().now) }
 
+// ---- which desktop a window is on
+
+fn manager() -> windows::core::Result<windows::Win32::UI::Shell::IVirtualDesktopManager> { unsafe { CoCreateInstance(&windows::Win32::UI::Shell::VirtualDesktopManager, None, CLSCTX_ALL) } }
+/// On the desktop in use, or on none, which counts as here.
+pub fn is_here(h: HWND) -> bool { if crate::DRY { return true; } manager().and_then(|m| unsafe { m.IsWindowOnCurrentVirtualDesktop(h) }).map_or(true, |b| b.as_bool()) }
+/// It has a desktop, and that is another one. Apps that Windows keeps asleep are hidden in the same way, but have none.
+pub fn is_away(h: HWND) -> bool { manager().is_ok_and(|m| unsafe { m.IsWindowOnCurrentVirtualDesktop(h).is_ok_and(|b| !b.as_bool()) && m.GetWindowDesktopId(h).is_ok_and(|g| g != windows::core::GUID::zeroed()) }) }
+/// Brings a window of this process to the desktop in use. Windows does that for nobody else's.
+pub fn come(h: HWND) {
+    if crate::DRY || is_here(h) { return; }
+    let Some(now) = super::reg::read(super::reg::Root::User, KEY, "CurrentVirtualDesktop").and_then(|r| <[u8; 16]>::try_from(r.data).ok()) else { return };
+    // As the registry has it: the bytes of a GUID as they lie in memory
+    let id: windows::core::GUID = unsafe { std::mem::transmute(now) };
+    if let Err(e) = manager().and_then(|m| unsafe { m.MoveWindowToDesktop(h, &id) }) { crate::log(&format!("another desktop: {}", e.message())); }
+}
+
 /// Windows drops sent keys while a program with administrator rights is in front.
 fn admin_in_front() -> bool {
     unsafe {

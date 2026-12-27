@@ -80,7 +80,7 @@ pub fn run(page: &str) {
     let page = if hello.is_some() { Some("hello") } else { PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page) };
     // Only one window. The second start brings the first to the front, on the page asked for
     if !crate::first("AntiBloat.Settings") {
-        if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::focus(h); }
+        if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::call_over(h); }
         return;
     }
     let s = win::screen_at(win::pointer());

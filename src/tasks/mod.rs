@@ -54,7 +54,7 @@ pub fn run(page: &str) {
     // As administrator it takes the place of the one without the rights
     let admin = act::elevated();
     if !crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok() {
-        if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } win::focus(h); }
+        if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } win::call_over(h); }
         return;
     }
     let Ok((h, _view)) = window(0.0, page).inspect_err(|e| crate::log(&format!("tasks: {e}"))) else { return };
