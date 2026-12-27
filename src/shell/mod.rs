@@ -8,6 +8,7 @@ mod dock;
 mod eye;
 mod goodbye;
 mod hot;
+mod hum;
 mod island;
 mod jot;
 mod keyboard;
@@ -105,9 +106,9 @@ const NEWSOVER: usize = 9;
 const PASTES: usize = 10;
 const DRAGS: usize = 11;
 const FINDS: usize = 12;
-const SHOTS: usize = 13; // and the two after it
-const FRESH: usize = 16;
-const VERSE: usize = 17;
+const FRESH: usize = 13;
+const VERSE: usize = 14;
+const SHOTS: usize = 40; // and the four after it
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
@@ -328,7 +329,7 @@ impl Hub {
         let come: Vec<Window> = if first { sh(|s| list.iter().filter(|w| s.windows.iter().all(|o| o.h != w.h)).cloned().collect()) } else { vec![] };
         let new = sh(|s| { let n = s.windows != list || s.front != front; (s.windows, s.front) = (list, front); n });
         if !come.is_empty() { scenes::meet(&come); }
-        if other { widgets::front(HWND(front as _)); self.follow_front(HWND(front as _)); if cfg().on("history") { crate::tasks::history::front(&self.front_program()); } }
+        if other { hum::tell(); widgets::front(HWND(front as _)); self.follow_front(HWND(front as _)); if cfg().on("history") { crate::tasks::history::front(&self.front_program()); } }
         // Also when the list is the same: a window that goes full screen changes nothing in it
         tell_all(REDRAW);
         if new && cfg().on("look_guest") { guest::meet(); }
@@ -507,6 +508,7 @@ impl Hub {
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
         widgets::build(main);
         meter::build(main);
+        hum::build(main);
         for b in sh(|s| s.bars.clone()) { shelf::accept(b, c.on("shelf")); }
         self.weather();
         own::want(if c.on("bar") { c.get("own_text") } else { "" }, c.num("own_every") as u64, self.me, OWN);
@@ -556,7 +558,7 @@ impl View for HubView {
                 COUNT => timers::count(),
                 VERSE => me.verse(),
                 DRAGS => zones::look(),
-                n @ SHOTS..=15 => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color"][n - SHOTS]); }
+                n if (SHOTS..SHOTS + 5).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film"][n - SHOTS]); }
                 FINDS => { win::stop(me.me, FINDS); let s = arrange::screens(&me.screens); if let Some(l) = me.spots.get(&s) { arrange::back(&sh(|x| x.windows.clone()), l); } me.settled = s; }
                 NEWSOVER => { live::beat(); tell_all(REDRAW); }
                 PASTES => {
@@ -582,6 +584,7 @@ impl View for HubView {
                 if cfg().get("colors_from") == "song" && crate::ui::sing(sh(|s| if s.song.playing { s.song.color } else { None })) { me.theme = crate::ui::theme(); tell_all(RELOAD); }
                 me.rest();
                 me.verse();
+                hum::tell();
                 tell_all(REDRAW);
             }
             DESKS => if desktops::heard(w.0) { win::timer(me.me, SCAN, 60); tell_all(REDRAW); },
@@ -641,7 +644,7 @@ impl View for HubView {
             }
             OVERVIEW => overview::tell(w.0),
             // Start needs a moment to fade away, or it would be in the picture
-            CAPTURE => win::timer(me.me, SHOTS + w.0.min(2), if l.0 == 1 { 1 } else { 220 }),
+            CAPTURE => win::timer(me.me, SHOTS + w.0.min(4), if l.0 == 1 { 1 } else { 220 }),
             VPN => { me.vpn_news(); tell_all(REDRAW); vpn::heard(); }
             GLASS => {
                 let (l, tint) = *unsafe { Box::from_raw(w.0 as *mut Glass) };
@@ -655,6 +658,14 @@ impl View for HubView {
             LINK => { win::post(sh(|s| s.panel), LINK, 0, 0); me.verse(); }
             WEATHER => { me.sky = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(if w.0 == 1 { 3000 } else { 0 })); widgets::tell(); tell_all(REDRAW); }
             OWN => tell_all(REDRAW),
+            WM_COPYDATA if unsafe { (*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT)).dwData } == FILM => {
+                let c = unsafe { &*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
+                let s = if c.lpData.is_null() { String::new() } else { String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(c.lpData as *const u16, (c.cbData as usize / 2).min(2000)) }) };
+                // Any program could send this, so only a film that is there is opened
+                let bad = !(s.to_lowercase().ends_with(".mp4") && !s.contains('"') && std::path::Path::new(&s).is_file());
+                live::say(live::News { rank: 2, sign: "\u{E714}", text: if bad { "The film could not be made".into() } else { "Film saved. Press to see it".into() }, ms: 9000, part: None, ink: if bad { live::Ink::Bad } else { live::Ink::Good }, act: (!bad).then(|| -> Rc<dyn Fn()> { Rc::new(move || { live::dismiss("\u{E714}"); crate::sys::ourselves(&format!("--view \"{s}\"")); }) }) });
+                return Some(LRESULT(1));
+            }
             NOTE => jot::toggle(),
             SCENE => scenes::tell(w.0, l.0),
             SAYS => { let s = *unsafe { Box::from_raw(w.0 as *mut String) }; live::say(live::News { rank: 2, sign: "\u{E946}", text: s, ms: 5000, part: None, ink: live::Ink::Warn, act: None }); }
@@ -744,6 +755,9 @@ fn look_at_bin() {
 fn name_of(id: &str) -> String { sh(|s| s.apps.iter().find(|a| a.id == id).map(|a| a.name.clone())).unwrap_or_else(|| "This app".into()) }
 /// From any thread: one line in the bar.
 fn live_says(s: String) { win::post(win::hub(), SAYS, Box::into_raw(Box::new(s)) as usize, 0); }
+/// A film is ready, or could not be made. Told to the bar of the desktop, which is another program.
+pub fn filmed(p: Option<std::path::PathBuf>) { let h = win::hub(); if h.is_invalid() { return; } let s = p.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); let b: Vec<u16> = s.encode_utf16().collect(); let c = windows::Win32::System::DataExchange::COPYDATASTRUCT { dwData: FILM, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ }; unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); } }
+const FILM: usize = 0x4631;
 /// How far Files is. What is done within a second is not worth a word.
 fn job(w: usize, from: isize) {
     thread_local!(static SINCE: RefCell<std::collections::BTreeMap<isize, std::time::Instant>> = const { RefCell::new(std::collections::BTreeMap::new()) });
@@ -815,6 +829,7 @@ pub fn run(tries: u32) {
         mullvad::want(false, h, VPN);
         clips::want(false, h);
         meter::end();
+        hum::end();
         watch::privacy(false, h, USES);
         watch::autostart(false, h, STARTS);
         crate::sys::discord::rest();

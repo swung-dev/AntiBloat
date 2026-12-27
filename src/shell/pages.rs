@@ -27,7 +27,7 @@ const QUICK: &[(&str, &str, &str, &str)] = &[
     ("downloads", "\u{E896}", "Downloads", "shell:Downloads"), ("documents", "\u{E8A5}", "Documents", "shell:Personal"), ("pictures", "\u{EB9F}", "Pictures", "shell:My Pictures"), ("videos", "\u{E714}", "Videos", "shell:My Video"),
     ("capture", "\u{E7A8}", "Screenshot", ""), ("color", "\u{EF3C}", "Pick a colour", ""), ("overview", "\u{E7C4}", "Overview", ""), ("tasks", "\u{E9D9}", "Task Manager", ""),
     ("theme", "\u{E793}", "Dark or light", ""), ("awake", "\u{E706}", "Keep awake", ""), ("display", "\u{E7F4}", "Display", "ms-settings:display"), ("lock", "\u{E72E}", "Lock", ""),
-    ("note", "\u{E70B}", "Quick note", ""), ("words", "\u{E8C1}", "Text on screen", ""), ("wall", "\u{E91B}", "Next wallpaper", ""), ("bin", "\u{E74D}", "Empty bin", ""), ("timer", "\u{E916}", "Timer, 10 min", ""), ("mic", "\u{E720}", "Microphone", ""), ("shelf", "\u{E8F1}", "Shelf", ""), ("vpn", "\u{E72E}", "Mullvad", ""), ("icons", "\u{E8FC}", "Desktop icons", ""), ("screen", "\u{E708}", "Screen off", ""), ("files", "\u{E8B7}", "Files", ""), ("settings", "\u{E713}", "AntiBloat", ""), ("wifi", "\u{E701}", "Network", "ms-availablenetworks:"), ("bluetooth", "\u{E702}", "Bluetooth", "ms-settings:bluetooth"), ("sound", "\u{E767}", "Sound", "ms-settings:sound"),
+    ("note", "\u{E70B}", "Quick note", ""), ("words", "\u{E8C1}", "Text on screen", ""), ("film", "\u{E714}", "Screen film", ""), ("ruler", "\u{E759}", "Measure", ""), ("wall", "\u{E91B}", "Next wallpaper", ""), ("bin", "\u{E74D}", "Empty bin", ""), ("timer", "\u{E916}", "Timer, 10 min", ""), ("mic", "\u{E720}", "Microphone", ""), ("shelf", "\u{E8F1}", "Shelf", ""), ("vpn", "\u{E72E}", "Mullvad", ""), ("icons", "\u{E8FC}", "Desktop icons", ""), ("screen", "\u{E708}", "Screen off", ""), ("files", "\u{E8B7}", "Files", ""), ("settings", "\u{E713}", "AntiBloat", ""), ("wifi", "\u{E701}", "Network", "ms-availablenetworks:"), ("bluetooth", "\u{E702}", "Bluetooth", "ms-settings:bluetooth"), ("sound", "\u{E767}", "Sound", "ms-settings:sound"),
 ];
 const TILES: usize = 12;
 type Tile = &'static (&'static str, &'static str, &'static str, &'static str);
@@ -493,7 +493,7 @@ impl Pages {
                 self.end();
                 match q.0 {
                     "tasks" => sys::ourselves("--tasks"), "files" => sys::ourselves("--files"), "settings" => sys::ourselves("--settings"), "lock" => super::power("lock"),
-                    "capture" => win::post(hub, super::CAPTURE, 0, 0), "words" => win::post(hub, super::CAPTURE, 1, 0), "color" => win::post(hub, super::CAPTURE, 2, 0),
+                    "capture" => win::post(hub, super::CAPTURE, 0, 0), "words" => win::post(hub, super::CAPTURE, 1, 0), "color" => win::post(hub, super::CAPTURE, 2, 0), "ruler" => win::post(hub, super::CAPTURE, 3, 0), "film" => win::post(hub, super::CAPTURE, 4, 0),
                     "overview" => win::post(hub, super::OVERVIEW, 0, 0), "note" => win::post(hub, super::NOTE, 0, 0), "bin" => super::answers::empty_bin(self.me), "timer" => super::timers::begin(600, String::new()),
                     "mic" => { let m = audio::Main::new(true); if let Some(m) = m { let on = m.level().1; m.mute(!on); super::live_says(if on { "The microphone is on".into() } else { "The microphone is off".into() }); } }
                     "shelf" => super::shelf::open(POINT { x: (self.screen.all.left + self.screen.all.right) / 2, y: self.screen.all.top + (cfg().num("bar_height") * self.screen.scale) as i32 }, true),

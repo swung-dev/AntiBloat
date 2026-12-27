@@ -38,7 +38,7 @@ pub fn build(main: Screen) {
 pub fn end() { LIST.with_borrow_mut(|l| for (_, h) in l.drain(..) { win::close(h); }); }
 /// The song, the minute or the load is another one.
 pub fn tell() { LIST.with_borrow(|l| for (_, h) in l { win::post(*h, super::REDRAW, 0, 0); }); }
-fn down(h: HWND, above: bool) { win::place(h, RECT::default(), if above { HWND_TOPMOST } else { HWND_BOTTOM }, SWP_NOMOVE | SWP_NOSIZE); if !above { unsafe { let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } }
+pub fn down(h: HWND, above: bool) { win::place(h, RECT::default(), if above { HWND_TOPMOST } else { HWND_BOTTOM }, SWP_NOMOVE | SWP_NOSIZE); if !above { unsafe { let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } }
 /// "Show the desktop" lifts the desktop over everything. Then they have to come along, and go down again afterwards.
 pub fn front(h: HWND) {
     let desk = matches!(win::class_of(h).as_str(), "WorkerW" | "Progman");
@@ -101,7 +101,7 @@ impl Thing {
     }
 }
 /// A window that is maximised or fills this screen lies over everything here.
-fn covered(s: &Screen) -> bool { let h = unsafe { GetForegroundWindow() }; open::is_window(h) && (unsafe { IsZoomed(h) }.as_bool() || win::fills(h, s)) && { let r = win::rect_of(h); (r.left + r.right) / 2 >= s.all.left && (r.left + r.right) / 2 < s.all.right } }
+pub fn covered(s: &Screen) -> bool { let h = unsafe { GetForegroundWindow() }; open::is_window(h) && (unsafe { IsZoomed(h) }.as_bool() || win::fills(h, s)) && { let r = win::rect_of(h); (r.left + r.right) / 2 >= s.all.left && (r.left + r.right) / 2 < s.all.right } }
 /// Letters on a picture get a breath of shadow, so that they can be read on busy places.
 fn write(c: &Canvas, t: &Theme, s: &str, r: Rect, f: Font, ink: Color, a: Align) { let dark = Color(if t.dark { 0 } else { 0xFFFFFF }, 0.10); for (x, y) in [(0.0, 1.5), (1.2, 0.0), (-1.2, 0.0), (0.0, -1.0)] { c.text(s, Rect { x: r.x + x, y: r.y + y, ..r }, f, dark, a); } c.text(s, r, f, ink, a); }
 fn clock(c: &Canvas, t: &Theme, base: &Theme, w: f32, h: f32) {

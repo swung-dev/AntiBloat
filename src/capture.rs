@@ -19,8 +19,9 @@ struct Mark { tool: Tool, ink: Color, thick: f32, p: Vec<At>, text: String }
 enum Hit { Tool(usize), Ink(usize), Undo, Copy, Save, Pin, Words, Frame, Close }
 /// What it was opened for.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum For { Area, Words, Color }
+enum For { Area, Words, Color, /** Distances between edges. */ Ruler, /** The area is filmed. */ Film }
 
+thread_local!(/** What is to be filmed once this window is gone, and the scale there. */ static FILM: std::cell::Cell<Option<(RECT, f32)>> = const { std::cell::Cell::new(None) });
 struct Capture {
     me: HWND, origin: POINT, scale: f32, what: For, /** The screen as it was. */ shot: Surface, /** The same, darker. */ dim: Surface, out: Surface, dots: Vec<u8>,
     /** Windows from above, for those that are pointed at. */ windows: Vec<RECT>, area: Option<RECT>, /** Where the button went down. */ from: Option<At>, at: At, edit: bool,
@@ -30,11 +31,13 @@ struct Capture {
 pub fn run(what: &str) {
     unsafe { let _ = OleInitialize(None); }
     if !crate::first("AntiBloat.Capture") { return; }
-    let what = match what { "words" => For::Words, "color" => For::Color, _ => For::Area };
+    let what = match what { "words" => For::Words, "color" => For::Color, "ruler" => For::Ruler, "film" => For::Film, _ => For::Area };
     let Ok(h) = window(what) else { return crate::log("no picture of the screen") };
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
     win::focus(h);
     win::run(|_| false);
+    // The area was chosen, and the picture of the screen is gone
+    if let Some((r, k)) = FILM.take() { win::hide(h); crate::film::run(r, k); }
     win::forget();
 }
 fn all_screens() -> RECT { unsafe { let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)); RECT { left: x, top: y, right: x + GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), bottom: y + GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1) } } }
@@ -60,7 +63,7 @@ fn made(shot: Surface, windows: Vec<RECT>, what: For, scale: f32, origin: POINT)
     let all = |s: &Surface| (POINT::default(), POINT::default(), s.w, s.h);
     let (a, b, w, h) = all(&shot);
     dim.piece(&shot, a, b, w, h);
-    if what != For::Color { dim.touch(1.0, rect(0.0, 0.0, w as f32, h as f32), |c| c.fill(rect(0.0, 0.0, w as f32, h as f32), Color(0, 0.46))); }
+    if !matches!(what, For::Color | For::Ruler) { dim.touch(1.0, rect(0.0, 0.0, w as f32, h as f32), |c| c.fill(rect(0.0, 0.0, w as f32, h as f32), Color(0, 0.46))); }
     let dots = shot.pixels();
     Capture { me: HWND::default(), origin, scale, what, shot, dim, out, dots, windows, area: None, from: None, at: (0.0, 0.0), edit: false, tool: None, ink: 0, marks: vec![], draws: false, text: Field::default(), writing: None, hots: vec![], hover: None, busy: None }
 }
@@ -121,10 +124,11 @@ impl Capture {
         self.out.piece(&self.dim, POINT::default(), POINT::default(), self.out.w, self.out.h);
         let mut hots = vec![];
         let whole = rect(0.0, 0.0, self.out.w as f32, self.out.h as f32);
-        if self.what != For::Color { self.out.piece(&self.shot, POINT { x: r.left, y: r.top }, POINT { x: r.left, y: r.top }, r.right - r.left, r.bottom - r.top); }
+        let free = matches!(self.what, For::Color | For::Ruler);
+        if !free { self.out.piece(&self.shot, POINT { x: r.left, y: r.top }, POINT { x: r.left, y: r.top }, r.right - r.left, r.bottom - r.top); }
         self.out.touch(1.0, whole, |c| {
             let a = of(r);
-            if self.what != For::Color {
+            if !free {
                 c.clipped(a, || for m in &self.marks { draw(c, m, k); });
                 if let Some(at) = self.writing { let f = bold(self.thick() * 6.4); let w = width(&self.text, f).max(20.0); c.round(rect(at.0 - 6.0 * k, at.1 - 2.0 * k, w + 18.0 * k, f.1 * 1.5 + 4.0 * k), 6.0 * k, Color(0, 0.6)); self.text.draw(c, &crate::ui::Theme { strong: self.ink(), ..t }, rect(at.0, at.1, w + 8.0 * k, f.1 * 1.5), f, "", true); }
                 c.edge(a.inset(-1.5 * k), 0.0, Color(0xFFFFFF, 0.95), 1.5 * k);
@@ -137,10 +141,36 @@ impl Capture {
                 c.round(b, 6.0 * k, Color(0, 0.72));
                 c.text(&s, b, f, Color(0xFFFFFF, 1.0), Align::Center);
             }
-            if self.edit { self.tools(c, a, k, &mut hots); } else { self.glass(c, k); }
+            if self.edit { self.tools(c, a, k, &mut hots); } else { if self.what == For::Ruler { self.measure(c, k); } self.glass(c, k); }
         });
         self.hots = hots;
         if !self.me.is_invalid() { unsafe { let dc = GetDC(Some(self.me)); self.out.copy_to(dc); ReleaseDC(Some(self.me), dc); } }
+    }
+    /// From the pointer to the next edge in each direction. An edge is where the colour becomes clearly another one. While the button is held: what was pulled.
+    fn measured(&self) -> RECT {
+        if let Some(f) = self.from.filter(|f| (f.0 - self.at.0).abs() + (f.1 - self.at.1).abs() > 4.0) { return between(f, self.at); }
+        let (x, y) = (self.at.0 as i32, self.at.1 as i32);
+        let base = self.color(x, y);
+        let far = |c: u32| (0..3).map(|i| ((c >> (8 * i) & 255) as i32 - (base >> (8 * i) & 255) as i32).abs()).max().unwrap_or(0) > 14;
+        let go = |dx: i32, dy: i32| { let (mut a, mut b) = (x, y); loop { let (na, nb) = (a + dx, b + dy); if na < 0 || nb < 0 || na >= self.shot.w || nb >= self.shot.h || far(self.color(na, nb)) { return (a, b); } (a, b) = (na, nb); } };
+        RECT { left: go(-1, 0).0, right: go(1, 0).0 + 1, top: go(0, -1).1, bottom: go(0, 1).1 + 1 }
+    }
+    fn measure(&self, c: &Canvas, k: f32) {
+        let r = self.measured();
+        let (ink, pulled) = (Color(0xFF3B30, 1.0), self.from.is_some_and(|f| (f.0 - self.at.0).abs() + (f.1 - self.at.1).abs() > 4.0));
+        let (l, t, rr, b) = (r.left as f32, r.top as f32, r.right as f32, r.bottom as f32);
+        if pulled { c.fill(of(r), ink.a(0.12)); c.edge(of(r), 0.0, ink, 1.2 * k); } else {
+            let (x, y) = (self.at.0.floor() + 0.5, self.at.1.floor() + 0.5);
+            c.fill(rect(l, y - 0.5, rr - l, 1.0), ink);
+            c.fill(rect(x - 0.5, t, 1.0, b - t), ink);
+            for (a, d) in [((l, y - 5.0 * k), (1.0, 10.0 * k)), ((rr - 1.0, y - 5.0 * k), (1.0, 10.0 * k)), ((x - 5.0 * k, t), (10.0 * k, 1.0)), ((x - 5.0 * k, b - 1.0), (10.0 * k, 1.0))] { c.fill(rect(a.0, a.1, d.0, d.1), ink); }
+        }
+        let s = format!("{} \u{D7} {}", r.right - r.left, r.bottom - r.top);
+        let f = bold(13.0 * k);
+        let w = width(&s, f) + 18.0 * k;
+        let q = rect((self.at.0 - w - 14.0 * k).max(6.0), (self.at.1 - 38.0 * k).max(6.0), w, 25.0 * k);
+        c.round(q, 7.0 * k, ink);
+        c.text(&s, q, f, Color(0xFFFFFF, 1.0), Align::Center);
     }
     fn thick(&self) -> f32 { 3.4 * self.scale }
     fn ink(&self) -> Color { Color(INKS[self.ink], 1.0) }
@@ -250,6 +280,7 @@ impl Capture {
         if r.right - r.left < 4 || r.bottom - r.top < 4 { return self.paint(); }
         self.area = Some(r);
         if self.what == For::Words { return self.words(); }
+        if self.what == For::Film { let o = self.origin; FILM.set(Some((RECT { left: r.left + o.x, top: r.top + o.y, right: r.right + o.x, bottom: r.bottom + o.y }, self.scale))); return self.leave(); }
         self.edit = true;
         self.paint();
     }
@@ -325,6 +356,7 @@ impl View for Capture {
             WM_LBUTTONUP => {
                 self.at = at;
                 if self.draws { self.draws = false; unsafe { let _ = ReleaseCapture(); } if self.marks.last().is_some_and(|m| m.p.len() < 2) { self.marks.pop(); } self.paint(); return DONE; }
+                if self.what == For::Ruler { let r = self.measured(); crate::ui::field::copy(self.me, &format!("{} x {}", r.right - r.left, r.bottom - r.top)); self.leave(); return DONE; }
                 if self.what == For::Color { crate::ui::field::copy(self.me, &named(self.color(at.0 as i32, at.1 as i32))[0]); self.leave(); return DONE; }
                 if !self.edit { if self.from.is_some() { self.choose(); } return DONE; }
                 if let Some(h) = self.hots.iter().find(|h| h.0.has(at)).map(|h| h.1) { self.act(h); }
@@ -449,6 +481,26 @@ mod tests {
             assert!(f.w > 620 && f.h > 380);
             if let Some(d) = std::env::var_os("AB_PICTURES") { crate::viewer::picture::save((f.w, f.h, &f.data), &PathBuf::from(d).join(format!("capture-framed-{k}.png"))).unwrap(); }
         }
+    }
+    /// A button of 120 by 40 on a plain ground: from its middle to each edge, wherever in it the pointer is.
+    #[test]
+    fn measures_between_edges() {
+        let mut s = Surface::default();
+        s.size(400, 300);
+        s.draw(1.0, |c| { c.clear(Color(0x202020, 1.0)); c.fill(rect(100.0, 80.0, 120.0, 40.0), Color(0x3A6FE0, 1.0)); });
+        let mut c = made(s, vec![], For::Ruler, 1.0, POINT::default());
+        for at in [(150.0, 100.0), (101.0, 81.0), (219.0, 119.0)] { c.at = at; let r = c.measured(); assert_eq!((r.left, r.top, r.right, r.bottom), (100, 80, 220, 120), "{at:?}"); }
+        c.at = (10.0, 100.0);
+        assert_eq!(c.measured().right, 100);
+        c.paint();
+        // Pulled by hand
+        (c.from, c.at) = (Some((30.0, 40.0)), (79.0, 69.0));
+        let r = c.measured();
+        assert_eq!((r.right - r.left, r.bottom - r.top), (50, 30));
+        c.from = None;
+        c.at = (160.0, 100.0);
+        c.paint();
+        c.out.save("ruler.bmp");
     }
     #[test]
     fn colours_by_name() {

@@ -588,6 +588,22 @@ impl Surface {
         PAINTING.set(false);
     }
     /// What is on the screen, from this place on.
+    /// Nothing on it any more.
+    pub fn wipe(&self) { if self.bits.get() != 0 { unsafe { let _ = GdiFlush(); std::ptr::write_bytes(self.bits.get() as *mut u8, 0, (self.w * self.h * 4) as usize); } } }
+    /// The dots as they lie in memory: blue, green, red, solid. From the upper line down.
+    pub fn raw(&self) -> &[u8] { if self.bits.get() == 0 { return &[]; } unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits.get() as *const u8, (self.w * self.h * 4) as usize) } }
+    /// The pointer, which is on no picture of the screen by itself. `x`, `y`: where on the screen this picture begins.
+    pub fn take_pointer(&self, x: i32, y: i32) {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            let mut c = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+            if GetCursorInfo(&mut c).is_err() || c.flags != CURSOR_SHOWING { return; }
+            let mut i = ICONINFO::default();
+            if GetIconInfo(c.hCursor.into(), &mut i).is_err() { return; }
+            let _ = DrawIconEx(self.dc, c.ptScreenPos.x - i.xHotspot as i32 - x, c.ptScreenPos.y - i.yHotspot as i32 - y, c.hCursor.into(), 0, 0, 0, None, DI_NORMAL);
+            for b in [i.hbmColor, i.hbmMask] { if !b.is_invalid() { let _ = DeleteObject(b.into()); } }
+        }
+    }
     pub fn take_screen(&self, x: i32, y: i32) {
         unsafe {
             let dc = GetDC(None);

@@ -3,6 +3,7 @@ mod capture;
 mod config;
 mod debloat;
 mod files;
+mod film;
 #[cfg(test)]
 mod monkey;
 mod install;
