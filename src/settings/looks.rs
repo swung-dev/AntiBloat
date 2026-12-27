@@ -27,7 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
-    ("\u{E7A8}", "Screenshots are saved", "Win + Shift + S copies and saves the picture, also without the Snipping Tool.", "shot_save"),
+    ("\u{F406}", "A full snipping tool", "Win + Shift + S: rectangle, window, whole screen or freehand. Copied and saved at once, and a press on the card opens the editor.", "shot_save"),
     ("\u{E790}", "Colours go everywhere", "A theme or your own colour reaches the whole desktop and every window again. Switch it off to keep black as it is.", "color_all"),
     ("\u{E9D9}", "The debloater tells you what is left", "Changes that wait for a restart, and Defender when Tamper Protection keeps it on. Gaming Services can go, too.", "page:debloat"),
     ("\u{E945}", "Uses much less", "The desktop, the sound bars and the animated wallpaper need a fraction of the processor time. Task Manager explains what Windows' own processes do.", "page:system"),

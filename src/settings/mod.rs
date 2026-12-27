@@ -10,14 +10,14 @@ use crate::{
     config::{self, OPTIONS, cfg},
     debloat::{catalog::{CATALOG, Entry, Level, Restart, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
     sys::{self, reg::{self, Raw, Root}},
-    ui::{Glide, draw::*, theme, win::{self, DONE, View}},
+    ui::{Glide, draw::*, win::{self, DONE, View}},
 };
 use crate::ui::field::{BLINK, Did, EDIT, Field};
 use std::collections::{BTreeMap, BTreeSet};
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::{Dwm::*, Gdi::*},
+        Graphics::Gdi::*,
         System::Com::*,
         UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -120,11 +120,7 @@ impl Settings {
         v.look();
         v
     }
-    fn frame_colors(&self) {
-        let t = theme();
-        let c = |c: Color| (c.0 & 255) << 16 | (c.0 & 0xFF00) | c.0 >> 16 & 255;
-        for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.back)), (DWMWA_TEXT_COLOR, c(t.strong)), (DWMWA_BORDER_COLOR, c(t.line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(self.me, a, &v as *const u32 as _, 4); } }
-    }
+    fn frame_colors(&self) { crate::ui::caption(self.me); }
     fn resize(&mut self) {
         let mut r = RECT::default();
         unsafe { let _ = GetClientRect(self.me, &mut r); }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.21.0
+
+**A full snipping tool**
+- Win + Shift + S, or "Picture of the screen" in Start, opens a small bar at the top: rectangle, window, whole screen, freehand, film, copy text, pick a colour, measure. The keys 1 to 8 choose, too.
+- Clean: the screen is only a little darker. No window is outlined and no magnifier follows the pointer unless you ask for it.
+- Let go, and it is done: the picture is in the clipboard and under Pictures, Screenshots, like with the Snipping Tool
+- A card in the corner shows the picture for a few seconds. Press it to edit, show the file or delete it. The card is never on the next picture.
+- The editor has its own window: arrow, box, line, pen, marker, text, numbers, hide, crop, undo. Copy, copy with a frame, copy the text, pin, save. It asks before a drawing is lost.
+- The clock starts again in 3, 5 or 10 seconds, so that you can open a menu first
+- Fixed: closing a pinned picture left its process running, and it could block the next screenshot
+
 ## 1.20.1
 
 **Pictures of the screen are saved again**

@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.20.1.zip
+Get-FileHash .\AntiBloat-1.21.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -108,7 +108,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 - Live activities in the bar for timers, volume, file copies, and microphone or camera use
 - Window overview, Alt + Tab replacement, snap zones, hot corners
 - Scenes that switch look, volume, VPN and open apps together
-- Screenshots with annotations, OCR, colour picker, ruler and screen recording
+- Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
 - Share your setup as one line of text
 
 ### Wallpapers

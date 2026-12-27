@@ -81,7 +81,7 @@ extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     ALONE.store(false, Relaxed);
                     if DOWN.load(Relaxed) && vk == VK_A && WIN_A.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), PANEL, 0, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_TAB && WIN_TAB.load(Relaxed) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::OVERVIEW, super::overview::TOGGLE, 0); return LRESULT(1); }
-                    if DOWN.load(Relaxed) && vk == VK_S && SNIP.load(Relaxed) && win::down(VK_SHIFT) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::CAPTURE, 5, 1); return LRESULT(1); }
+                    if DOWN.load(Relaxed) && vk == VK_S && SNIP.load(Relaxed) && win::down(VK_SHIFT) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::CAPTURE, 0, 1); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_N && WIN_N.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::NOTE, 0, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_V && WIN_V.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), LAUNCHER, 2, 0); return LRESULT(1); }
                 }

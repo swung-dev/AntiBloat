@@ -660,6 +660,8 @@ impl Surface {
         if self.bits.get() == 0 { return &[]; }
         unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits.get() as *const u8, (self.w * self.h * 4) as usize) }
     }
+    /// Exactly these pixels. Drawing an image changes some of them a little.
+    pub fn put(&self, data: &[u8]) { if self.bits.get() != 0 && data.len() == (self.w * self.h * 4) as usize { unsafe { let _ = GdiFlush(); std::ptr::copy_nonoverlapping(data.as_ptr(), self.bits.get() as *mut u8, data.len()); } } }
     /// Draws the mouse pointer, which screen captures don't contain
     pub fn take_pointer(&self, x: i32, y: i32) {
         use windows::Win32::UI::WindowsAndMessaging::*;

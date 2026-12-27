@@ -34,7 +34,7 @@ const LIGHTS: u32 = win::APP + 67; // w: Box<Vec<Light>>
 /// Tiles of the Quick page: id, icon, name, URI. The first twelve are the default.
 const QUICK: &[(&str, &str, &str, &str)] = &[
     ("downloads", "\u{E896}", "Downloads", "shell:Downloads"), ("documents", "\u{E8A5}", "Documents", "shell:Personal"), ("pictures", "\u{EB9F}", "Pictures", "shell:My Pictures"), ("videos", "\u{E714}", "Videos", "shell:My Video"),
-    ("capture", "\u{E7A8}", "Screenshot", ""), ("color", "\u{EF3C}", "Pick a colour", ""), ("overview", "\u{E7C4}", "Overview", ""), ("tasks", "\u{E9D9}", "Task Manager", ""),
+    ("capture", "\u{F406}", "Screenshot", ""), ("color", "\u{EF3C}", "Pick a colour", ""), ("overview", "\u{E7C4}", "Overview", ""), ("tasks", "\u{E9D9}", "Task Manager", ""),
     ("theme", "\u{E793}", "Dark or light", ""), ("awake", "\u{E706}", "Keep awake", ""), ("display", "\u{E7F4}", "Display", "ms-settings:display"), ("lock", "\u{E72E}", "Lock", ""),
     ("note", "\u{E70B}", "Quick note", ""), ("words", "\u{E8C1}", "Text on screen", ""), ("film", "\u{E714}", "Screen film", ""), ("ruler", "\u{E759}", "Measure", ""), ("wall", "\u{E91B}", "Next wallpaper", ""), ("bin", "\u{E74D}", "Empty bin", ""), ("timer", "\u{E916}", "Timer, 10 min", ""), ("mic", "\u{E720}", "Microphone", ""), ("shelf", "\u{E8F1}", "Shelf", ""), ("vpn", "\u{E72E}", "Mullvad", ""), ("icons", "\u{E8FC}", "Desktop icons", ""), ("screen", "\u{E708}", "Screen off", ""), ("files", "\u{E8B7}", "Files", ""), ("settings", "\u{E713}", "AntiBloat", ""), ("wifi", "\u{E701}", "Network", "ms-availablenetworks:"), ("bluetooth", "\u{E702}", "Bluetooth", "ms-settings:bluetooth"), ("sound", "\u{E767}", "Sound", "ms-settings:sound"),
 ];

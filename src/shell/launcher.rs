@@ -445,7 +445,7 @@ fn key(w: &What) -> Option<String> { match w { What::App(s) | What::Setting(s) |
 fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
 
 fn with(h: HWND, f: impl FnOnce(&mut Launcher)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }); } }
-fn show_in_folder(p: &str) { if cfg().on("files_dock") { sys::ourselves(&format!("--files \"{p}\"")); } else { sys::start("explorer.exe", &format!("/select,\"{p}\"")); } }
+pub fn show_in_folder(p: &str) { if cfg().on("files_dock") { sys::ourselves(&format!("--files \"{p}\"")); } else { sys::start("explorer.exe", &format!("/select,\"{p}\"")); } }
 
 fn move_menu(id: String, me: HWND) {
     let me = me.0 as isize;

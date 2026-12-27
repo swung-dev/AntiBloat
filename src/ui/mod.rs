@@ -112,6 +112,14 @@ impl Theme {
     pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }
 }
 
+/// Title bar of Windows in the colours of the theme
+pub fn caption(h: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Graphics::Dwm::*;
+    let t = theme();
+    let c = |c: Color| (c.0 & 255) << 16 | (c.0 & 0xFF00) | c.0 >> 16 & 255;
+    for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.back)), (DWMWA_TEXT_COLOR, c(t.strong)), (DWMWA_BORDER_COLOR, c(t.line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(h, a, &v as *const u32 as _, 4); } }
+}
+
 /// Extra row height from the density option
 pub fn air() -> f32 { match cfg().get("density") { "normal" => 4.0, "roomy" => 10.0, _ => 0.0 } }
 /// Which tabs to show when not all fit: first index, count, width

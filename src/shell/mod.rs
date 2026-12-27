@@ -35,6 +35,7 @@ mod zones;
 
 pub use bar::sound_sign;
 pub use dock::start_mark;
+pub use launcher::show_in_folder;
 pub use menu::item;
 use crate::{
     config::{self, cfg},
@@ -110,7 +111,7 @@ const DRAGS: usize = 11;
 const FINDS: usize = 12;
 const FRESH: usize = 13;
 const VERSE: usize = 14;
-const SHOTS: usize = 40; // and the five after it
+const SHOTS: usize = 40; // and the four after it
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
@@ -461,7 +462,7 @@ impl Hub {
         live::say(live::News { rank, sign: vpn::lock(b.stand), text, ms, part: None, ink, act: None });
     }
     /// Files, Notepad and the others are separate processes
-    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
+    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View", "AntiBloat.Snip"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
     fn walls(&mut self, how: usize) {
         use crate::sys::walls;
         if !walls::on() || crate::DRY { return; }
@@ -591,7 +592,7 @@ impl View for HubView {
                 COUNT => timers::count(),
                 VERSE => me.verse(),
                 DRAGS => zones::look(),
-                n if (SHOTS..SHOTS + 6).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film", "snip"][n - SHOTS]); }
+                n if (SHOTS..SHOTS + 5).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film"][n - SHOTS]); }
                 FINDS => { win::stop(me.me, FINDS); let s = arrange::screens(&me.screens); if let Some(l) = me.spots.get(&s) { arrange::back(&sh(|x| x.windows.clone()), l); } me.settled = s; }
                 NEWSOVER => { live::beat(); tell_all(REDRAW); }
                 PASTES => {
@@ -677,7 +678,7 @@ impl View for HubView {
             }
             OVERVIEW => overview::tell(w.0),
             // Wait for Start to fade out before taking the picture
-            CAPTURE => win::timer(me.me, SHOTS + w.0.min(5), if l.0 == 1 { 1 } else { 220 }),
+            CAPTURE => win::timer(me.me, SHOTS + w.0.min(4), if l.0 == 1 { 1 } else { 220 }),
             WALLS => me.walls(w.0),
             VPN => { me.vpn_news(); tell_all(REDRAW); vpn::heard(); }
             GLASS => {
@@ -695,10 +696,9 @@ impl View for HubView {
             WM_COPYDATA if unsafe { (*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT)).dwData } == FILM => {
                 let c = unsafe { &*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
                 let s = if c.lpData.is_null() { String::new() } else { String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(c.lpData as *const u16, (c.cbData as usize / 2).min(2000)) }) };
-                // Any process can send this, so only open existing films and pictures
-                let shot = s.to_lowercase().ends_with(".png");
-                let bad = !((shot || s.to_lowercase().ends_with(".mp4")) && !s.contains('"') && std::path::Path::new(&s).is_file());
-                live::say(live::News { rank: 2, sign: "\u{E714}", text: if bad { "The film could not be made".into() } else if shot { "Copied and saved. Press to see it".into() } else { "Film saved. Press to see it".into() }, ms: 9000, part: None, ink: if bad { live::Ink::Bad } else { live::Ink::Good }, act: (!bad).then(|| -> Rc<dyn Fn()> { Rc::new(move || { live::dismiss("\u{E714}"); crate::sys::ourselves(&format!("--view \"{s}\"")); }) }) });
+                // Any process can send this, so only open existing MP4 files
+                let bad = !(s.to_lowercase().ends_with(".mp4") && !s.contains('"') && std::path::Path::new(&s).is_file());
+                live::say(live::News { rank: 2, sign: "\u{E714}", text: if bad { "The film could not be made".into() } else { "Film saved. Press to see it".into() }, ms: 9000, part: None, ink: if bad { live::Ink::Bad } else { live::Ink::Good }, act: (!bad).then(|| -> Rc<dyn Fn()> { Rc::new(move || { live::dismiss("\u{E714}"); crate::sys::ourselves(&format!("--view \"{s}\"")); }) }) });
                 return Some(LRESULT(1));
             }
             NOTE => jot::toggle(),
@@ -789,8 +789,8 @@ fn name_of(id: &str) -> String { sh(|s| s.apps.iter().find(|a| a.id == id).map(|
 /// From any thread
 fn live_says(s: String) { win::post(win::hub(), SAYS, Box::into_raw(Box::new(s)) as usize, 0); }
 /// From the recorder process
-/// A film or a picture of the screen, from its own process. `None`: it failed.
-pub fn saved(p: Option<std::path::PathBuf>) { let h = win::hub(); if h.is_invalid() { return; } let s = p.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); let b: Vec<u16> = s.encode_utf16().collect(); let c = windows::Win32::System::DataExchange::COPYDATASTRUCT { dwData: FILM, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ }; unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); } }
+/// From the process that made the film. `None`: it failed.
+pub fn filmed(p: Option<std::path::PathBuf>) { let h = win::hub(); if h.is_invalid() { return; } let s = p.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); let b: Vec<u16> = s.encode_utf16().collect(); let c = windows::Win32::System::DataExchange::COPYDATASTRUCT { dwData: FILM, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ }; unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); } }
 const FILM: usize = 0x4631;
 /// Progress from Files, shown after one second
 fn job(w: usize, from: isize) {
