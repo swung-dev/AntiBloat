@@ -33,9 +33,8 @@ pub fn apply() {
     let dark = crate::ui::dark();
     let auto = super::walls::on().then(|| super::walls::files(dark));
     let paint = (c.get("wall") != "own" || auto.is_some()).then(|| {
-        let i = crate::ui::themes::find(c.get("colors")).inks[!dark as usize];
-        let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32;
-        (if auto.is_some() { "planet".to_string() } else { c.get("wall").to_string() }, c.wall_seed, if c.on("wall_day") { i.lit(crate::ui::wall::light_at(hour)) } else { i })
+        let i = crate::ui::wall::inks(dark);
+        (if auto.is_some() { "planet".to_string() } else { c.get("wall").to_string() }, c.wall_seed, i)
     });
     std::thread::spawn(move || {
         let _one = ONE.lock();
@@ -120,7 +119,7 @@ fn painted_now() -> bool { unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&De
 fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -> windows::core::Result<()> {
     let mut keep = vec![];
     put(b, &mut |_, w, h| {
-        let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{:06x}{:06x}.jpg", inks.high, inks.low, inks.land));
+        let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{}.jpg", inks.light, if inks.white { "-white" } else { "" }));
         if !to.exists() { let p = crate::ui::wall::paint(kind, w, h, seed, inks); let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
         keep.push(to.clone());
         Ok(to)
@@ -146,6 +145,7 @@ fn put(b: &mut Before, file: &mut dyn FnMut(usize, u32, u32) -> windows::core::R
     }
     Ok(())
 }
+pub fn path_on(s: &crate::ui::win::Screen) -> Option<String> { let d: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.ok()?; screens(&d).into_iter().find(|x| unsafe { d.GetMonitorRECT(&HSTRING::from(&x.0)) }.is_ok_and(|r| r == s.all)).map(|x| x.1).filter(|p| !p.is_empty()) }
 pub fn path_of_main() -> Option<String> { let d: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.ok()?; screens(&d).into_iter().find(|s| unsafe { d.GetMonitorRECT(&HSTRING::from(&s.0)) }.is_ok_and(|r| r.left == 0 && r.top == 0)).map(|s| s.1).filter(|p| !p.is_empty()) }
 /// Blurred wallpapers and the accent colour. Slow, call it on a thread.
 pub fn glass() -> (Vec<(RECT, crate::sys::media::Pixels)>, Option<u32>) {

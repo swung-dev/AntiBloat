@@ -21,7 +21,7 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         let list = apps::all();
         let pins = cfg().pins.clone().unwrap_or_default();
         let open: Vec<Window> = pins.iter().filter_map(|p| list.iter().find(|a| a.id == *p)).rev().take(windows).enumerate().map(|(n, a)| Window { h: n as isize + 1, title: a.name.clone(), app: a.id.clone(), exe: a.target.clone() }).collect();
-        let glow = wall::paint("hills", 300, 300, 5, wall::Inks { high: 0x1B2340, low: 0xD98A6A, glow: 0xFFC98A, land: 0x120E1C });
+        let glow = wall::paint("planet", 300, 300, 5, wall::Inks { light: 0xFFC98A, white: false });
         sh(|s| {
             (s.apps, s.front, s.windows, s.volume) = (Rc::new(list), 1, open, Some((0.6, false)));
             (s.song.title, s.song.artist, s.song.album, s.song.length, s.song.at, s.song.color, s.song.playing, s.song.player) = ("Evening light".into(), "The Examples".into(), "Samples".into(), 204.0, 88.0, Some(0xE0803A), true, "Player".into());
@@ -30,7 +30,7 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
             s.net = Some(Net::Wifi);
         });
         let screen = win::Screen { all: RECT { left: 0, top: 0, right: W, bottom: H }, work: RECT { left: 0, top: 40, right: W, bottom: H }, scale, main: true };
-        let back = wall.or_else(current).unwrap_or_else(|| wall::paint("hills", W as u32, H as u32, 2, crate::ui::themes::find(cfg().get("colors")).inks[!crate::ui::dark() as usize]));
+        let back = wall.or_else(current).unwrap_or_else(|| wall::paint("planet", W as u32, H as u32, 2, crate::ui::wall::inks(crate::ui::dark())));
         let mut glass = crate::viewer::picture::smaller((back.w, back.h, &back.data), 480, 270)?;
         crate::ui::ground::blur(&mut glass, 13);
         crate::ui::ground::take(vec![(screen.all, glass)]);
@@ -112,9 +112,8 @@ mod tests {
             let (name, set) = card.split_once(':').unwrap();
             config::wear(config::Config::default());
             for (k, v) in set.split(',').filter_map(|s| s.split_once('=')) { config::set_for_test(k, v); }
-            let look = crate::ui::themes::find(cfg().get("colors"));
-            let kind = match cfg().get("wall") { "own" => "hills".to_string(), k => k.to_string() };
-            let back = wall::paint(&kind, W as u32, H as u32, std::env::var("AB_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(2), look.inks[!crate::ui::dark() as usize]);
+            let kind = match cfg().get("wall") { "own" => "planet".to_string(), k => k.to_string() };
+            let back = wall::paint(&kind, W as u32, H as u32, std::env::var("AB_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(2), crate::ui::wall::inks(crate::ui::dark()));
             let t = std::time::Instant::now();
             let p = make(Some(back), Some(pins.clone()), 3, 1.25).expect("no picture");
             println!("{name}: {:?}", t.elapsed());

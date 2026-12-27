@@ -467,7 +467,7 @@ impl Hub {
         scenes::renew();
     }
     fn picture(&self) -> String { let c = cfg(); if c.on("wall_auto") { return format!("{:?}", crate::sys::walls::files(self.theme.dark)); }
-        if c.get("wall") == "own" { return String::new(); } let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32; format!("{}{}{}{}", c.get("wall"), c.wall_seed, c.get("colors"), if c.on("wall_day") { crate::ui::wall::light_at(hour) } else { 9 }) }
+        if c.get("wall") == "own" { return String::new(); } format!("{}{}", c.get("wall"), c.wall_seed) }
     /// Rebuilds the blurred wallpaper if something uses it
     fn glass(&mut self) {
         let c = cfg();
@@ -528,6 +528,7 @@ impl Hub {
         }
         let does = format!("{}{:?}", hot::KEYS.map(|k| c.get(k)).join(" "), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
+        crate::alive::want();
         widgets::build(main);
         meter::build(main);
         hum::build(main);
@@ -864,6 +865,7 @@ pub fn run(tries: u32) {
         crate::sys::look::restore();
         for b in sh(|s| { let mut l = std::mem::take(&mut s.bars); l.append(&mut s.docks); l.extend([std::mem::take(&mut s.dock), std::mem::take(&mut s.island)]); l }) { win::hide(b); win::close(b); }
         widgets::end();
+        crate::alive::end();
         for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), false); }
         if let Ok(p) = power { let _ = UnregisterPowerSettingNotification(p); }
         desktops::end();
@@ -1070,12 +1072,12 @@ mod tests {
             config::change(|c| { c.pins = Some(pins[..3.min(pins.len())].to_vec()); c.start = Some(pins); });
             config::set_for_test("dock_hide", "never");
             let wins: Vec<Window> = list.iter().filter(|a| ["Discord", "Google Chrome", "Spotify"].contains(&a.name.as_str())).enumerate().map(|(n, a)| Window { h: n as isize + 1, title: a.name.clone(), app: a.id.clone(), exe: a.target.clone() }).collect();
-            let cover: Vec<u8> = (0..96 * 96).flat_map(|i| { let (x, y) = ((i % 96) as f32 / 96.0, (i / 96) as f32 / 96.0); let sun = ((x - 0.5).hypot(y - 0.62) < 0.24) as i32 as f32; [(150.0 - 90.0 * y - 40.0 * sun) as u8, (70.0 + 60.0 * y + 90.0 * sun) as u8, (60.0 + 150.0 * y + 60.0 * sun) as u8, 255] }).collect();
+            let cover = crate::ui::wall::paint("planet", 300, 300, 5, crate::ui::wall::Inks { light: 0xFFC98A, white: false });
             sh(|x| {
                 (x.apps, x.front, x.windows, x.battery, x.volume, x.returned) = (Rc::new(list), 1, wins, None, Some((0.6, false)), 0);
                 (x.song.title, x.song.artist, x.song.album, x.song.length, x.song.at, x.song.color) = ("Evening light".into(), "The Examples".into(), "Samples".into(), 204.0, 66.0, Some(0xE0803A));
                 x.song.seen = Some(std::time::Instant::now());
-                x.cover = Some(Rc::new(Image::new(96, 96, cover)));
+                x.cover = Some(Rc::new(Image::new(300, 300, cover.data)));
                 x.load = Load { cpu: 0.17, ram: 0.45, gpu: Some(0.08), ..Default::default() };
                 let person = |name: &str| Person { name: name.into(), ..Default::default() };
                 let one = Call { window: 1, client: "Discord".into(), name: "Lounge".into(), place: "Example server".into(), fresh: true, since: Some(std::time::Instant::now() - std::time::Duration::from_secs(754)), ping: 21, people: vec![Person { me: true, ..person("Alex") }, Person { speaks: true, ..person("Robin") }, Person { mute: true, ..person("Sam") }, Person { live: true, ..person("Kim") }], ..Default::default() };

@@ -6,7 +6,7 @@ use crate::{
     ui::{draw::*, sign, theme, win},
 };
 use crate::ui::field::Field;
-use std::{cell::RefCell, collections::BTreeMap};
+use std::cell::RefCell;
 
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
 /// Miniature desktop in the given colours
@@ -497,15 +497,11 @@ impl Settings {
             let (a, on) = (Act::Opt("colors", l.id.into()), cfg().get("colors") == l.id);
             let s = rect(r.x, r.y, cw, 88.0);
             let round = t.corner.min(10.0);
-            c.image(&small_wall(i, l, t.dark), s, round, 1.0);
-            small_desktop(c, s, l.half(t.dark), cfg().linux());
+            if let Some(p) = super::looks::small(self.me, i % wall::KINDS.len(), i as u32 * 5 + 2, crate::ui::wall::inks(t.dark)) { c.image(&p, s, round, 1.0); } else { c.round(s, round, t.fold); }
+            small_desktop(c, s, &l.half(t.dark), cfg().linux());
             if on { c.edge(s.inset(-3.0), round + 3.0, t.accent, 1.8); } else if k.over(&a) { c.edge(s.inset(-3.0), round + 3.0, t.faint, 1.5); }
             c.text(l.name, rect(r.x, s.bottom() + 5.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(rect(r.x, r.y, cw, r.h), a);
-        }
-        fn small_wall(i: usize, l: &crate::ui::themes::Look, dark: bool) -> std::rc::Rc<Image> {
-            thread_local!(static KEPT: RefCell<BTreeMap<(usize, bool), std::rc::Rc<Image>>> = const { RefCell::new(BTreeMap::new()) });
-            KEPT.with_borrow_mut(|k| k.entry((i, dark)).or_insert_with(|| { let p = wall::paint(wall::KINDS[[0, 1, 2, 0, 3, 1, 6, 4][i % 8]].0, 320, 176, i as u32 * 5 + 2, l.inks[!dark as usize]); std::rc::Rc::new(Image::new(p.w, p.h, p.data)) }).clone())
         }
         y + LOOKS.len().div_ceil(n) as f32 * high + 14.0
     }
@@ -702,7 +698,7 @@ impl Settings {
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let cf = cfg();
         for o in options(page) {
-            if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") && o.key != "wall_day" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Hides options that have no effect right now
             if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
             y = self.option(k, x, y, w, o);

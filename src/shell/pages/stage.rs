@@ -83,12 +83,11 @@ impl Pages {
         moves
     }
     pub(super) fn whole_page(&self, k: &Kit, song: &crate::sys::media::Song, color: Color) {
-        let (c, t) = (k.c, k.t);
+        let t = k.t;
         let turn = part(ms_since(self.turned), 500.0);
         k.arrive(0, || {
             let r = bx(20.0, 56.0, 720.0, 330.0);
             k.card(r);
-            if song.color.is_some() { c.blend(r, k.round(18.0), (0.0, r.bottom()), (0.0, r.y), &[(0.0, color.a(0.22 * turn)), (1.0, color.a(0.02))]); }
             self.cover_at(k, bx(40.0, 74.0, 104.0, 138.0), 10.0, turn);
             k.say(&song.title, bx(120.0, 78.0, 560.0, 108.0), semi(21.0), t.strong, Align::Left);
             k.say(&song.artist, bx(120.0, 108.0, 560.0, 130.0), text(13.5), t.ash, Align::Left);
@@ -143,7 +142,7 @@ mod tests {
             let s = monkey::furnish(true, theme);
             sh(|s| {
                 (s.song.title, s.song.artist, s.song.album, s.song.length, s.song.at, s.song.playing, s.song.color, s.song.seen) = ("Evening light".into(), "The Examples".into(), "Samples".into(), 204.0, 88.0, true, Some(0xE0803A), None);
-                let p = crate::ui::wall::paint("hills", 300, 300, 5, crate::ui::wall::EXAMPLES[0]);
+                let p = crate::ui::wall::paint("planet", 300, 300, 5, crate::ui::wall::BLACK);
                 s.cover = Some(Rc::new(Image::new(300, 300, p.data)));
             });
             let words = ["When the evening light is low", "I count the windows as we go", "And every street that I have known"];

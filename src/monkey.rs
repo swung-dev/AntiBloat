@@ -102,8 +102,8 @@ impl Album {
         let d = std::path::PathBuf::from(std::env::var_os("PUBLIC").unwrap_or(r"C:\Users\Public".into())).join(name);
         assert!(!d.exists(), "{} is there already", d.display());
         std::fs::create_dir(&d).unwrap();
-        for (n, (kind, file)) in [("hills", "Morning hills"), ("waves", "Blue dunes"), ("aurora", "North"), ("rings", "Sundial"), ("mist", "Quiet"), ("hills", "Last light"), ("waves", "Rose sand"), ("folds", "Paper boat")].into_iter().enumerate() {
-            let p = wall::paint(kind, 1280, 800, n as u32 * 7 + 3, wall::EXAMPLES[[1, 4, 2, 5, 3, 0, 3, 1][n]]);
+        for (n, (kind, file)) in [("peaks", "Morning hills"), ("dunes", "Blue dunes"), ("hole", "Far away"), ("saturn", "Rings"), ("smoke", "Quiet"), ("planet", "Last light"), ("silk", "Rose silk"), ("chrome", "Mercury")].into_iter().enumerate() {
+            let p = wall::paint(kind, 1280, 800, n as u32 * 7 + 3, wall::Inks { light: [0xFFFFFF, 0x9CC2FF, 0xFFC98A, 0xFFE2B8, 0xFFFFFF, 0xFFB27A, 0xFFA9C4, 0xFFFFFF][n], white: false });
             crate::viewer::picture::save((p.w, p.h, &p.data), &d.join(format!("{file}.jpg"))).unwrap();
             let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_796_000_000 - n as u64 * 93_700);
             std::fs::File::options().write(true).open(d.join(format!("{file}.jpg"))).unwrap().set_modified(t).unwrap();

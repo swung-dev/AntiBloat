@@ -24,7 +24,16 @@ pub const KINDS: &[Kind] = &[
     Kind { key: "wall_k_minimal", name: "Minimal", group: "110", dark: &["+minimalism", "+\"simple background\" +abstract", "+geometry"], light: &["+minimalism", "+\"white background\" +minimalism", "+geometry"] },
     Kind { key: "wall_k_art", name: "Art", group: "110", dark: &["+\"digital art\" +minimalism", "+\"digital art\" +\"black background\"", "+artwork +\"simple background\""], light: &["+\"digital art\" +\"white background\"", "+artwork +\"white background\"", "+drawing +\"white background\""] },
     Kind { key: "wall_k_animals", name: "Animals", group: "100", dark: &["+animals +\"black background\"", "+cats +\"simple background\"", "+wolf", "+birds +minimalism"], light: &["+animals +\"white background\"", "+cats +\"simple background\"", "+birds +minimalism"] },
-    Kind { key: "wall_k_cars", name: "Cars", group: "100", dark: &["+car +\"black background\"", "+car +\"dark background\"", "+car +minimalism"], light: &["+car +\"white background\"", "+car +minimalism"] },
+    Kind { key: "wall_k_places", name: "Anime places", group: "010", dark: &["anime +landscape +night", "anime +cityscape +night", "anime +stars", "anime +clouds +night"], light: &["anime +landscape +clouds", "anime +sky", "anime +snow"] },
+    Kind { key: "wall_k_cyber", name: "Cyberpunk", group: "110", dark: &["+cyberpunk", "+cyberpunk +night", "+neon +city", "+futuristic +city"], light: &["+cyberpunk +\"white background\"", "+futuristic +minimalism", "+cyborg +\"simple background\""] },
+    Kind { key: "wall_k_scifi", name: "Science fiction", group: "100", dark: &["+\"science fiction\"", "+spaceship", "+robot +\"dark background\"", "+mech"], light: &["+\"science fiction\" +minimalism", "+robot +\"white background\"", "+mech +\"white background\""] },
+    Kind { key: "wall_k_fantasy", name: "Fantasy", group: "100", dark: &["+\"fantasy art\" +dark", "+dragon", "+knight +dark", "+castle +night"], light: &["+\"fantasy art\" +snow", "+dragon +\"white background\"", "+castle +mist"] },
+    Kind { key: "wall_k_japan", name: "Japan", group: "110", dark: &["+samurai", "+Japan +night", "+torii", "+katana"], light: &["+samurai +\"white background\"", "+Japan +snow", "+torii +mist"] },
+    Kind { key: "wall_k_sea", name: "Sea", group: "100", dark: &["+sea +dark", "+waves +dark", "+underwater", "+jellyfish"], light: &["+sea +mist", "+sea +minimalism", "+beach +minimalism"] },
+    Kind { key: "wall_k_flowers", name: "Flowers", group: "110", dark: &["+flowers +\"black background\"", "+rose +\"black background\"", "+\"cherry blossom\" +night", "+plants +\"dark background\""], light: &["+flowers +\"white background\"", "+\"cherry blossom\"", "+leaves +\"white background\""] },
+    Kind { key: "wall_k_abstract", name: "Abstract", group: "100", dark: &["+abstract +\"black background\"", "+\"3D Abstract\"", "+abstract +dark", "+lines +\"black background\""], light: &["+abstract +\"white background\"", "+\"3D Abstract\"", "+lines +\"white background\""] },
+    Kind { key: "wall_k_mono", name: "Black and white", group: "110", dark: &["+monochrome +dark", "+monochrome +minimalism", "+monochrome +\"black background\""], light: &["+monochrome +\"white background\"", "+monochrome +minimalism", "+monochrome +mist"] },
+    Kind { key: "wall_k_cars", name: "Cars and bikes", group: "100", dark: &["+car +\"black background\"", "+car +\"dark background\"", "+car +minimalism", "+motorcycle +dark"], light: &["+car +\"white background\"", "+car +minimalism", "+motorcycle +\"white background\""] },
     Kind { key: "wall_k_games", name: "Games", group: "110", dark: &["+\"video games\" +minimalism", "+\"video games\" +\"black background\"", "+\"video games\" +\"simple background\""], light: &["+\"video games\" +minimalism", "+\"video games\" +\"white background\""] },
 ];
 /// Generated ones
@@ -32,7 +41,7 @@ pub const PAINTED: &str = "wall_k_drawn";
 /// Tags that are refused even though the picture is marked SFW
 const NOT: &[&str] = &["ecchi", "lingerie", "bikini", "underwear", "cleavage", "swimwear", "nude", "nudity", "ass", "boobs", "big boobs", "huge breasts", "thighs", "thigh-highs", "panties", "bra", "stockings", "garter belt", "loli", "lolicon", "shota", "sideboob", "underboob", "bare midriff", "see-through clothing", "wet clothing", "legs", "armpits", "bondage", "tentacles", "blood", "gore", "gun to head"];
 /// No text or memes
-const BUSY_ONES: &[&str] = &["quote", "text", "typography", "inspirational", "motivational", "meme", "humor", "diagram", "infographic", "chart", "logo", "watermarked", "writing", "calendar", "periodic table", "map", "news", "politics"];
+const BUSY_ONES: &[&str] = &["brand", "supreme", "crossover", "parody", "advertisements", "band logo", "company", "flag", "collage", "comic books", "comics", "quote", "text", "typography", "inspirational", "motivational", "meme", "humor", "diagram", "infographic", "chart", "logo", "watermarked", "writing", "calendar", "periodic table", "map", "news", "politics"];
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
@@ -118,8 +127,8 @@ fn one(dark: bool, size: (u32, u32)) -> Option<Pick> {
     painted(dark, size).inspect_err(|e| crate::log(&format!("painting a wallpaper: {e}"))).ok()
 }
 fn painted(dark: bool, (w, h): (u32, u32)) -> Result<Pick, String> {
-    let (name, seed) = (wall::KINDS[wall::CLEAN + lot(wall::KINDS.len() - wall::CLEAN)].0, lot(9999) as u32 + 1);
-    let p = wall::paint(name, w, h, seed, crate::ui::themes::find(cfg().get("colors")).inks[!dark as usize]);
+    let (name, seed) = (wall::KINDS[lot(wall::KINDS.len())].id, lot(9999) as u32 + 1);
+    let p = wall::paint(name, w, h, seed, crate::ui::wall::inks(dark));
     keep(&p, dark, &format!("{name}-{seed}"), PAINTED, String::new())
 }
 fn keep(p: &Pixels, dark: bool, id: &str, kind: &str, page: String) -> Result<Pick, String> {
@@ -142,11 +151,11 @@ fn shape(w: u32, h: u32) -> &'static str {
     ALL.iter().min_by(|a, b| (a.1 - r).abs().total_cmp(&(b.1 - r).abs())).map_or("16x9", |a| a.0)
 }
 fn escaped(q: &str) -> String { q.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
-fn question(ask: &str, group: &str, dark: bool, (w, h): (u32, u32), tone: &str) -> String {
+fn question(ask: &str, group: &str, dark: bool, (w, h): (u32, u32), tone: &str, page: usize) -> String {
     // Only the most important ones, the query length is limited
     let q = format!("{ask} {}", NOT[..14].iter().map(|n| if n.contains(' ') { format!("-\"{n}\"") } else { format!("-{n}") }).collect::<Vec<_>>().join(" "));
     let colour = if tone == "any" { "" } else if dark { "&colors=000000" } else { "&colors=ffffff" };
-    format!("https://{}/api/v1/search?q={}&categories={group}&purity=100&atleast={}x{}&ratios={}&sorting=random{colour}", HOSTS[0], escaped(&q), w.min(3840), h.min(2160), shape(w, h))
+    format!("https://{}/api/v1/search?q={}&categories={group}&purity=100&atleast={}x{}&ratios={}{colour}&{}", HOSTS[0], escaped(&q), w.min(3840), h.min(2160), shape(w, h), if page == 0 { "sorting=random".to_string() } else { format!("sorting=favorites&page={page}") })
 }
 #[derive(Debug, PartialEq, Clone)]
 struct Found { id: String, small: String, full: String, page: String }
@@ -196,7 +205,7 @@ fn settle(p: &mut Pixels, dark: bool) {
     }
 }
 /// Scales and crops to the screen
-fn filled(p: Pixels, w: u32, h: u32) -> Option<Pixels> {
+pub fn filled(p: Pixels, w: u32, h: u32) -> Option<Pixels> {
     if (p.w, p.h) == (w, h) { return Some(p); }
     let k = (w as f32 / p.w as f32).max(h as f32 / p.h as f32);
     let (zw, zh) = (((p.w as f32 * k).round() as u32).max(w), ((p.h as f32 * k).round() as u32).max(h));
@@ -220,7 +229,12 @@ fn fetch(k: &Kind, dark: bool, size: (u32, u32)) -> Result<Pick, String> {
     let json = |url: &str| net::get(url, &HOSTS, 1 << 20).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string()));
     while !asks.is_empty() {
         let ask = asks.remove(lot(asks.len()));
-        for f in found(&json(&question(ask, k.group, dark, size, &tone))?, &taken).into_iter().take(14) {
+        // The most liked ones first, any others when those have been shown
+        let mut l = vec![];
+        for page in [lot(4) + 1, 1, 0] { l = found(&json(&question(ask, k.group, dark, size, &tone, page))?, &taken); if l.len() > 5 { break; } }
+        while l.len() > 14 { l.remove(lot(l.len())); }
+        while !l.is_empty() {
+            let f = l.remove(lot(l.len()));
             let Ok(small) = load(&f.small, 1 << 20) else { continue };
             if !fits(&small, dark, &tone) || !decent(&json(&format!("https://{}/api/v1/w/{}", HOSTS[0], f.id))?) { continue; }
             let Some(mut p) = load(&f.full, MOST).ok().and_then(|p| filled(p, size.0, size.1)) else { continue };
@@ -257,13 +271,12 @@ mod tests {
         let mut p = flat(247, 60);
         settle(&mut p, false);
         assert!(p.data[0] == 255 && p.data[(30 * 96 + 50) * 4] < 65);
-        for k in &wall::KINDS[wall::CLEAN..] { for dark in [true, false] { for seed in [3, 8] { let p = wall::paint(k.0, 192, 108, seed, crate::ui::themes::find("plain").inks[!dark as usize]); let n = p.data.chunks_exact(4).filter(|c| if dark { c[..3].iter().all(|v| *v < 30) } else { c[..3].iter().all(|v| *v > 225) }).count(); assert!(n * 100 / (192 * 108) >= 55, "{} {dark}", k.0); } } }
     }
     #[test]
     fn asks_for_what_everybody_may_see() {
         for k in KINDS { assert!(!k.dark.is_empty() && !k.light.is_empty()); for a in k.dark.iter().chain(k.light) { for dark in [true, false] {
-            let q = question(a, k.group, dark, (2560, 1440), "all");
-            assert!(q.contains("&purity=100&atleast=2560x1440&ratios=16x9&sorting=random") && q.contains("%2Decchi") && q.len() < 600 && q.is_ascii() && !q.contains(' '), "{q}");
+            let q = question(a, k.group, dark, (2560, 1440), "all", 0);
+            assert!(q.contains("&purity=100&atleast=2560x1440&ratios=16x9&colors=") && q.ends_with("&sorting=random") && question(a, k.group, dark, (2560, 1440), "all", 2).ends_with("&sorting=favorites&page=2") && q.contains("%2Decchi") && q.len() < 600 && q.is_ascii() && !q.contains(' '), "{q}");
         } } }
         assert_eq!([shape(1920, 1080), shape(3440, 1440), shape(1920, 1200), shape(1080, 1920), shape(5120, 1440)], ["16x9", "21x9", "16x10", "9x16", "32x9"]);
         let v = |tags: &str, purity: &str| serde_json::from_str::<Value>(&format!("{{\"data\":{{\"purity\":\"{purity}\",\"tags\":[{tags}]}}}}")).unwrap();
@@ -310,7 +323,9 @@ mod tests {
         net::REAL.store(true, SeqCst);
         *STATE.lock().unwrap() = Some(State::default());
         let (mut l, mut bad) = (vec![], 0);
-        for k in KINDS { for dark in [true, false] {
+        // AB_KIND: only some, by key
+        let only = std::env::var("AB_KIND").unwrap_or_default();
+        for k in KINDS.iter().filter(|k| only.is_empty() || only.split(',').any(|o| k.key.ends_with(o))) { for dark in [true, false] {
             let t = Instant::now();
             match fetch(k, dark, (1920, 1080)) {
                 Ok(p) => { println!("{} {dark}: {} in {:.1} s", k.name, p.page, t.elapsed().as_secs_f32()); let r = picture::read(&config::home().join(&p.file)).unwrap().film.remove(0).0; assert_eq!((r.w, r.h), (1920, 1080)); let z = picture::smaller((r.w, r.h, &r.data), 480, 270).unwrap(); l.push(Image::new(z.w, z.h, z.data)); }

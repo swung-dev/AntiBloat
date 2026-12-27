@@ -76,7 +76,7 @@ mod tests {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         let d = std::env::temp_dir().join(format!("antibloat-peek-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Sub")).unwrap();
-        let w = crate::ui::wall::paint("hills", 900, 500, 1, crate::ui::wall::EXAMPLES[0]);
+        let w = crate::ui::wall::paint("dunes", 900, 500, 1, crate::ui::wall::BLACK);
         viewer::picture::save((w.w, w.h, &w.data), &d.join("a.png")).unwrap();
         std::fs::write(d.join("b.txt"), "one\n\ttwo\n").unwrap();
         std::fs::write(d.join("c.bin"), [0u8, 1, 2, 0]).unwrap();

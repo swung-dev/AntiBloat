@@ -1,6 +1,6 @@
 //! Screenshots: the screen is frozen, an area or window is picked, annotated, and copied, saved or pinned. Runs as its own process.
 use crate::{
-    config::cfg, files::ops, shell::postcard,
+    files::ops, shell::postcard,
     sys::{self, media::Pixels, windows as open},
     ui::{draw::*, field::{BLINK, Did, Field}, sign, theme, wall, win::{self, DONE, View}},
 };
@@ -278,7 +278,7 @@ fn framed(p: &Pixels, k: f32) -> Pixels {
     let m = ((p.w.min(p.h) as f32 * 0.11).clamp(28.0, 120.0) * k.min(1.5)) as u32;
     let (w, h) = (p.w + 2 * m, p.h + 2 * m);
     let t = theme();
-    let back = wall::paint("mist", w, h, 4, crate::ui::themes::find(cfg().get("colors")).inks[!t.dark as usize]);
+    let back = wall::paint("smoke", w, h, 4, crate::ui::wall::inks(t.dark));
     let (back, own) = (Image::new(w, h, back.data), Image::new(p.w, p.h, p.data.clone()));
     let mut s = Surface::default();
     s.size(w as i32, h as i32);
@@ -418,7 +418,7 @@ mod tests {
     fn scene(w: i32, h: i32) -> Surface {
         let mut s = Surface::default();
         s.size(w, h);
-        let p = wall::paint("waves", w as u32, h as u32, 3, wall::EXAMPLES[1]);
+        let p = wall::paint("silk", w as u32, h as u32, 3, wall::BLACK);
         let i = Image::new(p.w, p.h, p.data);
         s.draw(1.0, |c| { c.image(&i, rect(0.0, 0.0, w as f32, h as f32), 0.0, 1.0); c.round(rect(200.0, 150.0, 620.0, 380.0), 10.0, Color(0xFFFFFF, 1.0)); c.text("The quick brown fox jumps over the lazy dog", rect(230.0, 190.0, 560.0, 40.0), text(24.0), Color(0x202020, 1.0), Align::Left); c.text("Invoice 4711", rect(230.0, 250.0, 560.0, 40.0), bold(24.0), Color(0x202020, 1.0), Align::Left); });
         s

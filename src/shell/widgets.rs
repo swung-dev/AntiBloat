@@ -186,7 +186,7 @@ fn picture_of(c: &Canvas, w: f32, h: f32, k: f32) {
 fn fetch(hub: HWND, now: bool) {
     let p = std::path::PathBuf::from(cfg().get("w_photo"));
     if p.as_os_str().is_empty() { return PHOTO.set(None); }
-    if super::postcard::drawing() { return photo("example".into(), crate::ui::wall::paint("waves", 640, 440, 4, crate::ui::themes::find("rose").inks[0])); }
+    if super::postcard::drawing() { return photo("example".into(), crate::ui::wall::paint("silk", 640, 440, 4, crate::ui::wall::inks(true))); }
     let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 600);
     let key = format!("{}{}", p.display(), if p.is_dir() { turn } else { 0 });
     if ASKED.with_borrow(|a| *a == key) { return; }

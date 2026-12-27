@@ -1,7 +1,7 @@
 //! Viewer for pictures, video and music. The arrow keys follow the order of the folder in Files.
 mod paint;
 pub mod picture;
-mod play;
+pub mod play;
 mod trim;
 
 use crate::{
@@ -590,7 +590,7 @@ mod tests {
         unsafe { let _ = OleInitialize(None); }
         let d = std::env::temp_dir().join(format!("antibloat-viewercut-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        for (n, k, s) in [("a.jpg", "hills", 3), ("b.png", "waves", 5)] { let p = crate::ui::wall::paint(k, 1200, 800, s, crate::ui::wall::EXAMPLES[0]); picture::save((p.w, p.h, &p.data), &d.join(n)).unwrap(); }
+        for (n, k, s) in [("a.jpg", "peaks", 3), ("b.png", "silk", 5)] { let p = crate::ui::wall::paint(k, 1200, 800, s, crate::ui::wall::BLACK); picture::save((p.w, p.h, &p.data), &d.join(n)).unwrap(); }
         let before = std::fs::read(d.join("a.jpg")).unwrap();
         let (h, v) = window(&d.join("a.jpg"), 1.0).unwrap();
         until("the picture", || v.borrow().shot.is_some());

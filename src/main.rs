@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod alive;
 mod capture;
 mod config;
 mod debloat;
@@ -71,6 +72,7 @@ fn main() {
         "--view" => viewer::run(arg(1)),
         "--tasks" => tasks::run(arg(1)),
         "--edit" => notepad::run(&args[1..]),
+        "--wallpaper" => alive::run(),
         "--capture" => capture::run(arg(1)),
         "--engine" => debloat::engine::run(arg(1)),
         "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); if config::cfg().on("desk_icons") { sys::explorer::icons_now(true); } }

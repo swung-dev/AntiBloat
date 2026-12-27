@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.15.0
+
+**Wallpapers**
+- New generated wallpapers, drawn by the graphics card: black hole, planet, rings, moon, liquid metal, silk, mountains, dunes, smoke, particles, ridges. They replace the old ones. If you used one of those, choose a new one; your own picture is shown until then.
+- Animated wallpapers (off by default): generated scenes move, pictures drift, videos play. Works with a video, a folder of them, or Wallpaper Engine's videos. In Files, right-click a video > "Use as animated wallpaper".
+- The animation stops behind full windows, in games, when locked and on battery
+- Nine more kinds to pick from: anime places, cyberpunk, science fiction, fantasy, Japan, sea, flowers, abstract, black and white. The most liked pictures come first.
+
+**Look**
+- No more tints: backgrounds, lines and text are neutral in every theme, and black is black. Themes only change the accents.
+- Removed the Graphite theme and "Follows the time of day"
+
+**Get apps**
+- Over 130 programs in twelve groups, among them Discord PTB and Canary, more browsers, launchers, runtimes and developer tools
+- Removed CrystalDiskInfo, CPU-Z and HWiNFO
+
 ## 1.14.0
 
 **Debloater**

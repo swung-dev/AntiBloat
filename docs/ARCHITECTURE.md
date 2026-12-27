@@ -14,6 +14,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--tasks [page]` | Task Manager | User, or elevated on request |
 | `--capture [area, words, color, ruler, film]` | Screenshots, OCR, colour picker, ruler, recording | User |
+| `--wallpaper` | Animated wallpaper, only while it is on | User |
 | `--engine <job>` | Applies debloat changes | Elevated, with a prompt each time |
 | `--restore` | Restores the Windows taskbar | User |
 
@@ -67,7 +68,11 @@ A shared look is a list of option values with a checksum. Unknown options are dr
 
 ## Wallpapers
 
-`ui/wall.rs` generates pictures from a kind, a seed and four colours. `sys/walls.rs` picks one: it searches wallhaven.cc (`purity=100`), rates the thumbnails by how much of them is black or white, checks the tags of the chosen picture against a block list, and maps the background to pure black or white. Generated pictures are the fallback.
+`assets/wall.hlsl` holds one pixel shader per generated wallpaper. `build.rs` compiles them into the program, and `ui/wall.rs` runs them, in tiles for still pictures. Landscapes are split: the terrain is drawn once into a texture, only mist, sand and stars are drawn in every frame.
+
+`alive.rs` is the process for animated wallpapers. It puts one window per screen between the wallpaper and the desktop icons (`Progman` since Windows 11 24H2, `WorkerW` before), draws at a reduced size and frame rate, and checks twice a second whether anyone can see it.
+
+`sys/walls.rs` picks one: it searches wallhaven.cc (`purity=100`), rates the thumbnails by how much of them is black or white, checks the tags of the chosen picture against a block list, and maps the background to pure black or white. Generated pictures are the fallback.
 
 `sys/look.rs` sets the wallpaper. The user's own is saved in `before.json` and restored on exit, or by the watchdog.
 

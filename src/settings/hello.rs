@@ -9,7 +9,7 @@ const GOOD: &[(&str, &str)] = &[
 ];
 pub const STEPS: usize = 3;
 /// Accent dots for the most distinct themes
-const COLORS: [&str; 7] = ["plain", "graphite", "midnight", "forest", "ember", "rose", "nord"];
+const COLORS: [&str; 6] = ["plain", "midnight", "forest", "ember", "rose", "nord"];
 
 impl Settings {
     /// Full window, changes apply immediately

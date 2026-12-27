@@ -398,7 +398,6 @@ impl Pages {
         k.arrive(1, || {
             let r = bx(304.0, 56.0, 720.0, 330.0);
             k.card(r);
-            if song.color.is_some() { c.blend(r, k.round(18.0), (r.x, 0.0), (r.right(), 0.0), &[(0.0, color.a(0.24 * turn)), (1.0, color.a(0.02))]); }
             if self.side_view > 0 && bridge::now().on && song.player == "Spotify" {
                 self.extras(k, 706.0, 79.0, &song.player, color);
                 k.say(&song.title, bx(326.0, 66.0, 600.0, 88.0), semi(15.5), t.strong, Align::Left);

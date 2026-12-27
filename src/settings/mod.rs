@@ -35,6 +35,7 @@ const HAVE: u32 = win::APP + 82; // w: Box<BTreeSet<&str>>, which of the program
 /// The shell changed something that is displayed here
 pub const RENEW: u32 = win::APP + 83;
 const CARE: u32 = win::APP + 84; // w: Box<care::News>
+const DRAWN: u32 = win::APP + 85; // a preview is ready
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
 const NUMBERS: usize = 2;
@@ -54,7 +55,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
-    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, /** Wallpaper Engine's folder, if there are videos in it */ engine: Option<std::path::PathBuf>, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
@@ -107,7 +108,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, engine: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
@@ -237,6 +238,7 @@ impl Settings {
     fn turn(&mut self, side: f32) { if win::visible(self.me) { self.side_of = side; self.come.jump(0.0); self.come.slide(1.0, 480.0); win::animate(self.me); } }
     fn go(&mut self, page: &'static str) {
         let at = |p: &str| PAGES.iter().position(|x| x.0 == p);
+        crate::ui::wall::rest();
         if page != self.page { self.turn(if at(page) > at(self.page) { 1.0 } else { -1.0 }); }
         self.page = page;
         self.listen();
@@ -399,6 +401,7 @@ impl View for Settings {
             GOT => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) }; if let Some(g) = &mut self.getting { g.done.push(r); let left: Vec<String> = g.list[g.done.len().min(g.list.len())..].iter().map(|n| more::apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); } self.look_for_apps(); self.paint(); }
             ASKED => { self.fresh = Some(*unsafe { Box::from_raw(w.0 as *mut Result<Option<sys::fresh::News>, String>) }); self.paint(); }
             HAVE if self.getting.is_none() && self.wish.is_empty() && !cfg().fetch_left.is_empty() => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; let c = cfg(); self.wish = more::apps().iter().enumerate().filter(|(_, a)| c.fetch_left.iter().any(|l| l == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect(); self.note = (!self.wish.is_empty()).then(|| "Some programs were still to come the last time. They are ticked again".into()); self.paint(); }
+            DRAWN => self.paint(),
             HAVE => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; self.paint(); }
             RENEW => { config::reload(); if self.page == "wall" { sys::walls::again(); self.note = None; self.look_at_wall(); } self.frame_colors(); self.paint(); }
             CARE => { let n = *unsafe { Box::from_raw(w.0 as *mut care::News) }; self.care_news(n); }
@@ -670,7 +673,7 @@ mod monkey {
             crate::monkey::furnish(true, theme);
             for auto in ["on", "off"] {
                 config::set_for_test("wall_auto", auto);
-                let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::themes::find("plain").inks[(theme == "light") as usize]);
+                let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::wall::inks(theme == "dark"));
                 walls::put_for_test(&p, theme == "dark", "wall_k_space", "https://wallhaven.cc/w/abc123");
                 let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
                 let (me, v) = win::open(Settings::new("wall", 1.0), style).unwrap();

@@ -2,20 +2,34 @@
 use super::{Act, Settings, kit::Kit, pages::small_desktop};
 use crate::{config::{self, cfg}, sys, ui::{draw::*, field, themes, wall}};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use windows::Win32::Foundation::HWND;
 
 pub type Offered = Vec<(&'static str, String)>;
 
-fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
-    type Key = (usize, u32, u32, u32);
-    thread_local!(static KEPT: RefCell<BTreeMap<Key, Rc<Image>>> = const { RefCell::new(BTreeMap::new()) });
+/// Preview of a generated wallpaper. Drawn on a thread, `None` until it is ready.
+pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<Rc<Image>> {
+    type Key = (usize, u32, u32, bool);
+    thread_local!(static KEPT: RefCell<BTreeMap<Key, Option<Rc<Image>>>> = const { RefCell::new(BTreeMap::new()) });
+    static READY: std::sync::Mutex<Vec<(Key, crate::sys::media::Pixels)>> = std::sync::Mutex::new(vec![]);
+    let key = (kind, seed, i.light, i.white);
+    let paint = move || wall::paint(wall::KINDS[kind].id, 400, 225, seed, i);
     KEPT.with_borrow_mut(|k| {
-        if k.len() > 60 { k.clear(); }
-        k.entry((kind, seed, i.high, i.low)).or_insert_with(|| { let p = wall::paint(wall::KINDS[kind].0, 400, 225, seed, i); Rc::new(Image::new(p.w, p.h, p.data)) }).clone()
+        if let Ok(mut l) = READY.lock() { for (key, p) in l.drain(..) { k.insert(key, Some(Rc::new(Image::new(p.w, p.h, p.data)))); } }
+        if k.len() > 80 { k.clear(); }
+        k.entry(key).or_insert_with(|| {
+            if crate::DRY { let p = paint(); return Some(Rc::new(Image::new(p.w, p.h, p.data))); }
+            let me = me.0 as isize;
+            std::thread::spawn(move || { let p = paint(); if let Ok(mut l) = READY.lock() { l.push((key, p)); } crate::ui::win::post(HWND(me as _), super::DRAWN, 0, 0); });
+            None
+        }).clone()
     })
 }
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E91B}", "New wallpapers, also animated", "A black hole, planets, liquid metal, silk and more. Animated ones stop as soon as nobody can see them.", "page:wall"),
+    ("\u{E790}", "Black is black", "No theme tints the background any more. They only change the accents.", "page:look"),
+    ("\u{E896}", "Many more apps to get", "Over 130 programs, with Discord PTB and Canary.", "page:get"),
     ("\u{E7BA}", "Defender, SmartScreen and UAC", "They can be turned off now, at the end of the debloater. Recommended: keep them on.", "page:debloat"),
     ("\u{EA99}", "X-Lite level", "Removes what Windows X-Lite removes, on top of Maximum. Read the red lines first.", "page:debloat"),
     ("\u{E916}", "Smoother animations", "Everything slides out of the bar in one movement. You can turn them down here.", "page:look"),
@@ -78,6 +92,7 @@ impl Settings {
         y + 30.0
     }
     pub(super) fn look_at_wall(&mut self) {
+        if self.engine.is_none() && !crate::DRY { self.engine = crate::alive::engine(); }
         let own = sys::walls::on().then(|| sys::walls::files(crate::ui::dark()).into_iter().next()).flatten().map(|f| f.to_string_lossy().to_string());
         let Some(f) = own.or_else(|| (!crate::DRY).then(sys::look::path_of_main).flatten()) else { return self.shown = None };
         if self.shown.as_ref().is_some_and(|s| s.0 == f) { return; }
@@ -135,25 +150,35 @@ impl Settings {
         for o in super::options("wall").filter(|o| matches!(o.key, "wall_every" | "wall_tone" | "wall_each" | "wall_web")) { y = self.option(k, x, y, w, o); }
         y + 20.0
     }
+    fn animated(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let cf = cfg();
+        k.say("Animated", x, y + 4.0, w, bold(15.0), k.t.strong);
+        k.say("Works with every wallpaper: generated ones move by themselves, pictures drift a little and get dust in the air, videos play.", x, y + 27.0, w, text(12.5), k.t.ash);
+        y += 56.0;
+        for o in super::options("wall").filter(|o| o.key == "wall_live" || cf.on("wall_live") && (o.key.starts_with("wall_live") || o.key == "wall_film")) { y = self.option(k, x, y, w, o); }
+        if cf.on("wall_live") && let Some(e) = self.engine.as_ref().map(|e| e.to_string_lossy().to_string()).filter(|e| e != cf.get("wall_film")) { k.button("Use the videos of Wallpaper Engine", x + w, y + 2.0, false, Act::Opt("wall_film", e)); y += 44.0; }
+        y + 14.0
+    }
     pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         y = self.head(k, x, y, w, "Wallpaper", "Your own picture is noted and comes back exactly as it was.");
         if sys::look::moving_pictures() && (cf.on("wall_auto") || cf.get("wall") != "own") { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
         y = self.chooser(k, x, y, w);
+        y = self.animated(k, x, y, w);
         if cf.on("wall_auto") { return y + 20.0; }
         k.say("Or choose one yourself", x, y + 4.0, w, bold(15.0), t.strong);
-        k.say("Painted for your screen, in the colours of your theme.", x, y + 27.0, w, text(12.5), t.ash);
+        k.say("Made by your graphics card, for the size of your screen.", x, y + 27.0, w, text(12.5), t.ash);
         y += 56.0;
-        let inks = themes::find(cf.get("colors")).inks[!t.dark as usize];
+        let inks = crate::ui::wall::inks(t.dark);
         let (n, gap) = (3usize, 14.0);
         let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
         let (ph, high) = (cw * 9.0 / 16.0, cw * 9.0 / 16.0 + 40.0);
         let round = t.corner.min(12.0);
-        for (i, (id, name)) in [("own", "Yours")].iter().chain(wall::KINDS).enumerate() {
+        for (i, (id, name)) in [("own", "Yours")].into_iter().chain(wall::KINDS.iter().map(|k| (k.id, k.name))).enumerate() {
             let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
             if !k.seen(r.y, high) { continue; }
-            let (a, on) = (Act::Opt("wall", id.to_string()), cf.get("wall") == *id);
-            if i == 0 { c.round(r, round, t.fold); c.glyph("\u{E91B}", r, 26.0, t.ash); } else { c.image(&small(i - 1, cf.wall_seed, inks), r, round, 1.0); }
+            let (a, on) = (Act::Opt("wall", id.to_string()), cf.get("wall") == id);
+            if i == 0 { c.round(r, round, t.fold); c.glyph("\u{E91B}", r, 26.0, t.ash); } else { if let Some(p) = small(self.me, i - 1, cf.wall_seed, inks) { c.image(&p, r, round, 1.0); } else { c.round(r, round, t.fold); } }
             if on { c.edge(r.inset(-3.0), round + 3.0, t.accent, 1.8); } else if k.over(&a) { c.edge(r.inset(-3.0), round + 3.0, t.faint, 1.5); }
             c.text(name, rect(r.x, r.bottom() + 6.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(r, a);
@@ -166,7 +191,7 @@ impl Settings {
         c.text("Others of each", rect(r.x, r.y + r.h / 2.0 + 14.0, r.w, 20.0), medium(12.5), t.text, Align::Center);
         k.hot(r, a);
         y += (i / n + 1) as f32 * high + 4.0;
-        self.table(k, x, y, w, "wall") + 40.0
+        y + 40.0
     }
 
     pub(super) fn sharing(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
@@ -181,9 +206,9 @@ impl Settings {
             let r = rect(x, y, w, 176.0);
             k.card(r);
             let s = rect(r.x + 14.0, r.y + 14.0, 263.0, 148.0);
-            let kind = wall::KINDS.iter().position(|n| n.0 == get("wall")).unwrap_or(0);
-            c.image(&small(kind, o.iter().find(|v| v.0 == "seed").and_then(|v| v.1.parse().ok()).unwrap_or(2), look.inks[!dark as usize]), s, t.corner.min(10.0), 1.0);
-            small_desktop(c, s, look.half(dark), get("design") == "linux");
+            let kind = wall::KINDS.iter().position(|n| n.id == get("wall")).unwrap_or(0);
+            if let Some(p) = small(self.me, kind, o.iter().find(|v| v.0 == "seed").and_then(|v| v.1.parse().ok()).unwrap_or(2), crate::ui::wall::inks(dark)) { c.image(&p, s, t.corner.min(10.0), 1.0); } else { c.round(s, t.corner.min(10.0), t.fold); }
+            small_desktop(c, s, &look.half(dark), get("design") == "linux");
             let tx = s.right() + 20.0;
             c.text(look.name, rect(tx, r.y + 18.0, w - 310.0, 24.0), bold(16.0), t.strong, Align::Left);
             c.lines(&format!("{} settings of the look, {}. Yours stays one press away.", o.len(), if dark { "dark" } else { "light" }), rect(tx, r.y + 46.0, w - 310.0, 60.0), text(12.5), t.ash);

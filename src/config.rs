@@ -32,7 +32,7 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light"), ("time", "By time")]), "dark"),
     o("look", "light_from", "Light from", "With \"By time\"", Range(0, 23, 1, ":00"), "7"),
     o("look", "light_to", "Dark from", "With \"By time\"", Range(0, 23, 1, ":00"), "19"),
-    o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("graphite", "Graphite"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night")]), "plain"),
+    o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night")]), "plain"),
     o("look", "colors_from", "Colours come from", "The strongest colour of your wallpaper or of the song's cover", Choice(&[("theme", "Theme"), ("wallpaper", "Wallpaper"), ("song", "Song")]), "theme"),
     o("look", "look_apps", "Apps and Windows follow the theme", "Light and dark in Settings, File Explorer and every app that listens", Toggle, "on"),
     o("look", "look_guest", "Windows' own parts as well", "File Explorer, right-click menus, quick settings and notifications. Runs a small library inside them", Toggle, "off"),
@@ -59,11 +59,23 @@ pub const OPTIONS: &[Opt] = &[
     o("wall", "wall_k_minimal", "Minimal", "", Toggle, "on"),
     o("wall", "wall_k_art", "Art", "", Toggle, "on"),
     o("wall", "wall_k_animals", "Animals", "", Toggle, "on"),
-    o("wall", "wall_k_cars", "Cars", "", Toggle, "off"),
+    o("wall", "wall_k_places", "Anime places", "", Toggle, "on"),
+    o("wall", "wall_k_cyber", "Cyberpunk", "", Toggle, "on"),
+    o("wall", "wall_k_scifi", "Science fiction", "", Toggle, "on"),
+    o("wall", "wall_k_fantasy", "Fantasy", "", Toggle, "on"),
+    o("wall", "wall_k_japan", "Japan", "", Toggle, "on"),
+    o("wall", "wall_k_sea", "Sea", "", Toggle, "on"),
+    o("wall", "wall_k_flowers", "Flowers", "", Toggle, "on"),
+    o("wall", "wall_k_abstract", "Abstract", "", Toggle, "on"),
+    o("wall", "wall_k_mono", "Black and white", "", Toggle, "on"),
+    o("wall", "wall_k_cars", "Cars and bikes", "", Toggle, "off"),
     o("wall", "wall_k_games", "Games", "", Toggle, "off"),
     o("wall", "wall_k_drawn", "Painted by AntiBloat", "", Toggle, "on"),
-    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist"), ("planet", "Planet"), ("moon", "Moon"), ("silk", "Silk"), ("dunes", "Dunes"), ("heights", "Heights"), ("city", "City"), ("orbits", "Orbits")]), "own"),
-    o("wall", "wall_day", "Follows the time of day", "The same picture in the light of morning, day, evening and night", Toggle, "off"),
+    o("wall", "wall_live", "Animated", "Moves only while you can see the desktop. Stands still behind full windows, in games, when locked and on battery", Toggle, "off"),
+    o("wall", "wall_live_rate", "Smoothness", "Calm needs about half as much", Choice(&[("calm", "Calm"), ("normal", "Normal"), ("smooth", "Smooth")]), "normal"),
+    o("wall", "wall_live_battery", "Also on battery", "", Toggle, "off"),
+    o("wall", "wall_film", "A video, or a folder of them", "Plays instead of a picture while Animated is on, without sound. A folder shows another one every hour", Words("C:\\Users\\...\\Videos\\rain.mp4", 260), ""),
+    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hole", "Black hole"), ("planet", "Planet"), ("saturn", "Rings"), ("moon", "Moon"), ("chrome", "Liquid metal"), ("silk", "Silk"), ("peaks", "Mountains"), ("dunes", "Dunes"), ("smoke", "Smoke"), ("waves", "Particles"), ("lines", "Ridges")]), "own"),
     o("desk", "w_clock", "Clock on the wallpaper", "Below all windows. Clicks go through it", Choice(&[("off", "Off"), ("large", "Large"), ("stack", "Stacked"), ("words", "In words"), ("line", "One line"), ("hands", "With hands")]), "off"),
     o("desk", "w_song", "The song that plays", "", Toggle, "off"),
     o("desk", "w_month", "This month", "", Toggle, "off"),
@@ -338,7 +350,7 @@ impl Config {
 }
 
 /// Options that are part of a shared look. Nothing that starts programs, reaches outside, or says something about the user.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web") && !matches!(o.kind, Words(..)) }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web" | "wall_live" | "wall_live_battery") && !matches!(o.kind, Words(..)) }
 /// Parses a shared look. Unknown keys and values are dropped.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }

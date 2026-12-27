@@ -1,58 +1,153 @@
 # Good programs for a new PC. Group in [ ], then: winget id | name | what it is. Nobody pays to be here. The test `winget_knows_them` looks each id up.
-[Internet]
-Mozilla.Firefox | Firefox | Browser
-Brave.Brave | Brave | Browser that blocks ads
+[Browsers]
+Google.Chrome | Chrome | By Google
+Mozilla.Firefox | Firefox | By Mozilla
+Brave.Brave | Brave | Blocks ads
+Zen-Team.Zen-Browser | Zen | Calm, based on Firefox
+Opera.Opera | Opera | With a sidebar
+Opera.OperaGX | Opera GX | For gamers
+Vivaldi.Vivaldi | Vivaldi | Very adjustable
 LibreWolf.LibreWolf | LibreWolf | Firefox without telemetry
-Google.Chrome | Chrome | Browser
-Mozilla.Thunderbird | Thunderbird | Mail
-MullvadVPN.MullvadVPN | Mullvad VPN | VPN
-qBittorrent.qBittorrent | qBittorrent | Torrents without ads
-LocalSend.LocalSend | LocalSend | Files to phones and PCs nearby
-Bitwarden.Bitwarden | Bitwarden | Passwords
-KeePassXCTeam.KeePassXC | KeePassXC | Passwords in a file of your own
+Perplexity.Comet | Comet | AI browser
+Microsoft.Edge | Edge | By Microsoft
 [Chat]
 Discord.Discord | Discord | Voice and chat
-OpenWhisperSystems.Signal | Signal | Private messages
+Discord.Discord.PTB | Discord PTB | Public test version
+Discord.Discord.Canary | Discord Canary | Newest test version
 Telegram.TelegramDesktop | Telegram | Messages
+9NKSQGP7F2NH | WhatsApp | Messages and calls
+OpenWhisperSystems.Signal | Signal | Private messages
+SlackTechnologies.Slack | Slack | For teams
 Zoom.Zoom | Zoom | Meetings
-[Music and video]
-Spotify.Spotify | Spotify | Music
-VideoLAN.VLC | VLC | Plays everything
-PeterPawlowski.foobar2000 | foobar2000 | Music player
-OBSProject.OBSStudio | OBS Studio | Recording and streaming
-HandBrake.HandBrake | HandBrake | Converts videos
-Audacity.Audacity | Audacity | Cuts sound
-[Pictures]
-GIMP.GIMP.3 | GIMP | Edits pictures
-KDE.Krita | Krita | Painting
-Inkscape.Inkscape | Inkscape | Drawing with shapes
-BlenderFoundation.Blender | Blender | 3D
-dotPDN.PaintDotNet | Paint.NET | Simple picture editor
-[Work]
-TheDocumentFoundation.LibreOffice | LibreOffice | Text, tables, slides
-Obsidian.Obsidian | Obsidian | Notes that link
-SumatraPDF.SumatraPDF | Sumatra PDF | Light PDF reader
-Notion.Notion | Notion | Notes and plans
-[Tools]
-7zip.7zip | 7-Zip | Archives
-voidtools.Everything | Everything | Finds files at once, Start uses it
-REALiX.HWiNFO | HWiNFO | All about the hardware
-CPUID.CPU-Z | CPU-Z | Processor and memory
-CrystalDewWorld.CrystalDiskInfo | CrystalDiskInfo | Health of disks
-Rufus.Rufus | Rufus | Bootable sticks
-Microsoft.PowerToys | PowerToys | Extras from Microsoft
+Microsoft.Teams | Teams | Meetings
+Mozilla.Thunderbird | Thunderbird | Mail
 [Games]
-Valve.Steam | Steam | Games
-EpicGames.EpicGamesLauncher | Epic Games | Games
+Valve.Steam | Steam | Store and library
+EpicGames.EpicGamesLauncher | Epic Games | Store and library
+ElectronicArts.EADesktop | EA app | Store and library
+Ubisoft.Connect | Ubisoft Connect | Store and library
+Blizzard.BattleNet | Battle.net | Blizzard's games
 GOG.Galaxy | GOG Galaxy | Games without copy protection
 Playnite.Playnite | Playnite | All libraries in one
+Mojang.MinecraftLauncher | Minecraft | Launcher
+PrismLauncher.PrismLauncher | Prism Launcher | Minecraft with mods
+Roblox.Roblox | Roblox | Player
+[Music and video]
+Spotify.Spotify | Spotify | Music
+Apple.iTunes | iTunes | Music and iPhone
+VideoLAN.VLC | VLC | Plays everything
+OBSProject.OBSStudio | OBS Studio | Recording and streaming
+Meltytech.Shotcut | Shotcut | Cuts videos
+HandBrake.HandBrake | HandBrake | Converts videos
+Audacity.Audacity | Audacity | Cuts sound
+PeterPawlowski.foobar2000 | foobar2000 | Music player
+9P4CLT2RJ1RS | MusicBee | Music player
+AIMP.AIMP | AIMP | Music player
+CodecGuide.K-LiteCodecPack.Standard | K-Lite Codecs | For other players
+[Pictures and 3D]
+GIMP.GIMP.3 | GIMP | Edits pictures
+dotPDN.PaintDotNet | Paint.NET | Simple picture editor
+KDE.Krita | Krita | Painting
+Inkscape.Inkscape | Inkscape | Drawing with shapes
+Figma.Figma | Figma | Interfaces
+BlenderFoundation.Blender | Blender | 3D
+ShareX.ShareX | ShareX | Pictures of the screen
+Greenshot.Greenshot | Greenshot | Pictures of the screen
+IrfanSkiljan.IrfanView | IrfanView | Picture viewer
+XnSoft.XnViewMP | XnView MP | Picture viewer
+FreeCAD.FreeCAD | FreeCAD | 3D construction
+Bambulab.Bambustudio | Bambu Studio | 3D printing
+Prusa3D.PrusaSlicer | PrusaSlicer | 3D printing
+Ultimaker.Cura | Cura | 3D printing
+[Documents]
+TheDocumentFoundation.LibreOffice | LibreOffice | Text, tables, slides
+ONLYOFFICE.DesktopEditors | ONLYOFFICE | Close to Microsoft Office
+Notion.Notion | Notion | Notes and plans
+Obsidian.Obsidian | Obsidian | Notes that link
+Evernote.Evernote | Evernote | Notes
+SumatraPDF.SumatraPDF | Sumatra PDF | Light PDF reader
+Adobe.Acrobat.Reader.64-bit | Acrobat Reader | PDF by Adobe
+Foxit.FoxitReader | Foxit Reader | PDF
+geeksoftwareGmbH.PDF24Creator | PDF24 | PDF tools
+JGraph.Draw | draw.io | Diagrams
+GeoGebra.Classic | GeoGebra | Mathematics
+MiKTeX.MiKTeX | MiKTeX | LaTeX
+Google.EarthPro | Google Earth | The world
+[Files and cloud]
+7zip.7zip | 7-Zip | Archives
+RARLab.WinRAR | WinRAR | Archives
+Giorgiotani.Peazip | PeaZip | Archives
+Google.GoogleDrive | Google Drive | Cloud
+Dropbox.Dropbox | Dropbox | Cloud
+Microsoft.OneDrive | OneDrive | Cloud
+qBittorrent.qBittorrent | qBittorrent | Torrents without ads
+LocalSend.LocalSend | LocalSend | Files to phones and PCs nearby
+voidtools.Everything | Everything | Finds files at once, Start uses it
+CodeSector.TeraCopy | TeraCopy | Copies large files
+AntibodySoftware.WizTree | WizTree | What takes space
+[Passwords and network]
+Bitwarden.Bitwarden | Bitwarden | Passwords
+AgileBits.1Password | 1Password | Passwords
+KeePassXCTeam.KeePassXC | KeePassXC | Passwords in a file of your own
+MullvadVPN.MullvadVPN | Mullvad VPN | VPN
+Proton.ProtonVPN | Proton VPN | VPN
+WireGuard.WireGuard | WireGuard | VPN
+Tailscale.Tailscale | Tailscale | Your PCs in one network
+ZeroTier.ZeroTierOne | ZeroTier | Your PCs in one network
+Malwarebytes.Malwarebytes | Malwarebytes | Removes malware
+[AI]
+9NT1R1C2HH7J | ChatGPT | By OpenAI
+Anthropic.Claude | Claude | By Anthropic
+Ollama.Ollama | Ollama | Models on your PC
+ElementLabs.LMStudio | LM Studio | Models on your PC
+[Tools]
+Microsoft.PowerToys | PowerToys | Extras from Microsoft
+Rufus.Rufus | Rufus | Bootable sticks
+Balena.Etcher | balenaEtcher | Bootable sticks
+Ventoy.Ventoy | Ventoy | Many systems on one stick
+RevoUninstaller.RevoUninstaller | Revo Uninstaller | Removes programs
+Oracle.VirtualBox | VirtualBox | Virtual machines
+Parsec.Parsec | Parsec | Remote gaming
+AnyDesk.AnyDesk | AnyDesk | Remote control
+TeamViewer.TeamViewer | TeamViewer | Remote control
+NVAccess.NVDA | NVDA | Screen reader
 [Code]
 Microsoft.VisualStudioCode | Visual Studio Code | Editor
+Anysphere.Cursor | Cursor | Editor with AI
 VSCodium.VSCodium | VSCodium | VS Code without telemetry
-Git.Git | Git | Versions
-GitHub.cli | GitHub CLI | GitHub in the terminal
-Rustlang.Rustup | Rust | The language AntiBloat is made of
-Python.Python.3.13 | Python | Language
-OpenJS.NodeJS.LTS | Node.js | JavaScript
-Docker.DockerDesktop | Docker Desktop | Containers
+Notepad++.Notepad++ | Notepad++ | Editor
 Neovim.Neovim | Neovim | Editor in the terminal
+JetBrains.Toolbox | JetBrains Toolbox | All of their editors
+Microsoft.VisualStudio.Community | Visual Studio | C++ and C#
+Google.AndroidStudio | Android Studio | Android apps
+Git.Git | Git | Versions
+GitHub.GitHubDesktop | GitHub Desktop | GitHub with a window
+GitHub.cli | GitHub CLI | GitHub in the terminal
+OpenJS.NodeJS.LTS | Node.js | JavaScript
+Oven-sh.Bun | Bun | JavaScript, fast
+Python.Python.3.14 | Python | Language
+Rustlang.Rustup | Rust | The language AntiBloat is made of
+GoLang.Go | Go | Language
+Docker.DockerDesktop | Docker Desktop | Containers
+Postman.Postman | Postman | Tests APIs
+WinSCP.WinSCP | WinSCP | Files on servers
+PuTTY.PuTTY | PuTTY | SSH
+WinMerge.WinMerge | WinMerge | Compares files
+WiresharkFoundation.Wireshark | Wireshark | Watches the network
+Microsoft.PowerShell | PowerShell 7 | Terminal
+Microsoft.WindowsTerminal | Windows Terminal | Terminal
+[Parts that programs need]
+Microsoft.VCRedist.2015+.x64 | Visual C++ 2015+ | 64 bit
+Microsoft.VCRedist.2015+.x86 | Visual C++ 2015+ (32) | 32 bit
+Microsoft.VCRedist.2013.x64 | Visual C++ 2013 | 64 bit
+Microsoft.VCRedist.2013.x86 | Visual C++ 2013 (32) | 32 bit
+Microsoft.VCRedist.2010.x64 | Visual C++ 2010 | 64 bit
+Microsoft.VCRedist.2010.x86 | Visual C++ 2010 (32) | 32 bit
+Microsoft.DirectX | DirectX 9 to 11 | Older games
+Microsoft.DotNet.DesktopRuntime.8 | .NET 8 | Desktop runtime
+Microsoft.DotNet.DesktopRuntime.9 | .NET 9 | Desktop runtime
+Microsoft.DotNet.DesktopRuntime.10 | .NET 10 | Desktop runtime
+EclipseAdoptium.Temurin.8.JRE | Java 8 | Runtime
+EclipseAdoptium.Temurin.21.JRE | Java 21 | Runtime
+EclipseAdoptium.Temurin.25.JDK | Java 25 | For programming
+Microsoft.EdgeWebView2Runtime | WebView2 | Web pages inside programs

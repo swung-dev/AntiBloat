@@ -51,6 +51,8 @@ impl Player {
             (w > 0 && h > 0).then_some((w, h))
         }
     }
+    /// Fills the window with the middle of the picture, `x` and `y`: the part of it that can be seen
+    pub fn fill(&self, w: i32, h: i32, x: f32, y: f32) { unsafe { let _ = self.engine.UpdateVideoStream(Some(&MFVideoNormalizedRect { left: (1.0 - x) / 2.0, top: (1.0 - y) / 2.0, right: (1.0 + x) / 2.0, bottom: (1.0 + y) / 2.0 }), Some(&RECT { left: 0, top: 0, right: w, bottom: h }), None); } }
     /// In physical pixels
     pub fn fit(&self, w: i32, h: i32) { unsafe { let _ = self.engine.UpdateVideoStream(None, Some(&RECT { left: 0, top: 0, right: w, bottom: h }), Some(&MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 })); } }
 }

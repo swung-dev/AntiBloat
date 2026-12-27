@@ -1,6 +1,6 @@
 //! Get apps, "What it touches", updates, copying a selection.
 use super::{Act, Settings, State, kit::Kit};
-use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, measure::Numbers}, sys::{self, fresh, media::Pixels, web}, ui::{draw::*, field, sign, themes, wall, win}};
+use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, measure::Numbers}, sys::{self, fresh, media::Pixels, web}, ui::{draw::*, field, sign, wall, win}};
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::HWND;
 
@@ -57,7 +57,7 @@ const NEVER: [&str; 6] = ["Send telemetry, or anything you have not switched on 
 impl Settings {
     pub(super) fn get_apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
-        y = self.head(k, x, y, w, "Get apps", "Good programs for a new PC. Tick them, press once, and they come one after the other through winget, the package manager of Windows. Nobody pays to be on this list.");
+        y = self.head(k, x, y, w, "Get apps", "Tick what you want and press once. They come one after the other through winget, the package manager of Windows. Nobody pays to be on this list.");
         y = self.along(k, x, y, w);
         let open = self.getting.as_ref().filter(|g| g.done.len() < g.list.len());
         if let Some(g) = &self.getting {
@@ -73,11 +73,12 @@ impl Settings {
             y += 88.0;
         }
         let mut last = "";
-        let cw = (w - 10.0) / 2.0;
-        let mut left = true;
+        let per = if w > 760.0 { 3 } else { 2 };
+        let cw = (w - 10.0 * (per - 1) as f32) / per as f32;
+        let mut col = 0;
         for (n, a) in apps().iter().enumerate() {
-            if a.group != last { if !left { y += 46.0; } left = true; y += if last.is_empty() { 0.0 } else { 12.0 }; k.say(a.group, x, y, w, bold(14.5), t.strong); y += 28.0; last = a.group; }
-            let r = rect(if left { x } else { x + cw + 10.0 }, y, cw, 42.0);
+            if a.group != last { if col > 0 { y += 46.0; } col = 0; y += if last.is_empty() { 0.0 } else { 12.0 }; k.say(a.group, x, y, w, bold(14.5), t.strong); y += 28.0; last = a.group; }
+            let r = rect(x + col as f32 * (cw + 10.0), y, cw, 42.0);
             if k.seen(r.y, r.h) {
                 let here = self.have.contains(a.id);
                 let act = Act::Wish(n);
@@ -92,10 +93,10 @@ impl Settings {
                 c.text(s, rect(r.x + 56.0 + nw, r.y, (r.w - nw - 68.0).max(0.0), r.h), text(12.0), ink, Align::Left);
                 if !here { k.hot(r, act); }
             }
-            if !left { y += 46.0; }
-            left = !left;
+            col = (col + 1) % per;
+            if col == 0 { y += 46.0; }
         }
-        if !left { y += 46.0; }
+        if col > 0 { y += 46.0; }
         y += 16.0;
         if open.is_none() {
             let right = if self.wish.is_empty() { x + w } else { k.button(&if self.wish.len() == 1 { "Install 1 program".to_string() } else { format!("Install {} programs", self.wish.len()) }, x + w, y, true, Act::GetGo) - 8.0 };
@@ -207,9 +208,8 @@ pub(super) fn unpack(s: &str) -> Result<Vec<String>, String> {
 /// Before and after as a picture, measured values only
 fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixels {
     let (w, h) = (1200, 630);
-    let l = themes::find(cfg().get("colors"));
     let t = crate::ui::theme();
-    let p = wall::paint("mist", w, h, 3, l.inks[!t.dark as usize]);
+    let p = wall::paint("smoke", w, h, 3, crate::ui::wall::inks(t.dark));
     let back = Image::new(w, h, p.data);
     let mut s = Surface::default();
     s.size(w as i32, h as i32);
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn the_list_is_whole() {
         let l = apps();
-        assert!(l.len() > 40 && l.iter().all(|a| !a.name.is_empty() && !a.about.is_empty() && !a.group.is_empty() && a.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))));
+        assert!(l.len() > 40 && l.iter().all(|a| !a.name.is_empty() && !a.about.is_empty() && !a.group.is_empty() && a.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))));
         for (n, a) in l.iter().enumerate() { assert!(l[..n].iter().all(|b| b.id != a.id), "{}", a.id); }
         assert!(meant(0).is_ok() && meant(0x8A15_002Bu32 as i32).unwrap_err() == "already here" && meant(5).is_err());
     }
