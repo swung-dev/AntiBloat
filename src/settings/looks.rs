@@ -137,7 +137,7 @@ impl Settings {
         y += 28.0;
         let mut xx = x;
         for (key, name) in walls::KINDS.iter().map(|k| (k.key, k.name)).filter(|_| cf.on("wall_web")).chain([(walls::PAINTED, "Painted by AntiBloat")]) {
-            let on = cf.on(key) || !cf.on("wall_web");
+            let on = walls::may(key) || !cf.on("wall_web");
             let cw = width(name, medium(13.0)) + 28.0;
             if xx + cw > x + w { xx = x; y += 40.0; }
             let (b, a) = (rect(xx, y, cw, 32.0), Act::Opt(key, if on { "off" } else { "on" }.into()));

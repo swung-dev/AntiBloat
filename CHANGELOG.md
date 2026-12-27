@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1
+
+- If you had turned off some kinds of wallpapers, the new kinds from 1.15.0 stay off until you choose them
+
 ## 1.15.0
 
 **Wallpapers**

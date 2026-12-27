@@ -71,7 +71,10 @@ pub fn on() -> bool { cfg().on("wall_auto") }
 pub fn files(dark: bool) -> Vec<PathBuf> { state().of(dark).iter().map(|p| config::home().join(&p.file)).filter(|p| p.is_file()).collect() }
 /// In seconds. `None`: only on request.
 fn long() -> Option<u64> { match cfg().get("wall_every") { "15" => Some(900), "60" => Some(3600), "180" => Some(3 * 3600), "day" => Some(86_400), _ => None } }
-fn wanted() -> Vec<&'static str> { let c = cfg(); KINDS.iter().map(|k| k.key).filter(|k| c.on("wall_web") && c.on(k)).chain((c.on(PAINTED) || !c.on("wall_web")).then_some(PAINTED)).collect() }
+/// Came with 1.15. Whoever had already left some kinds out doesn't get these on top.
+const LATER: [&str; 9] = ["wall_k_places", "wall_k_cyber", "wall_k_scifi", "wall_k_fantasy", "wall_k_japan", "wall_k_sea", "wall_k_flowers", "wall_k_abstract", "wall_k_mono"];
+pub fn may(key: &str) -> bool { let c = cfg(); c.on(key) && (c.chosen(key) || !LATER.contains(&key) || !KINDS.iter().any(|k| !LATER.contains(&k.key) && c.chosen(k.key) && !c.on(k.key))) }
+fn wanted() -> Vec<&'static str> { let c = cfg(); KINDS.iter().map(|k| k.key).filter(|k| c.on("wall_web") && may(k)).chain((c.on(PAINTED) || !c.on("wall_web")).then_some(PAINTED)).collect() }
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
@@ -310,6 +313,11 @@ mod tests {
         assert!(due(true, 2) && !due(true, 1));
         tidy();
         assert!(files(true).len() == 1 && !config::home().join("picked-old.jpg").exists());
+        assert!(may("wall_k_anime") && may("wall_k_sea"), "a new user gets all of them");
+        config::set_for_test("wall_k_nature", "off");
+        assert!(may("wall_k_anime") && !may("wall_k_nature") && !may("wall_k_sea"), "the choice from before the update stays");
+        config::set_for_test("wall_k_sea", "on");
+        assert!(may("wall_k_sea") && !may("wall_k_japan"));
         config::set_for_test("wall_web", "off");
         assert_eq!(wanted(), [PAINTED], "without the internet it paints");
         *STATE.lock().unwrap() = None;
