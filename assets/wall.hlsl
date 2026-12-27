@@ -1,6 +1,6 @@
 // Generated wallpapers. One pixel shader per motif, used for the still pictures and for the animated ones.
 // Each returns light on a black ground, or for `white` how much ink is on a white ground.
-cbuffer C : register(b0) { float2 size; float2 at; float time; float seed; float white; float aa; float3 ink; float fine; };
+cbuffer C : register(b0) { float2 size; float2 at; float time; float seed; float white; float aa; float3 ink; float fine; float2 eye; float fx; float deep; };
 Texture2D photo : register(t0);
 SamplerState smooth_ : register(s0);
 
@@ -444,26 +444,153 @@ float lines(float2 p) {
     return best + stars(p, .20) * .7;
 }
 
-// --- a picture that moves a little: slow drift, dust in the air, breathing light
+// --- a picture that lives. Its alpha says how near something is: 0 the ground, 1 the subject.
+// Each effect returns light, for `white` it is ink. `back`: how much of the ground is visible here, so that things pass behind the subject.
+// Goes to nothing at the border of a cell, so that no glow is cut off
+float room(float2 f) { float2 e = smoothstep(0, .24, min(f, 1 - f)); return e.x * e.y; }
+float line_(float x, float w) { return exp(-x * x / (w * w)); }
+float rain(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float near = k / 3.0, wide = lerp(74, 22, near), high = lerp(3.6, 1.5, near);
+        float2 q = p + eye * .012 * near; q.x += q.y * .10;
+        float col = floor(q.x * wide), r = h11(col + k * 31.7);
+        float y = q.y * high + time * lerp(2.6, 3.9, near) * (.85 + .3 * r) + r * 17, cell = floor(y), f = y - cell, on = step(h21(float2(col, cell) + k * 7.3), lerp(.36, .13, near));
+        float x = (frac(q.x * wide) - .5 - (h21(float2(cell, col)) - .5) * .7) / wide;
+        v += on * line_(x, lerp(.0006, .0012, near)) * smoothstep(0, .05, f) * smoothstep(.42, .05, f) * lerp(.10, .30, near) * lerp(back, 1, near);
+    }
+    return v;
+}
+float snow(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 5; k++) {
+        float near = k / 4.0, s = lerp(15, 3.2, near);
+        float2 q = (p + eye * .02 * near) * s + float2(time * .05 * (1 + near) + sin(time * .3 + k) * .25, time * lerp(.55, .42, near)) + k * 19.3, i = floor(q), f = q - i, r = h22(i + k);
+        float2 at_ = .5 + .3 * float2(sin(time * (.5 + r.x) + r.y * 6.3), r.y * 2 - 1);
+        float big = lerp(.0011, .0062, near) * (.6 + .8 * r.x), d = length(f - at_) / s;
+        v += step(r.y, .62) * exp(-d * d / (big * big) * 1.6) * lerp(.72, .26, near) * lerp(back, 1, near);
+    }
+    return v;
+}
+// x: light, y: how much it is petal instead of edge
+float petals(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float near = k / 3.0, s = lerp(6.5, 2.1, near);
+        float2 q = (p + eye * .024 * near) * s + float2(-time * lerp(.20, .16, near), time * lerp(.26, .20, near)) + k * 11.9, i = floor(q), f = q - i, r = h22(i + k * 3.1);
+        float2 at_ = .5 + .26 * float2(sin(time * (.45 + .4 * r.x) + r.y * 6.3), cos(time * (.33 + .3 * r.y) + r.x * 6.3));
+        float2 d = (f - at_) / s;
+        float turn = time * (.5 + r.x) * (r.y > .5 ? 1 : -1) + r.x * 6.3, tip = cos(time * (.8 + .7 * r.y) + r.y * 6.3);
+        d = float2(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
+        float big = lerp(.0052, .0145, near) * (.7 + .5 * r.x);
+        d /= big * float2(1, .24 + .42 * abs(tip));
+        // Pointed at one end, a notch at the other
+        float shape = length(d * float2(1, 1 + .45 * d.x)) + .22 * line_(d.y, .22) * smoothstep(.3, 1, d.x), soft = lerp(.16, .5, near * near);
+        v += step(h21(i + 5.5 + k), .42) * smoothstep(1 + soft, 1 - soft, shape) * (.55 + .45 * abs(tip)) * lerp(.60, .34, near) * lerp(back, 1, near);
+    }
+    return v;
+}
+float embers(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float near = k / 3.0, s = lerp(8, 3.2, near);
+        float2 q = (p + eye * .02 * near) * s + float2(sin(time * .22 + k) * .3 + p.y * .4, -time * lerp(.30, .52, near)) + k * 9.7, i = floor(q), f = q - i, r = h22(i + k);
+        float2 at_ = .5 + .24 * float2(sin(time * (.9 + r.x) + r.y * 6.3), sin(time * .5 + r.x * 6.3));
+        float d = length(f - at_) / s, big = lerp(.0010, .0024, near) * (.6 + .8 * r.y), beat = .55 + .45 * sin(time * (3 + 5 * r.x) + r.y * 40);
+        v += step(h21(i + 2.2), .5) * (exp(-d * d / (big * big)) + .13 * room(f) * exp(-d / (big * 4))) * beat * lerp(back, 1, near) * smoothstep(.62, -.35, p.y);
+    }
+    return v;
+}
+float fireflies(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 3; k++) {
+        float near = k / 2.0, s = lerp(5, 2.4, near);
+        float2 q = (p + eye * .02 * near) * s + k * 23.1 + .2 * float2(sin(time * .05 + k), cos(time * .04)), i = floor(q), f = q - i, r = h22(i + k);
+        float2 at_ = .5 + .25 * float2(sin(time * (.18 + .25 * r.x) + r.y * 6.3) , sin(time * (.23 + .2 * r.y) + r.x * 6.3));
+        float d = length(f - at_) / s, big = lerp(.0014, .0030, near), beat = smoothstep(.1, 1, sin(time * (.5 + .6 * r.y) + r.x * 6.3));
+        v += step(h21(i + 6.1), .55) * (exp(-d * d / (big * big)) + .22 * room(f) * exp(-d / (big * 3.2))) * beat * lerp(back, 1, near);
+    }
+    return v;
+}
+float twinkle(float2 p, float back) {
+    float v = 0;
+    [unroll] for (int k = 0; k < 2; k++) {
+        float s = 26 - k * 12;
+        float2 q = (p + eye * .004 * (k + 1) + time * float2(.0006, .0002)) * s + k * 41, i = floor(q), f = q - i, r = h22(i);
+        float d = length(f - .2 - .6 * r) / s, big = .0008 + .0011 * pow(r.x, 6);
+        v += step(h21(i + 1.7), .34) * exp(-d * d / (big * big)) * (.35 + .65 * r.y) * (.65 + .35 * sin(time * (.7 + 2 * r.x) + r.y * 40));
+    }
+    // One falls now and then
+    float n = floor(time / 11), t = frac(time / 11) * 11;
+    float2 a = float2(h11(n + .3) * 1.5 - .6, .5 - .3 * h11(n + 7.7)), way = normalize(float2(-1, -.32 - .4 * h11(n + 3.1))), d = p - a - way * t * 1.25;
+    float along = dot(d, -way), side = dot(d, float2(way.y, -way.x));
+    v += step(t, 1.3) * smoothstep(1.3, .5, t) * line_(side, .0011) * smoothstep(-.002, .004, along) * exp(-max(along, 0) * 9) * .9;
+    return v * back;
+}
+float mist(float2 p, float back) {
+    float2 q = p * float2(1.5, 3.4) + float2(time * .035, 0) + eye * .03;
+    // Bends itself, which looks like slow air
+    float2 w = float2(noise(q * 1.3 + time * .03), noise(q * 1.3 + 9.2 - time * .025)) - .5;
+    q += w * 1.6;
+    float v = noise(q) * .5 + noise(q * 2.1 + time * .02) * .26 + noise(q * 4.3 - time * .03) * .15 + noise(q * 8.9) * .09;
+    return smoothstep(.34, .86, v) * smoothstep(.16, -.46, p.y) * lerp(.35, 1, back);
+}
+
 float3 still(float2 p) {
     float2 wide = float2(size.x / size.y, 1);
     float t = time;
+    int how = (int)(fx + .5);
     float2 sway = float2(sin(t * .071) + .5 * sin(t * .113 + 1), .6 * sin(t * .089 + 2)) * .0042;
-    float zoom = 1.022 + .008 * sin(t * .053);
+    float zoom = 1.026 + .008 * sin(t * .053);
     float2 q = p / zoom + sway, uv = float2(q.x, -q.y) / wide + .5;
+    float near = photo.SampleLevel(smooth_, uv, 0).a;
+    // What is near moves more. The depth is soft, so nothing tears.
+    float2 pull = (eye * .0105 + sway * .8) * deep * (near - .3);
+    // Breath
+    pull.y += deep * near * .0011 * sin(t * .9) * smoothstep(-.5, .3, p.y);
+    if (how == 8) { float low = smoothstep(.12, -.30, p.y); pull += float2(sin(p.y * 62 + t * 1.5) + .6 * sin(p.y * 117 - t * 2.1 + p.x * 9), .5 * sin(p.x * 31 + t * 1.2)) * .0016 * low * (1 - .6 * near); }
+    if (how == 9) { float2 g = p * 2.1; pull += (float2(noise(g + float2(t * .06, 0)), noise(g + float2(7.7, -t * .05))) - .5) * .026; }
+    uv += float2(pull.x, -pull.y) / wide;
     float3 c = pow(photo.SampleLevel(smooth_, uv, 0).rgb, 2.2);
-    float l = dot(c, .333);
+    near = lerp(near, photo.SampleLevel(smooth_, uv, 0).a, .5);
+    float l = dot(c, .333), hi = max(c.r, max(c.g, c.b)), sat = hi > .002 ? (hi - min(c.r, min(c.g, c.b))) / hi : 0, back = 1 - smoothstep(.22, .62, near);
     // Bright parts glow in and out
-    c *= 1 + .06 * sin(t * .31) * smoothstep(.15, .8, l) * (1 - white);
-    float dust = 0;
-    [unroll] for (int k = 0; k < 3; k++) {
-        float scale = 3.2 + k * 2.6;
-        float2 g = (p + sway * (3 + 2 * k)) * scale + float2(t * .020 * (1 + .4 * k), -t * .034 * (1 + .3 * k)) * scale * .22 + k * 13.7, i = floor(g), f = g - i, r = h22(i);
-        float2 at_ = .5 + .32 * float2(sin(t * (.12 + .2 * r.x) + r.y * 30), cos(t * (.10 + .2 * r.y) + r.x * 30));
-        float d = length(f - at_) / scale, big = .0009 + .0016 * h21(i + 3) ;
-        dust += step(h21(i + 8.8), .55) * exp(-d * d / (big * big)) * (.35 + .65 * sin(t * (.25 + r.x * .5) + r.y * 20) * .5 + .3) * .16;
+    if (white < .5) { c *= 1 + .06 * sin(t * .31) * smoothstep(.15, .8, l); }
+    if (how == 0) { return c; }
+    float v = 0;
+    float3 tone = lerp(1, ink, .35);
+    [branch] switch (how) {
+    case 2: v = rain(p, back); tone = 1; break;
+    case 3: v = snow(p, back); tone = 1; break;
+    case 4: v = petals(p, back); tone = lerp(1, ink, .55); break;
+    case 5: v = embers(p, back) * 1.5; tone = float3(1, .36, .07); break;
+    case 6: v = twinkle(p, back); tone = lerp(1, ink, .15); break;
+    case 7: v = fireflies(p, back); tone = float3(1, .80, .30); break;
+    case 10: v = mist(p, back) * (.022 + .10 * smoothstep(0, .08, l)); tone = lerp(1, ink, .2); break;
+    case 11: {
+        // Signs that flicker, each part of the picture in its own time, and rain
+        float2 g = floor(p * 3.5); float r = h21(g), n = noise(float2(t * (5 + 8 * r), r * 50));
+        c *= 1 + smoothstep(.45, .9, sat) * smoothstep(.05, .4, hi) * (.16 * sin(t * (.8 + r) + r * 20) - .55 * step(.86, r) * step(.70, n));
+        v = rain(p, back) * .8; break; }
+    case 12: {
+        // Light that passes over it every ten seconds
+        float at_ = frac(t / 10) * 4.4 - 2.2, d = p.x + p.y * .45 - at_;
+        c *= 1 + (white > .5 ? 0 : .95) * exp(-d * d * 14) * smoothstep(.004, .10, l); break; }
+    default: break;
     }
-    return white > .5 ? c * (1 - dust * .6) : c + dust;
+    if (how == 1 || how == 8 || how == 9 || how == 12) {
+        [unroll] for (int k = 0; k < 3; k++) {
+            float scale = 3.2 + k * 2.6;
+            float2 g = (p + sway * (3 + 2 * k) + eye * .006 * (3 - k)) * scale + float2(t * .020 * (1 + .4 * k), -t * .034 * (1 + .3 * k)) * scale * .22 + k * 13.7, i = floor(g), f = g - i, r = h22(i);
+            float2 at_ = .5 + .32 * float2(sin(t * (.12 + .2 * r.x) + r.y * 30), cos(t * (.10 + .2 * r.y) + r.x * 30));
+            float d = length(f - at_) / scale, big = .0009 + .0016 * h21(i + 3) ;
+            v += step(h21(i + 8.8), .55) * exp(-d * d / (big * big)) * (.35 + .65 * sin(t * (.25 + r.x * .5) + r.y * 20) * .5 + .3) * .16 * (how == 1 ? 1 : .5);
+        }
+    }
+    if (white < .5) { return c + v * tone; }
+    // On white it is ink: petals and sparks in their colour, everything else grey
+    float3 dark = how == 4 ? lerp(float3(.93, .55, .62), ink, .5) * .85 : how == 5 ? float3(.80, .30, .10) : .42;
+    return lerp(c, c * dark, saturate(v * (how == 10 ? 1.6 : 1.9)));
 }
 
 float3 done(float v, float2 px) {

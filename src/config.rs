@@ -71,11 +71,16 @@ pub const OPTIONS: &[Opt] = &[
     o("wall", "wall_k_cars", "Cars and bikes", "", Toggle, "off"),
     o("wall", "wall_k_games", "Games", "", Toggle, "off"),
     o("wall", "wall_k_drawn", "Painted by AntiBloat", "", Toggle, "on"),
+    o("wall", "wall_k_liked", "Favourites", "", Toggle, "off"),
+    o("wall", "wall_k_engine", "Wallpaper Engine", "", Toggle, "off"),
+    o("wall", "wall_words", "Your own search", "Also takes pictures for these words, for example: samurai, or the name of a series", Words("Words in English", 60), ""),
     o("wall", "wall_live", "Animated", "Moves only while you can see the desktop. Stands still behind full windows, in games, when locked and on battery", Toggle, "off"),
     o("wall", "wall_live_rate", "Smoothness", "Calm needs about half as much", Choice(&[("calm", "Calm"), ("normal", "Normal"), ("smooth", "Smooth")]), "normal"),
     o("wall", "wall_live_battery", "Also on battery", "", Toggle, "off"),
+    o("wall", "wall_fx", "Effect on pictures", "To match: rain where it rains, petals under cherry trees, stars at night", Choice(&[("match", "To match"), ("off", "None"), ("dust", "Dust"), ("rain", "Rain"), ("snow", "Snow"), ("petals", "Petals"), ("embers", "Embers"), ("stars", "Stars"), ("glow", "Fireflies"), ("water", "Water"), ("flow", "Flowing"), ("fog", "Mist"), ("neon", "Neon and rain"), ("light", "Passing light")]), "match"),
+    o("wall", "wall_depth", "Depth", "The front moves a little more than the back when you move the pointer", Toggle, "on"),
     o("wall", "wall_film", "A video, or a folder of them", "Plays instead of a picture while Animated is on, without sound. A folder shows another one every hour", Words("C:\\Users\\...\\Videos\\rain.mp4", 260), ""),
-    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hole", "Black hole"), ("planet", "Planet"), ("saturn", "Rings"), ("moon", "Moon"), ("chrome", "Liquid metal"), ("silk", "Silk"), ("peaks", "Mountains"), ("dunes", "Dunes"), ("smoke", "Smoke"), ("waves", "Particles"), ("lines", "Ridges")]), "own"),
+    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("picked", "Chosen in the gallery"), ("hole", "Black hole"), ("planet", "Planet"), ("saturn", "Rings"), ("moon", "Moon"), ("chrome", "Liquid metal"), ("silk", "Silk"), ("peaks", "Mountains"), ("dunes", "Dunes"), ("smoke", "Smoke"), ("waves", "Particles"), ("lines", "Ridges")]), "own"),
     o("desk", "w_clock", "Clock on the wallpaper", "Below all windows. Clicks go through it", Choice(&[("off", "Off"), ("large", "Large"), ("stack", "Stacked"), ("words", "In words"), ("line", "One line"), ("hands", "With hands")]), "off"),
     o("desk", "w_song", "The song that plays", "", Toggle, "off"),
     o("desk", "w_month", "This month", "", Toggle, "off"),
@@ -311,8 +316,8 @@ impl Config {
     pub fn bar_order(&self) -> Vec<&'static str> { let mut l: Vec<&'static str> = self.bar_order.iter().filter_map(|k| BAR_PARTS.iter().find(|p| p.0 == k).map(|p| p.0)).collect(); for (n, p) in BAR_PARTS.iter().enumerate() { if !l.contains(&p.0) { l.insert(n.min(l.len()), p.0); } } l }
     /// The look as one line of text with a checksum
     pub fn look_code(&self) -> String {
-        let mut m: BTreeMap<&str, String> = OPTIONS.iter().filter(|o| shared(o)).map(|o| (o.key, self.get(o.key).to_string())).filter(|(k, v)| *k == "design" || option(k).is_some_and(|o| o.normal != v)).collect();
-        if self.get("wall") != "own" { m.insert("seed", self.wall_seed.to_string()); }
+        let mut m: BTreeMap<&str, String> = OPTIONS.iter().filter(|o| shared(o)).map(|o| (o.key, self.get(o.key).to_string())).filter(|(k, v)| *k == "design" || option(k).is_some_and(|o| o.normal != v)).filter(|(k, v)| !(*k == "wall" && v == "picked")).collect();
+        if !matches!(self.get("wall"), "own" | "picked") { m.insert("seed", self.wall_seed.to_string()); }
         let text = serde_json::to_string(&m).unwrap_or_default();
         format!("AB1-{}-{}", crate::sys::web::base64(text.as_bytes()).trim_end_matches('='), &crate::sys::web::hex(&crate::sys::web::sha1(text.as_bytes()))[..6])
     }

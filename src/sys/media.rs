@@ -109,7 +109,7 @@ fn read(s: &Session, last: &Song) -> windows::core::Result<Song> {
 }
 
 /// `None` for grey pictures
-fn strongest(p: &[u8]) -> Option<u32> {
+pub fn strongest(p: &[u8]) -> Option<u32> {
     let (mut weight, mut sum) = ([0f64; 24], [[0f64; 3]; 24]);
     for c in p.chunks_exact(4).step_by(7) {
         let (b, g, r) = (c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0);

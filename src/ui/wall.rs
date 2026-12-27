@@ -10,24 +10,69 @@ pub struct Inks { pub light: u32, pub white: bool }
 pub fn inks(dark: bool) -> Inks { Inks { light: 0xFFFFFF, white: !dark } }
 
 /// Id, name, compiled shader, and for the animation: part of the screen's pixels, frames per second
-pub struct Kind { pub id: &'static str, pub name: &'static str, code: &'static [u8], /** Landscapes: draws the part that stays, and the part that moves */ baked: Option<[&'static [u8]; 2]>, pub part: f32, pub fps: u32 }
+pub struct Kind { pub id: &'static str, pub name: &'static str, /** Category in `sys::walls` */ pub group: &'static str, code: &'static [u8], /** Landscapes: draws the part that stays, and the part that moves */ baked: Option<[&'static [u8]; 2]>, pub part: f32, pub fps: u32 }
 macro_rules! code { ($a:literal $id:literal) => { include_bytes!(concat!(env!("OUT_DIR"), "/ps_", $a, $id, ".cso")) } }
 macro_rules! kinds {
     (@ $id:literal baked) => { Some([code!("bake_" $id), code!("mix_" $id)]) };
     (@ $id:literal live) => { None };
-    ($($id:literal $name:literal $how:ident $part:literal $fps:literal),* $(,)?) => { pub const KINDS: &[Kind] = &[$(Kind { id: $id, name: $name, code: code!("" $id), baked: kinds!(@ $id $how), part: $part, fps: $fps }),*]; }
+    ($($id:literal $name:literal $group:literal $how:ident $part:literal $fps:literal),* $(,)?) => { pub const KINDS: &[Kind] = &[$(Kind { id: $id, name: $name, group: $group, code: code!("" $id), baked: kinds!(@ $id $how), part: $part, fps: $fps }),*]; }
 }
 kinds! {
-    "hole" "Black hole" live 0.5 24, "planet" "Planet" live 0.5 15, "saturn" "Rings" live 1.0 15, "moon" "Moon" live 0.5 6, "chrome" "Liquid metal" live 0.5 30, "silk" "Silk" live 0.75 24,
-    "peaks" "Mountains" baked 1.0 20, "dunes" "Dunes" baked 1.0 20, "smoke" "Smoke" live 0.5 24, "waves" "Particles" live 0.6 20, "lines" "Ridges" live 0.66 12,
+    "hole" "Black hole" "wall_k_space" live 0.5 24, "planet" "Planet" "wall_k_space" live 0.5 15, "saturn" "Rings" "wall_k_space" live 1.0 15, "moon" "Moon" "wall_k_space" live 0.5 6, "chrome" "Liquid metal" "wall_k_abstract" live 0.5 30, "silk" "Silk" "wall_k_abstract" live 0.75 24,
+    "peaks" "Mountains" "wall_k_nature" baked 1.0 20, "dunes" "Dunes" "wall_k_nature" baked 1.0 20, "smoke" "Smoke" "wall_k_abstract" live 0.5 24, "waves" "Particles" "wall_k_abstract" live 0.6 20, "lines" "Ridges" "wall_k_abstract" live 0.66 12,
 }
 const VERTEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vs.cso"));
 const STILL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_still.cso"));
 
+/// Effects for pictures while they are animated. The place in the list is the number in the shader.
+pub const FX: &[(&str, &str)] = &[("off", "None"), ("dust", "Dust"), ("rain", "Rain"), ("snow", "Snow"), ("petals", "Petals"), ("embers", "Embers"), ("stars", "Stars"), ("glow", "Fireflies"), ("water", "Water"), ("flow", "Flowing"), ("fog", "Mist"), ("neon", "Neon and rain"), ("light", "Passing light")];
+pub fn effect(id: &str) -> usize { FX.iter().position(|f| f.0 == id).unwrap_or(1) }
+/// Writes into the alpha of a picture how near each part is. Subjects stand out from a flat ground, in landscapes the lower part is nearer.
+pub fn depth(p: &mut Pixels, white: bool) {
+    let (w, h) = (p.w as usize, p.h as usize);
+    if w < 8 || h < 8 { return; }
+    let (gw, gh) = (120usize.min(w), 68usize.min(h));
+    // How much of each cell differs from the ground
+    let mut g = vec![0f32; gw * gh];
+    for y in 0..gh { for x in 0..gw {
+        let (x0, x1, y0, y1) = (x * w / gw, ((x + 1) * w / gw).max(x * w / gw + 1), y * h / gh, ((y + 1) * h / gh).max(y * h / gh + 1));
+        let (mut n, mut all) = (0, 0);
+        for yy in (y0..y1).step_by(2) { for xx in (x0..x1).step_by(2) { let c = &p.data[(yy * w + xx) * 4..][..3]; let far = if white { 255 - c[0].min(c[1]).min(c[2]) } else { c[0].max(c[1]).max(c[2]) }; n += (far > 26) as u32; all += 1; } }
+        g[y * gw + x] = (n as f32 / all.max(1) as f32 * 2.2).min(1.0);
+    } }
+    // Dark clothes on a dark ground: what cannot be reached from above or from the sides is part of the subject, too
+    let mut open = vec![false; gw * gh];
+    let mut todo: Vec<usize> = (0..gw).chain((0..gh).flat_map(|y| [y * gw, y * gw + gw - 1])).filter(|i| g[*i] < 0.12).collect();
+    while let Some(i) = todo.pop() {
+        if std::mem::replace(&mut open[i], true) { continue; }
+        let (x, y) = (i % gw, i / gw);
+        for (ok, n) in [(x > 0, i.wrapping_sub(1)), (x + 1 < gw, i + 1), (y > 0, i.wrapping_sub(gw)), (y + 1 < gh, i + gw)] { if ok && !open[n] && g[n] < 0.12 { todo.push(n); } }
+    }
+    let filled = g.iter().zip(&open).filter(|(v, o)| !**o && **v < 0.12).count();
+    if filled * 3 < gw * gh { for (v, o) in g.iter_mut().zip(&open) { if !o { *v = v.max(0.8); } } }
+    let edge: f32 = (0..gw).map(|x| g[x]).chain((0..gh).flat_map(|y| [g[y * gw], g[y * gw + gw - 1]])).sum::<f32>() / (gw + 2 * gh) as f32;
+    // A picture without an empty ground is seen as a landscape
+    let land = ((edge - 0.25) / 0.4).clamp(0.0, 1.0);
+    let blur = |g: &[f32], r: isize, most: bool| -> Vec<f32> {
+        let pass = |g: &[f32], dx: isize, dy: isize| -> Vec<f32> { (0..gw * gh).map(|i| { let (x, y) = ((i % gw) as isize, (i / gw) as isize); let l = (-r..=r).map(|k| g[((y + k * dy).clamp(0, gh as isize - 1) * gw as isize + (x + k * dx).clamp(0, gw as isize - 1)) as usize]); if most { l.fold(0.0, f32::max) } else { l.sum::<f32>() / (2 * r + 1) as f32 } }).collect() };
+        pass(&pass(g, 1, 0), 0, 1)
+    };
+    // Fills holes, then softens twice, otherwise the edges would tear
+    let g = blur(&blur(&blur(&g, 2, true), 3, false), 2, false);
+    let g: Vec<f32> = g.iter().enumerate().map(|(i, v)| v * (1.0 - land) + ((i / gw) as f32 / gh as f32).powf(1.4) * land).collect();
+    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    let cols: Vec<(usize, usize, f32)> = (0..w).map(|x| { let u = ((x as f32 + 0.5) * gw as f32 / w as f32 - 0.5).clamp(0.0, gw as f32 - 1.0); (u as usize, (u as usize + 1).min(gw - 1), smooth(u.fract())) }).collect();
+    for y in 0..h {
+        let v = ((y as f32 + 0.5) * gh as f32 / h as f32 - 0.5).clamp(0.0, gh as f32 - 1.0);
+        let (a, b, k) = (v as usize * gw, (v as usize + 1).min(gh - 1) * gw, smooth(v.fract()));
+        for (x, (l, r, m)) in cols.iter().enumerate() { let top = g[a + l] * (1.0 - m) + g[a + r] * m; let low = g[b + l] * (1.0 - m) + g[b + r] * m; p.data[(y * w + x) * 4 + 3] = ((top * (1.0 - k) + low * k) * 255.0) as u8; }
+    }
+}
+
 /// Layout of the constant buffer in the shader
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Say { pub size: [f32; 2], pub at: [f32; 2], pub time: f32, pub seed: f32, pub white: f32, pub aa: f32, pub ink: [f32; 3], pub fine: f32 }
+pub struct Say { pub size: [f32; 2], pub at: [f32; 2], pub time: f32, pub seed: f32, pub white: f32, pub aa: f32, pub ink: [f32; 3], pub fine: f32, /** Pointer, -1 to 1 */ pub eye: [f32; 2], /** Number of the effect */ pub fx: f32, /** Strength of the depth */ pub deep: f32 }
 impl Say {
     pub fn new(w: u32, h: u32, seed: u32, i: Inks) -> Say { let c = |n: u32| ((i.light >> n & 255) as f32 / 255.0).max(0.02); Say { size: [w as f32, h as f32], seed: (seed % 997) as f32 + 0.37, white: i.white as u32 as f32, aa: 1.0, ink: [c(16), c(8), c(0)], ..Default::default() } }
 }
@@ -104,7 +149,7 @@ impl Gpu {
             v.ok_or(E_FAIL.into())
         }
     }
-    fn still(&mut self, kind: usize, w: u32, h: u32, mut say: Say) -> windows::core::Result<Pixels> {
+    fn still(&mut self, kind: usize, w: u32, h: u32, mut say: Say, photo: Option<&ID3D11ShaderResourceView>) -> windows::core::Result<Pixels> {
         let mut data = vec![0u8; w as usize * h as usize * 4];
         unsafe {
             let (mut t, mut r, mut v) = (None, None, None);
@@ -115,7 +160,7 @@ impl Gpu {
             let v = v.ok_or(E_FAIL)?;
             for y in (0..h).step_by(TILE as usize) { for x in (0..w).step_by(TILE as usize) {
                 say.at = [x as f32, y as f32];
-                self.draw(kind, &v, (TILE, TILE), &say, None)?;
+                self.draw(kind, &v, (TILE, TILE), &say, photo)?;
                 self.on.CopyResource(&r, &t);
                 let mut m = D3D11_MAPPED_SUBRESOURCE::default();
                 self.on.Map(&r, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
@@ -129,13 +174,13 @@ impl Gpu {
 }
 /// Milliseconds per frame, measured by the graphics card itself
 #[cfg(test)]
-pub fn cost(g: &mut Gpu, kind: usize, (w, h): (u32, u32), say: &Say) -> f32 {
+pub fn cost(g: &mut Gpu, kind: usize, (w, h): (u32, u32), say: &Say, photo: Option<&ID3D11ShaderResourceView>) -> f32 {
     unsafe {
         let (mut t, mut v) = (None, None);
         g.device.CreateTexture2D(&texture(w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0), None, Some(&mut t)).unwrap();
         g.device.CreateRenderTargetView(&t.unwrap(), None, Some(&mut v)).unwrap();
         let v = v.unwrap();
-        let photo = g.bake(kind, (w, h), say).unwrap();
+        let photo = photo.cloned().or(g.bake(kind, (w, h), say).unwrap());
         let ask = |q| { let mut x = None; g.device.CreateQuery(&D3D11_QUERY_DESC { Query: q, MiscFlags: 0 }, Some(&mut x)).unwrap(); x.unwrap() };
         let (all, a, b) = (ask(D3D11_QUERY_TIMESTAMP_DISJOINT), ask(D3D11_QUERY_TIMESTAMP), ask(D3D11_QUERY_TIMESTAMP));
         g.draw(kind, &v, (w, h), say, photo.as_ref()).unwrap();
@@ -169,7 +214,7 @@ pub fn paint(kind: &str, w: u32, h: u32, seed: u32, i: Inks) -> Pixels {
     if g.is_none() { *g = Gpu::new().ok(); }
     let Some(gpu) = g.as_mut() else { return plain("no Direct3D") };
     let say = Say { aa: if h < 500 { 3.0 } else { 2.0 }, fine: 1.0, ..Say::new(w, h, seed, i) };
-    match gpu.still(kind, w, h, say) { Ok(p) => p, Err(e) => { *g = None; plain(&e.message()) } }
+    match gpu.still(kind, w, h, say, None) { Ok(p) => p, Err(e) => { *g = None; plain(&e.message()) } }
 }
 
 /// Sequence of random numbers, -1 to 1
@@ -193,6 +238,68 @@ pub const WHITE: Inks = Inks { light: 0xFFFFFF, white: true };
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A bright disc in the middle of nothing
+    fn disc(w: u32, h: u32, white: bool) -> Pixels { let (g, s) = if white { (255, 60) } else { (0, 200) }; Pixels { w, h, data: (0..w * h).flat_map(|i| { let (x, y) = ((i % w) as f32 - w as f32 / 2.0, (i / w) as f32 - h as f32 / 2.0); let v = if x.hypot(y) < h as f32 * 0.25 { s } else { g }; [v, v, v, 255] }).collect() } }
+    #[test]
+    fn knows_what_is_near() {
+        for white in [false, true] {
+            let mut p = disc(640, 360, white);
+            depth(&mut p, white);
+            let a = |x: usize, y: usize| p.data[(y * 640 + x) * 4 + 3];
+            assert!(a(320, 180) > 240 && a(10, 10) < 8 && a(630, 350) < 8, "the subject is near, the ground is far");
+            assert!((1..640).all(|x| (a(x, 180) as i32 - a(x - 1, 180) as i32).abs() < 14), "no steps, they would tear the picture");
+        }
+        // A ring: the inside belongs to it
+        let mut p = disc(640, 360, false);
+        for y in 0..360usize { for x in 0..640usize { if (x as f32 - 320.0).hypot(y as f32 - 180.0) < 60.0 { p.data[(y * 640 + x) * 4..][..3].fill(0); } } }
+        depth(&mut p, false);
+        assert!(p.data[(180 * 640 + 320) * 4 + 3] > 180);
+        let mut p = Pixels { w: 320, h: 180, data: [90, 120, 100, 255].repeat(320 * 180) };
+        depth(&mut p, false);
+        assert!(p.data[319 * 4 + 3] < 20 && p.data[(179 * 320 + 100) * 4 + 3] > 230, "a landscape is near at the bottom");
+        depth(&mut Pixels { w: 2, h: 2, data: vec![0; 16] }, false);
+    }
+    /// Every effect moves, leaves the ground black or white, and keeps the subject
+    #[test]
+    fn effects_keep_the_picture() {
+        let mut g = Gpu::new().unwrap();
+        for white in [false, true] {
+            let mut p = disc(480, 270, white);
+            depth(&mut p, white);
+            let v = g.picture(&p).unwrap();
+            for (n, (id, _)) in FX.iter().enumerate() {
+                let mut at = |time: f32| g.still(PHOTO, 480, 270, Say { time, fx: n as f32, deep: 1.0, ..Say::new(480, 270, 1, inks(!white)) }, Some(&v)).unwrap();
+                let (a, b) = (at(5.0), at(7.5));
+                assert!(a.data != b.data, "{id} stands still");
+                let ground = |p: &Pixels| p.data.chunks_exact(4).enumerate().filter(|(i, _)| i % 480 < 90).map(|(_, c)| if white { 255 - c[1] as u32 } else { c[1] as u32 }).sum::<u32>() as f32 / (90 * 270) as f32;
+                assert!(ground(&a) < 14.0 && ground(&b) < 14.0, "{id}: {} {}", ground(&a), ground(&b));
+                let mid = a.data[(135 * 480 + 240) * 4 + 1] as i32;
+                assert!((mid - if white { 60 } else { 200 }).abs() < 70, "{id}: {mid}");
+            }
+        }
+    }
+    /// AB_PHOTO: pictures to try it on, separated by |
+    #[test]
+    #[ignore = "draws every effect, to look at"]
+    fn effects_to_look_at() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+        let mut g = Gpu::new().unwrap();
+        for (m, f) in std::env::var("AB_PHOTO").unwrap_or_default().split('|').enumerate() {
+            let white = f.contains("light");
+            let mut p = crate::viewer::picture::read(std::path::Path::new(f)).ok().and_then(|r| r.film.into_iter().next()).map_or_else(|| paint("moon", 1920, 1080, 3, inks(!white)), |p| p.0);
+            depth(&mut p, white);
+            let ink = crate::sys::media::strongest(&p.data).map_or([1.0; 3], |i| [16, 8, 0].map(|n| (i >> n & 255) as f32 / 255.0));
+            let v = g.picture(&p).unwrap();
+            let near = Pixels { w: p.w, h: p.h, data: p.data.chunks_exact(4).flat_map(|c| [c[3], c[3], c[3], 255]).collect() };
+            if let Some(d) = std::env::var_os("AB_PICTURES") { crate::viewer::picture::save((near.w, near.h, &near.data), &std::path::Path::new(&d).join(format!("fx{m}-depth.png"))).unwrap(); }
+            for (n, (id, _)) in FX.iter().enumerate() {
+                let say = Say { time: 23.4, fx: n as f32, deep: 1.0, ink, eye: [0.4, 0.2], ..Say::new(1920, 1080, 1, inks(!white)) };
+                let q = g.still(PHOTO, 1920, 1080, say, Some(&v)).unwrap();
+                println!("{id:7} {:.2} ms", cost(&mut g, PHOTO, (1920, 1080), &say, Some(&v)));
+                if let Some(d) = std::env::var_os("AB_PICTURES") { crate::viewer::picture::save((q.w, q.h, &q.data), &std::path::Path::new(&d).join(format!("fx{m}-{n:02}-{id}.png"))).unwrap(); }
+            }
+        }
+    }
     #[test]
     fn each_kind_is_its_own_and_always_the_same() {
         let all: Vec<Vec<u8>> = KINDS.iter().map(|k| paint(k.id, 160, 90, 3, BLACK).data).collect();

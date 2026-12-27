@@ -21,7 +21,7 @@ body:
     attributes:
       label: AntiBloat version
       description: Bottom left in the settings
-      placeholder: 1.17.0
+      placeholder: 1.18.0
     validations:
       required: true
   - type: input

@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.17.0.zip
+Get-FileHash .\AntiBloat-1.18.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -115,9 +115,15 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 
 <img src="docs/images/walls.jpg" alt="Generated wallpapers: black hole, planet, rings, moon, liquid metal, silk, mountains, dunes, smoke, particles, ridges" width="820">
 
-AntiBloat can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose what you like: anime, nature, space, cities, cyberpunk, Japan, fantasy, sea, flowers and more. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, your graphics card draws eleven kinds of its own.
+AntiBloat can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose from 18 categories like anime, nature, space, cyberpunk, Japan or cars, or add your own search. The tags of each picture are checked, so that anime is anime and nature is nature. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, your graphics card draws eleven kinds of its own.
 
-Turn on *Animated* and they move. Generated ones are animated scenes, pictures drift a little, and you can play a video, a folder of videos, or the video wallpapers you have from Wallpaper Engine. It runs in its own process and stops while a window covers the desktop, in games, when the PC is locked and on battery. On a GTX 1650 the generated ones use 1 to 5 % of the graphics card in Full HD.
+Or pick one yourself: *Browse* shows the most liked pictures of each category, has a search, and keeps your favourites and the last twelve.
+
+Turn on *Animated* and they move. Pictures get depth that follows the pointer, and an effect that suits them: rain, snow, petals, embers, stars, fireflies, water, mist or neon. Generated ones are animated scenes. You can also play a video or a folder of videos.
+
+If you own Wallpaper Engine on Steam, what you have from its Workshop appears under *Browse*, sorted into the same categories. Videos play, and scenes are shown as a picture with an effect. Websites and programs as wallpapers aren't supported.
+
+All of this runs in its own process and stops while a window covers the desktop, in games, when the PC is locked and on battery. On a GTX 1650 the generated ones use 1 to 5 % of the graphics card in Full HD, pictures with an effect 1 to 4 %.
 
 Your previous wallpaper is restored when you turn this off or quit.
 
@@ -192,7 +198,7 @@ AntiBloat makes no connections on its own. These features do, once you turn them
 |---|---|
 | Weather | open-meteo.com, with the place you typed in |
 | Update check | api.github.com |
-| Wallpapers | wallhaven.cc |
+| Wallpapers | wallhaven.cc, when AntiBloat chooses them or you open *Browse* |
 
 Settings > *What it touches* lists every change, file and connection.
 
@@ -267,4 +273,4 @@ Bug reports are welcome in the [issues](https://github.com/swung-dev/AntiBloat/i
 
 ## Licence
 
-[MIT](LICENSE). Third party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Microsoft, Discord, Spotify, Mullvad or wallhaven.
+[MIT](LICENSE). Third party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Microsoft, Discord, Spotify, Mullvad, wallhaven or Wallpaper Engine.

@@ -24,7 +24,7 @@ pub fn end() { win::post(window(), WM_CLOSE, 0, 0); }
 
 /// What a screen shows
 #[derive(Clone, PartialEq, Debug)]
-enum Show { Motif { kind: usize, seed: u32 }, Picture(PathBuf), Film(PathBuf) }
+enum Show { Motif { kind: usize, seed: u32 }, Picture(PathBuf, usize), Film(PathBuf) }
 /// Videos in a folder and in its subfolders, which is how Wallpaper Engine keeps them
 pub fn films(p: &Path) -> Vec<PathBuf> {
     let film = |p: &Path| p.extension().is_some_and(|e| ["mp4", "webm", "mkv", "mov", "m4v", "wmv"].iter().any(|x| e.eq_ignore_ascii_case(x)));
@@ -33,12 +33,6 @@ pub fn films(p: &Path) -> Vec<PathBuf> {
     let mut l: Vec<PathBuf> = inside(p).into_iter().take(4000).flat_map(|f| if f.is_dir() { inside(&f) } else { vec![f] }).filter(|f| film(f)).collect();
     l.sort();
     l
-}
-/// Where Wallpaper Engine keeps what was subscribed to
-pub fn engine() -> Option<PathBuf> {
-    let steam = crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Valve\Steam", "SteamPath")?;
-    let list = std::fs::read_to_string(Path::new(&steam).join(r"steamapps\libraryfolders.vdf")).ok()?;
-    list.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|l| PathBuf::from(l.trim().trim_matches('"').replace(r"\\", r"\")).join(r"steamapps\workshop\content\431960")).find(|p| !films(p).is_empty())
 }
 fn shows(n: usize, s: &Screen) -> Option<Show> {
     let c = cfg();
@@ -49,16 +43,18 @@ fn shows(n: usize, s: &Screen) -> Option<Show> {
         let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 3600) as usize;
         if !l.is_empty() { return Some(Show::Film(l[(turn + n) % l.len()].clone())); }
     }
+    // The effect: a certain one, or what suits the picture
+    let fx = |suits: &str| wall::effect(match c.get("wall_fx") { "match" => if suits.is_empty() || !crate::ui::dark() && matches!(suits, "stars" | "glow") { "dust" } else { suits }, x => x });
     let motif = |id: &str| wall::KINDS.iter().position(|k| k.id == id);
     if walls::on() {
-        let st = walls::state();
-        let l = st.of(crate::ui::dark());
+        let l = walls::shown(crate::ui::dark());
         let p = l.get(n % l.len().max(1))?;
         if p.kind == walls::PAINTED && let Some((id, seed)) = p.id.split_once('-') && let Some(kind) = motif(id) { return Some(Show::Motif { kind, seed: seed.parse().unwrap_or(1) }); }
-        return Some(Show::Picture(config::home().join(&p.file)));
+        if !p.film.is_empty() && Path::new(&p.film).is_file() { return Some(Show::Film(p.film.clone().into())); }
+        return Some(Show::Picture(p.path(), fx(if p.fx.is_empty() { walls::suits(&[], &p.kind, &p.id) } else { &p.fx })));
     }
     if let Some(kind) = motif(c.get("wall")) { return Some(Show::Motif { kind, seed: c.wall_seed }); }
-    look::path_on(s).map(|p| Show::Picture(p.into()))
+    look::path_on(s).map(|p| Show::Picture(p.into(), fx("")))
 }
 
 struct Blank;
@@ -103,7 +99,7 @@ impl Stage {
         if !place(h, &screen) { win::close(h); return Err("the desktop could not be found".into()); }
         let (w, high) = ((screen.all.right - screen.all.left) as u32, (screen.all.bottom - screen.all.top) as u32);
         let c = cfg();
-        let (part, fps) = match &show { Show::Motif { kind, .. } => (wall::KINDS[*kind].part, wall::KINDS[*kind].fps), _ => (1.0, 24) };
+        let (part, fps) = match &show { Show::Motif { kind, .. } => (wall::KINDS[*kind].part, wall::KINDS[*kind].fps), Show::Picture(_, fx) if matches!(wall::FX[*fx].0, "rain" | "neon") => (1.0, 30), _ => (1.0, 24) };
         let fps = match c.get("wall_live_rate") { "calm" => fps / 2 + 1, "smooth" => (fps * 2).min(60), _ => fps };
         let mut s = Stage { me: h, screen, chain: None, photo: None, film: None, say: Say::default(), fps, time: 0.0, plays: true, show };
         let seed = if let Show::Motif { seed, .. } = s.show { seed } else { 1 };
@@ -111,7 +107,7 @@ impl Stage {
         s.say = Say::new(size.0, size.1, seed, crate::ui::wall::inks(crate::ui::dark()));
         let r = match &s.show {
             Show::Film(p) => Player::open(p, h, tell, FILM, turn).map(|p| { p.loud(0.0, true); p.again(true); s.film = Some(p); }).map_err(e),
-            Show::Picture(p) => fitting(p, w, high).ok_or("the picture cannot be read".to_string()).and_then(|p| gpu.picture(&p).map_err(e)).and_then(|v| { s.photo = Some(v); chain(gpu, h, size).map_err(e) }).map(|c| s.chain = Some(c)),
+            Show::Picture(p, fx) => fitting(p, w, high).ok_or("the picture cannot be read".to_string()).and_then(|mut p| { let white = !crate::ui::dark(); s.say.fx = *fx as f32; s.say.deep = c.on("wall_depth") as u32 as f32; if let Some(i) = crate::sys::media::strongest(&p.data) { s.say.ink = [16, 8, 0].map(|n| (i >> n & 255) as f32 / 255.0); } wall::depth(&mut p, white); gpu.picture(&p).map_err(e) }).and_then(|v| { s.photo = Some(v); chain(gpu, h, size).map_err(e) }).map(|c| s.chain = Some(c)),
             Show::Motif { kind, .. } => gpu.bake(*kind, size, &s.say).and_then(|b| { s.photo = b; chain(gpu, h, size) }).map(|c| s.chain = Some(c)).map_err(e),
         };
         if let Err(e) = r { win::close(h); return Err(e); }
@@ -120,6 +116,7 @@ impl Stage {
     fn draw(&mut self, gpu: &mut Gpu) -> windows::core::Result<()> {
         let Some((chain, view, size)) = &self.chain else { return Ok(()) };
         self.say.time = self.time;
+        if self.say.deep > 0.0 { look_at(&mut self.say.eye, &self.screen, 1.0 / self.fps as f32); }
         gpu.draw(if let Show::Motif { kind, .. } = self.show { kind } else { PHOTO }, view, *size, &self.say, self.photo.as_ref())?;
         unsafe { chain.Present(0, DXGI_PRESENT(0)).ok() }
     }
@@ -186,6 +183,14 @@ fn hidden(s: &Screen) -> bool {
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut l as *mut Look as isize)); }
     l.found
 }
+/// Follows the pointer softly. On another screen it goes back to the middle.
+fn look_at(eye: &mut [f32; 2], s: &Screen, step: f32) {
+    let (mut p, r) = (POINT::default(), s.all);
+    let here = unsafe { GetCursorPos(&mut p) }.is_ok() && p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+    let part = |v: i32, a: i32, b: i32| (v - a) as f32 / (b - a).max(1) as f32 * 2.0 - 1.0;
+    let to = if here { [part(p.x, r.left, r.right), -part(p.y, r.top, r.bottom)] } else { [0.0; 2] };
+    for (e, t) in eye.iter_mut().zip(to) { *e += (t - *e) * (1.0 - (-step * 3.2).exp()); }
+}
 /// Milliseconds between frames, a whole number of screen refreshes, so that it runs evenly
 fn pace(fps: u32, refresh: u32) -> f32 { let r = if refresh < 24 { 60 } else { refresh } as f32; (r / fps.clamp(1, 60) as f32).round().max(1.0) * 1000.0 / r }
 
@@ -197,7 +202,7 @@ fn build(me: HWND, gpu: &mut Option<Gpu>, old: Vec<Stage>) -> Vec<Stage> {
     let mut l = vec![];
     for (n, (s, show)) in want.into_iter().enumerate() {
         let inks = crate::ui::wall::inks(crate::ui::dark());
-        if let Some(i) = old.iter().position(|o| o.screen == s && o.show == show && unsafe { IsWindow(Some(o.me)) }.as_bool() && { let x = Say::new(1, 1, 1, inks); (o.say.ink, o.say.white) == (x.ink, x.white) }) { l.push(old.remove(i)); continue; }
+        if let Some(i) = old.iter().position(|o| o.screen == s && o.show == show && unsafe { IsWindow(Some(o.me)) }.as_bool() && (o.say.white > 0.5) == inks.white && o.say.deep == if matches!(o.show, Show::Picture(..)) { cfg().on("wall_depth") as u32 as f32 } else { 0.0 }) { l.push(old.remove(i)); continue; }
         if gpu.is_none() { *gpu = Gpu::new().ok(); }
         let Some(g) = gpu.as_mut() else { return vec![] };
         match Stage::open(g, s, show, behind, me, n) {
@@ -294,7 +299,12 @@ mod tests {
         let (icons, _) = win::open(Desk, style("AntiBloat.Test.Icons", WS_EX_LAYERED)).unwrap();
         unsafe { SetWindowLongW(icons, GWL_STYLE, (WS_CHILD | WS_VISIBLE).0 as i32); SetParent(icons, Some(desk)).unwrap(); let _ = ShowWindow(desk, SW_SHOWNA); }
         let mut g = Gpu::new().unwrap();
-        for show in [Show::Motif { kind: 0, seed: 3 }, Show::Motif { kind: 5, seed: 3 }] {
+        std::fs::create_dir_all(config::home()).unwrap();
+        let photo = config::home().join("alive-photo.jpg");
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let p = wall::paint("saturn", 640, 360, 3, BLACK);
+        picture::save((p.w, p.h, &p.data), &photo).unwrap();
+        for show in [Show::Motif { kind: 0, seed: 3 }, Show::Motif { kind: 5, seed: 3 }, Show::Picture(photo.clone(), wall::effect("petals")), Show::Picture(photo.clone(), wall::effect("rain"))] {
             let mut st = Stage::open(&mut g, s, show, |h, s| under(h, desk, icons, s), HWND::default(), 0).unwrap();
             unsafe {
                 let _ = ShowWindow(st.me, SW_SHOWNA);
@@ -308,6 +318,18 @@ mod tests {
         }
         win::close(icons); win::close(desk);
     }
+    #[test]
+    fn follows_the_pointer_softly() {
+        let s = win::screens()[0];
+        let far = Screen { all: RECT { left: -9000, top: -9000, right: -8000, bottom: -8000 }, ..s };
+        let mut eye = [1.0, -0.6];
+        look_at(&mut eye, &far, 1.0 / 24.0);
+        assert!(eye[0] > 0.8 && eye[0] < 1.0, "no jump: {eye:?}");
+        for _ in 0..90 { look_at(&mut eye, &far, 1.0 / 24.0); }
+        assert!(eye.iter().all(|e| e.abs() < 0.01), "back to the middle, the pointer is on another screen");
+        for _ in 0..90 { look_at(&mut eye, &s, 1.0 / 24.0); }
+        assert!(eye.iter().all(|e| (-1.0..=1.0).contains(e)));
+    }
     /// Time per frame on the graphics card, in the size and number used for the animation
     #[test]
     #[ignore = "measures"]
@@ -315,7 +337,7 @@ mod tests {
         let mut g = Gpu::new().unwrap();
         for (n, k) in KINDS.iter().enumerate() {
             let size = ((1920.0 * k.part) as u32, (1080.0 * k.part) as u32);
-            let ms = wall::cost(&mut g, n, size, &Say::new(size.0, size.1, 3, BLACK));
+            let ms = wall::cost(&mut g, n, size, &Say::new(size.0, size.1, 3, BLACK), None);
             println!("{:9} {:4} x {:4}  {ms:6.2} ms, {} fps: {:4.1} % of the graphics card", k.id, size.0, size.1, k.fps, ms * k.fps as f32 / 10.0);
         }
     }

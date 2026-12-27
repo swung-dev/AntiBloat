@@ -72,7 +72,11 @@ A shared look is a list of option values with a checksum. Unknown options are dr
 
 `alive.rs` is the process for animated wallpapers. It puts one window per screen between the wallpaper and the desktop icons (`Progman` since Windows 11 24H2, `WorkerW` before), draws at a reduced size and frame rate, and checks twice a second whether anyone can see it.
 
-`sys/walls.rs` picks one: it searches wallhaven.cc (`purity=100`), rates the thumbnails by how much of them is black or white, checks the tags of the chosen picture against a block list, and maps the background to pure black or white. Generated pictures are the fallback.
+`sys/walls.rs` picks one. Each category has its queries, tags that a picture must have, and tags that rule it out. It searches wallhaven.cc (`purity=100`), rates the thumbnails by how much of them is black or white, checks the tags of the chosen picture, and maps the background to pure black or white. If a category has nothing, the next chosen one is asked, and the current picture stays if none has. The gallery in the settings (`settings/gallery.rs`) uses the same queries.
+
+Pictures move through `ps_still`. `ui/wall.rs` writes a soft depth map into the alpha channel: subjects stand out from a flat ground, landscapes are nearer at the bottom. The shader shifts near parts more than far ones and draws the effect in front of and behind the subject. `walls::suits` chooses the effect from the tags.
+
+`sys/engine.rs` reads what Wallpaper Engine has on the PC: `project.json`, and for scenes the pictures in `scene.pkg` (LZ4, DXT1/3/5, or image files), put on top of each other.
 
 `sys/look.rs` sets the wallpaper. The user's own is saved in `before.json` and restored on exit, or by the watchdog.
 

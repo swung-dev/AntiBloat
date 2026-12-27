@@ -1,6 +1,6 @@
 //! Settings window, its own process.
 mod kit;
-mod care;
+mod care; mod gallery;
 mod hello;
 mod looks;
 mod more;
@@ -41,12 +41,14 @@ const DRAWN: u32 = win::APP + 85; // a preview is ready
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
 const NUMBERS: usize = 2;
+const SEARCH: usize = 3;
+const SHOWN: u32 = win::APP + 88; // w: Box<gallery::News>
 const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
@@ -57,7 +59,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
-    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, /** Wallpaper Engine's folder, if there are videos in it */ engine: Option<std::path::PathBuf>, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, gallery: gallery::Gallery, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
@@ -95,7 +97,7 @@ pub fn run(page: &str) {
         let mut v = v.borrow_mut();
         v.me = h;
         v.listen();
-        if v.page == "wall" { v.look_at_wall(); }
+        if v.page == "wall" { v.look_at_wall(); v.open_gallery(); }
         v.frame_colors();
         v.resize();
         v.paint();
@@ -110,7 +112,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, engine: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None,
@@ -252,13 +254,14 @@ impl Settings {
         self.side_to();
         self.review = false;
         self.look = None;
+        if page != "wall" { self.gallery = Default::default(); }
         self.find.clear();
         self.write_in("");
         self.scroll.jump(0.0);
         self.note = None;
         if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
         if page == "new" { config::change(|c| c.seen_news = env!("CARGO_PKG_VERSION").into()); }
-        match page { "wall" => { sys::walls::again(); self.look_at_wall(); } "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
+        match page { "wall" => { sys::walls::again(); self.look_at_wall(); self.open_gallery(); } "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
     }
     fn set(&mut self, key: &'static str, v: &str) {
         if key == "autostart" { autostart(v == "on"); }
@@ -309,11 +312,13 @@ impl Settings {
                     Remove::Package(f) => { let (f, me) = (f.clone(), self.me.0 as isize); self.installed = None; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } if let Err(e) = packages::remove_mine(&f) { crate::log(&format!("{f}: {e}")); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); }); }
                 }
             },
+            // A painted one ends the choosing
+            Act::Opt("wall", v) => { config::change(|c| c.set("wall_auto", "off")); self.set("wall", &v); self.shown = None; }
             Act::Opt(k, v) => self.set(k, &v),
             Act::Reset(p) => { config::change(|c| c.reset(p)); self.set("theme", cfg().get("theme")); }
             Act::Shell(on) => { if on { sys::ourselves(""); } else { win::post(win::hub(), crate::shell::QUIT, 0, 0); } win::timer(self.me, NUMBERS, 700); }
             Act::Type(f) => self.write_in(f),
-            Act::Clear => self.find.clear(),
+            Act::Clear => { self.find.clear(); if self.page == "wall" { self.shelve(true); } }
             Act::Explorer => {
                 self.work = Some(Work { running: None, total: 1, done: 0, now: "Restarting Explorer".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
                 let me = self.me.0 as isize;
@@ -332,7 +337,8 @@ impl Settings {
             },
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::Set(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
-            a @ (Act::NextWall | Act::NeverWall | Act::WallPage | Act::KeepWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
+            a @ (Act::NextWall | Act::NeverWall | Act::WallPage | Act::KeepWall | Act::WallTab(_) | Act::Shelf(_) | Act::Hang(_) | Act::Like(_) | Act::LikeThis | Act::MoreWalls | Act::Mine | Act::Workshop) => self.act_gallery(a),
+            a @ (Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Leave(n) => self.act_leaving(n), Act::May(i, n) => self.act_may(i, n), Act::Along(n) => self.act_along(n),
             Act::Space => sys::ourselves(&format!("--files \"space:{}\\\"", std::env::var("SystemDrive").unwrap_or("C:".into()))),
             Act::Step(n) => { self.step = n; self.scroll.jump(0.0); }
@@ -374,7 +380,7 @@ impl Settings {
     fn line(&mut self) -> &mut Field { match self.typing { "place" => &mut self.places.query, "hex" => &mut self.hex, "find" => &mut self.find, _ => &mut self.words } }
     fn edited(&mut self, d: Did) {
         if d == Did::Changed {
-            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { self.scroll.jump(0.0); } else if self.typing == "place" { self.places.edited(d); }
+            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { if self.page == "wall" { win::timer(self.me, SEARCH, 600); } else { self.scroll.jump(0.0); } } else if self.typing == "place" { self.places.edited(d); }
         }
         if d != Did::No { self.paint(); }
     }
@@ -397,7 +403,7 @@ impl View for Settings {
             WM_RBUTTONUP => if let Some(Act::Type(f)) = self.hit(l).map(|n| self.hots[n].1.clone()) { if self.typing != f { self.write_in(f); self.paint(); } let me = self.me; self.line().menu(me, win::pointer()); },
             EDIT => { let (n, me) = (w.0, self.me); let d = self.line().command(n, me); self.edited(d); }
             WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if !self.typing.is_empty() { self.line().compose(me, k, 0.0); } return None; }
-            WM_TIMER => match w.0 { WORK => self.hear(), BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, _ => { win::timer(self.me, NUMBERS, 2000); if self.page == "home" && !self.tiny && self.work.is_none() { let n = measure::now(); if n != self.now { self.now = n; self.paint(); } } else if self.page == "link" && !self.tiny { self.paint(); } } },
+            WM_TIMER => match w.0 { WORK => self.hear(), SEARCH => { win::stop(self.me, SEARCH); if self.page == "wall" { self.shelve(true); self.paint(); } } BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, _ => { win::timer(self.me, NUMBERS, 2000); if self.page == "home" && !self.tiny && self.work.is_none() { let n = measure::now(); if n != self.now { self.now = n; self.paint(); } } else if self.page == "link" && !self.tiny { self.paint(); } } },
             SIZES => { let s = *unsafe { Box::from_raw(l.0 as *mut cleanup::Sum) }; if let Some(p) = self.sizes.get_mut(w.0) { if s.bytes.is_some_and(|b| b > 0) && cleanup::PLACES[w.0].pick { self.clean.insert(w.0); } *p = Some(s); } self.paint(); }
             CLEANED => {
                 let freed = w.0 as u64;
@@ -406,6 +412,7 @@ impl View for Settings {
                 if let Some(j) = &mut self.work { j.freed = freed; j.end = Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }); }
                 self.clean.clear(); self.sizes = vec![None; cleanup::PLACES.len()]; self.measure_places(); self.paint();
             }
+            SHOWN => { let n = *unsafe { Box::from_raw(w.0 as *mut gallery::News) }; self.hear_gallery(n); }
             LOOKED => { let list = *unsafe { Box::from_raw(w.0 as *mut Vec<cleanup::Item>) }; if let Some(s) = self.look.as_mut().filter(|s| s.kind == l.0 as usize) { (s.list, s.ticked) = (Some(list), BTreeSet::new()); } self.paint(); }
             BINNED => { self.note = Some(if l.0 > 0 { "Some files are in use and stay".into() } else { "They are in the Recycle Bin now".to_string() }); if let Some(k) = self.look.as_ref().map(|s| s.kind) { self.look_through(k); } self.paint(); }
             BACK => {
@@ -457,7 +464,7 @@ impl View for Settings {
             }
             WM_MOUSEWHEEL if self.side_most.get() > 0.0 && { let (p, r) = (win::pointer(), win::rect_of(self.me)); ((p.x - r.left) as f32) < NAV * self.scale } => { let to = (self.side.to - win::wheel(w) * 90.0).clamp(0.0, self.side_most.get()); self.side.go(to, 150.0); win::animate(self.me); }
             WM_MOUSEWHEEL => self.scroll_by(-win::wheel(w) * 110.0),
-            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && matches!(self.page, "debloat" | "apps" | "get") && !self.review && self.work.is_none() { self.write_in("find"); }
+            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && (matches!(self.page, "debloat" | "apps" | "get") || self.page == "wall" && self.gallery.tab == 1) && !self.review && self.work.is_none() { self.write_in("find"); }
                 if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); }
             }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
@@ -474,7 +481,7 @@ impl View for Settings {
                 VK_RETURN | VK_SPACE if self.typing.is_empty() => if let Some(a) = self.focus.and_then(|f| self.hots.get(f)).map(|h| h.1.clone()) { self.act(a); },
                 VK_NEXT => self.scroll_by(self.h * 0.8), VK_PRIOR => self.scroll_by(-self.h * 0.8), VK_DOWN => self.scroll_by(60.0), VK_UP => self.scroll_by(-60.0), VK_END => self.scroll_by(1e6), VK_HOME => self.scroll_by(-1e6),
                 VK_ESCAPE if self.typing.is_empty() && self.review => self.act(Act::Cancel),
-                VK_F if win::held(VK_CONTROL) && matches!(self.page, "debloat" | "apps" | "get") => { self.write_in("find"); self.find.all(); self.paint(); }
+                VK_F if win::held(VK_CONTROL) && (matches!(self.page, "debloat" | "apps" | "get") || self.page == "wall" && self.gallery.tab == 1) => { self.write_in("find"); self.find.all(); self.paint(); }
                 _ => return None,
             },
             WM_SETTINGCHANGE => { self.frame_colors(); self.paint(); return None; }
@@ -762,12 +769,94 @@ mod monkey {
                 v.paint();
                 v.surface.save(&format!("settings-wall-{theme}-{auto}.bmp"));
                 let has = |v: &Settings, a: Act| v.hots.iter().any(|h| h.1 == a);
-                assert_eq!([Act::NeverWall, Act::WallPage, Act::KeepWall, Act::Opt("wall_k_cars", "on".into())].map(|a| has(&v, a)), [auto == "on"; 4]);
+                assert_eq!([Act::NeverWall, Act::Opt("wall_k_cars", "on".into())].map(|a| has(&v, a)), [auto == "on"; 2]);
+                assert_eq!([Act::WallPage, Act::KeepWall, Act::LikeThis, Act::Mine].map(|a| has(&v, a)), [auto == "on"; 4]);
                 assert!(has(&v, Act::Opt("wall_auto", if auto == "on" { "off" } else { "on" }.into())));
-                if auto == "on" { v.act(Act::NextWall); assert_eq!(v.note.as_deref(), Some("Looking for another one")); v.act(Act::Opt("wall_k_cars", "on".into())); assert!(cfg().on("wall_k_cars")); config::set_for_test("wall_k_cars", "off"); }
+                if auto == "on" {
+                    v.act(Act::NextWall);
+                    assert_eq!(v.note.as_deref(), Some("Looking for another one"));
+                    v.act(Act::Opt("wall_k_cars", "on".into()));
+                    assert!(cfg().on("wall_k_cars"));
+                    config::set_for_test("wall_k_cars", "off");
+                    v.act(Act::LikeThis);
+                    v.paint();
+                    assert!(walls::liked("test"));
+                    v.act(Act::LikeThis);
+                    assert!(!walls::liked("test"));
+                }
                 drop(v);
                 win::close(me);
             }
+        }
+        walls::again();
+    }
+    /// Every part of the wallpaper page, full of long names, in every width
+    #[test]
+    fn a_gallery_of_wallpapers() {
+        use sys::walls::{self, Card, Pick};
+        let _alone = walls::ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::monkey::apart("gallery");
+        for (theme, w, h) in [("dark", 1080, 740), ("light", 1080, 740), ("dark", 700, 520)] {
+            crate::monkey::furnish(true, theme);
+            for (k, v) in [("wall_auto", "off"), ("wall", "own"), ("wall_live", "on"), ("wall_film", "")] { config::set_for_test(k, v); }
+            let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::wall::inks(theme == "dark"));
+            walls::put_for_test(&p, theme == "dark", "wall_k_space", "https://wallhaven.cc/w/abc123");
+            let now = walls::state().of(theme == "dark")[0].clone();
+            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let (me, v) = win::open(Settings::new("wall", 1.0), style).unwrap();
+            let mut v = v.borrow_mut();
+            v.me = me;
+            v.look_at_wall();
+            v.resize();
+            v.act(Act::WallTab(1));
+            assert!(v.gallery.busy, "the first category is asked for as soon as somebody looks");
+            let l: Vec<Card> = (0..40).map(|n| Card::Kept(Pick { id: format!("g{n}"), title: format!("A picture with a rather long name, number {n}"), film: if n % 4 == 0 { "x.mp4".into() } else { String::new() }, ..now.clone() })).collect();
+            let old = v.gallery.turn;
+            v.act(Act::Shelf("wall_k_sea"));
+            v.hear_gallery(gallery::News::Cards(old, Ok((l.clone(), true))));
+            assert!(v.gallery.cards.is_empty(), "an answer to an older question is dropped");
+            let turn = v.gallery.turn;
+            v.hear_gallery(gallery::News::Cards(turn, Ok(([&l[..], &l[..3]].concat(), true))));
+            assert!(v.gallery.cards.len() == 40 && v.gallery.more, "each one once");
+            for n in 0..40 { if n != 5 { let k = crate::ui::wall::KINDS[n % 11].id; v.hear_gallery(gallery::News::Small(format!("g{n}"), Some(crate::ui::wall::paint(k, 240, 135, n as u32 + 1, crate::ui::wall::inks(theme == "dark"))))); } }
+            v.hover = Some(Act::Hang(1));
+            for tab in [1, 0, 2, 3] {
+                v.act(Act::WallTab(tab));
+                if tab == 0 { config::set_for_test("wall_auto", "on"); config::set_for_test("wall_k_cars", "off"); v.look_at_wall(); }
+                for scroll in [0.0, 1e6] {
+                    v.scroll.jump(scroll);
+                    let l = crate::monkey::smudges(|| v.paint());
+                    assert!(l.is_empty(), "{theme} {w} {tab}: {l:?}");
+                    let most = (v.tall - v.h).max(0.0);
+                    if v.scroll.now() > most { v.scroll.jump(most); v.paint(); }
+                    v.surface.save(&format!("wall-{theme}-{w}-{tab}{}.bmp", if scroll > 0.0 { "-end" } else { "" }));
+                    assert!(v.hots.iter().all(|h| h.0.x < NAV || h.0.right() <= v.w + 0.5), "nothing sticks out");
+                }
+                config::set_for_test("wall_auto", "off");
+            }
+            v.act(Act::WallTab(1));
+            v.act(Act::Hang(2));
+            v.paint();
+            v.hear_gallery(gallery::News::Hung(Err("That one is gone".into())));
+            assert!(v.note.as_deref() == Some("That one is gone") && cfg().get("wall") == "own", "nothing changes when it fails");
+            v.act(Act::Hang(2));
+            config::set_for_test("wall_live", "off");
+            v.hear_gallery(gallery::News::Hung(Ok(now.clone())));
+            assert!(cfg().get("wall") == "picked" && !cfg().on("wall_live") && walls::on() && !walls::due(theme == "dark", 1), "it stays until somebody chooses another one");
+            v.hear_gallery(gallery::News::Hung(Ok(Pick { film: "x.mp4".into(), ..now })));
+            assert!(cfg().on("wall_live"), "a video needs it");
+            v.act(Act::Mine);
+            assert!(cfg().get("wall") == "own" && !walls::on());
+            config::set_for_test("wall_web", "off");
+            for a in [Act::Shelf("wall_k_sea"), Act::MoreWalls] { v.act(a); assert!(!v.gallery.busy, "switched off: nothing is asked"); }
+            v.act(Act::Shelf(walls::LIKED));
+            assert!(v.gallery.busy, "what is on this PC can still be seen");
+            config::set_for_test("wall_web", "on");
+            let turn = v.gallery.turn;
+            v.hear_gallery(gallery::News::Cards(turn, Err("api answered 429".into())));
+            v.paint();
+            drop(v);
+            win::close(me);
         }
         walls::again();
     }

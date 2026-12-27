@@ -92,7 +92,7 @@ pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and
 pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
 pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
-pub const WALLS: u32 = APP + 44; // the wallpaper that AntiBloat chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there
+pub const WALLS: u32 = APP + 44; // the wallpaper that AntiBloat chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there, 101: the settings put one there
 pub const SCENE: u32 = APP + 43; // see `scenes::tell`
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
@@ -460,13 +460,15 @@ impl Hub {
         use crate::sys::walls;
         if !walls::on() || crate::DRY { return; }
         let dark = self.theme.dark;
-        if how == 100 { self.build(false); scenes::renew(); return; }
+        // 101: the settings have chosen one
+        if how == 101 { walls::again(); }
+        if how >= 100 { self.build(false); scenes::renew(); return; }
         // Not during full screen or while the display is off
         if how == 0 && (self.dark || self.screens.first().is_some_and(win::covered) || !walls::due(dark, self.screens.len())) { return; }
         walls::choose(dark, self.screens.iter().map(|s| ((s.all.right - s.all.left) as u32, (s.all.bottom - s.all.top) as u32)).collect(), how == 2, self.me, WALLS);
         scenes::renew();
     }
-    fn picture(&self) -> String { let c = cfg(); if c.on("wall_auto") { return format!("{:?}", crate::sys::walls::files(self.theme.dark)); }
+    fn picture(&self) -> String { let c = cfg(); if crate::sys::walls::on() { return format!("{:?}", crate::sys::walls::files(self.theme.dark)); }
         if c.get("wall") == "own" { return String::new(); } format!("{}{}", c.get("wall"), c.wall_seed) }
     /// Rebuilds the blurred wallpaper if something uses it
     fn glass(&mut self) {

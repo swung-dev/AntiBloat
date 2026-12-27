@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod bright;
 pub mod desktops;
 pub mod discord;
+pub mod engine;
 pub mod explorer;
 pub mod follow;
 pub mod fresh;

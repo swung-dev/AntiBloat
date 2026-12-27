@@ -143,6 +143,7 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Bin => empty_bin(me),
         Deed::Desktop => show_desktop(),
         Deed::Wall if cfg().on("wall_auto") => win::post(hub, super::WALLS, 1, 0),
+        Deed::Wall if crate::sys::walls::on() => win::post(hub, super::WALLS, 1, 0),
         Deed::Wall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); win::post(hub, super::RELOAD, 0, 0); }
         Deed::Awake => super::timers::awake(None),
         Deed::Overview => win::post(hub, super::OVERVIEW, super::overview::TOGGLE, 0),

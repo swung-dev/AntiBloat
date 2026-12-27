@@ -758,8 +758,9 @@ impl Settings {
         let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
         let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
         k.card(rect(x, y, w, h));
-        if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, w - 330.0, h), medium(13.5), t.strong, Align::Left); } else {
-            c.text(o.title, rect(x + 18.0, y + 10.0, w - 330.0, 21.0), medium(13.5), t.strong, Align::Left);
+        let tw = w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 };
+        if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, tw, h), medium(13.5), t.strong, Align::Left); } else {
+            c.text(o.title, rect(x + 18.0, y + 10.0, tw, 21.0), medium(13.5), t.strong, Align::Left);
             c.text(o.about, rect(x + 18.0, y + 32.0, w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 }, 18.0), text(12.0), t.ash, Align::Left);
             if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
         }

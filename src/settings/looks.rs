@@ -27,6 +27,8 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E91B}", "A gallery of wallpapers", "Browse by category, search, keep favourites. Categories are exact now, and Wallpaper Engine's videos and scenes show up, too.", "page:wall"),
+    ("\u{E753}", "Pictures come alive", "Depth that follows the pointer, and rain, snow, petals or stars to match the picture. Under Wallpaper, Animated.", "wall_live"),
     ("\u{EA99}", "Clean up goes much deeper", "20 places, from logs of Windows to caches of every browser and program. Often many GB.", "page:clean"),
     ("\u{E896}", "Apps in sets", "Basics, Gaming, Code, Create or AI with one press. Claude and ChatGPT bring their command line tools.", "page:get"),
     ("\u{E9D9}", "Fewer processes", "What the debloater switches off stops at once, and four new entries save more. Run it again to end what is left from before.", "page:debloat"),
@@ -95,108 +97,6 @@ impl Settings {
         }
         y + 30.0
     }
-    pub(super) fn look_at_wall(&mut self) {
-        if self.engine.is_none() && !crate::DRY { self.engine = crate::alive::engine(); }
-        let own = sys::walls::on().then(|| sys::walls::files(crate::ui::dark()).into_iter().next()).flatten().map(|f| f.to_string_lossy().to_string());
-        let Some(f) = own.or_else(|| (!crate::DRY).then(sys::look::path_of_main).flatten()) else { return self.shown = None };
-        if self.shown.as_ref().is_some_and(|s| s.0 == f) { return; }
-        let small = crate::viewer::picture::read(std::path::Path::new(&f)).ok().and_then(|r| r.film.into_iter().next()).and_then(|p| { let p = p.0; let k = 640.0 / p.w.max(1) as f32; crate::viewer::picture::smaller((p.w, p.h, &p.data), 640, ((p.h as f32 * k) as u32).max(1)) });
-        self.shown = small.map(|p| (f, std::rc::Rc::new(Image::new(p.w, p.h, p.data))));
-    }
-    fn chosen(&self) -> Option<sys::walls::Pick> { sys::walls::on().then(|| sys::walls::state().of(crate::ui::dark()).first().cloned()).flatten() }
-    fn chooser(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        use sys::walls;
-        let (c, t, cf) = (k.c, k.t, cfg());
-        let on = cf.on("wall_auto");
-        let (pw, ph) = (352.0, 198.0);
-        let r = rect(x, y, w, ph + 28.0);
-        k.card(r);
-        let p = rect(x + 14.0, y + 14.0, pw, ph);
-        let round = t.corner.min(10.0);
-        c.round(p, round, t.fold);
-        match &self.shown { Some((_, i)) => { let high = i.h as f32 * pw / i.w as f32; if high >= ph { c.clipped(p, || c.image(i, rect(p.x, p.y - (high - ph) / 2.0, pw, high), 0.0, 1.0)); } else { let wide = i.w as f32 * ph / i.h as f32; c.clipped(p, || c.image(i, rect(p.x - (wide - pw) / 2.0, p.y, wide, ph), 0.0, 1.0)); } } None => c.glyph("\u{E91B}", p, 28.0, t.ash) }
-        c.edge(p, round, t.line, 1.0);
-        let (lx, lw) = (p.right() + 24.0, r.right() - p.right() - 44.0);
-        k.switch(r.right() - 58.0, y + 20.0, on, true, Act::Opt("wall_auto", if on { "off" } else { "on" }.into()));
-        c.lines("Let AntiBloat choose your wallpaper", rect(lx, y + 16.0, lw - 60.0, 44.0), bold(15.0), t.strong);
-        let pick = self.chosen();
-        let kind = |p: &walls::Pick| walls::KINDS.iter().find(|k| k.key == p.kind).map_or("Painted by AntiBloat".to_string(), |k| format!("{}, from wallhaven.cc", k.name));
-        let about = match (&self.note, &pick, on) { (Some(n), ..) => n.clone(), (_, Some(p), _) => kind(p), (_, None, true) => "Looking for the first one".into(), _ => "All black in the dark theme, all white in the light one. Your own picture comes back when you switch it off.".into() };
-        c.lines(&about, rect(lx, y + 64.0, lw, 60.0), text(12.5), t.ash);
-        if on {
-            let top = r.bottom() - 90.0;
-            let main = width("Another one", medium(13.0)) + 30.0;
-            k.button("Another one", lx + main, top, true, Act::NextWall);
-            if let Some(p) = &pick {
-                let never = width("Never this one", medium(13.0)) + 30.0;
-                k.button("Never this one", lx + main + 8.0 + never, top, false, Act::NeverWall);
-                let keep = width("Keep a copy", medium(13.0)) + 30.0;
-                k.button("Keep a copy", lx + keep, top + 40.0, false, Act::KeepWall);
-                if !p.page.is_empty() { let from = width("Where it is from", medium(13.0)) + 30.0; k.button("Where it is from", lx + keep + 8.0 + from, top + 40.0, false, Act::WallPage); }
-            }
-        }
-        y = r.bottom() + 16.0;
-        if !on { return y; }
-        k.say("What it may show", x, y, w, bold(14.0), t.strong);
-        y += 28.0;
-        let mut xx = x;
-        for (key, name) in walls::KINDS.iter().map(|k| (k.key, k.name)).filter(|_| cf.on("wall_web")).chain([(walls::PAINTED, "Painted by AntiBloat")]) {
-            let on = walls::may(key) || !cf.on("wall_web");
-            let cw = width(name, medium(13.0)) + 28.0;
-            if xx + cw > x + w { xx = x; y += 40.0; }
-            let (b, a) = (rect(xx, y, cw, 32.0), Act::Opt(key, if on { "off" } else { "on" }.into()));
-            c.round(b, t.corner.min(16.0), if on { t.accent } else if k.over(&a) { t.over() } else { t.fold });
-            c.text(name, b, medium(13.0), if on { t.on_accent } else { t.text }, Align::Center);
-            if cf.on("wall_web") { k.hot(b, a); }
-            xx += cw + 8.0;
-        }
-        y += 48.0;
-        for o in super::options("wall").filter(|o| matches!(o.key, "wall_every" | "wall_tone" | "wall_each" | "wall_web")) { y = self.option(k, x, y, w, o); }
-        y + 20.0
-    }
-    fn animated(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        let cf = cfg();
-        k.say("Animated", x, y + 4.0, w, bold(15.0), k.t.strong);
-        k.say("Works with every wallpaper: generated ones move by themselves, pictures drift a little and get dust in the air, videos play.", x, y + 27.0, w, text(12.5), k.t.ash);
-        y += 56.0;
-        for o in super::options("wall").filter(|o| o.key == "wall_live" || cf.on("wall_live") && (o.key.starts_with("wall_live") || o.key == "wall_film")) { y = self.option(k, x, y, w, o); }
-        if cf.on("wall_live") && let Some(e) = self.engine.as_ref().map(|e| e.to_string_lossy().to_string()).filter(|e| e != cf.get("wall_film")) { k.button("Use the videos of Wallpaper Engine", x + w, y + 2.0, false, Act::Opt("wall_film", e)); y += 44.0; }
-        y + 14.0
-    }
-    pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        let (c, t, cf) = (k.c, k.t, cfg());
-        y = self.head(k, x, y, w, "Wallpaper", "Your own picture is noted and comes back exactly as it was.");
-        if sys::look::moving_pictures() && (cf.on("wall_auto") || cf.get("wall") != "own") { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
-        y = self.chooser(k, x, y, w);
-        y = self.animated(k, x, y, w);
-        if cf.on("wall_auto") { return y + 20.0; }
-        k.say("Or choose one yourself", x, y + 4.0, w, bold(15.0), t.strong);
-        k.say("Made by your graphics card, for the size of your screen.", x, y + 27.0, w, text(12.5), t.ash);
-        y += 56.0;
-        let inks = crate::ui::wall::inks(t.dark);
-        let (n, gap) = (3usize, 14.0);
-        let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
-        let (ph, high) = (cw * 9.0 / 16.0, cw * 9.0 / 16.0 + 40.0);
-        let round = t.corner.min(12.0);
-        for (i, (id, name)) in [("own", "Yours")].into_iter().chain(wall::KINDS.iter().map(|k| (k.id, k.name))).enumerate() {
-            let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
-            if !k.seen(r.y, high) { continue; }
-            let (a, on) = (Act::Opt("wall", id.to_string()), cf.get("wall") == id);
-            if i == 0 { c.round(r, round, t.fold); c.glyph("\u{E91B}", r, 26.0, t.ash); } else { if let Some(p) = small(self.me, i - 1, cf.wall_seed, inks) { c.image(&p, r, round, 1.0); } else { c.round(r, round, t.fold); } }
-            if on { c.edge(r.inset(-3.0), round + 3.0, t.accent, 1.8); } else if k.over(&a) { c.edge(r.inset(-3.0), round + 3.0, t.faint, 1.5); }
-            c.text(name, rect(r.x, r.bottom() + 6.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
-            k.hot(r, a);
-        }
-        let i = wall::KINDS.len() + 1;
-        let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
-        let a = Act::NextWall;
-        c.round(r, round, if k.over(&a) { t.over() } else { t.card });
-        c.glyph("\u{E8B1}", rect(r.x, r.y, r.w, r.h - 22.0), 22.0, t.strong);
-        c.text("Others of each", rect(r.x, r.y + r.h / 2.0 + 14.0, r.w, 20.0), medium(12.5), t.text, Align::Center);
-        k.hot(r, a);
-        y += (i / n + 1) as f32 * high + 4.0;
-        y + 40.0
-    }
 
     pub(super) fn sharing(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
@@ -232,13 +132,6 @@ impl Settings {
     pub(super) fn act_look(&mut self, a: Act) {
         self.note = None;
         match a {
-            Act::NextWall | Act::NeverWall if cfg().on("wall_auto") => { self.note = Some("Looking for another one".into()); if !crate::DRY { crate::ui::win::post(crate::ui::win::hub(), crate::shell::WALLS, if a == Act::NeverWall { 2 } else { 1 }, 0); } }
-            Act::WallPage => if let Some(p) = self.chosen().filter(|p| p.page.starts_with("https://wallhaven.cc/w/")) { sys::start(&p.page, ""); },
-            Act::KeepWall => if let Some(f) = sys::walls::files(crate::ui::dark()).into_iter().next() && let Some(d) = pictures() {
-                let to = crate::files::ops::free(&d.join(f.file_name().map(|n| n.to_string_lossy().replace("picked-", "wallpaper ")).unwrap_or_default()));
-                self.note = Some(match std::fs::create_dir_all(&d).and_then(|_| std::fs::copy(&f, &to)) { Ok(_) => "A copy is in Pictures, AntiBloat".into(), Err(e) => format!("It could not be copied: {e}") });
-            },
-            Act::NextWall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); self.announce(); }
             Act::CopyLook => { let ok = field::copy(self.me, &cfg().look_code()); self.note = Some(if ok { "Copied. Paste it anywhere".into() } else { "The clipboard is in use, try again".into() }); }
             Act::PasteLook => match field::pasted(self.me).ok_or("Copy a look first, it begins with AB1-".to_string()).and_then(|s| config::read_look(&s)) { Ok(l) => self.offered = Some(l), Err(e) => self.note = Some(e) },
             Act::TakeLook => if let Some(l) = self.offered.take() { self.mine = config::read_look(&cfg().look_code()).ok(); self.wear(&l); },
@@ -261,7 +154,7 @@ impl Settings {
         self.frame_colors();
     }
 }
-fn pictures() -> Option<std::path::PathBuf> {
+pub(super) fn pictures() -> Option<std::path::PathBuf> {
     if crate::DRY { return None; }
     use windows::Win32::UI::Shell::*;
     unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); Some(std::path::PathBuf::from(s?).join("AntiBloat")) }

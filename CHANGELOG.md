@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.18.0
+
+**Wallpapers**
+- Categories are exact now: each picture needs tags that belong to its category, and some tags rule it out. Searches are more precise and start with the most liked pictures. A category that finds nothing is no longer replaced by a painted picture.
+- Browse: a gallery for each category with search, favourites, and the last twelve to go back to
+- Your own search words can be part of what AntiBloat chooses from
+- Animated pictures have depth that follows the pointer, and twelve effects. By default the effect matches the picture: rain where it rains, petals under cherry trees, stars at night.
+- Wallpaper Engine: videos and scenes that you have there appear in the gallery, in the same categories. Scenes become a picture with an effect.
+- The page has four tabs instead of one long list
+- Fixed: "Another wallpaper" in the launcher did nothing while AntiBloat chooses the wallpaper
+- Fixed: the settings and the desktop could overwrite each other's list of shown pictures
+
 ## 1.17.0
 
 **Clean up**
