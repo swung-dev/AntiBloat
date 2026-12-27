@@ -348,7 +348,7 @@ impl Dock {
         if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
         if pinned && id != "own:view" { l.push(item("\u{E784}", "Put a gap after it", { let id = id.clone(); move || gap(&id) })); }
         if !wins.is_empty() {
-            if wins.len() == 1 { let h = wins[0]; l.push(item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))); }
+            if wins.len() == 1 { let h = wins[0]; l.push(item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))); if let Some(w) = sh(|s| s.windows.iter().find(|w| w.h == h).cloned()) { l.extend(super::scenes::lines(&w)); } }
             l.push(line());
             l.push(item(sign::CLOSE, if wins.len() > 1 { "Close all windows" } else { "Close window" }, { let w = wins.clone(); move || for h in w { open::end(HWND(h as _)); } }));
             l.push(item(sign::POWER, "End task", move || { for h in wins.into_iter().filter(|_| !crate::DRY) { let id = open::process_of(HWND(h as _)); unsafe { use windows::Win32::System::Threading::*; if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); } } } }));

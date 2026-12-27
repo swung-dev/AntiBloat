@@ -1,5 +1,6 @@
 //! The window. A process of its own, gone with its memory when it is closed.
 mod kit;
+mod hello;
 mod looks;
 mod more;
 mod pages;
@@ -30,6 +31,8 @@ const CLEANED: u32 = win::APP + 73; // w: bytes
 const GOT: u32 = win::APP + 80; // w: Box<Result<(), String>>, a program has been fetched
 const ASKED: u32 = win::APP + 81; // w: Box<Result<Option<News>, String>>
 const HAVE: u32 = win::APP + 82; // w: Box<BTreeSet<&str>>, which of the programs are here
+/// The desktop has changed something that is shown here.
+pub const RENEW: u32 = win::APP + 83;
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
 const NUMBERS: usize = 2;
@@ -38,7 +41,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,7 +56,7 @@ pub struct Settings {
     /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
 }
@@ -62,12 +65,14 @@ pub struct Settings {
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
-      ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR), ("trust", "What it touches", LOCK)]
+      ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR), ("trust", "What it touches", LOCK)]
 };
 
 pub fn run(page: &str) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-    let page = PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page);
+    // The first minute, and its last step for somebody who has only been trying
+    let hello = match page { "hello" => Some(0), "keep" => Some(hello::STEPS - 1), _ => None };
+    let page = if hello.is_some() { Some("hello") } else { PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page) };
     // Only one window. The second start brings the first to the front, on the page asked for
     if !crate::first("AntiBloat.Settings") {
         if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::focus(h); }
@@ -77,7 +82,7 @@ pub fn run(page: &str) {
     let (w, h) = ((1080.0 * s.scale) as i32, (740.0 * s.scale) as i32);
     let (w, h) = (w.min(s.work.right - s.work.left), h.min(s.work.bottom - s.work.top));
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
-    let v = Settings::new(page.unwrap_or("home"), s.scale);
+    let v = Settings { step: hello.unwrap_or(0), ..Settings::new(page.unwrap_or("home"), s.scale) };
     let style = win::Style { class: "AntiBloat.Settings", title: "AntiBloat", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = match win::open(v, style) { Ok(x) => x, Err(e) => return crate::log(&format!("settings: {e}")) };
     {
@@ -100,7 +105,7 @@ impl Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
         v
@@ -292,6 +297,10 @@ impl Settings {
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
+            Act::Step(n) => { self.step = n; self.scroll.jump(0.0); }
+            Act::Done(how) => { if how == 1 { win::post(win::hub(), crate::shell::QUIT, 0, 0); } if !crate::DRY { win::post(self.me, WM_CLOSE, 0, 0); } }
+            Act::Scene(a, n) => { self.act_scene(a, n); self.announce(); }
+            Act::DropRule(n) => { config::change(|c| if n < c.rules.len() { c.rules.remove(n); }); self.announce(); }
             // By the keyboard: one step to the left, and from the last place back to the first
             Act::Part(n) => { let mut l: Vec<String> = cfg().bar_order().iter().map(|s| s.to_string()).collect(); let x = l.remove(n); l.insert(if n == l.len() { 0 } else { n + 1 }, x); config::change(|c| c.bar_order = l); self.announce(); }
             Act::Slide(_) | Act::Nothing => {}
@@ -315,6 +324,7 @@ impl Settings {
         // What was typed counts once the field is left, and not with each letter: it can be a command
         let was = std::mem::replace(&mut self.typing, "");
         if config::option(was).is_some_and(|o| matches!(o.kind, config::Kind::Words(..))) { let s = self.words.trim().to_string(); if s != cfg().get(was) { self.set(was, &s); } }
+        if f == "scene" { self.words = Field::only(|c| (!c.is_control()).then_some(c), 30); }
         if let Some(o) = config::option(f) && let config::Kind::Words(_, most) = o.kind { self.words = Field::only(|c| (!c.is_control()).then_some(c), most); self.words.put(cfg().get(f)); }
         if f == "hex" { self.hex.put(cfg().get("accent")); self.hex.all(); }
         self.typing = f;
@@ -356,6 +366,7 @@ impl View for Settings {
             GOT => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) }; if let Some(g) = &mut self.getting { g.done.push(r); } self.look_for_apps(); self.paint(); }
             ASKED => { self.fresh = Some(*unsafe { Box::from_raw(w.0 as *mut Result<Option<sys::fresh::News>, String>) }); self.paint(); }
             HAVE => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; self.paint(); }
+            RENEW => { config::reload(); self.frame_colors(); self.paint(); }
             PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
             x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
@@ -533,6 +544,44 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    /// The first minute, step by step, in a large and in a small window.
+    #[test]
+    fn the_first_minute() {
+        crate::monkey::apart("hello");
+        for (theme, w, h) in [("dark", 1080, 740), ("light", 860, 520)] {
+            crate::monkey::furnish(false, theme);
+            for step in 0..hello::STEPS {
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let (me, v) = win::open(Settings { step, ..Settings::new("hello", 1.0) }, style).unwrap();
+                let mut v = v.borrow_mut();
+                v.me = me;
+                v.resize();
+                v.paint();
+                v.surface.save(&format!("hello-{theme}-{step}.bmp"));
+                let has = |v: &Settings, a: &Act| v.hots.iter().any(|h| h.1 == *a);
+                assert!(has(&v, &Act::Done(0)), "there is always a way out");
+                assert_eq!((has(&v, &Act::Step(step + 1)), has(&v, &Act::Install), has(&v, &Act::Done(1))), (step < 2, step == 2, step == 2));
+                if step < 2 { v.act(Act::Step(step + 1)); assert_eq!(v.step, step + 1); }
+                drop(v);
+                win::close(me);
+            }
+        }
+    }
+    /// A scene is made with a name, begins at a time, and goes again.
+    #[test]
+    fn scenes_by_hand() {
+        crate::monkey::apart("scenepage");
+        crate::monkey::furnish(true, "dark");
+        let mut v = Settings::new("scenes", 1.0);
+        for (name, many) in [("Work", 1), ("work", 1), ("  ", 1), ("Evening", 2)] { v.write_in("scene"); v.words.put(name); v.act(Act::Scene(11, 0)); assert_eq!(cfg().scenes.len(), many, "{name}"); }
+        v.act(Act::Scene(8, 0));
+        assert_eq!(cfg().scenes[0].at, Some(18 * 60));
+        for _ in 0..13 { v.act(Act::Scene(8, 0)); }
+        assert_eq!(cfg().scenes[0].at, Some(30), "past midnight");
+        v.act(Act::Scene(10, 0));
+        v.act(Act::Scene(9, 1));
+        assert_eq!((cfg().scenes.len(), cfg().scenes[0].at), (1, None));
     }
     /// Every page with somebody who clicks and types whatever comes to mind.
     #[test]

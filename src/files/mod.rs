@@ -920,7 +920,7 @@ impl View for Files {
             WM_MOUSEWHEEL => {
                 let by = win::wheel(w);
                 if win::held(VK_CONTROL) { self.zoom(if by > 0.0 { 1 } else { -1 }); return DONE; }
-                let s = self.tab().scroll.to - by * 3.0 * paint::ROW;
+                let s = self.tab().scroll.to - by * 3.0 * paint::row();
                 self.scroll_to(s, 150.0);
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => if !self.key(VIRTUAL_KEY(w.0 as u16), m == WM_SYSKEYDOWN) { return None; },

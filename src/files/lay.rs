@@ -11,7 +11,7 @@ pub type Key = (usize, usize, [u32; 4], See, usize);
 
 impl Files {
     /// The least room an item takes, and its height.
-    fn least(&self) -> (f32, f32) { let z = self.view.icon(); match self.view { See::Details | See::List => (self.body.w, paint::ROW), See::Small => (180.0, paint::ROW), See::Tiles => (196.0, 44.0), _ => (z + 24.0, z + 40.0) } }
+    fn least(&self) -> (f32, f32) { let z = self.view.icon(); match self.view { See::Details | See::List => (self.body.w, paint::row()), See::Small => (180.0, paint::row()), See::Tiles => (196.0, 44.0), _ => (z + 24.0, z + 40.0) } }
     /// Has to run before anything asks for places.
     pub fn fit(&mut self) {
         self.body = self.room();

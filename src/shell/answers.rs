@@ -7,7 +7,7 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Deed {
     Copy(String), /** Put where the caret was. */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
-    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons,
+    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons, Scene(String), SceneEnd,
 }
 /// A line, and how well it fits.
 type Line = (u32, Row);
@@ -42,6 +42,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
             if n > 0 && !(matches!(d, Deed::Wall) && c.get("wall") == "own") { l.push(line(n.saturating_sub(70), s, *name, "Command", d.clone())); }
         }
         if let Some(s) = raw.trim().get(..5).filter(|p| p.eq_ignore_ascii_case("note ")).map(|_| raw.trim()[5..].trim()) && !s.is_empty() { l.push(line(2800, "\u{E70B}", s, "Enter keeps it as a note", Deed::Note(s.into()))); }
+        for (n, name, more, d) in super::scenes::deeds(q) { l.push(line(n, "\u{E81E}", name, more, d)); }
         for n in 0..desktops::places() { if desktops::places() > 1 && (q == format!("desktop {}", n + 1) || q == format!("desk {}", n + 1)) { l.push(line(960, sign::SCREEN, format!("Desktop {}", n + 1), "Command", Deed::Desk(n))); } }
         for o in OPTIONS {
             let about = PAGE.iter().find(|p| p.0 == o.page).map_or("Settings", |p| p.1);
@@ -143,6 +144,7 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Vpn(code) => vpn::travel(&code), Deed::VpnOn => vpn::switch(true), Deed::VpnOff => vpn::switch(false),
         Deed::Note(s) => super::jot::keep(&s), Deed::NoteSheet => win::post(hub, super::NOTE, 0, 0), Deed::Notes => super::jot::all(),
         Deed::Icons => { let to = if cfg().on("desk_icons") { "off" } else { "on" }; config::change(|c| c.set("desk_icons", to)); win::post(hub, super::RELOAD, 0, 0); }
+        Deed::Scene(n) => super::scenes::begin(&n), Deed::SceneEnd => super::scenes::end(),
         Deed::Desk(n) => desktops::go(n),
         Deed::Bin => empty_bin(me),
         Deed::Desktop => show_desktop(),

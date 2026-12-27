@@ -28,7 +28,7 @@ pub fn show(items: Vec<Item>, at: POINT, up: bool) { show_until(items, at, up, N
 pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn FnOnce()>>) {
     let s = win::screen_at(at);
     // A long one is closer together, and without signs the words begin at the edge
-    let row = if items.iter().filter(|i| i.can()).count() > 9 { 28.0 } else { 34.0 };
+    let row = if items.iter().filter(|i| i.can()).count() > 9 { 28.0 } else { 34.0 } + crate::ui::air();
     let lead = if items.iter().any(|i| !i.sign.is_empty() || i.image.is_some()) { 34.0 } else { 10.0 };
     let live = if items.iter().any(|i| i.live.is_some()) { 40.0 } else { 0.0 } + items.iter().map(|i| width(i.keys, text(12.0))).fold(0.0, f32::max) + if items.iter().any(|i| !i.keys.is_empty()) { 24.0 } else { 0.0 };
     let w = items.iter().map(|i| width(&i.text, text(13.5))).fold(120.0, f32::max).min(340.0) + lead + live + 18.0 + 2.0 * PAD;

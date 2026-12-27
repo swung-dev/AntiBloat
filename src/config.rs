@@ -44,6 +44,7 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "font", "Font", "Only those this PC has", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia")]), ""),
     o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles")]), "own"),
     o("look", "screen_corners", "Round corners of the screen", "Small black corners, gone in full screen", Range(0, 24, 2, " px"), "0"),
+    o("look", "density", "Density", "Space between the lines of menus, lists and Files", Choice(&[("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")]), "compact"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
     o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist")]), "own"),
@@ -236,6 +237,12 @@ pub struct Config {
     pub bar_order: Vec<String>,
     /// The tiles of the page Quick. Empty: the usual ones.
     pub quick: Vec<String>,
+    /// Scenes, the one that is on together with how it was before, and what always counts for the windows of a program.
+    pub scenes: Vec<crate::shell::scenes::Scene>,
+    pub scene_now: Option<(crate::shell::scenes::Scene, crate::shell::scenes::Scene)>,
+    pub rules: Vec<crate::shell::scenes::Rule>,
+    /// The day on which was asked last whether AntiBloat may stay.
+    pub asked_keep: String,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.

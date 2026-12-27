@@ -21,6 +21,7 @@ mod panel;
 pub mod postcard;
 mod preview;
 pub mod search;
+pub mod scenes;
 mod shelf;
 mod sums;
 mod timers;
@@ -88,6 +89,7 @@ pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and
 pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
 pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
+pub const SCENE: u32 = APP + 43; // see `scenes::tell`
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -291,7 +293,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** The place whose weather is asked for, and when that was last. */ town: Option<String>, sky: Option<std::time::Instant>, /** The icons of the desktop are hidden by us. */ bare_desk: bool, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, /** Round corners of the screens, and what they were made for. */ corners: (Vec<HWND>, String), /** Where the windows stood last, for each set of screens, and the set for which that is noted. */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** What the corners do, and their windows. */ hot: (Vec<HWND>, String), /** How the VPN stood last. */ vpn: Option<mullvad::State>, /** What the glass was made for. */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** The open windows were looked at once. */ scanned: bool, since: std::time::Instant, /** The place whose weather is asked for, and when that was last. */ town: Option<String>, sky: Option<std::time::Instant>, /** The icons of the desktop are hidden by us. */ bare_desk: bool, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, /** Round corners of the screens, and what they were made for. */ corners: (Vec<HWND>, String), /** Where the windows stood last, for each set of screens, and the set for which that is noted. */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** What the corners do, and their windows. */ hot: (Vec<HWND>, String), /** How the VPN stood last. */ vpn: Option<mullvad::State>, /** What the glass was made for. */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     fn tick(&mut self) {
@@ -319,7 +321,11 @@ impl Hub {
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         if cfg().on("borders") && self.theme.dark { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), true); } } }
         let other = sh(|s| s.front != front);
+        // What was there when the desktop began stays where it is
+        let first = std::mem::replace(&mut self.scanned, true);
+        let come: Vec<Window> = if first { sh(|s| list.iter().filter(|w| s.windows.iter().all(|o| o.h != w.h)).cloned().collect()) } else { vec![] };
         let new = sh(|s| { let n = s.windows != list || s.front != front; (s.windows, s.front) = (list, front); n });
+        if !come.is_empty() { scenes::meet(&come); }
         if other { widgets::front(HWND(front as _)); self.follow_front(HWND(front as _)); if cfg().on("history") { crate::tasks::history::front(&self.front_program()); } }
         // Also when the list is the same: a window that goes full screen changes nothing in it
         tell_all(REDRAW);
@@ -384,6 +390,15 @@ impl Hub {
         if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
         keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"), c.get("key_clips") == "win_v" && c.on("clips"), c.on("live") && c.on("live_volume") && c.on("bar"));
         keyboard::windows(c.get("key_overview") == "win_tab", c.on("alt_tab"), c.on("key_print"), c.get("key_note") == "win_n");
+    }
+    /// Somebody tries it without having installed it. Asked once a day, after a while, and quietly.
+    fn keep(&self) {
+        let c = cfg();
+        if crate::DRY || crate::install::installed() || !c.on("live") || !c.on("bar") || self.since.elapsed().as_secs() < 1200 || self.dark || self.screens.first().is_some_and(taken) { return; }
+        let day = bar::date_text(windows::core::w!("yyyy-MM-dd"));
+        if c.asked_keep == day { return; }
+        config::change(|c| c.asked_keep = day);
+        live::say(live::News { rank: 4, sign: "\u{E8E1}", text: "Do you want to keep AntiBloat?".into(), ms: 40_000, part: None, ink: live::Ink::Plain, act: Some(Rc::new(|| { live::dismiss("\u{E8E1}"); crate::sys::ourselves("--settings keep"); })) });
     }
     /// Once an hour, and not while the screen is off.
     fn weather(&mut self) {
@@ -548,7 +563,7 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during a game, when everything else rests
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { me.weather(); widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
@@ -637,6 +652,7 @@ impl View for HubView {
             WEATHER => { me.sky = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(if w.0 == 1 { 3000 } else { 0 })); widgets::tell(); tell_all(REDRAW); }
             OWN => tell_all(REDRAW),
             NOTE => jot::toggle(),
+            SCENE => scenes::tell(w.0, l.0),
             SAYS => { let s = *unsafe { Box::from_raw(w.0 as *mut String) }; live::say(live::News { rank: 2, sign: "\u{E946}", text: s, ms: 5000, part: None, ink: live::Ink::Warn, act: None }); }
             JOB => job(w.0, l.0),
             PHOTO => { let (k, p) = *unsafe { Box::from_raw(w.0 as *mut (String, crate::sys::media::Pixels)) }; widgets::photo(k, p); }
@@ -757,7 +773,7 @@ pub fn run(tries: u32) {
         // With OLE, so that the bar can take files
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Not a message-only window: those do not hear what Windows tells everybody
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -780,7 +796,7 @@ pub fn run(tries: u32) {
         let new = config::first_time();
         view.borrow_mut().hub.build(true);
         // Somebody sees it for the first time: here is where the look is chosen, and nothing has been removed yet
-        if new { config::change(|c| c.set("design", "clean")); crate::sys::ourselves("--settings look"); }
+        if new { config::change(|c| c.set("design", "clean")); crate::sys::ourselves("--settings hello"); }
         // On a thread of Windows' own. The answer can take half a second
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
         // After an update the bar mentions once that there is something new

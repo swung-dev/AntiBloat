@@ -10,8 +10,8 @@ const WIDE: f32 = 144.0; // the sidebar
 const FOOT: f32 = 20.0;
 const PANE: f32 = 212.0; // the details
 const HEAD: f32 = 22.0; // names of the columns
-pub const ROW: f32 = 23.0; // one file in a list
-const SIDE: f32 = 24.0; // one place in the sidebar
+pub fn row() -> f32 { 23.0 + crate::ui::air() } // one file in a list
+fn side() -> f32 { 24.0 + crate::ui::air() * 0.6 } // one place in the sidebar
 const B: f32 = 26.0; // a button
 
 pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
@@ -155,18 +155,18 @@ impl Files {
             let falls = self.drop.is_some() && self.side_place(n).as_ref().and_then(|p| p.dir().map(Path::to_path_buf)) == self.drop;
             if on { c.round(r, k.round(8.0), t.raised); } else if k.over(&id) || falls { c.round(r, k.round(8.0), t.fold); }
             if falls { c.edge(r, k.round(8.0), t.accent, 1.5); }
-            c.glyph(s, rect(r.x + 2.0, r.y, 24.0, SIDE), 12.0, if on { t.strong } else { t.ash });
-            k.say(name, rect(r.x + 28.0, r.y, r.w - 32.0, SIDE), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text });
+            c.glyph(s, rect(r.x + 2.0, r.y, 24.0, side()), 12.0, if on { t.strong } else { t.ash });
+            k.say(name, rect(r.x + 28.0, r.y, r.w - 32.0, side()), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text });
             k.hot(r, id);
         };
         // A little air is enough to set the groups apart. Less of it where there is little room
         let parts = self.side.windows(2).filter(|w| w[0].3 != w[1].3).count() + 2;
-        let rows = (self.side.len() + 1) as f32 * SIDE + self.drives.len() as f32 * 31.0;
+        let rows = (self.side.len() + 1) as f32 * side() + self.drives.len() as f32 * 31.0;
         let air = ((self.h - FOOT - y - rows) / parts as f32).clamp(1.0, 10.0).floor();
         for (n, (p, name, s, part)) in self.side.iter().enumerate() {
             if n > 0 && self.side[n - 1].3 != *part { y += air; }
-            row(n, y, s, name, if n == 0 { *place == Place::Home } else { *place == Place::Dir(p.clone()) }, SIDE);
-            y += SIDE;
+            row(n, y, s, name, if n == 0 { *place == Place::Home } else { *place == Place::Dir(p.clone()) }, side());
+            y += side();
         }
         y += air;
         for (n, d) in self.drives.iter().enumerate() {
@@ -179,7 +179,7 @@ impl Files {
             y += 31.0;
         }
         y += air;
-        row(self.side.len() + self.drives.len(), y, sign::BIN, "Recycle Bin", *place == Place::Bin, SIDE);
+        row(self.side.len() + self.drives.len(), y, sign::BIN, "Recycle Bin", *place == Place::Bin, side());
     }
 
     /// The picture of a file: of what is in it where there is room for that, otherwise of its kind.
@@ -247,11 +247,11 @@ impl Files {
             self.paint_heads(k);
             for (n, p) in self.seen() {
                 let i = &tab.items[n];
-                let r = rect(p.x, p.y, b.w - 8.0, ROW);
+                let r = rect(p.x, p.y, b.w - 8.0, row());
                 self.ground(k, n, i, r.x, r.y, r.w, r.h, 6.0);
                 self.draw_icon(k, i, rect(r.x + 7.0, r.y + 3.5, 16.0, 16.0), true);
                 let nr = rect(r.x + 29.0, r.y, name - 33.0, r.h);
-                if self.naming.as_ref() == Some(&i.path) { self.draw_name(k, rect(nr.x - 6.0, r.y + 1.0, nr.w.min(380.0), ROW - 2.0)); } else { k.say(i.shown(ext), nr, text(12.5), if i.hidden { t.ash } else { t.strong }); }
+                if self.naming.as_ref() == Some(&i.path) { self.draw_name(k, rect(nr.x - 6.0, r.y + 1.0, nr.w.min(380.0), row() - 2.0)); } else { k.say(i.shown(ext), nr, text(12.5), if i.hidden { t.ash } else { t.strong }); }
                 let mut x = b.right() - 8.0;
                 for (s, w, _) in &cols {
                     x -= w;

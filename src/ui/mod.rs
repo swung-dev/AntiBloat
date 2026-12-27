@@ -101,6 +101,8 @@ impl Theme {
     pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }
 }
 
+/// More height for a line in a list, for those who want that.
+pub fn air() -> f32 { match cfg().get("density") { "normal" => 4.0, "roomy" => 10.0, _ => 0.0 } }
 /// How long a movement takes, after what the user has chosen. 0: none.
 pub fn ms(full: f32) -> f32 {
     // Until somebody chooses, the switch "Animation effects" of Windows counts

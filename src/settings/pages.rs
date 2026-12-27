@@ -68,6 +68,7 @@ impl Settings {
             c.clear(t.back.a(1.0));
             c.fill(rect(0.0, 0.0, self.w, self.h), t.back.a(1.0 / t.back.1.max(0.01)));
             let k = Kit { c, t, hots: RefCell::new(vec![]), s: self, view: std::cell::Cell::new(rect(0.0, 0.0, self.w, self.h)) };
+            if self.page == "hello" && self.work.is_none() { *tall.borrow_mut() = self.hello(&k); hots.replace(k.hots.take()); return; }
             self.nav(&k);
             let pending = self.page == "debloat" && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
             let foot = if pending { 64.0 } else { 0.0 };
@@ -79,7 +80,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -496,7 +497,7 @@ impl Settings {
         y + LOOKS.len().div_ceil(n) as f32 * high + 14.0
     }
 
-    fn templates(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
+    pub(super) fn templates(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         k.say("Template", x, y, w, bold(15.0), t.strong);
         k.say("The whole look at once. Everything can be changed afterwards.", x, y + 23.0, w, text(12.5), t.ash);
@@ -621,6 +622,7 @@ impl Settings {
         if page == "look" { y = self.gallery(k, x, y, w); y = self.templates(k, x, y, w); }
         y = self.table(k, x, y, w, page);
         y += 8.0;
+        if page == "windows" { y = self.rules(k, x, y + 14.0, w); }
         k.button("Reset this page", x + w, y, false, Act::Reset(page));
         if page == "look" { y = self.sharing(k, x, y + 52.0, w) - 52.0; }
         if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
