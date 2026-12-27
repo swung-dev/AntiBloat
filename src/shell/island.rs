@@ -1,4 +1,4 @@
-//! The second island of the Linux template, at the right edge: app icons behind an arrow, microphone in use, network, sound, battery. Comes and goes with the dock.
+//! Corner island of the Linux template: tray icons, microphone, network, sound, battery. Shown together with the dock.
 use super::{REDRAW, SHOW, bar, menu, sh, tray};
 use crate::{config::cfg, sys::{audio, kinds, stats::Net, reg::{self, Root}}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
@@ -17,15 +17,14 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     v.borrow_mut().me = h;
     Ok(h)
 }
-/// The pointer is on it, or its flyout is open.
 pub fn busy(h: HWND) -> bool {
     if h.is_invalid() || !win::visible(h) { return false; }
     let (p, r) = (win::pointer(), win::rect_of(h));
-    // Clear parts of the window belong to whatever is behind them
+    // Transparent parts are click-through
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom && unsafe { WindowFromPoint(p) } == h
 }
 
-/// Some program is listening right now. Windows notes a start without an end.
+/// LastUsedTimeStop is 0 while recording
 fn mic() -> bool {
     const K: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     let on = |p: &str| reg::read(Root::User, p, "LastUsedTimeStart").is_some_and(|s| s.data.iter().any(|b| *b != 0)) && reg::read(Root::User, p, "LastUsedTimeStop").is_some_and(|s| s.data.iter().all(|b| *b == 0));
@@ -45,14 +44,12 @@ impl Island {
         cells.extend([(Hit::Net, 34.0), (Hit::Sound, 34.0)]);
         if battery.is_some() { cells.push((Hit::Battery, 34.0)); }
         let w = cells.iter().map(|c| c.1).sum::<f32>() + 8.0;
-        // One row or more for each kind, with its name above
         let mut groups: Vec<(usize, Vec<usize>)> = vec![];
         for n in icons.iter() { let k = sh(|s| tray::kind(&s.tray[*n])); match groups.last_mut() { Some(g) if g.0 == k => g.1.push(*n), _ => groups.push((k, vec![*n])) } }
         let head = if groups.len() > 1 { 22.0 } else { 0.0 };
         let cols = groups.iter().map(|g| g.1.len()).max().unwrap_or(1).clamp(if head > 0.0 { 4 } else { 1 }, MOST);
         let (fw, fh) = (cols as f32 * CELL + 12.0, groups.iter().map(|g| g.1.len().div_ceil(cols) as f32 * CELL + head).sum::<f32>() + 12.0 + TIP);
         let tip = self.hover.and_then(|h| if let Hit::Tray(n) = h { sh(|s| s.tray.get(n).map(|i| if i.tip.trim().is_empty() { crate::sys::apps::name_of(&i.exe) } else { i.tip.lines().next().unwrap_or("").to_string() })) } else { None }).unwrap_or_default();
-        // As wide as the island below it, so that both have the same left edge
         let fw = fw.max(w - 8.0);
         self.wide = w.max(fw + 8.0) + 2.0 * ROOM;
         let top = ROOM + fh + 10.0; // where the island begins, below the place of the flyout
@@ -128,7 +125,6 @@ impl Island {
 impl View for Island {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            // The dock says when
             SHOW => {
                 let out = w.0 == 1;
                 if out { self.last = self.state(); self.paint(); unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); } win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); } else { self.fold(false); }
@@ -146,7 +142,7 @@ impl View for Island {
                 Some(Hit::Arrow) if m == WM_LBUTTONUP => self.fold(!self.open),
                 Some(Hit::Arrow) if m == WM_RBUTTONUP && !tray::put_away().is_empty() => menu::show(vec![menu::item(sign::RESTART, "Show hidden icons again", || { let l = tray::put_away(); crate::config::change(|c| c.kinds.retain(|k, _| !l.contains(k))); win::post(sh(|s| s.island), REDRAW, 0, 0); })], win::pointer(), true),
                 Some(Hit::Mic) => crate::sys::start("ms-settings:privacy-microphone", ""),
-                // Windows' own panel for Wi-Fi, Bluetooth and sound
+                // Quick settings
                 Some(Hit::Net | Hit::Sound | Hit::Battery) if m == WM_LBUTTONUP => win::keys(&[(VK_LWIN, false), (VK_A, false), (VK_A, true), (VK_LWIN, true)]),
                 _ if m == WM_RBUTTONUP => bar::settings_menu(win::pointer(), true),
                 _ => {}
@@ -169,7 +165,6 @@ impl View for Island {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Draws the island with its icons open, for a look at it. Nothing is shown.
     #[test]
     fn island_is_drawn() {
         crate::monkey::apart("island");

@@ -1,10 +1,9 @@
-//! Sums, units and dates typed into Start. A small reader of our own: whatever it does not understand is simply no sum.
+//! Calculator, units, dates and timers for Start.
 
-struct Read<'a> { s: &'a [u8], at: usize, deep: u32, /** Something was worked out, not just a number written down. */ did: bool }
+struct Read<'a> { s: &'a [u8], at: usize, deep: u32, /** Contains an operation */ did: bool }
 impl Read<'_> {
     fn skip(&mut self) { while self.s.get(self.at) == Some(&b' ') { self.at += 1; } }
     fn eat(&mut self, w: &str) -> bool { self.skip(); if self.s[self.at..].starts_with(w.as_bytes()) { self.at += w.len(); true } else { false } }
-    /// A whole word, not the beginning of a longer one.
     fn word(&mut self, w: &str) -> bool { self.skip(); let e = self.at + w.len(); if self.s[self.at..].starts_with(w.as_bytes()) && !self.s.get(e).is_some_and(|c| c.is_ascii_alphanumeric()) { self.at = e; true } else { false } }
     fn sum(&mut self) -> Option<f64> {
         let mut a = self.product()?;
@@ -13,7 +12,7 @@ impl Read<'_> {
             self.did = true;
             let from = self.at;
             let b = self.product()?;
-            // 200 + 10% means a tenth of the 200
+            // 200 + 10% = 220
             let part = self.s[from..self.at].iter().rev().find(|c| **c != b' ') == Some(&b'%');
             let b = if part { a * b } else { b };
             a += if minus { -b } else { b };
@@ -57,14 +56,14 @@ impl Read<'_> {
         }
         let n = r.iter().take_while(|c| c.is_ascii_digit() || matches!(c, b'.' | b',')).count();
         let t: String = std::str::from_utf8(&r[..n]).ok()?.into();
-        // 1,234,567.8 and 1.234.567,8 and 1,5 are all written somewhere
+        // 1,234,567.8, 1.234.567,8 and 1,5
         let (dot, comma) = (t.matches('.').count(), t.matches(',').count());
         let t = if dot > 0 && comma > 0 { if t.rfind('.') > t.rfind(',') { t.replace(',', "") } else { t.replace('.', "").replace(',', ".") } } else if comma > 1 || dot > 1 { t.replace([',', '.'], "") } else { t.replace(',', ".") };
         self.at += n;
         t.parse().ok()
     }
 }
-/// What comes out of a text that is a sum, and `None` for everything else, also for a single number.
+/// `None`: not a calculation, or just a number
 fn sum(s: &str) -> Option<f64> {
     let s = s.replace('\u{D7}', "*").replace('\u{F7}', "/").replace('\u{221A}', "sqrt ").replace('\u{2212}', "-");
     if !s.is_ascii() || s.len() > 200 { return None; }
@@ -73,7 +72,7 @@ fn sum(s: &str) -> Option<f64> {
     r.skip();
     (r.at == r.s.len() && r.did && v.is_finite()).then_some(v)
 }
-/// As people write it: no tail of nines, and a power only where there is no other way.
+/// Rounds away floating point noise
 pub fn show(v: f64) -> String {
     if v == 0.0 { return "0".into(); }
     let a = v.abs();
@@ -83,7 +82,7 @@ pub fn show(v: f64) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-/// Names, and how much of the first unit of its kind it is.
+/// Names and factor to the base unit
 const UNITS: &[&[(&str, f64)]] = &[
     &[("m meter metre meters metres", 1.0), ("km kilometer kilometre kilometers kilometres", 1000.0), ("cm centimeter centimetre centimeters", 0.01), ("mm millimeter millimetre millimeters", 0.001), ("mi mile miles", 1609.344), ("yd yard yards", 0.9144), ("ft foot feet", 0.3048), ("in inch inches", 0.0254), ("nmi", 1852.0)],
     &[("kg kilogram kilograms kilo kilos", 1.0), ("g gram grams", 0.001), ("mg", 1e-6), ("t ton tons tonne tonnes", 1000.0), ("lb lbs pound pounds", 0.45359237), ("oz ounce ounces", 0.028349523125), ("st stone", 6.35029318)],
@@ -97,7 +96,7 @@ const UNITS: &[&[(&str, f64)]] = &[
     &[("bar", 1.0), ("psi", 0.0689475729), ("pa", 1e-5), ("hpa", 0.001), ("kpa", 0.01), ("atm", 1.01325)],
 ];
 fn unit(s: &str) -> Option<(usize, f64, &'static str)> { UNITS.iter().enumerate().find_map(|(k, l)| l.iter().find(|u| u.0.split(' ').any(|n| n == s)).map(|u| (k, u.1, u.0.split(' ').next().unwrap_or("")))) }
-/// "5 ft in cm", "72 f to c", "2.5 h in min".
+/// "5 ft in cm", "72 f to c", "2.5 h in min"
 fn convert(s: &str) -> Option<(String, String)> {
     let (left, to) = [" in ", " to ", " as "].iter().find_map(|w| s.rsplit_once(w))?;
     let (left, to) = (left.trim(), to.trim());
@@ -116,10 +115,9 @@ fn convert(s: &str) -> Option<(String, String)> {
     Some((format!("{r} {name}"), r))
 }
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-/// Days since a fixed day in the past.
 fn days(y: i64, m: i64, d: i64) -> i64 { let (y, m) = if m <= 2 { (y - 1, m + 12) } else { (y, m) }; 365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (153 * (m - 3) + 2) / 5 + d }
 fn date(n: i64) -> (i64, i64, i64) { let mut y = n * 400 / 146_097; while days(y + 1, 1, 1) <= n { y += 1; } while days(y, 1, 1) > n { y -= 1; } let m = (1..=12).rev().find(|m| days(y, *m, 1) <= n).unwrap_or(1); (y, m, n - days(y, m, 1) + 1) }
-/// "24 dec", "dec 24", "24.12.", "2027-01-31", "24 dec 2027". Without a year: the next one.
+/// "24 dec", "dec 24", "24.12.", "2027-01-31". Without a year: the next one.
 fn day_of(s: &str, today: (i64, i64, i64)) -> Option<i64> {
     let p: Vec<&str> = s.split([' ', '.', '-', '/', ',']).filter(|p| !p.is_empty()).collect();
     let num = |s: &str| s.trim_end_matches("st").trim_end_matches("nd").trim_end_matches("rd").trim_end_matches("th").parse::<i64>().ok();
@@ -136,9 +134,9 @@ fn day_of(s: &str, today: (i64, i64, i64)) -> Option<i64> {
     let n = match y { Some(y) => days(y?, m, d), None => { let n = days(today.0, m, d); if n < now { days(today.0 + 1, m, d) } else { n } } };
     (date(n) == (y.flatten().unwrap_or(date(n).0), m, d)).then_some(n)
 }
-/// "Holiday, 21 jun": the name, and how many days are left. A day with a year can be over, then it is less than nothing.
+/// "Holiday, 21 jun" -> name and days left, negative if it is over
 pub fn until(s: &str, today: (i64, i64, i64)) -> Option<(String, i64)> { let (name, day) = s.rsplit_once(',')?; Some((name.trim().to_string(), day_of(&day.trim().to_lowercase(), today)? - days(today.0, today.1, today.2))) }
-/// "14:30 + 95 min", and "days until 24 dec".
+/// "14:30 + 95 min", "days until 24 dec"
 fn time(s: &str, today: (i64, i64, i64)) -> Option<(String, String)> {
     if let Some(r) = ["days until ", "days to ", "until "].iter().find_map(|w| s.strip_prefix(w)) {
         let n = day_of(r, today)? - days(today.0, today.1, today.2);
@@ -161,13 +159,13 @@ fn time(s: &str, today: (i64, i64, i64)) -> Option<(String, String)> {
     let t = format!("{:02}:{:02}", r / 60, r % 60);
     Some((t.clone(), t))
 }
-/// What a text comes to: as it is shown, and as it is copied. `today`: year, month, day.
+/// Display text and copy text. `today`: year, month, day.
 pub fn answer(s: &str, today: (i64, i64, i64)) -> Option<(String, String)> {
     let s = s.trim().trim_end_matches('=').trim().to_lowercase();
     if s.len() > 200 || !s.chars().any(|c| c.is_ascii_digit()) && !s.contains(" in ") && !s.contains("pi") { return None; }
     time(&s, today).or_else(|| convert(&s)).or_else(|| sum(&s).map(|v| { let t = show(v); (t.clone(), t) }))
 }
-/// "10 min", "1h 30m", "7:30", "pizza 12 min": how long in seconds, and what for.
+/// "10 min", "1h 30m", "7:30", "pizza 12 min" -> seconds and label
 pub fn timer(s: &str) -> Option<(u64, String)> {
     let s = s.trim();
     let s = s.strip_prefix("timer ").or(s.strip_suffix(" timer")).unwrap_or(s).trim();
@@ -198,7 +196,6 @@ mod tests {
             ("5 ft in cm", "152.4 cm"), ("72 f in c", "22.2222 \u{B0}C"), ("100 c to f", "212 \u{B0}F"), ("3 days in hours", "72 h"), ("2,5 h in min", "150 min"), ("1 gib in mb", "1073.741824 mb"), ("100 km/h in mph", "62.1371192237 mph"), ("180 lb in kg", "81.6466266 kg"),
             ("14:30 + 95 min", "16:05"), ("23:50 + 20 min", "00:10"), ("8:00 - 30 min", "07:30"), ("17:15 - 9:00", "8 h 15 min"), ("days until 24 dec", "362 days"), ("days until 28.12.", "1 day"), ("days until 27 dec", "Today"), ("days until 1 january 2027", "5 days"), ("days since 2026-01-01", "360 days")] { assert_eq!(a(s), r, "{s}"); }
         for s in ["", "5", "chrome", "7-zip", "c++", "2+", "(2", "1/0", "5 ft in kg", "in", "a in b", "32 bit", "hello 5", "days until 31 feb", "days until x", "10:99 + 5 min", "sqrt(-1)", "171!", "x", "of", "%", "--", "1 2", "3d viewer", "vs code 2022", "24 dec", "0x", "1e999*1e999"] { assert_eq!(a(s), "-", "{s}"); }
-        // Every day of forty years, there and back
         for n in days(2000, 1, 1)..days(2040, 1, 1) { let (y, m, d) = date(n); assert_eq!(days(y, m, d), n); }
         assert_eq!(days(2027, 1, 1) - days(2026, 12, 27), 5);
     }
@@ -207,7 +204,6 @@ mod tests {
         for (s, r) in [("10 min", (600, "")), ("7:30", (450, "")), ("pizza 12 min", (720, "pizza")), ("1h 30m", (5400, "")), ("timer 5 minutes", (300, "")), ("tea timer 3 min", (180, "tea timer")), ("90 s", (90, "")), ("1.5 h", (5400, "")), ("tea 4:00", (240, "tea"))] { assert_eq!(timer(s).map(|t| (t.0, t.1)), Some((r.0, r.1.to_string())), "{s}"); }
         for s in ["10", "min", "10 km", "windows 11", "0 min", "7:77", "99999 h", "a:b", "7-zip", ""] { assert_eq!(timer(s), None, "{s}"); }
     }
-    /// Whatever somebody types: an answer or none, never a crash and never for long.
     #[test]
     fn any_line() {
         let mut d = crate::monkey::Dice(7);

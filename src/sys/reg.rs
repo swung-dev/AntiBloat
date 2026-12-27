@@ -1,11 +1,11 @@
-//! The registry. Always the 64-bit view.
+//! Registry access, always the 64 bit view.
 use windows::{Win32::{Foundation::*, System::Registry::*}, core::HSTRING};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Root { User, Machine, Users }
 impl Root { fn key(self) -> HKEY { match self { Root::User => HKEY_CURRENT_USER, Root::Machine => HKEY_LOCAL_MACHINE, Root::Users => HKEY_USERS } } }
 
-/// A value exactly as Windows stores it, so that it can be put back exactly.
+/// Raw value with its type, for exact restores
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Raw { pub kind: u32, pub data: Vec<u8> }
 impl Raw {
@@ -17,7 +17,7 @@ impl Raw {
         let u: Vec<u16> = self.data.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
         Some(String::from_utf16_lossy(&u).trim_end_matches('\0').to_string())
     }
-    /// Same meaning, even when one text has the closing zero and the other has not.
+    /// Ignores a missing null terminator
     pub fn same(&self, o: &Raw) -> bool { self == o || (self.as_text().is_some() && self.as_text() == o.as_text()) }
 }
 
@@ -44,7 +44,7 @@ pub fn read(root: Root, path: &str, name: &str) -> Option<Raw> {
     }
 }
 
-/// Makes the key when it is not there. Returns the topmost key that had to be made, so undo can take it away again.
+/// Creates missing keys and returns the topmost one, so undo can remove it
 pub fn write(root: Root, path: &str, name: &str, v: &Raw) -> windows::core::Result<Option<String>> {
     let mut made = None;
     if !exists(root, path) {
@@ -60,14 +60,14 @@ pub fn write(root: Root, path: &str, name: &str, v: &Raw) -> windows::core::Resu
     Ok(made)
 }
 
-/// A value that is not there is no error.
+/// Missing values are fine
 pub fn remove(root: Root, path: &str, name: &str) -> windows::core::Result<()> {
     let Some(k) = open(root, path, KEY_SET_VALUE) else { return if exists(root, path) { Err(ERROR_ACCESS_DENIED.into()) } else { Ok(()) } };
     let e = unsafe { RegDeleteValueW(k.0, &HSTRING::from(name)) };
     if e == ERROR_FILE_NOT_FOUND { Ok(()) } else { check(e) }
 }
 
-/// Takes away `path` and the keys above it down to `top`, but only while they are empty.
+/// Removes `path` and its parents up to `top` while they are empty
 pub fn remove_empty(root: Root, path: &str, top: &str) {
     let mut p = path.to_string();
     while p.len() >= top.len() && !top.is_empty() {
@@ -77,7 +77,7 @@ pub fn remove_empty(root: Root, path: &str, top: &str) {
     }
 }
 
-/// A key with everything in it. Never one of the first two floors: those belong to everybody.
+/// Refuses the top two levels
 pub fn remove_tree(root: Root, path: &str) -> windows::core::Result<()> { if path.split('\\').filter(|p| !p.is_empty()).count() < 2 { return Err(ERROR_ACCESS_DENIED.into()); } check(unsafe { RegDeleteTreeW(root.key(), &HSTRING::from(path)) }) }
 pub fn keys(root: Root, path: &str) -> Vec<String> {
     let Some(k) = open(root, path, KEY_READ) else { return vec![] };

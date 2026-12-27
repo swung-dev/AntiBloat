@@ -1,9 +1,9 @@
-//! Files that are there more than once. Compares the size first, then the beginning, then everything. Nothing is marked by itself, and one of each always stays.
+//! Duplicate finder: size, then the first bytes, then a full SHA-256. Nothing is preselected and one copy always stays.
 use super::{paint::Kit, *};
 use std::{collections::HashMap, io::Read, sync::{Arc, atomic::AtomicBool}};
 
 pub(super) struct Same { pub size: u64, pub files: Vec<(PathBuf, u64, bool)> }
-pub(super) struct Twice { pub at: PathBuf, pub done: bool, /** How many files were looked at. */ pub seen: usize, pub list: Vec<Same>, pub scroll: f32, stop: Arc<AtomicBool> }
+pub(super) struct Twice { pub at: PathBuf, pub done: bool, pub seen: usize, pub list: Vec<Same>, pub scroll: f32, stop: Arc<AtomicBool> }
 impl Drop for Twice { fn drop(&mut self) { self.stop.store(true, SeqCst); } }
 /// w: Box<News>
 pub(super) enum News { Seen(usize), Found(Vec<Same>) }
@@ -26,7 +26,7 @@ fn sum(p: &Path, most: u64, on: &dyn Fn() -> bool) -> Option<[u8; 32]> {
     unsafe { BCryptFinishHash(h.0, &mut o, 0).ok().ok()?; }
     Some(o)
 }
-/// Two names of one and the same file: nothing would be won by deleting one of them.
+/// Hard links to the same file don't count
 fn own_number(p: &Path) -> Option<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
     let f = std::fs::File::open(p).ok()?;
@@ -42,7 +42,7 @@ pub(super) fn look(at: &Path, on: &dyn Fn() -> bool, tell: &dyn Fn(usize)) -> Ve
         if !on() { return vec![]; }
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let Ok(m) = e.metadata() else { continue };
-            // Links lead somewhere else, and what lies only in the cloud would have to be fetched for this
+            // Skip links, and cloud-only files that would have to be downloaded
             if m.file_attributes() & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_OFFLINE.0 | FILE_ATTRIBUTE_SYSTEM.0 | 0x40_0000) != 0 { continue; }
             if m.is_dir() { todo.push(e.path()); } else if m.len() > 0 { by.entry(m.len()).or_default().push((e.path(), m.last_write_time())); seen += 1; if seen % 2000 == 0 { tell(seen); } }
         }
@@ -69,14 +69,14 @@ pub(super) fn look(at: &Path, on: &dyn Fn() -> bool, tell: &dyn Fn(usize)) -> Ve
 }
 const ROW: f32 = 25.0;
 const HEAD: f32 = 32.0;
-/// Numbers of the rows begin here.
+/// Offset of the hit ids
 const FILES: usize = 1000;
 impl Twice {
     fn rows(&self) -> impl Iterator<Item = (f32, usize, Option<usize>)> + '_ { let mut y = 0.0; self.list.iter().enumerate().flat_map(move |(g, s)| { let from = y; y += HEAD + s.files.len() as f32 * ROW + 8.0; std::iter::once((from, g, None)).chain((0..s.files.len()).map(move |n| (from + HEAD + n as f32 * ROW, g, Some(n)))) }) }
     fn tall(&self) -> f32 { self.list.iter().map(|s| HEAD + s.files.len() as f32 * ROW + 8.0).sum() }
     fn marked(&self) -> Vec<PathBuf> { self.list.iter().flat_map(|s| s.files.iter().filter(|f| f.2).map(|f| f.0.clone())).collect() }
     fn won(&self) -> u64 { self.list.iter().map(|s| s.size * s.files.iter().filter(|f| f.2).count() as u64).sum() }
-    /// Turns a mark over. The last one that would stay cannot be marked.
+    /// The last unmarked copy can't be marked
     fn mark(&mut self, g: usize, n: usize) { let f = &mut self.list[g].files; if f[n].2 || f.iter().filter(|x| !x.2).count() > 1 { f[n].2 ^= true; } }
 }
 impl Files {

@@ -1,14 +1,13 @@
-//! Looks for a newer AntiBloat, if the user wants that, and puts it in place. One question to GitHub, which says nothing about who asks.
+//! Update check and self update. One request to GitHub's API, without any identification.
 use super::net;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct News { pub version: String, pub zip: String, pub sum: String }
-/// Address of the only place that is ever asked.
 pub const WHERE: &str = "https://api.github.com/repos/swung-dev/AntiBloat/releases/latest";
 
 const HOSTS: [&str; 2] = ["api.github.com", "github.com"];
-/// 1.10.0 is newer than 1.9.3.
+/// 1.10.0 is newer than 1.9.3
 fn newer(a: &str, b: &str) -> bool { let p = |s: &str| s.trim_start_matches('v').split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); p(a) > p(b) }
 fn read(t: &str) -> Option<News> {
     let v: serde_json::Value = serde_json::from_str(t).ok()?;
@@ -16,7 +15,7 @@ fn read(t: &str) -> Option<News> {
     let of = |end: &str| v["assets"].as_array()?.iter().filter_map(|a| a["browser_download_url"].as_str()).find(|u| u.ends_with(end) && u.starts_with("https://github.com/swung-dev/AntiBloat/releases/download/")).map(String::from);
     Some(News { zip: of(".zip")?, sum: of(".zip.sha256")?, version })
 }
-/// `None`: this is the newest.
+/// `None`: up to date
 pub fn look() -> Result<Option<News>, String> {
     if crate::DRY { return Err("not in a test".into()); }
     let t = String::from_utf8_lossy(&net::get(WHERE, &HOSTS, 1 << 20)?).to_string();
@@ -24,7 +23,7 @@ pub fn look() -> Result<Option<News>, String> {
     Ok(newer(&n.version, env!("CARGO_PKG_VERSION")).then_some(n))
 }
 fn sha256(b: &[u8]) -> String { use windows::Win32::Security::Cryptography::*; let mut o = [0u8; 32]; unsafe { let _ = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut o); } super::web::hex(&o) }
-/// Loads it, compares the sum that stands beside it, unpacks it and lets it install itself. The old program stays as `AntiBloat.old.exe`.
+/// Downloads, verifies the SHA-256, unpacks and runs its installer. Keeps the previous version as `AntiBloat.old.exe`.
 pub fn take(n: &News) -> Result<(), String> {
     if crate::DRY { return Err("not in a test".into()); }
     let zip = net::get(&n.zip, &HOSTS, 64 << 20)?;
@@ -40,7 +39,7 @@ pub fn take(n: &News) -> Result<(), String> {
     super::start(&exe.to_string_lossy(), "--install");
     Ok(())
 }
-/// With the tar of Windows, which knows zip files as well.
+/// Windows' tar.exe reads zip files
 fn unpack(zip: &Path, to: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\tar.exe");

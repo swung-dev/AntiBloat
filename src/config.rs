@@ -1,14 +1,14 @@
-//! Every option of the shell in one table. The settings window is drawn from it, so an option cannot exist without its page.
+//! All shell options in one table. The settings window is generated from it.
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::BTreeMap, path::PathBuf, rc::Rc};
 
 pub enum Kind {
     Toggle,
     Choice(&'static [(&'static str, &'static str)]),
-    /// From, to, step, unit.
+    /// From, to, step, unit
     Range(i32, i32, i32, &'static str),
     Color,
-    /// Typed in by the user: what stands there while it is empty, and how long it may be.
+    /// Free text: placeholder and maximum length
     Words(&'static str, usize),
 }
 
@@ -183,7 +183,7 @@ pub const OPTIONS: &[Opt] = &[
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
 ];
 
-/// What a template sets besides the look itself. Everything can be changed afterwards.
+/// What a template sets on top of the look
 pub const TEMPLATES: &[(&str, &str, &str, &[(&str, &str)])] = &[
     ("clean", "Clean", "Large icons with names, all apps in one place, a quick panel under the clock.", &[("dock_size", "36"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "off"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "any"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "never"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "on"), ("launcher_place", "middle")]),
     ("linux", "Linux", "A small dock at the edge, network and sound in the corner, Start in the middle and a panel with pages from the top.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "2"), ("key_find", "ctrl_e"), ("key_desks", "on"), ("win_key", "ours"), ("key_panel", "alt_space"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "never"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "on"), ("launcher_place", "middle")]),
@@ -192,7 +192,7 @@ pub const TEMPLATES: &[(&str, &str, &str, &[(&str, &str)])] = &[
     ("bare", "Bare", "Nothing on the screen. Touch the upper edge for the bar and the lower one for the dock.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "auto"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "off"), ("launcher_place", "middle")]),
 ];
 
-/// The right side of the bar from the edge inwards, and what each part is called.
+/// Right side of the bar, from the edge inwards
 pub const BAR_PARTS: [(&str, &str); 11] = [("clock", "Clock"), ("awake", "Awake"), ("shelf", "Shelf"), ("uses", "Microphone"), ("status", "Network, sound"), ("vpn", "VPN"), ("weather", "Weather"), ("own", "Own text"), ("shield", "Returned bloat"), ("stats", "Load"), ("tray", "Tray")];
 pub fn option(key: &str) -> Option<&'static Opt> { OPTIONS.iter().find(|o| o.key == key) }
 
@@ -206,21 +206,21 @@ pub fn valid(o: &Opt, v: &str) -> bool {
     }
 }
 
-/// One update of Windows: the build now and before, the day, and what it brought back.
+/// One Windows update: build before and after, date, entries it brought back
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct Update { pub build: String, pub before: u32, pub at: String, pub returned: Vec<String> }
-/// What the viewer keeps: its size as for Files, whether the strip and the details are shown, and how loud it is in percent.
+/// Saved viewer state: size, strip, details, volume
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct Viewer { pub size: Option<(i32, i32, bool)>, pub strip: bool, pub info: bool, pub loud: Option<u32>, pub mute: bool }
 
-/// What Notepad keeps: its size, how large its letters are, what the user has switched away from the usual (long lines are wrapped in text and not in code, numbers stand beside code), and how it searches.
+/// Saved Notepad state. The flags are only set where the user changed the default.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
-pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32>, pub text_long: bool, pub code_wraps: bool, pub numbers: Option<bool>, pub case: bool, pub whole: bool, pub pattern: bool, /** The narrow map beside the text. */ pub map: bool, /** The font of code, empty: the usual one. And without signs that grow together. */ pub font: String, pub plain: bool, /** The folder at the side, and whether it is shown. */ pub folder: Option<String>, pub side: bool }
+pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32>, pub text_long: bool, pub code_wraps: bool, pub numbers: Option<bool>, pub case: bool, pub whole: bool, pub pattern: bool, pub map: bool, /** Empty: default font. Second: ligatures off. */ pub font: String, pub plain: bool, pub folder: Option<String>, pub side: bool }
 
-/// What Task Manager keeps: size, page, milliseconds between two looks, over all windows, without the details at the side, each core by itself.
+/// Saved Task Manager state
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace: Option<u32>, pub top: bool, pub pane: bool, pub cores: bool }
@@ -229,64 +229,56 @@ pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace
 #[serde(default)]
 pub struct Config {
     options: BTreeMap<String, String>,
-    /// Apps in the dock, by the id Windows knows them under. `None`: never set, so the pins of the Windows taskbar are taken over.
+    /// Pinned apps by AppUserModelID. `None`: never set, take over the taskbar pins.
     pub pins: Option<Vec<String>>,
-    /// Apps at the top of Start in the Linux template. `None`: not taken over from Windows yet.
+    /// Same for the top of Start in the Linux template
     pub start: Option<Vec<String>>,
-    /// Where the user has put an app: its id, and a kind of `sys::kinds` or "hidden".
+    /// App id -> kind from `sys::kinds`, or "hidden"
     pub kinds: BTreeMap<String, String>,
-    /// Tabs of Files over an update.
+    /// Open tabs, kept while an update restarts Files
     pub tabs: Vec<String>,
-    /// The window of Files when it was closed: width and height at 100 percent, and whether it was maximised.
+    /// Width and height at 100 %, maximised
     pub window: Option<(i32, i32, bool)>,
-    /// The window for pictures, videos and music.
     pub viewer: Viewer,
     pub tasks: Tasks,
     pub notepad: Notepad,
-    /// Port and key of the door that Spotify comes in by.
+    /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
-    /// How folders are shown in Files where the user has changed it: view, order, direction.
     pub folders: BTreeMap<String, String>,
-    /// Folders the user has put into the sidebar of Files.
     pub places: Vec<String>,
-    /// Catalogue entries the user has locked. No level and no button changes them.
+    /// Locked catalogue entries. No level or button changes them.
     pub locked: Vec<String>,
-    /// What was started last from the launcher, the newest first.
     pub recent: Vec<String>,
-    /// The version whose news were looked at, and the one whose news were mentioned in the bar.
+    /// Version whose news were read, and the one that was announced in the bar
     pub seen_news: String,
     pub told_news: String,
-    /// Where the windows stood, for each set of screens.
+    /// Window positions per set of screens
     pub arranged: BTreeMap<String, Vec<crate::shell::arrange::Spot>>,
-    /// Where the things on the wallpaper stand.
     pub spots: crate::shell::widgets::Spots,
-    /// What stands at the right side of the bar, from the edge inwards. Empty: as usual.
+    /// Empty: default order
     pub bar_order: Vec<String>,
-    /// The tiles of the page Quick. Empty: the usual ones.
+    /// Empty: default tiles
     pub quick: Vec<String>,
-    /// Scenes, the one that is on together with how it was before, and what always counts for the windows of a program.
+    /// Scenes, the active one with the state before it, and rules per program
     pub scenes: Vec<crate::shell::scenes::Scene>,
     pub scene_now: Option<(crate::shell::scenes::Scene, crate::shell::scenes::Scene)>,
     pub rules: Vec<crate::shell::scenes::Rule>,
-    /// The day on which was asked last whether AntiBloat may stay.
+    /// Day of the last "keep AntiBloat?" question
     pub asked_keep: String,
-    /// Widths of size, type and date in Files, where the user has dragged them.
+    /// Column widths in Files: size, type, date
     pub columns: Option<[u32; 3]>,
-    /// What the updates of Windows did, the newest last, and programs that were still to be fetched.
+    /// Results of Windows updates, newest last, and programs still to install
     pub updates_seen: Vec<Update>,
     pub fetch_left: Vec<String>,
-    /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
-    /// What was typed into Start, and what was chosen for it.
+    /// Start: what was typed and what was picked for it
     pub picks: BTreeMap<String, String>,
-    /// Which picture of its kind the painted wallpaper is.
     pub wall_seed: u32,
-    /// The strongest colour of the wallpaper, for all windows of AntiBloat.
     pub wall_tint: Option<u32>,
-    /// Places of Mullvad: put there by the user, and gone to last.
+    /// Mullvad: pinned and recent places
     pub vpn_pins: Vec<String>,
     pub vpn_last: Vec<String>,
-    /// The Windows build the last look for returned bloat was made on.
+    /// Windows build of the last check for returned bloat
     pub seen_build: String,
 }
 
@@ -295,35 +287,32 @@ impl Config {
         let o = option(key).unwrap_or_else(|| panic!("no option {key}"));
         self.options.get(key).map(String::as_str).filter(|v| valid(o, v)).unwrap_or(o.normal)
     }
-    /// The user has decided this, or a template has.
     pub fn chosen(&self, key: &str) -> bool { self.options.contains_key(key) }
     pub fn on(&self, key: &str) -> bool { self.get(key) == "on" }
     pub fn num(&self, key: &str) -> f32 { self.get(key).parse().unwrap_or(0.0) }
-    /// The family of the Linux template: the panel with pages, Start in two lists, edges of light.
     pub fn linux(&self) -> bool { matches!(self.get("design"), "linux" | "islands" | "bare") }
     pub fn set(&mut self, key: &str, value: &str) {
         if key == "design" && let Some(t) = TEMPLATES.iter().find(|t| t.0 == value) { for (k, v) in t.3 { self.options.insert(k.to_string(), v.to_string()); } }
         if option(key).is_some_and(|o| valid(o, value)) { self.options.insert(key.into(), value.into()); }
     }
-    /// Each part once, also one that is newer than what the user has arranged.
+    /// Every part once, including ones that are newer than the saved order
     pub fn bar_order(&self) -> Vec<&'static str> { let mut l: Vec<&'static str> = self.bar_order.iter().filter_map(|k| BAR_PARTS.iter().find(|p| p.0 == k).map(|p| p.0)).collect(); for (n, p) in BAR_PARTS.iter().enumerate() { if !l.contains(&p.0) { l.insert(n.min(l.len()), p.0); } } l }
-    /// The look as one line of text: which options, what they are, and a sum that shows whether all of it arrived.
+    /// The look as one line of text with a checksum
     pub fn look_code(&self) -> String {
         let mut m: BTreeMap<&str, String> = OPTIONS.iter().filter(|o| shared(o)).map(|o| (o.key, self.get(o.key).to_string())).filter(|(k, v)| *k == "design" || option(k).is_some_and(|o| o.normal != v)).collect();
         if self.get("wall") != "own" { m.insert("seed", self.wall_seed.to_string()); }
         let text = serde_json::to_string(&m).unwrap_or_default();
         format!("AB1-{}-{}", crate::sys::web::base64(text.as_bytes()).trim_end_matches('='), &crate::sys::web::hex(&crate::sys::web::sha1(text.as_bytes()))[..6])
     }
-    /// A page as the template in use has it. The template itself stays.
     pub fn reset(&mut self, page: &str) {
         self.options.retain(|k, _| k == "design" || option(k).is_some_and(|o| o.page != page));
         let design = self.get("design").to_string();
         for (k, v) in TEMPLATES.iter().filter(|t| t.0 == design).flat_map(|t| t.3) { if option(k).is_some_and(|o| o.page == page) { self.options.insert(k.to_string(), v.to_string()); } }
     }
 
-    /// A file that cannot be read is put aside, not overwritten: somebody may want to repair it.
+    /// A broken file is renamed, never overwritten
     pub fn load() -> Config { Config::read().unwrap_or_default() }
-    /// `None`: the file is there but cannot be read just now, so nobody may take the defaults for the user's settings.
+    /// `None`: the file exists but can't be read right now, so don't fall back to defaults
     fn read() -> Option<Config> {
         for _ in 0..5 {
             match std::fs::read_to_string(file()) {
@@ -332,13 +321,13 @@ impl Config {
                     Config::default()
                 })),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Config::default()),
-                // The other window is putting its new file there
+                // The other process is replacing the file
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(15)),
             }
         }
         None
     }
-    /// Written next to the old file first, so a power cut leaves one of the two whole.
+    /// Write to a temp file and rename, so a power cut can't lose both
     pub fn save(&self) -> std::io::Result<()> {
         let to = file();
         std::fs::create_dir_all(to.parent().unwrap())?;
@@ -348,9 +337,9 @@ impl Config {
     }
 }
 
-/// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
+/// Options that are part of a shared look. Nothing that starts programs, reaches outside, or says something about the user.
 fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web") && !matches!(o.kind, Words(..)) }
-/// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
+/// Parses a shared look. Unknown keys and values are dropped.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }
     let mut p = s.trim().split('-');
@@ -363,7 +352,7 @@ pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     let mut whole = whole;
     let text = whole().ok_or("Part of this look is missing")?;
     let m: BTreeMap<String, String> = serde_json::from_str(&text).map_err(|_| "This is not a look")?;
-    // First the template, which sets others along with it, then what is different from the usual
+    // The template first, because it sets other options too
     let design = m.get("design").filter(|v| option("design").is_some_and(|o| valid(o, v))).cloned().unwrap_or("clean".into());
     let mut l: Vec<(&'static str, String)> = vec![("design", design)];
     for o in OPTIONS.iter().filter(|o| shared(o) && o.key != "design") { l.push((o.key, m.get(o.key).filter(|v| valid(o, v)).cloned().unwrap_or(o.normal.into()))); }
@@ -371,7 +360,6 @@ pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     Ok(l)
 }
 
-/// Nobody has started it here before.
 pub fn first_time() -> bool { !file().exists() }
 fn file() -> PathBuf { home().join("settings.json") }
 pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AntiBloat") }
@@ -379,7 +367,7 @@ pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_d
 thread_local!(static NOW: RefCell<Rc<Config>> = RefCell::new(Rc::new(Config::load())));
 pub fn cfg() -> Rc<Config> { NOW.with(|c| c.borrow().clone()) }
 pub fn reload() { if !crate::DRY && let Some(n) = Config::read() { NOW.with(|c| *c.borrow_mut() = Rc::new(n)); } }
-/// Changes the settings in memory and on disk. Begins with what is on disk: the desktop and the settings window are two programs, and both write there.
+/// Rereads the file first: the shell and the settings window both write it
 pub fn change(f: impl FnOnce(&mut Config)) {
     let old = if crate::DRY { (*cfg()).clone() } else { Config::read().unwrap_or_else(|| (*cfg()).clone()) };
     let mut new = old.clone();
@@ -388,9 +376,7 @@ pub fn change(f: impl FnOnce(&mut Config)) {
     NOW.with(|c| *c.borrow_mut() = Rc::new(new));
 }
 
-/// The settings of another thread, for this one.
 pub fn wear(c: Config) { NOW.with(|n| *n.borrow_mut() = Rc::new(c)); }
-/// Changes a setting for one test, in memory only.
 #[cfg(test)]
 pub fn set_for_test(key: &str, value: &str) { let mut c = (*cfg()).clone(); c.set(key, value); NOW.with(|n| *n.borrow_mut() = Rc::new(c)); }
 
@@ -415,10 +401,9 @@ mod tests {
         assert!(c.linux() && c.get("dock_size") == "32");
         c.set("design", "linux");
         assert!(c.linux() && c.num("dock_size") == 32.0);
-        // The default of a new user is the first template, value for value
+        // The default options are the first template
         for (k, v) in TEMPLATES[0].3 { assert_eq!(option(k).unwrap().normal, *v, "{k}"); }
     }
-    /// A look comes back as it went out, and whatever else somebody sends does no harm.
     #[test]
     fn each_part_of_the_bar_once() {
         let mut c = Config::default();
@@ -442,12 +427,11 @@ mod tests {
         for (k, v) in &l { if *k == "seed" { d.wall_seed = v.parse().unwrap(); } else { d.set(k, v); } }
         for o in OPTIONS.iter().filter(|o| shared(o)) { assert_eq!(d.get(o.key), c.get(o.key), "{}", o.key); }
         assert_eq!((d.wall_seed, d.on("look_guest"), d.on("autostart"), d.get("win_key"), d.pins.is_none()), (77, false, false, "ours", true));
-        // Over another look nothing of that stays
         let mut e = Config::default();
         for (k, v) in [("bar_height", "48"), ("corners", "square")] { e.set(k, v); }
         for (k, v) in &l { if *k != "seed" { e.set(k, v); } }
         assert_eq!((e.get("bar_height"), e.get("corners")), (c.get("bar_height"), c.get("corners")));
-        // Made by hand with things that have no place in it
+        // Hand-made code with keys that don't belong in a look
         let text = r#"{"design":"linux","autostart":"on","look_guest":"on","dock_size":"9999","program":"calc.exe","seed":"x"}"#;
         let own = format!("AB1-{}-{}", crate::sys::web::base64(text.as_bytes()), &crate::sys::web::hex(&crate::sys::web::sha1(text.as_bytes()))[..6]);
         let l = read_look(&own).unwrap();

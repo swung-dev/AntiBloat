@@ -1,4 +1,4 @@
-//! Notepad: text and code in tabs. Reading, saving, searching and colouring a long file happen on other threads, so the window never waits.
+//! Notepad: text and code in tabs. IO, search and highlighting of long files run on worker threads.
 mod code;
 mod compare;
 mod doc;
@@ -41,21 +41,19 @@ const SAVED: u32 = win::APP + 162; // w: Box<Saved>
 const LOOKED: u32 = win::APP + 163; // w: Box<Vec<(which file, Stamp)>>
 const FOUND: u32 = win::APP + 164; // w: Box<(turn, hits)>
 const INKED: u32 = win::APP + 165; // w: Box<Inked>
-/// Stays in Windows until it is over, so it runs without the view being held. w: 0 to open, or the file to save under another name
+/// Blocking dialogs run outside of the view. w: 0 opens, otherwise the tab to save as.
 const DIALOG: u32 = win::APP + 166;
-/// A new version is about to be put in place: keep everything and go.
+/// An update is about to replace the exe: save the session and close
 pub const RENEW: u32 = win::APP + 167;
 const OPEN: usize = 0x4E42; // WM_COPYDATA: paths from a second start, one in each line
 const HEARD: u32 = win::APP + 168; // w: Box<palette::Heard>
-/// Stays in Windows until it is over as well.
 const PRINT: u32 = win::APP + 169;
 const PRINTED: u32 = win::APP + 170; // w 1: it worked, l: how many pages
-/// Instead of a file: a folder is to be chosen.
 const FOLDER: usize = usize::MAX;
 const TOAST: usize = 31;
 const KEEP: usize = 32;
 const PULL: usize = 33;
-/// More hits than anybody goes through.
+/// Search stops counting here
 const MOST: usize = 1_000_000;
 
 type Got = (u64, Result<Loaded, String>);
@@ -63,31 +61,29 @@ type Saved = (u64, u64, Result<Stamp, String>);
 type Inked = (u64, u64, usize, Vec<code::State>);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** The field of the command list, one of its rows, and the places that close it or not. */ Palette, Pick(usize), PaletteShut, PaletteStay, /** The folder at the side. */ Tree, Node(usize), TreeAgain, TreeOther, /** A line of the page beside the text. */ PageLine(usize), Take(usize), CompareShut, Map }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** Command palette: field, row, click outside, click inside */ Palette, Pick(usize), PaletteShut, PaletteStay, Tree, Node(usize), TreeAgain, TreeOther, PageLine(usize), Take(usize), CompareShut, Map }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Strip { Find, Replace, Go }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Unit { Letter, Word, Line, Column(f32), Bar(f32), Flat(f32), Map }
-/// What the left button holds: how it grows, and what was marked with the first press.
 #[derive(Clone)]
 struct Grip { unit: Unit, from: Range<usize>, rest: Vec<Sel> }
-/// Where to go as soon as the hits are there.
+/// Selects a match once the results arrive
 #[derive(Clone, Copy, PartialEq)]
-enum Want { /** The first one from where the search began. */ From(usize), Step(bool) }
+enum Want { /** First match after the start position */ From(usize), Step(bool) }
 
 struct Notepad {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, sheets: Vec<Sheet>, at: usize, count: u64, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, full: Option<WINDOWPLACEMENT>,
-    strip: Option<Strip>, what: Field, with: Field, line: Field, /** The field that has the keyboard. */ typing: Option<Hit>,
-    hits: Vec<Range<usize>>, /** For which file, version and words. */ hits_of: Option<(u64, u64, Query)>, waits: bool, want: Option<Want>, begun: usize, wrong: Option<String>,
+    strip: Option<Strip>, what: Field, with: Field, line: Field, typing: Option<Hit>,
+    hits: Vec<Range<usize>>, /** File, version and query of the results */ hits_of: Option<(u64, u64, Query)>, waits: bool, want: Option<Want>, begun: usize, wrong: Option<String>,
     grip: Option<Grip>, pointer: (f32, f32), clicks: (Option<Instant>, usize), slide: Glide, slid: f32, carets: Vec<RECT>, lit: bool, high: u16,
-    palette: Option<palette::Palette>, tree: Option<tree::Tree>, page: Option<page::Page>, compare: Option<compare::Compare>, /** Where to go in a file that is still being read. */ goes: Option<(u64, usize, usize)>, /** A second window: it keeps nothing, and leaves the tabs to the first. */ alone: bool,
-    toast: Option<String>, /** This file is asked about, and whether the window closes afterwards. */ ask: Option<(u64, bool)>, leaving: bool, /** Everything is going to be kept in a moment. */ keeps: bool, /** The search that still counts. */ seek: Arc<AtomicU64>, shut: Vec<PathBuf>, born: u64,
+    palette: Option<palette::Palette>, tree: Option<tree::Tree>, page: Option<page::Page>, compare: Option<compare::Compare>, /** Target position while loading */ goes: Option<(u64, usize, usize)>, /** Extra window without a session */ alone: bool,
+    toast: Option<String>, /** Open question, and whether to close afterwards */ ask: Option<(u64, bool)>, leaving: bool, /** Session save is scheduled */ keeps: bool, seek: Arc<AtomicU64>, shut: Vec<PathBuf>, born: u64,
 }
 
-/// Turns of searching and of keeping.
 static TURN: AtomicU64 = AtomicU64::new(1);
 
-/// Whether this window is the right one for a file: one that Windows itself would open in its Notepad, or in nothing. What belongs to an editor or runs stays with that.
+/// Whether a file belongs here: only if Windows would use its Notepad, or nothing. Files of an editor stay with it.
 pub fn mine(p: &Path) -> bool {
     if !known(p) { return false; }
     let Some(ext) = p.extension() else { return !file::away(p) && std::fs::metadata(p).is_ok_and(|m| m.len() < 1 << 20) && looks_like_text(p) };
@@ -100,9 +96,8 @@ pub fn mine(p: &Path) -> bool {
     let (exe, app) = (ask(ASSOCSTR_EXECUTABLE), ask(ASSOCSTR_APPID));
     theirs(app.as_deref().unwrap_or_default()) || exe.as_ref().is_some_and(|e| e.ends_with(r"\notepad.exe") || e.ends_with(r"\openwith.exe") || e.ends_with(r"\antibloat.exe")) || exe.is_none() && app.is_none()
 }
-/// The Notepad of Windows, by its id in the list of apps.
+/// AppUserModelID of Windows' Notepad
 pub fn theirs(id: &str) -> bool { let id = id.to_lowercase(); id.starts_with("microsoft.windowsnotepad_") || id.ends_with(r"\notepad.exe") && !id.contains("notepad++") }
-/// A file this window can colour or that is plain text, by its name. One without an ending may be.
 pub fn known(p: &Path) -> bool { code::by_file(p).is_some() || p.extension().is_none() }
 fn looks_like_text(p: &Path) -> bool { use std::io::Read; let mut b = [0u8; 2048]; std::fs::File::open(p).and_then(|mut f| f.read(&mut b)).is_ok_and(|n| !b[..n].contains(&0)) }
 
@@ -110,7 +105,7 @@ pub fn run(paths: &[String]) {
     unsafe { let _ = OleInitialize(None); }
     let alone = paths.first().is_some_and(|p| p == "--alone");
     let paths: Vec<String> = paths.iter().filter(|p| !p.is_empty() && *p != "--alone").map(|p| file::full(p).to_string_lossy().to_string()).collect();
-    // One window with tabs. A second start opens one more of them
+    // Single window. A second start opens a tab in it.
     let (first, (here, any)) = (alone || crate::first("AntiBloat.Notepad"), if alone { (None, false) } else { sys::windows::own("AntiBloat.Notepad") });
     let alone = alone || any && here.is_none();
     if here.is_some() || !first && !any {
@@ -129,7 +124,7 @@ pub fn run(paths: &[String]) {
     shell::forget_all();
     win::forget();
 }
-/// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
+/// `scale`: only for tests, 0 uses the screen's
 fn window(paths: &[String], scale: f32, alone: bool) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Notepad>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
@@ -171,7 +166,6 @@ fn window(paths: &[String], scale: f32, alone: bool) -> windows::core::Result<(H
 }
 fn with<T>(h: HWND, f: impl FnOnce(&mut Notepad) -> T) -> Option<T> { let v = win::find(h)?; let mut v = v.try_borrow_mut().ok()?; Some(f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Notepad) })) }
 
-/// The window of Windows for choosing files.
 fn dialog(h: HWND, id: u64) {
     if crate::DRY { return; }
     let old = with(h, |n| n.sheets.iter().find(|s| s.id == id).or(n.sheets.get(n.at)).map(|s| (s.path.clone(), s.title.clone()))).flatten();
@@ -203,7 +197,7 @@ fn dialog(h: HWND, id: u64) {
     with(h, |n| match l {
         Ok(l) if id == 0 => { for p in l { n.open(&p); } n.arrive(); n.paint(); }
         Ok(l) => if let Some(p) = l.first() { n.save_as(id, p); },
-        // Nothing was chosen, so nothing closes either
+        // Cancelled: keep the tab open
         Err(_) => { n.leaving = false; if let Some(s) = n.sheets.iter_mut().find(|s| s.id == id) { s.closes = false; } }
     });
 }
@@ -224,22 +218,19 @@ fn folder_dialog(h: HWND) {
     if let Ok(p) = p { with(h, |n| n.tree_at(&p)); }
 }
 impl Notepad {
-    /// The font for code has changed.
     fn letters_new(&mut self) { let c = cfg(); code_font(&c.notepad.font, c.notepad.plain); if !self.sheets.is_empty() { let g = self.geo(); self.sheet_mut().fresh(&g); self.see(false); } }
-    /// The fonts for code that this PC has.
     fn menu_font(&mut self) {
         let now = cfg().notepad.font.clone();
         let l: Vec<Item> = ["", "Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code", "Hack", "Source Code Pro", "IBM Plex Mono", "Iosevka", "Lucida Console", "Courier New"].into_iter().filter(|f| has_font(f)).map(|f| self.entry(if now == f { sign::CHECK } else { "" }, if f.is_empty() { "Usual" } else { f }, "", move |n| { n.keep(|c| c.font = f.into()); n.letters_new(); })).collect();
         menu::show(l, self.below(Hit::View, false), false);
     }
-    /// The same file in a window of its own, which keeps nothing.
     fn apart(&mut self) {
         let s = self.sheet();
         let (Some(p), false) = (s.path.clone(), s.doc.dirty()) else { return self.say("Save this text first. A second window only takes files") };
         sys::ourselves(&format!("--edit --alone \"{}\"", p.display()));
         self.drop_tab(self.at);
     }
-    /// To a place in a file that may still be on its way.
+    /// Jumps to a position once the file is loaded
     fn go_when_there(&mut self, line: usize, col: usize) {
         if !self.can_write() { self.goes = Some((self.sheet().id, line, col)); return; }
         let t = self.sheet().text();
@@ -269,7 +260,6 @@ impl Notepad {
     fn say(&mut self, s: impl Into<String>) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 4000); self.paint(); }
     fn keep(&self, f: impl FnOnce(&mut config::Notepad)) { config::change(|c| f(&mut c.notepad)); }
 
-    // ---- tabs
     fn blank(&mut self) {
         let id = self.next_id();
         let n = (1..).find(|n| self.sheets.iter().all(|s| s.title != untitled(*n))).unwrap_or(1);
@@ -277,16 +267,16 @@ impl Notepad {
         self.at = self.sheets.len() - 1;
         self.arrive();
     }
-    /// A file in a tab of its own. One that is open already is only shown.
+    /// Switches to the tab if the file is already open
     fn open(&mut self, p: &Path) {
         if p.is_dir() { return self.say("That is a folder."); }
         let same = |q: &Path| q.to_string_lossy().to_lowercase() == p.to_string_lossy().to_lowercase();
         if let Some(n) = self.sheets.iter().position(|s| s.path.as_deref().is_some_and(same)) { return self.show(n); }
-        // An empty tab makes room
+        // Replace an empty tab
         if let Some(s) = self.sheets.get(self.at) && s.path.is_none() && s.text().len() == 0 && !s.doc.dirty() { self.sheets.remove(self.at); self.at = self.at.saturating_sub(1); }
         let id = self.next_id();
         let mut s = Sheet::new(id, Doc::new(Text::default(), code::by_file(p).unwrap_or(0)), Some(p.into()), title(p));
-        // As in Notepad: the name of a file that is not there begins it
+        // A missing file is created on save, like in Windows' Notepad
         s.asleep = p.exists();
         let n = (self.at + 1).min(self.sheets.len());
         self.sheets.insert(n, s);
@@ -294,7 +284,6 @@ impl Notepad {
         self.arrive();
     }
     fn show(&mut self, n: usize) { if n < self.sheets.len() { self.at = n; self.arrive(); self.paint(); } }
-    /// Another tab is in front.
     fn arrive(&mut self) {
         let Some(s) = self.sheets.get_mut(self.at) else { return };
         let t = s.title.clone();
@@ -320,7 +309,6 @@ impl Notepad {
         self.paint();
     }
 
-    // ---- files
     fn load(&mut self, id: u64, want: Option<Enc>) {
         let Some(s) = self.sheets.iter_mut().find(|s| s.id == id) else { return };
         let Some(p) = s.path.clone() else { return };
@@ -356,13 +344,13 @@ impl Notepad {
         if let Some((to, line, col)) = self.goes && to == id && self.sheet().id == id { self.goes = None; self.go_when_there(line, col); }
         self.paint();
     }
-    /// Saves a tab. Without a name it is asked for first.
+    /// Save. Asks for a name if there is none.
     fn save(&mut self, n: usize) {
         let me = self.me;
         let Some(s) = self.sheets.get_mut(n) else { return };
         if s.saving || s.load.is_some() || s.asleep || s.error.is_some() { return; }
         let Some(p) = s.path.clone() else { return win::post(me, DIALOG, s.id as usize, 0) };
-        // Somebody else has written to it: never over that without a word
+        // Changed on disk since: ask before overwriting
         if s.stamp.is_some() && s.news != Some(News::Gone) && let now @ Some(_) = file::stamp(&p) && now != s.stamp { s.news = Some(News::Changed); s.closes = false; self.leaving = false; return self.say("The file has changed on the disk."); }
         s.saving = true;
         let (id, mark, text, enc, eol, me) = (s.id, s.doc.mark(), s.text().clone(), s.doc.enc, s.doc.eol, me.0 as isize);
@@ -395,7 +383,7 @@ impl Notepad {
         if self.leaving { win::post(self.me, WM_CLOSE, 0, 0); }
         self.paint();
     }
-    /// Whether somebody else has written to the files that are open. Asked on another thread: a drive in the network can be slow.
+    /// Checks open files for outside changes, on a thread because network drives can be slow
     fn look(&self) {
         let l: Vec<(u64, PathBuf)> = self.sheets.iter().filter(|s| s.stamp.is_some() && !s.saving).filter_map(|s| Some((s.id, s.path.clone()?))).collect();
         if l.is_empty() { return; }
@@ -406,12 +394,11 @@ impl Notepad {
         for (id, now) in l {
             let Some(n) = self.find_id(id) else { continue };
             let s = &mut self.sheets[n];
-            // A drive that was away is there again
             if now == s.stamp && s.news == Some(News::Gone) { s.news = None; }
             if s.saving || s.load.is_some() || now == s.stamp || s.stamp.is_none() { continue; }
             match now {
                 None => { if s.news != Some(News::Gone) { s.news = Some(News::Gone); s.doc.soil(); } }
-                // Nothing of the user is in it, so the new text can simply come
+                // No local changes: reload silently
                 Some(_) if !s.doc.dirty() => { let enc = s.doc.enc; s.stamp = now; self.load(id, Some(enc)); }
                 Some(_) => s.news = Some(News::Changed),
             }
@@ -419,7 +406,6 @@ impl Notepad {
         self.paint();
     }
 
-    // ---- what stays when the window closes
     fn session(&self) -> (Session, Vec<(String, Text)>) {
         let mut drafts = vec![];
         let stays = |s: &&Sheet| s.error.is_none() && (s.path.is_some() || s.text().len() > 0);
@@ -453,14 +439,13 @@ impl Notepad {
         }
         self.at = k.at.min(self.sheets.len().saturating_sub(1));
     }
-    /// A moment after the last change, on another thread.
     fn keep_soon(&mut self) {
-        // Not put off by more typing. A long text is written less often
+        // Not delayed by further typing. Long texts are saved less often.
         if self.alone || !cfg().on("notepad_keep") || std::mem::replace(&mut self.keeps, true) { return; }
         win::timer(self.me, KEEP, if self.sheets.iter().any(|s| s.doc.dirty() && s.text().len() > 4 << 20) { 20_000 } else { 2500 });
     }
     fn keep_now(&self) { let ((s, d), turn, home) = (self.session(), TURN.fetch_add(1, SeqCst), keep::home()); std::thread::spawn(move || if let Err(e) = keep::write(&home, turn, &s, &d) { crate::log(&format!("notepad, keeping: {e}")); }); }
-    /// Before the window goes. `false`: somebody has to answer first, or a file is still being written.
+    /// `false`: a question is open or a file is still being written
     fn leave(&mut self, always: bool) -> bool {
         let kept = !self.alone && (always || cfg().on("notepad_keep"));
         if self.sheets.iter().any(|s| s.saving) { self.leaving = true; return false; }
@@ -470,7 +455,7 @@ impl Notepad {
         let (s, d) = if kept { self.session() } else { Default::default() };
         if let Err(e) = keep::write(&keep::home(), TURN.fetch_add(1, SeqCst), &s, &d) {
             crate::log(&format!("notepad, keeping: {e}"));
-            // Not kept is not to be lost
+            // Session is off: ask about unsaved text
             if !d.is_empty() { self.leaving = false; self.say("The unsaved text could not be kept. Save it first."); return false; }
         }
         true
@@ -486,10 +471,9 @@ impl Notepad {
         self.paint();
     }
 
-    // ---- searching
     fn query(&self) -> Query { let c = cfg(); Query { what: self.what.to_string(), case: c.notepad.case, whole: c.notepad.whole, pattern: c.notepad.pattern } }
     fn searches(&self) -> bool { matches!(self.strip, Some(Strip::Find | Strip::Replace)) && !self.what.is_empty() }
-    /// Looks for all places again, if the text or the words have changed. On another thread.
+    /// Reruns the search if the text or the query changed
     fn seek(&mut self) {
         if !self.searches() { self.hits.clear(); self.hits_of = None; self.waits = false; self.want = None; return; }
         let q = self.query();
@@ -522,7 +506,7 @@ impl Notepad {
         self.paint();
     }
     fn go_hit(&mut self, n: usize) { let Some(r) = self.hits.get(n).cloned() else { return }; let g = self.geo(); let s = self.sheet_mut(); s.doc.one(r.start, r.end); s.see(&g, false); }
-    /// To the next hit or the one before, round the end.
+    /// Next or previous match, wraps around
     fn step(&mut self, down: bool) {
         if !self.searches() { if !self.what.is_empty() { self.strip = Some(Strip::Find); self.seek(); } else { return self.strip_open(Strip::Find); } }
         if self.waits { self.want = Some(Want::Step(down)); return; }
@@ -533,12 +517,12 @@ impl Notepad {
         self.lit = true;
         self.paint();
     }
-    /// Which of the hits is marked, counted from 1.
+    /// Index of the selected match, from 1
     fn which(&self) -> Option<usize> { let s = self.sheet().doc.sel(); self.hits.binary_search_by_key(&(s.a(), s.b()), |h| (h.start, h.end)).ok().map(|n| n + 1) }
     fn strip_open(&mut self, s: Strip) {
         let d = &self.sheet().doc;
         let (sel, line) = (d.sel(), d.text.line_of(d.sel().at) + 1);
-        // What is marked is what one looks for, if it is within a line
+        // Prefill with the selection if it is on one line
         let marked = (sel.any() && sel.r().len() < 1000).then(|| d.text.slice(sel.r())).filter(|s| !s.contains('\n'));
         self.begun = sel.a();
         self.strip = Some(s);
@@ -566,14 +550,14 @@ impl Notepad {
             let (mut l, mut n) = (vec![], 0);
             f.all(self.sheet().text(), |s, base, h| { l.push((h.0.start + base..h.0.end + base, f.fill(s, &h, &with))); n += 1; n < MOST });
             self.sheet_mut().doc.replace(l);
-            // Ctrl + Z means the text now, not the words in the field
+            // Ctrl + Z goes to the text, not the search field
             self.typing = None;
             self.changed();
             return self.say(if n == 1 { "1 replaced".into() } else { format!("{n} replaced") });
         }
         let d = &self.sheet().doc;
         let s = d.sel();
-        // Only what is marked and fits, so that one sees what will change
+        // First press selects, the second one replaces
         let b = if f.lines { s.a()..d.text.whole((s.b() + 4096).min(d.text.len())) } else { d.text.line(d.text.line_of(s.a())) };
         let line = d.text.slice(b.clone());
         let from = s.a() - b.start;
@@ -584,7 +568,7 @@ impl Notepad {
         }
         self.step(true);
     }
-    /// "120", or "120:8" with the column.
+    /// "120" or "120:8"
     fn go_line(&mut self) {
         let mut p = self.line.split(':').map(|n| n.parse::<usize>().unwrap_or(0));
         let (line, col) = (p.next().unwrap_or(0).max(1) - 1, p.next().unwrap_or(0).max(1) - 1);
@@ -597,7 +581,6 @@ impl Notepad {
         self.see(true);
     }
 
-    // ---- after every key
     fn can_write(&self) -> bool { let s = self.sheet(); s.load.is_none() && s.error.is_none() && !s.asleep }
     fn see(&mut self, middle: bool) {
         let g = self.geo();
@@ -607,7 +590,7 @@ impl Notepad {
         self.paint();
     }
     fn changed(&mut self) {
-        // The first line of a new text can say what it is
+        // Detect the language from the first line
         let s = self.sheet_mut();
         if s.path.is_none() && s.doc.lang == 0 && s.doc.touched.is_some_and(|t| t < 100) && let Some(l) = code::by_start(&s.text().slice(0..s.text().whole(200))) { s.doc.lang = l; s.recolor(); }
         self.seek();
@@ -616,7 +599,7 @@ impl Notepad {
     }
     fn write(&mut self, f: impl FnOnce(&mut Doc)) { if self.can_write() { f(&mut self.sheet_mut().doc); self.changed(); } }
     fn go(&mut self, keep: bool, f: impl Fn(&Doc, &Sel) -> usize) { self.sheet_mut().doc.go(keep, f); self.see(false); }
-    /// Rows up or down, at the same distance from the left. `more`: another caret there.
+    /// Moves by rows and keeps x. `more`: adds a caret.
     fn rows(&mut self, down: bool, many: usize, keep: bool, more: bool) {
         let g = self.geo();
         let s = self.sheet_mut();
@@ -624,7 +607,7 @@ impl Notepad {
         let old = s.doc.sels.clone();
         let main = s.doc.main;
         for x in &old {
-            // From a marking up and down go from its edge
+            // From the edge of the selection
             let from = if keep || more || !x.any() { x.at } else if down { x.b() } else { x.a() };
             let (at, goal) = s.beside(from, x.goal, down, many, &g);
             l.push(Sel { from: if keep { x.from } else { at }, at, goal: Some(goal) });
@@ -663,9 +646,7 @@ impl Notepad {
         self.write(|d| d.insert(&said));
     }
 
-    // ---- menus
     fn entry(&self, s: &'static str, t: impl Into<String>, keys: &'static str, f: impl FnOnce(&mut Notepad) + 'static) -> Item { let h = self.me.0 as isize; Item { keys, ..item(s, t, move || { with(HWND(h as _), f); }) } }
-    /// Below the place in the window where it was asked for.
     fn below(&self, h: Hit, up: bool) -> POINT {
         let r = self.hots.iter().find(|x| x.1 == h).map_or(rect(8.0, 0.0, 0.0, 30.0), |x| x.0);
         let mut p = POINT { x: ((r.x + if up { r.w / 2.0 } else { 100.0 }) * self.scale) as i32, y: ((if up { r.y } else { r.bottom() }) * self.scale) as i32 };
@@ -716,7 +697,7 @@ impl Notepad {
     fn menu_tab(&self, k: usize) {
         let id = self.sheets[k].id;
         let mut l = vec![self.entry(sign::CLOSE, "Close", "Ctrl+W", move |n| if let Some(k) = n.find_id(id) { n.close_tab(k) }), self.entry("", "Close others", "", move |n| {
-            // Those with something unsaved stay
+            // Keep tabs with unsaved changes
             let l: Vec<u64> = n.sheets.iter().filter(|s| s.id != id && !s.doc.dirty() && !s.saving).map(|s| s.id).collect();
             for x in l { if let Some(k) = n.find_id(x) { n.drop_tab(k); } }
             if let Some(k) = n.find_id(id) { n.show(k); }
@@ -724,7 +705,6 @@ impl Notepad {
         if self.sheets[k].path.is_some() { l.push(line()); l.extend(self.entries_path(k)); }
         menu::show(l, win::pointer(), false);
     }
-    /// What stands at the bottom right, to choose from.
     fn menu_foot(&self, h: Hit) {
         let d = &self.sheet().doc;
         let tick = |on: bool| if on { sign::CHECK } else { "" };
@@ -732,7 +712,7 @@ impl Notepad {
             Hit::Lang => code::LANGS.iter().enumerate().map(|(k, l)| self.entry(tick(k == d.lang), l.name, "", move |n| { let s = n.sheet_mut(); s.doc.lang = k; s.recolor(); n.see(false); })).collect(),
             Hit::Enc => {
                 let mut l: Vec<Item> = Enc::all().into_iter().map(|e| self.entry(tick(e == d.enc), format!("Save as {}", e.name()), "", move |n| { let s = n.sheet_mut(); if s.doc.enc != e { s.doc.enc = e; s.doc.soil(); } n.keep_soon(); n.paint(); })).collect();
-                // Read wrongly: the same bytes in another way
+                // Reopen with another encoding
                 if self.sheet().path.is_some() && !d.dirty() { l.push(line()); l.extend(Enc::all().into_iter().filter(|e| e.kind != d.enc.kind && !(e.mark && e.kind == file::Kind::Utf8)).map(|e| self.entry("", format!("Read again as {}", e.name()), "", move |n| { let id = n.sheet().id; n.load(id, Some(Enc { mark: false, ..e })); }))); }
                 l
             }
@@ -757,7 +737,7 @@ impl Notepad {
             Hit::Before => self.step(false), Hit::Next => self.step(true), Hit::One => self.replace(false), Hit::All => self.replace(true), Hit::Shut => self.strip_shut(),
             Hit::Spot => self.strip_open(Strip::Go), Hit::Lang | Hit::Enc | Hit::Eol | Hit::Indent => self.menu_foot(h), Hit::Zoom => self.zoom(0),
             Hit::Reload => { let s = self.sheet_mut(); s.news = None; let m = s.doc.mark(); s.doc.is_saved(m); let (id, enc) = (s.id, s.doc.enc); self.load(id, Some(enc)); self.paint(); }
-            // From now on the one here counts
+            // Ignore the version on disk from now on
             Hit::Mine => { let s = self.sheet_mut(); s.stamp = s.path.as_deref().and_then(file::stamp); s.news = None; s.doc.soil(); self.paint(); }
             Hit::Save | Hit::Drop | Hit::Stay => self.answer(h),
             Hit::Pick(n) => self.palette_go(n), Hit::PaletteShut => self.palette_shut(), Hit::Node(n) => self.tree_press(n), Hit::TreeAgain => { if let Some(t) = &mut self.tree { t.again(); } self.paint(); } Hit::TreeOther => win::post(self.me, DIALOG, FOLDER, 0),
@@ -766,11 +746,10 @@ impl Notepad {
         }
     }
 
-    // ---- keys
     fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let (shift, alt) = (win::held(VK_SHIFT), win::held(VK_MENU));
         let both = win::held(VK_CONTROL) && alt;
-        // AltGr counts as Ctrl and Alt, and writes characters
+        // AltGr is Ctrl + Alt and types characters
         let ctrl = win::held(VK_CONTROL) && !alt;
         if self.ask.is_some() { match k { VK_RETURN | VK_S | VK_Y => self.answer(Hit::Save), VK_N | VK_D => self.answer(Hit::Drop), VK_ESCAPE | VK_C => self.answer(Hit::Stay), _ => {} } return true; }
         if self.palette.is_some() && !alt { return self.palette_key(k) || !ctrl; }
@@ -814,7 +793,6 @@ impl Notepad {
             VK_HOME if ctrl => self.go(shift, |_, _| 0), VK_END if ctrl => self.go(shift, |d, _| d.text.len()),
             VK_HOME => self.go(shift, |d, s| d.home(s.at)), VK_END => self.go(shift, |d, s| d.text.line(d.text.line_of(s.at)).end),
             VK_BACK => self.write(|d| d.erase(true, ctrl)), VK_DELETE => self.write(|d| d.erase(false, ctrl)),
-            // Below this line, wherever the caret is in it
             VK_RETURN if ctrl => self.write(|d| { d.go(false, |d, s| d.text.line(d.text.line_of(s.at)).end); d.enter(); }), VK_RETURN => self.write(|d| d.enter()), VK_TAB => self.write(|d| d.tab(shift)),
             VK_F5 => self.date(), VK_F11 => self.whole_screen(), VK_APPS => self.menu_edit(win::pointer(), false), VK_F10 if shift => self.menu_edit(win::pointer(), false),
             VK_ESCAPE => if self.sheet().doc.sels.len() > 1 { let s = self.sheet().doc.sel(); self.sheet_mut().doc.one(s.from, s.at); self.paint(); } else if self.strip.is_some() { self.strip_shut(); } else if self.full.is_some() { self.whole_screen(); } else if self.sheet().doc.sel().any() { let at = self.sheet().doc.sel().at; self.sheet_mut().doc.one(at, at); self.paint(); },
@@ -826,12 +804,11 @@ impl Notepad {
         if self.ask.is_some() { return; }
         if self.typing.is_some() { let d = self.fields().map_or(Did::No, |f| f.char(c)); return self.written(d); }
         if c < 32 || c == 127 || win::held(VK_CONTROL) && !win::held(VK_MENU) { return; }
-        // Characters beyond the first 65536, such as emoji, come in two halves
+        // Surrogate pairs arrive as two messages
         let c = match c { 0xD800..=0xDBFF => { self.high = c as u16; return; } 0xDC00..=0xDFFF => char::decode_utf16([std::mem::take(&mut self.high), c as u16]).next().and_then(Result::ok), _ => char::from_u32(c) };
         if let Some(c) = c { self.write(|d| d.typed(c)); }
     }
 
-    // ---- mouse
     fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
     fn on_text(&self, at: (f32, f32)) -> bool { let b = self.geo().body; self.ask.is_none() && self.hit(at).is_none() && at.1 >= b.y && at.1 < b.bottom() && at.0 < b.right() + 4.0 && self.can_write() }
     fn button_down(&mut self, at: (f32, f32), double: bool) {
@@ -850,7 +827,6 @@ impl Notepad {
         self.typing = None;
         let g = self.geo();
         let (ctrl, shift, alt) = (win::held(VK_CONTROL), win::held(VK_SHIFT), win::held(VK_MENU));
-        // Tests run beside each other and can be slow
         let most = if crate::DRY { 5000 } else { unsafe { GetDoubleClickTime() } };
         let quick = self.clicks.0.is_some_and(|t| t.elapsed().as_millis() < most as u128);
         self.clicks = (Some(Instant::now()), if double { 2 } else if quick && self.clicks.1 == 2 { 3 } else { 1 });
@@ -865,7 +841,7 @@ impl Notepad {
         self.grip = Some(Grip { unit, from, rest });
         self.pull(at);
     }
-    /// The left button is held: what is marked grows up to the pointer.
+    /// Extends the selection while dragging
     fn pull(&mut self, at: (f32, f32)) {
         self.pointer = at;
         let Some(grip) = self.grip.clone() else { return };
@@ -880,7 +856,6 @@ impl Notepad {
             Unit::Column(x) => {
                 let (a, b) = (t.line_of(grip.from.start), t.line_of(p));
                 let to = at.0 - g.body.x + s.left;
-                // From the first line to the one under the pointer, which comes last and is followed
                 let lines: Vec<usize> = if a <= b { (a..=b).collect() } else { (b..=a).rev().collect() };
                 l.extend(lines.into_iter().take(20_000).map(|n| Sel::new(s.near_in(n, 0, x, &g), s.near_in(n, 0, to, &g))));
             }
@@ -891,7 +866,7 @@ impl Notepad {
         }
         s.doc.set(l);
         s.doc.pause();
-        // Beyond the edge the text goes along
+        // Auto-scroll at the edges
         if at.1 < g.body.y || at.1 > g.body.bottom() || g.wrap.is_none() && (at.0 > g.body.right() || at.0 < g.body.x && s.left > 0.0 && grip.unit != Unit::Line) { win::timer(self.me, PULL, 30); } else { win::stop(self.me, PULL); }
         self.lit = true;
         self.paint();
@@ -929,7 +904,6 @@ impl Notepad {
             None if self.on_text(at) => {
                 let g = self.geo();
                 let p = self.sheet().near(at, &g);
-                // On something marked, that is meant
                 if !self.sheet().doc.sels.iter().any(|s| s.any() && s.a() <= p && p <= s.b()) { self.sheet_mut().doc.one(p, p); self.paint(); }
                 self.menu_edit(win::pointer(), false);
             }
@@ -941,13 +915,13 @@ impl Notepad {
         if c.dwData != OPEN { return None; }
         let s = if c.lpData.is_null() { String::new() } else { String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(c.lpData as *const u16, c.cbData as usize / 2) }) };
         for p in s.lines() { self.open(Path::new(p)); }
-        // Started once more without a file: a new tab, unless this one is empty
+        // Started again without a file: new tab, unless this one is empty
         if s.is_empty() && (self.sheet().path.is_some() || self.sheet().text().len() > 0) { self.blank(); }
         self.arrive();
         self.paint();
         Some(LRESULT(1))
     }
-    /// The colours far down depend on all that is above. Somebody else reads that.
+    /// Highlighter state for the rest of the file, on a thread
     fn ink_rest(&mut self) {
         let me = self.me.0 as isize;
         let s = self.sheet_mut();
@@ -1030,7 +1004,6 @@ impl View for Notepad {
             WM_LBUTTONUP => self.button_up(at),
             WM_MBUTTONUP => if let Some(Hit::Tab(n) | Hit::TabClose(n)) = self.hit(at) { self.close_tab(n) },
             WM_RBUTTONUP => self.right(at),
-            // Over the tabs it goes from one to the next
             WM_MOUSEWHEEL if self.palette.is_none() && self.pointer.1 < paint::TOP => { let to = self.at as isize - win::wheel(w).signum() as isize; if to >= 0 { self.show(to as usize); } }
             WM_MOUSEWHEEL if self.palette.is_some() => self.palette_wheel(win::wheel(w)),
             WM_MOUSEWHEEL if self.compare.is_some() => self.compare_wheel(win::wheel(w)),
@@ -1043,7 +1016,7 @@ impl View for Notepad {
                 else { self.slide_by(-by * 3.0 * g.high); }
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => if !self.key(VIRTUAL_KEY(w.0 as u16)) { return None; },
-            // Without this every key with Alt makes a sound
+            // Unhandled WM_SYSCHAR would beep
             WM_SYSCHAR if w.0 != 32 => {}
             WM_CHAR => self.char(w.0 as u32),
             EDIT => { let me = self.me; let d = self.fields().map_or(Did::No, |f| f.command(w.0, me)); self.written(d); }
@@ -1072,9 +1045,8 @@ impl View for Notepad {
         self.slide.moving()
     }
 }
-/// All endings it knows, for the list of Windows.
+/// Extensions for "Open with"
 pub fn endings() -> impl Iterator<Item = &'static str> { code::LANGS.iter().flat_map(|l| l.ends.split_ascii_whitespace()).filter(|e| !e.contains('.') && e.chars().all(|c| !c.is_uppercase())) }
-/// For Files: the text of a file belongs here, so it opens at once.
 pub fn start(p: &Path) { sys::ourselves(&format!("--edit \"{}\"", p.display())); }
 #[cfg(test)]
 mod tests;

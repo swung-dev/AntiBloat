@@ -1,4 +1,4 @@
-//! The one way out to the internet. Only https, only to the hosts that the caller names, and it says nothing about who asks.
+//! HTTPS GET with a host whitelist. Sends no identifying headers.
 use windows::{Win32::Networking::WinHttp::*, core::{HSTRING, PCWSTR, w}};
 
 pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
@@ -32,12 +32,12 @@ pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
         }
     }
 }
-/// Only for the few tests that ask a real server, and are never run by themselves.
+/// For ignored tests that talk to real servers
 #[cfg(test)]
 pub static REAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn allowed() -> bool {
     #[cfg(test)]
-    { return REAL.load(std::sync::atomic::Ordering::SeqCst); }
+    { REAL.load(std::sync::atomic::Ordering::SeqCst) }
     #[cfg(not(test))]
     true
 }

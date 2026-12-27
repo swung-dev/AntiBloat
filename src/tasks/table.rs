@@ -1,16 +1,16 @@
-//! What stands in the tables. Nothing here asks Windows for anything, so all of it can be tested with made-up processes.
+//! Table model of the process list. No system calls, so it can be tested.
 use super::{data::Proc, history::Use, services::Service};
 use crate::{debloat::startup, files::list::size_text};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Key { /** A heading. */ Head(&'static str), /** All processes of one app. */ Group(String), Proc(u32, i64), Person(u32), Used(String), Start(usize), Service(String), /** A connection of a group. */ Link(String, usize) }
+pub enum Key { Head(&'static str), Group(String), Proc(u32, i64), Person(u32), Used(String), Start(usize), Service(String), Link(String, usize) }
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Cell { pub text: String, /** How much of the PC that is, 0 to 1. */ pub heat: f32 }
+pub struct Cell { pub text: String, /** Share of the PC, for the colour */ pub heat: f32 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Line {
-    pub key: Key, pub name: String, /** In grey behind the name. */ pub note: String, /** Address of its picture. */ pub icon: String, pub depth: u8, /** Can be unfolded, and is or is not. */ pub fold: Option<bool>, pub cells: Vec<Cell>,
-    pub eased: bool, pub asleep: bool, pub hung: bool, /** Its switch. */ pub on: Option<bool>,
+    pub key: Key, pub name: String, /** Grey text */ pub note: String, /** Icon address */ pub icon: String, pub depth: u8, /** `None`: can't be expanded */ pub fold: Option<bool>, pub cells: Vec<Cell>,
+    pub eased: bool, pub asleep: bool, pub hung: bool, pub on: Option<bool>,
 }
 impl Line { pub fn new(key: Key, name: &str) -> Line { Line { key, name: name.into(), note: String::new(), icon: String::new(), depth: 0, fold: None, cells: vec![], eased: false, asleep: false, hung: false, on: None } } }
 pub struct Column { pub name: &'static str, pub wide: f32, pub right: bool }
@@ -27,15 +27,14 @@ pub fn speed(b: f64) -> String { if b < 1024.0 { "0 KB/s".into() } else if b < 1
 pub fn megabytes(b: u64) -> String { let m = b as f64 / 1048576.0; if m < 10.0 { format!("{m:.1} MB") } else if m < 1000.0 { format!("{m:.0} MB") } else { format!("{:.2} GB", m / 1024.0) } }
 pub fn span(s: f64) -> String { let s = s as u64; if s >= 3600 { format!("{} h {:02} min", s / 3600, s / 60 % 60) } else if s >= 60 { format!("{} min", s / 60) } else { format!("{s} s") } }
 
-/// The numbers that a process adds up to.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Sum { pub cpu: f32, pub memory: u64, pub disk: f64, pub net: f64, pub gpu: f32 }
 impl Sum {
     pub fn of<'a>(l: impl Iterator<Item = &'a Proc>) -> Sum { l.fold(Sum::default(), |s, p| Sum { cpu: s.cpu + p.cpu, memory: s.memory + p.raw.memory, disk: s.disk + p.disk, net: s.net + p.net, gpu: (s.gpu + p.gpu).min(1.0) }) }
-    /// By a column of the table. The first one is the processor.
+    /// Column order, CPU first
     fn by(&self, n: usize) -> f64 { match n { 0 => self.cpu as f64, 1 => self.memory as f64, 2 => self.disk, 3 => self.net, _ => self.gpu as f64 } }
     fn cells(&self, total: u64) -> Vec<Cell> {
-        // A little is a little, and not nothing: the root lifts small values up to where the eye sees them
+        // Square root, so small values stay visible
         let warm = |v: f64| (v.clamp(0.0, 1.0) as f32).sqrt();
         vec![Cell { text: percent(self.cpu), heat: warm(self.cpu as f64) }, Cell { text: megabytes(self.memory), heat: warm(self.memory as f64 / total.max(1) as f64 * 1.5) }, Cell { text: speed(self.disk), heat: warm(self.disk / 200e6) }, Cell { text: speed(self.net), heat: warm(self.net / 30e6) }, Cell { text: percent(self.gpu), heat: warm(self.gpu as f64) }]
     }
@@ -44,9 +43,8 @@ impl Sum {
 pub struct Group { pub key: String, pub title: String, pub icon: String, pub kind: usize, pub members: Vec<usize>, pub sum: Sum }
 pub const KINDS: [&str; 3] = ["Apps", "Background", "Windows"];
 
-/// Helpers that belong to whoever has started them.
 fn helper(exe: &str) -> bool { matches!(exe, "conhost.exe" | "openconsole.exe" | "msedgewebview2.exe" | "crashpad_handler.exe" | "werfault.exe") }
-/// Processes of one program are one app, whatever their number.
+/// Groups processes of the same program
 pub fn groups(l: &[Proc]) -> Vec<Group> {
     let at: HashMap<u32, usize> = l.iter().enumerate().map(|(n, p)| (p.raw.id, n)).collect();
     let owner = |mut n: usize| {
@@ -61,7 +59,7 @@ pub fn groups(l: &[Proc]) -> Vec<Group> {
     let mut all: Vec<Group> = vec![];
     for (n, p) in l.iter().enumerate().filter(|p| p.1.raw.id != 0) {
         let o = &l[owner(n)];
-        // Each host of services does something else
+        // Every svchost is its own group
         let key = if o.facts.services.is_empty() && !o.facts.path.is_empty() { o.facts.path.to_lowercase() } else { format!("{} {}", o.raw.name, o.raw.id) };
         let g = *place.entry(key.clone()).or_insert_with(|| { all.push(Group { key, title: o.facts.title.clone(), icon: o.facts.path.clone(), kind: if o.facts.system { 2 } else { 1 }, members: vec![], sum: Sum::default() }); all.len() - 1 });
         if !p.windows.is_empty() { all[g].kind = 0; }
@@ -71,7 +69,7 @@ pub fn groups(l: &[Proc]) -> Vec<Group> {
     all
 }
 
-/// Programs built like a browser say in their command line what each of their processes is for.
+/// Role of a Chromium process from --type
 pub fn role(command: &str) -> Option<&'static str> {
     let word = |k: &str| command.split_once(k).map(|r| r.1.split([' ', '"']).next().unwrap_or(""));
     Some(match word("--type=")? {
@@ -88,8 +86,7 @@ fn child(p: &Proc) -> Line {
 }
 fn found(p: &Proc, q: &str) -> bool { q.split_whitespace().all(|w| p.facts.title.to_lowercase().contains(w) || p.raw.name.to_lowercase().contains(w) || p.raw.id.to_string() == w || p.facts.path.to_lowercase().contains(w) || p.windows.iter().any(|x| x.1.to_lowercase().contains(w)) || p.facts.services.iter().any(|s| s.0.to_lowercase().contains(w) || s.1.to_lowercase().contains(w))) }
 
-/// How a table is to be shown.
-pub struct Wish<'a> { pub find: &'a str, /** 0 is the name, then the columns. */ pub by: usize, pub down: bool, pub open: &'a HashSet<String>, /** While the pointer is on the table nothing jumps away from under it: the order of the last picture. */ pub hold: Option<&'a [Line]> }
+pub struct Wish<'a> { pub find: &'a str, /** 0 name, then the columns */ pub by: usize, pub down: bool, pub open: &'a HashSet<String>, /** Frozen order while the pointer is over the list */ pub hold: Option<&'a [Line]> }
 
 fn order<T>(l: &mut [T], w: &Wish, name: impl Fn(&T) -> String, value: impl Fn(&T, usize) -> f64, key: impl Fn(&T) -> Key) {
     if w.by == 0 { l.sort_by_cached_key(|x| name(x).to_lowercase()); if w.down { l.reverse(); } } else {
@@ -97,7 +94,7 @@ fn order<T>(l: &mut [T], w: &Wish, name: impl Fn(&T) -> String, value: impl Fn(&
     }
     if let Some(old) = w.hold {
         let at: HashMap<&Key, usize> = old.iter().enumerate().map(|(n, l)| (&l.key, n)).collect();
-        // New ones wait at the end until the pointer has gone
+        // Append new processes while the pointer is over the list
         l.sort_by_key(|x| at.get(&key(x)).copied().unwrap_or(usize::MAX));
     }
 }
@@ -144,7 +141,7 @@ pub fn details(l: &[Proc], total: u64, w: &Wish) -> Vec<Line> {
         x
     }).collect()
 }
-/// Somebody who is signed in: number of the session, name, and whether it is seen on this screen.
+/// Session id, user name, current session
 pub type Person = (u32, String, bool);
 pub fn users(l: &[Proc], people: &[Person], total: u64, w: &Wish) -> Vec<Line> {
     let mut out = vec![];
@@ -221,13 +218,11 @@ mod tests {
         let names: Vec<&str> = t.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, ["Apps", "Web", "A page", "Page", "Network", "Background", "Tool", "Windows", "thing"]);
         assert_eq!((t[1].cells[0].text.as_str(), t[1].note.as_str(), t[1].fold), ("35 %", "3", Some(true)));
-        // Nothing moves while the pointer is there, and it does afterwards
         let mut later = some();
         later.push(made(40, 1, r"C:\C\New.exe", 0.9, "Hello", ""));
         let closed = HashSet::new();
         let first = |hold| processes(&later, 1 << 30, &Wish { find: "", by: 1, down: true, open: &closed, hold })[1].name.clone();
         assert_eq!((first(Some(&t)), first(None)), ("Web".into(), "New".into()));
-        // Searched by window, number and program
         for (q, n) in [("a page", 1), ("20", 1), ("web", 1), ("nothing", 0)] { assert_eq!(processes(&l, 1, &Wish { find: q, by: 0, down: false, open: &closed, hold: None }).iter().filter(|x| matches!(x.key, Key::Group(_))).count(), n, "{q}"); }
         assert_eq!(details(&l, 1, &Wish { find: "", by: 4, down: true, open: &closed, hold: None })[0].name, "Tool.exe");
         for by in 0..9 { assert_eq!(details(&l, 1, &Wish { find: "", by, down: by % 2 == 0, open: &closed, hold: None }).len(), 5); }

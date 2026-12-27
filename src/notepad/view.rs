@@ -1,14 +1,14 @@
-//! One open file and the place one is at in it: where its lines stand, what is under the pointer, how far it is scrolled.
-//! With wrapped lines nobody knows how high a whole text is without setting all of it. So the place is a line and how far it is pushed out at the top, and only what is on the screen is ever measured.
+//! Viewport of a document: layout of visible lines, hit testing, scrolling.
+//! With word wrap the total height is unknown, so the position is a line plus an offset and only visible lines are measured.
 use super::{code::{self, Ink, LANGS, State}, doc::Doc, file::Stamp, text::Text};
 use crate::ui::draw::{self, Font, Rect, Row};
 use std::{cell::RefCell, collections::HashMap, ops::Range, path::PathBuf, rc::Rc, sync::{Arc, atomic::AtomicBool}};
 
-/// Sizes everything is measured with. `wrap`: how many characters fit in a row, if long lines go on below.
+/// Metrics. `wrap`: characters per row, if wrapping is on.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Geo { pub font: Font, pub adv: f32, pub high: f32, pub tab: usize, pub wrap: Option<f32>, pub body: Rect }
 
-/// Where the rows of a line begin. Without wrapping a very long line is in pieces beside each other, and `xs` says how far to the right.
+/// Row starts of a line. Without wrapping, long lines are split into segments with their x in `xs`.
 pub struct Rows { pub starts: Vec<u32>, pub xs: Vec<f32> }
 const LONG: usize = 2000; // from here on a line is set in pieces
 const PIECE: usize = 1000;
@@ -20,15 +20,15 @@ const NEAR: usize = 1 << 20; // so much is read at once to know the colours. Mor
 pub enum News { Changed, Gone }
 pub struct Sheet {
     pub id: u64, pub doc: Doc, pub path: Option<PathBuf>, pub title: String, pub stamp: Stamp, pub locked: bool,
-    pub top: usize, pub off: f32, pub left: f32, /** The widest row seen, for the bar at the bottom. */ pub wide: f32,
-    /** How much is read, in percent. */ pub load: Option<u32>, pub error: Option<String>, pub news: Option<News>, pub saving: bool, /** To be closed once it is saved. */ pub closes: bool,
-    /** Set when the tab is closed, for the threads that still read. */ pub gone: Arc<AtomicBool>,
-    rows: RefCell<(Option<Geo>, HashMap<usize, Rc<Rows>>)>, marks: Vec<State>, inks: HashMap<usize, Rc<Vec<(u32, Ink)>>>, pair: ((u64, usize), Option<(usize, usize)>), /** Somebody is finding out the rest. */ pub asked: bool,
-    /** Not read yet: a tab of last time that nobody has looked at. */ pub asleep: bool, /** Where to go once it is read: caret and first line. */ pub then: Option<(usize, usize)>,
+    pub top: usize, pub off: f32, pub left: f32, /** Widest row so far */ pub wide: f32,
+    /** Loading progress in percent */ pub load: Option<u32>, pub error: Option<String>, pub news: Option<News>, pub saving: bool, /** Close after saving */ pub closes: bool,
+    /** Cancels worker threads */ pub gone: Arc<AtomicBool>,
+    rows: RefCell<(Option<Geo>, HashMap<usize, Rc<Rows>>)>, marks: Vec<State>, inks: HashMap<usize, Rc<Vec<(u32, Ink)>>>, pair: ((u64, usize), Option<(usize, usize)>), /** Highlighter thread is running */ pub asked: bool,
+    /** Restored tab, not loaded yet */ pub asleep: bool, /** Caret and first line to restore */ pub then: Option<(usize, usize)>,
 }
 impl Drop for Sheet { fn drop(&mut self) { self.gone.store(true, std::sync::atomic::Ordering::SeqCst); } }
 
-/// How many cells of the fixed font a character takes, at the column `x`.
+/// Width in cells at column `x` (tabs, wide characters)
 fn cells(c: char, x: f32, tab: usize) -> f32 {
     if c.is_ascii() { return if c == '\t' { (x / tab as f32 + 0.001).floor() * tab as f32 + tab as f32 - x } else { 1.0 }; }
     if crate::ui::field::joined(c) { return 0.0; }
@@ -38,12 +38,12 @@ fn rows_of(s: &str, wrap: Option<f32>, tab: usize) -> Rows {
     let (mut starts, mut xs) = (vec![0u32], vec![0.0]);
     let (mut from, mut x, mut last) = (0, 0.0f32, ' ');
     match wrap {
-        // Fits without counting: no character takes more cells than it has bytes, except for a tab
+        // Upper bound without counting: bytes, unless there is a tab
         Some(cols) => if s.len() as f32 > cols || s.contains('\t') {
-            // Behind the last space, and how wide it was up to there
+            // Last break opportunity
             let mut gap = (0, 0.0);
             let mut done = 0;
-            // Rows of nothing but plain letters are cut without looking at each of them
+            // ASCII fast path
             let whole = cols as usize;
             while let Some(b) = s.as_bytes().get(done..done + whole + 1).filter(|b| b.iter().all(|c| (32..127).contains(c))) {
                 if b[whole] == b' ' && s.as_bytes()[done + whole..].iter().all(|c| *c == b' ') { break; }
@@ -67,10 +67,10 @@ fn rows_of(s: &str, wrap: Option<f32>, tab: usize) -> Rows {
     }
     Rows { starts, xs }
 }
-/// How many halves of UTF-16 a text has, and back to its bytes.
+/// UTF-16 length, and back to bytes
 pub fn units(s: &str) -> u32 { if s.is_ascii() { s.len() as u32 } else { s.encode_utf16().count() as u32 } }
 fn bytes(s: &str, n: u32) -> usize { if s.is_ascii() { return (n as usize).min(s.len()); } let mut k = 0; for (i, c) in s.char_indices() { if k >= n { return i; } k += c.len_utf16() as u32; } s.len() }
-/// Characters that cannot be seen, or that begin a new line where there is none, get a sign. Each keeps its length in UTF-16.
+/// Replaces control characters with visible ones of the same UTF-16 length
 pub fn shown(s: String) -> String {
     let odd = |c: char| matches!(c, '\0'..='\x08' | '\x0A'..='\x1F' | '\x7F'..='\u{9F}' | '\u{2028}' | '\u{2029}');
     if !s.contains(odd) { return s; }
@@ -82,7 +82,7 @@ impl Sheet {
         Sheet { id, doc, path, title, stamp: None, locked: false, top: 0, off: 0.0, left: 0.0, wide: 0.0, load: None, error: None, news: None, saving: false, closes: false, gone: Arc::default(), rows: RefCell::default(), marks: vec![State::default()], inks: HashMap::new(), pair: ((u64::MAX, 0), None), asked: false, asleep: false, then: None }
     }
     pub fn text(&self) -> &Text { &self.doc.text }
-    /// Forgets what is not true any more after a change.
+    /// Invalidates caches after an edit
     pub fn fresh(&mut self, g: &Geo) {
         if let Some(at) = self.doc.touched.take() { let n = self.doc.text.line_of(at.min(self.doc.text.len())) / STEP + 1; self.marks.truncate(n); self.asked = false; self.inks.clear(); self.rows.borrow_mut().1.clear(); }
         let mut r = self.rows.borrow_mut();
@@ -90,10 +90,8 @@ impl Sheet {
         drop(r);
         self.top = self.top.min(self.text().lines() - 1);
     }
-    /// Another language: all colours anew.
     pub fn recolor(&mut self) { self.marks = vec![State::default()]; self.inks.clear(); self.pair.0 = (u64::MAX, 0); self.asked = false; }
 
-    // ---- lines and rows
     pub fn rows(&self, line: usize, g: &Geo) -> Rc<Rows> {
         if let Some(r) = self.rows.borrow().1.get(&line) { return r.clone(); }
         let b = self.text().line(line);
@@ -103,10 +101,8 @@ impl Sheet {
         r
     }
     pub fn height(&self, line: usize, g: &Geo) -> f32 { if g.wrap.is_none() { g.high } else { self.rows(line, g).starts.len() as f32 * g.high } }
-    /// The bytes of a row in the text.
     pub fn span(&self, line: &Range<usize>, r: &Rows, k: usize) -> Range<usize> { line.start + r.starts[k] as usize..r.starts.get(k + 1).map_or(line.end, |n| line.start + *n as usize) }
     fn set(&self, r: Range<usize>, g: &Geo) -> (String, Rc<Row>) { let s = self.text().slice(r); let row = draw::row(&shown(s.clone()), g.font, g.tab, &[]); (s, row) }
-    /// Line, row in it, and how far to the right.
     pub fn place(&self, at: usize, g: &Geo) -> (usize, usize, f32) {
         let line = self.text().line_of(at);
         let (b, r) = (self.text().line(line), self.rows(line, g));
@@ -116,17 +112,16 @@ impl Sheet {
         let from = b.start + r.starts[k] as usize;
         (line, k, r.xs.get(k).copied().unwrap_or(0.0) + row.x(units(&s[..at - from])))
     }
-    /// The place in a row that is nearest to `x`.
     pub fn near_in(&self, line: usize, k: usize, x: f32, g: &Geo) -> usize {
         let (b, r) = (self.text().line(line), self.rows(line, g));
         let k = if g.wrap.is_some() { k.min(r.starts.len() - 1) } else { r.xs.partition_point(|s| *s <= x.max(0.0)) - 1 };
         let span = self.span(&b, &r, k);
         let (s, row) = self.set(span.clone(), g);
         let at = self.text().whole(span.start + bytes(&s, row.near(x - r.xs.get(k).copied().unwrap_or(0.0))));
-        // The end of a wrapped row is the beginning of the next one. The caret belongs where the pointer is
+        // The end of a wrapped row equals the start of the next, use the side the pointer is on
         if g.wrap.is_some() && k + 1 < r.starts.len() && at >= span.end { self.text().before(span.end).max(span.start) } else { at }
     }
-    /// What is at a point of the window.
+    /// Position at a point
     pub fn near(&self, (x, y): (f32, f32), g: &Geo) -> usize {
         let (line, k) = self.row_at(y, g);
         self.near_in(line, k, x - g.body.x + self.left, g)
@@ -136,7 +131,7 @@ impl Sheet {
         let (mut line, last) = (self.top, self.text().lines() - 1);
         loop { let h = self.height(line, g); if y < h || line == last { return (line, ((y / g.high) as usize).min((h / g.high) as usize - 1)); } y -= h; line += 1; }
     }
-    /// A row up or down from a place, at the same distance from the left.
+    /// Row up or down, keeping x
     pub fn beside(&self, at: usize, goal: Option<f32>, down: bool, many: usize, g: &Geo) -> (usize, f32) {
         let (mut line, mut k, x) = self.place(at, g);
         let x = goal.unwrap_or(x);
@@ -150,8 +145,7 @@ impl Sheet {
         (self.near_in(line, k, x, g), x)
     }
 
-    // ---- scrolling
-    /// The furthest place: the last line stands at the bottom.
+    /// Lowest scroll position
     pub fn end(&self, g: &Geo) -> (usize, f32) {
         let (mut line, mut left) = (self.text().lines(), g.body.h);
         while line > 0 { line -= 1; let h = self.height(line, g); if h >= left { return (line, h - left); } left -= h; }
@@ -165,7 +159,7 @@ impl Sheet {
         loop { let h = self.height(self.top, g); if self.off < h || self.top >= last { break; } self.off -= h; self.top += 1; }
         self.stay(g);
     }
-    /// How far down it is, 0 to 1, and how much of it can be seen.
+    /// Scrollbar position and size, 0 to 1
     pub fn part(&self, g: &Geo) -> (f64, f64) {
         let at = |(l, o): (usize, f32)| l as f64 + (o / self.height(l, g)) as f64;
         let end = at(self.end(g));
@@ -178,19 +172,17 @@ impl Sheet {
         self.off = (at.fract() as f32 * self.height(self.top, g)).max(0.0);
         self.stay(g);
     }
-    /// Brings the caret into view. `middle`: with some lines around it, for places further away.
+    /// Scrolls to the caret. `middle`: centre it.
     pub fn see(&mut self, g: &Geo, middle: bool) {
         self.fresh(g);
         self.stay(g);
         let (line, k, x) = self.place(self.doc.sel().at, g);
         let row = k as f32 * if g.wrap.is_some() { g.high } else { 0.0 };
-        // From the top down to it, no further than to the end of the window
         let mut y = -self.off;
         let above = line < self.top || line == self.top && row < self.off;
         if !above { let mut l = self.top; while l < line && y < g.body.h { y += self.height(l, g); l += 1; } y += row; }
         if above || y + g.high > g.body.h {
             let far = if above { line + 3 < self.top } else { y > g.body.h + 3.0 * g.high };
-            // How far below the top it is to stand
             let room = if middle || far { (g.body.h - g.high) / 2.0 } else if above { 0.0 } else { g.body.h - g.high };
             (self.top, self.off) = (line, row);
             let mut need = room.max(0.0);
@@ -201,8 +193,7 @@ impl Sheet {
         if g.wrap.is_none() { let w = g.body.w - 3.0 * g.adv; if x < self.left { self.left = (x - 4.0 * g.adv).max(0.0); } else if x > self.left + w { self.left = x - w + 6.0 * g.adv; } } else { self.left = 0.0; }
     }
 
-    // ---- colours
-    /// What is open at the beginning of a line, and whether that is certain. Far away it is a guess, until a thread has read all before it.
+    /// Highlighter state at a line. The flag says if it is exact, far down it's a guess until the thread is done.
     pub fn state(&mut self, line: usize) -> (State, bool) {
         let k = (line / STEP).min(self.marks.len() - 1);
         let (mut at, mut n, mut st, mut sure) = (self.doc.text.start(k * STEP), k * STEP, self.marks[k], true);
@@ -210,7 +201,7 @@ impl Sheet {
         while n < line { let b = self.doc.text.body(at); if b.len() < PALE { code::line(self.doc.lang, &mut st, &self.doc.text.slice(b)); } n += 1; at = self.doc.text.after_line(at); if sure && n == self.marks.len() * STEP { self.marks.push(st); } }
         (st, sure)
     }
-    /// The colours of a line. Its neighbours are done with it and kept.
+    /// Colours of a line, cached with its neighbours
     pub fn inks(&mut self, line: usize) -> Rc<Vec<(u32, Ink)>> {
         if let Some(l) = self.inks.get(&line) { return l.clone(); }
         if self.inks.len() > 20_000 { self.inks.clear(); }
@@ -228,7 +219,7 @@ impl Sheet {
         }
         self.inks.get(&line).cloned().unwrap_or_default()
     }
-    /// The bracket at the caret and its partner. Brackets in texts and comments do not count.
+    /// Matching bracket. Strings and comments are skipped.
     pub fn partner(&mut self) -> Option<(usize, usize)> {
         let at = self.doc.sel().at;
         let key = (self.doc.version, at);
@@ -255,12 +246,11 @@ impl Sheet {
         }
         None
     }
-    /// For the thread: from which mark on, and what is open there.
     pub fn last_mark(&self) -> (usize, State) { (self.marks.len() - 1, self.marks[self.marks.len() - 1]) }
     pub fn marked(&mut self, from: usize, l: Vec<State>) { if self.marks.len() == from + 1 { self.marks.extend(l); self.inks.clear(); } }
     pub fn code(&self) -> bool { !LANGS[self.doc.lang].prose() }
 }
-/// What is open at every 256th line from the mark `from` on. `go`: whether anybody still wants to know.
+/// States for every 256th line. `go`: cancel check.
 pub fn marks(t: &Text, lang: usize, from: usize, mut st: State, go: impl Fn() -> bool) -> Vec<State> {
     let (mut l, mut n, lines) = (vec![], from * STEP, t.lines());
     let mut at = t.start(n);
@@ -289,7 +279,6 @@ mod tests {
         assert_eq!(cut("a\tb c", 5.0), ["a\tb ", "c"]);
         assert_eq!(cut("ab 👩\u{200D}💻👩\u{200D}💻", 6.0).concat(), "ab 👩\u{200D}💻👩\u{200D}💻");
         assert_eq!(cut("", 4.0), [""]);
-        // The quick way for plain letters cuts where the slow one does. A letter from elsewhere at the end makes no difference before it
         let mut d = crate::monkey::Dice(99);
         for _ in 0..400 {
             let s: String = (0..d.roll(90)).map(|_| d.one(&["a", "bc", " ", "-", "word", "  "])).collect();
@@ -299,7 +288,6 @@ mod tests {
             assert_eq!(cut(&s, n), slow.iter().map(|x| x.trim_start_matches('\u{301}').to_string()).collect::<Vec<_>>(), "{s:?} {n}");
         }
     }
-    /// Every place comes back from where it stands, in all kinds of writing, wrapped or not, also in a line of many pages.
     #[test]
     fn places_and_back() {
         crate::monkey::apart("notepadplaces");
@@ -313,7 +301,6 @@ mod tests {
                 while at < p.text().len() {
                     let (line, k, x) = p.place(at, &g);
                     let back = p.near_in(line, k, x + 0.01, &g);
-                    // Where two directions meet, one point belongs to two places
                     if !s.contains('ש') { assert_eq!(back, at, "{:?} {k} {x}", p.text().char(at)); } else { assert!(back.abs_diff(at) < 24); }
                     at = p.text().next(at);
                 }
@@ -334,7 +321,6 @@ mod tests {
             p.scroll(1e6, &g);
             assert!((p.top, p.off) == p.end(&g) && p.part(&g).0 > 0.999);
             for part in [0.0, 0.3, 0.77, 1.0] { p.go_part(part, &g); assert!((p.part(&g).0 - part).abs() < 1e-3); }
-            // The caret is always in the window, wherever it goes
             for at in [0, 9000, 9100, 100, p.text().len(), 41, 20_000 - 7] {
                 p.doc.one(at, at);
                 p.see(&g, false);

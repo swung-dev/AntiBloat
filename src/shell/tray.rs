@@ -1,5 +1,5 @@
-//! Icons of running apps. Windows sends their news to the first window of the class "Shell_TrayWnd". Ours stands in front, reads along, and hands every message on to Explorer, so nothing is lost when AntiBloat closes.
-//! The window has a thread of its own: other programs wait for the answer, and must never wait for our drawing.
+//! Tray icons. Our window has the class "Shell_TrayWnd" and is above Explorer's, so it receives the notifications first and forwards them.
+//! Own thread, because programs block until they get an answer.
 use super::{NEWS, REDRAW, menu, sh};
 use crate::{config::cfg, sys::{apps, kinds, media::Pixels, taskbar, windows as open}, ui::{draw::Image, sign, win}};
 use std::{rc::Rc, sync::atomic::{AtomicIsize, Ordering::SeqCst}};
@@ -8,25 +8,25 @@ use windows::{
     core::{GUID, w},
 };
 
-pub struct Icon { pub owner: isize, id: u32, guid: GUID, pub message: u32, /** The form in which it wants to hear of clicks. */ pub version: u32, pub tip: String, pub image: Option<Rc<Image>>, pub hidden: bool, /** The program it belongs to. */ pub exe: String, pub kind: usize }
+pub struct Icon { pub owner: isize, id: u32, guid: GUID, pub message: u32, /** Protocol version */ pub version: u32, pub tip: String, pub image: Option<Rc<Image>>, pub hidden: bool, pub exe: String, pub kind: usize }
 
-/// Explorer's own icons for sound, network and power. The bar and the island show these themselves.
+/// Explorer's own network, sound and power icons
 const DOUBLE: [GUID; 3] = [GUID::from_u128(0x7820ae73_23e3_4229_82c1_e41cb67d5b9c), GUID::from_u128(0x7820ae74_23e3_4229_82c1_e41cb67d5b9c), GUID::from_u128(0x7820ae75_23e3_4229_82c1_e41cb67d5b9c)];
 
-// As every program sends it, 32 bits or 64: handles are always 32 bits wide here
+// Wire format, handles are 32 bit even in 64 bit programs
 #[repr(C)] #[derive(Clone, Copy)]
 struct Data { size: u32, owner: u32, id: u32, flags: u32, message: u32, icon: u32, tip: [u16; 128], state: u32, mask: u32, info: [u16; 256], version: u32, title: [u16; 64], kind: u32, guid: GUID, balloon: u32 }
 #[repr(C)] #[derive(Clone, Copy)]
 struct Parcel { sign: u32, act: u32, data: Data }
 const _: () = assert!(size_of::<Data>() == 956);
 
-/// Our window. 0: none, 1: on its way.
+/// 0: none, 1: starting
 static ME: AtomicIsize = AtomicIsize::new(0);
 static HUB: AtomicIsize = AtomicIsize::new(0);
-/// What has arrived, with the picture already copied: the program may throw its icon away as soon as it has the answer.
+/// The icon is copied right away, the program may destroy it
 pub struct Mail { parcel: Parcel, image: Option<Pixels> }
 
-/// News of an icon, if the message is one. The older forms are shorter. What is missing counts as zero.
+/// Parses NOTIFYICONDATA. Older, shorter versions are padded with zeros.
 fn parcel(m: u32, l: LPARAM) -> Option<(Parcel, COPYDATASTRUCT)> {
     if m != WM_COPYDATA || l.0 == 0 { return None; }
     let c = unsafe { *(l.0 as *const COPYDATASTRUCT) };
@@ -36,18 +36,17 @@ fn parcel(m: u32, l: LPARAM) -> Option<(Parcel, COPYDATASTRUCT)> {
     (p.sign == 0x3475_3423).then_some((p, c))
 }
 
-/// Not one of our views: while it waits for Explorer the next message can already come in, and that one must not be turned away.
+/// Not a `View`: it must be reentrant while waiting for Explorer
 extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if let Some((p, _)) = parcel(m, l) {
         let image = (p.data.flags & NIF_ICON.0 != 0 && p.act < 2).then(|| apps::from_icon(HICON(p.data.icon as usize as _), 32)).flatten();
         win::post(HWND(HUB.load(SeqCst) as _), NEWS, Box::into_raw(Box::new(Mail { parcel: p, image })) as usize, 0);
     }
     if m == WM_DESTROY { unsafe { PostQuitMessage(0); } }
-    // Everything meant for the taskbar goes on to the real one
     if (m == WM_COPYDATA || (WM_USER..WM_APP).contains(&m) || m == WM_ACTIVATE) && let Some(real) = taskbar::bars().first() {
         let mut out = 0;
         unsafe { SendMessageTimeoutW(*real, m, w, l, SMTO_ABORTIFHUNG, 2000, Some(&mut out)); }
-        // After our start every program puts its icon there anew. Explorer still has it and says no, and then many (all that are made with Qt) stop, and never say how they want to hear of clicks. For us the icon is there, so the answer is yes
+        // NIM_ADD fails if Explorer already has the icon, and Qt programs then skip NIM_SETVERSION. Report success for them.
         if out == 0 && let Some((mut p, c)) = parcel(m, l) && p.act == 0 {
             p.act = 1;
             let again = COPYDATASTRUCT { dwData: c.dwData, cbData: c.cbData.min(size_of::<Parcel>() as u32), lpData: &mut p as *mut Parcel as _ };
@@ -59,7 +58,7 @@ extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(h, m, w, l) }
 }
 
-/// On the thread that draws.
+/// UI thread
 pub fn take(m: Mail) {
     let (p, mut image) = (m.parcel, m.image);
     let d = &p.data;
@@ -86,13 +85,11 @@ pub fn take(m: Mail) {
     for b in sh(|s| s.bars.clone()) { win::post(b, REDRAW, 0, 0); }
 }
 
-/// For tests: seven icons of three kinds.
 #[cfg(test)]
 pub fn some() -> Vec<Icon> { let me = unsafe { GetDesktopWindow() }.0 as isize; (0..7u32).map(|n| Icon { owner: me, id: n, guid: GUID::zeroed(), message: 1, version: 4, tip: format!("Icon {n}"), image: Some(Rc::new(Image::new(16, 16, [40 * n as u8, 200, 255 - 30 * n as u8, 255].repeat(256)))), hidden: false, exe: String::new(), kind: [0, 0, 0, 3, 3, 8, 8][n as usize] }).collect() }
-/// What an icon is for: as the user has put it, or as guessed.
+/// User's choice, otherwise a guess
 pub fn kind(i: &Icon) -> usize { match cfg().kinds.get(&i.exe).map(String::as_str) { Some("hidden") => kinds::HIDDEN, Some(k) => kinds::KINDS.iter().position(|x| x.0 == k).unwrap_or(kinds::OTHER), None => i.kind } }
 
-/// Our own menu for an icon: the right click alone belongs to its program.
 pub fn arrange(n: usize, at: POINT) {
     let Some((exe, now)) = sh(|s| s.tray.get(n).map(|i| (i.exe.clone(), kind(i)))) else { return };
     let put = |k: Option<&'static str>| { let exe = exe.clone(); move || { crate::config::change(|c| match k { Some(k) => { c.kinds.insert(exe, k.into()); } None => { c.kinds.remove(&exe); } }); for b in sh(|s| [s.bars.clone(), vec![s.island]].concat()) { win::post(b, REDRAW, 0, 0); } } };
@@ -102,10 +99,9 @@ pub fn arrange(n: usize, at: POINT) {
     if cfg().kinds.contains_key(&exe) { l.push(menu::item(sign::RESTART, "Where AntiBloat puts it", put(None))); }
     menu::show(l, at, true);
 }
-/// Programs whose icons the user has hidden.
 pub fn put_away() -> Vec<String> { sh(|s| s.tray.iter().filter(|i| kind(i) == kinds::HIDDEN).map(|i| i.exe.clone()).collect()) }
 
-/// Icons worth showing, by their place in the list, one kind after the other. The programs behind the others are gone.
+/// Visible icons by category, without those of dead processes
 pub fn list() -> Vec<usize> {
     sh(|s| { s.tray.retain(|i| unsafe { IsWindow(Some(HWND(i.owner as _))).as_bool() }); let mut l: Vec<(usize, usize)> = s.tray.iter().enumerate().filter(|(_, i)| !i.hidden && i.image.is_some() && i.message != 0 && !DOUBLE.contains(&i.guid)).map(|(n, i)| (kind(i), n)).filter(|k| k.0 != kinds::HIDDEN).collect(); l.sort(); l.into_iter().map(|k| k.1).collect() })
 }
@@ -130,14 +126,14 @@ pub fn begin(on: bool) {
     });
     if r.is_err() { ME.store(0, SeqCst); }
 }
-/// Waits until the window is gone, so that whatever comes next goes to Explorer directly.
+/// Blocks until the window is gone
 pub fn end() {
     let h = ME.swap(0, SeqCst);
     if h > 1 { win::post(HWND(h as _), WM_CLOSE, 0, 0); for _ in 0..50 { if !unsafe { IsWindow(Some(HWND(h as _))).as_bool() } { break; } std::thread::sleep(std::time::Duration::from_millis(10)); } }
     sh(|s| s.tray.clear());
 }
 
-/// Programs look for the first window of the class, so ours has to be above Explorer's.
+/// Must stay above Explorer's window
 pub fn stay_first() {
     let me = ME.load(SeqCst);
     if me < 2 { return; }
@@ -145,7 +141,7 @@ pub fn stay_first() {
     if unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok_and(|f| f != me) { win::place(me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); }
 }
 
-/// Asks Explorer for space on the screen. Not through our own window: within one process Windows hands over a bare pointer, which Explorer cannot read. So ours steps back for a moment.
+/// App bar messages must reach Explorer, but inside our process Windows would pass a raw pointer. So hide our window for the moment.
 pub fn ask(what: u32, d: &mut APPBARDATA) -> usize {
     let me = ME.load(SeqCst);
     if me > 1 { win::place(HWND(me as _), RECT::default(), HWND_BOTTOM, SWP_NOMOVE | SWP_NOSIZE); }
@@ -154,7 +150,7 @@ pub fn ask(what: u32, d: &mut APPBARDATA) -> usize {
     r
 }
 
-/// Hands a click on to the program, in the way it has asked for.
+/// In the protocol version the icon asked for
 pub fn click(n: usize, button: u32, at: POINT) {
     if crate::DRY { return; }
     let Some((owner, id, message, version)) = sh(|s| s.tray.get(n).map(|i| (HWND(i.owner as _), i.id, i.message, i.version))) else { return };

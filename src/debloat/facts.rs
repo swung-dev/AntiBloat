@@ -1,8 +1,8 @@
-//! What this PC is and uses. Decides which entries make no sense here, and which ones would break something.
+//! Hardware, edition and installed software, used to hide or lock entries.
 use crate::sys::reg::{self, Root};
 use std::{collections::BTreeMap, path::Path};
 
-/// Name, and the reason shown when an entry is locked because of it.
+/// Name and the reason shown for a locked entry
 pub const KNOWN: &[(&str, &str)] = &[
     ("xbox", "Xbox or Game Pass games are installed here"),
     ("printer", "A printer is set up here"),
@@ -15,7 +15,7 @@ pub const KNOWN: &[(&str, &str)] = &[
 pub type Facts = BTreeMap<&'static str, bool>;
 
 pub fn build() -> u32 { reg::string(Root::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|b| b.parse().ok()).unwrap_or(0) }
-/// With the number behind the dot, which each update raises.
+/// Including the UBR
 pub fn exact_build() -> String { format!("{}.{}", build(), reg::dword(Root::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR").unwrap_or(0)) }
 
 pub fn look() -> Facts {

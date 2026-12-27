@@ -1,4 +1,4 @@
-//! Timers that count in the bar, and keeping the PC awake. Nothing runs while there is none.
+//! Timers and "keep awake".
 use super::{live, sh};
 use crate::ui::{sign, win};
 use std::{cell::{Cell, RefCell}, time::{Duration, Instant}};
@@ -9,9 +9,9 @@ thread_local! {
     static LIST: RefCell<Vec<Timer>> = const { RefCell::new(vec![]) };
     static AWAKE: Cell<Option<Option<Instant>>> = const { Cell::new(None) }; // on, and until when
 }
-/// 90 is "1:30", 3700 is "1:01:40".
+/// 90 -> "1:30", 3700 -> "1:01:40"
 pub fn short(n: u64) -> String { if n >= 3600 { format!("{}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60) } else { format!("{}:{:02}", n / 60, n % 60) } }
-/// "1 h 30 min".
+/// "1 h 30 min"
 pub fn long(n: u64) -> String { let l: Vec<String> = [(n / 3600, "h"), (n / 60 % 60, "min"), (n % 60, "s")].into_iter().filter(|x| x.0 > 0).map(|x| format!("{} {}", x.0, x.1)).collect(); l.join(" ") }
 
 pub fn begin(n: u64, name: String) {
@@ -20,13 +20,11 @@ pub fn begin(n: u64, name: String) {
     super::tell_all(super::REDRAW);
 }
 pub fn running() -> bool { LIST.with_borrow(|l| !l.is_empty()) }
-/// Ends the one that is due next.
 pub fn end() { LIST.with_borrow_mut(|l| if !l.is_empty() { l.remove(0); }); super::tell_all(super::REDRAW); }
-/// So many seconds more for the one that is due next.
 pub fn more(n: u64) { LIST.with_borrow_mut(|l| { if let Some(t) = l.first_mut() { t.ends += Duration::from_secs(n); t.all += n; } l.sort_by_key(|t| t.ends); }); super::tell_all(super::REDRAW); }
-/// The one that is due next: seconds left, the part that has passed, its name, and how many there are.
+/// Next timer: seconds left, progress, label, number of timers
 pub fn next() -> Option<(u64, f32, String, usize)> { LIST.with_borrow(|l| l.first().map(|t| { let left = t.ends.saturating_duration_since(Instant::now()).as_secs_f32(); (left.ceil() as u64, 1.0 - left / t.all.max(1) as f32, t.name.clone(), l.len()) })) }
-/// Four times a second while one runs, so that no second is shown late.
+/// Four times a second, so no second appears late
 pub fn count() {
     let now = Instant::now();
     let over: Vec<Timer> = LIST.with_borrow_mut(|l| { let n = l.iter().take_while(|t| t.ends <= now).count(); l.drain(..n).collect() });
@@ -38,7 +36,7 @@ pub fn count() {
     if !running() && !matches!(AWAKE.get(), Some(Some(_))) { win::stop(sh(|s| s.hub), super::COUNT); }
     super::tell_all(super::REDRAW);
 }
-/// Screen and PC stay on. `None`: turns it over, otherwise for so many minutes, or off with an empty one.
+/// `None`: toggle. `Some(n)`: for n minutes. `Some(None)`: off.
 pub fn awake(to: Option<Option<u64>>) {
     let on = match to { None => AWAKE.get().is_none(), Some(m) => m.is_some() };
     let until = to.flatten().filter(|m| *m > 0).map(|m| Instant::now() + Duration::from_secs(m * 60));

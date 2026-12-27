@@ -1,10 +1,10 @@
-//! The shelf: files dropped on the bar wait there until they are dragged on. It keeps where they are, not copies of them.
+//! Shelf: a place to park files while dragging. Stores paths, not copies.
 use super::menu::{self, item, line};
 use crate::{files::ops, sys, ui::{Glide, draw::*, sign, theme, win::{self, DONE, View}}};
 use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}};
 use windows::{Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}}, core::{Ref, implement}};
 
-thread_local! { static LIST: RefCell<Vec<PathBuf>> = const { RefCell::new(vec![]) }; static OPEN: Cell<isize> = const { Cell::new(0) }; /** Since when files are held over the bar. */ static SINCE: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; static ABLE: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static LIST: RefCell<Vec<PathBuf>> = const { RefCell::new(vec![]) }; static OPEN: Cell<isize> = const { Cell::new(0) }; /** Drag over the bar since */ static SINCE: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; static ABLE: Cell<bool> = const { Cell::new(false) }; }
 const W: f32 = 300.0;
 const EDGE: f32 = 24.0;
 const ROW: f32 = 32.0;
@@ -13,7 +13,6 @@ const MOST: usize = 9;
 pub fn count() -> usize { LIST.with_borrow(|l| l.len()) }
 fn add(new: Vec<PathBuf>) { LIST.with_borrow_mut(|l| for p in new { l.retain(|x| *x != p); l.push(p); }); super::tell_all(super::REDRAW); if let Some(v) = win::find(HWND(OPEN.get() as _)) && let Ok(mut v) = v.try_borrow_mut() { v.message(super::REDRAW, WPARAM(0), LPARAM(0)); } }
 
-/// Files of something that is dragged.
 pub fn files(d: &IDataObject) -> Vec<PathBuf> {
     let f = FORMATETC { cfFormat: CF_HDROP.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
     unsafe {
@@ -24,7 +23,7 @@ pub fn files(d: &IDataObject) -> Vec<PathBuf> {
         l
     }
 }
-/// The bar takes files. Over it the shelf opens, a moment later, so that nobody meets it by accident.
+/// Drop target of the bar. The shelf opens after a short delay.
 #[implement(IDropTarget)]
 struct Take { bar: isize }
 impl IDropTarget_Impl for Take_Impl {
@@ -38,18 +37,16 @@ impl IDropTarget_Impl for Take_Impl {
     fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> { if let Some(d) = d.as_ref() { add(files(d)); }
         unsafe { *effect = if (*effect).0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK } else { DROPEFFECT_COPY }; } Ok(()) }
 }
-/// For a window that takes files onto the shelf.
 pub fn accept(h: HWND, on: bool) {
     if crate::DRY { return; }
     unsafe { let _ = RevokeDragDrop(h); if on { let t: IDropTarget = Take { bar: h.0 as isize }.into(); let _ = RegisterDragDrop(h, &t); } } }
 
-struct Shelf { /** Of a folder in the dock, with what is in it, the newest first, and how much that is. */ from: Option<(PathBuf, Vec<PathBuf>, usize)>, /** Where it stands: with its foot there, and not with its head. */ up: Option<i32>, me: HWND, scale: f32, x: i32, y: i32, /** The screen, if it hangs from its bar. */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, shown: Glide, hover: Option<usize>, press: Option<(usize, (f32, f32))>, going: bool, hots: Vec<(Rect, usize)> }
-/// Numbers above the files: all of them at once, and the menu.
+struct Shelf { /** Dock folder: path, newest files, total */ from: Option<(PathBuf, Vec<PathBuf>, usize)>, /** Bottom edge, when it opens upwards */ up: Option<i32>, me: HWND, scale: f32, x: i32, y: i32, /** Set if attached to the bar */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, shown: Glide, hover: Option<usize>, press: Option<(usize, (f32, f32))>, going: bool, hots: Vec<(Rect, usize)> }
 const ALL: usize = 1000;
 const MORE: usize = 1001;
-/// `keys`: it takes the keyboard, and goes when it loses it.
+/// `keys`: takes the focus and closes when it loses it
 pub fn open(under: POINT, keys: bool) { show(under, keys, None, false) }
-/// A folder in the dock: the newest things in it, to open or to drag out.
+/// Dock folder: its newest files
 pub fn folder(p: PathBuf, under: POINT, up: bool) {
     let mut l: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&p).into_iter().flatten().flatten().filter_map(|e| { let m = e.metadata().ok()?; use std::os::windows::fs::MetadataExt; (m.file_attributes() & 6 == 0).then(|| (m.modified().or(m.created()).unwrap_or(std::time::UNIX_EPOCH), e.path())) }).collect();
     l.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -84,7 +81,6 @@ fn show(under: POINT, keys: bool, from: Option<(PathBuf, Vec<PathBuf>, usize)>, 
 }
 impl Shelf {
     fn paint(&mut self) {
-        // The newest first, in both
         let l: Vec<PathBuf> = match &self.from { Some(f) => f.1.clone(), None => LIST.with_borrow(|l| l.iter().rev().cloned().collect()) };
         let t = theme();
         let rows = l.len().clamp(1, MOST);
@@ -125,7 +121,6 @@ impl Shelf {
         self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 10.0 * self.scale) as i32, p);
     }
     fn hit(&self, l: LPARAM) -> Option<usize> { let p = win::spot(l, self.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    /// Which files a place stands for.
     fn of(&self, n: usize) -> Vec<PathBuf> { if let Some((p, l, _)) = &self.from { return if n == ALL { vec![p.clone()] } else { l.get(n).cloned().into_iter().collect() }; } LIST.with_borrow(|l| if n == ALL { l.clone() } else { l.iter().rev().nth(n).cloned().into_iter().collect() }) }
 }
 impl View for Shelf {
@@ -150,7 +145,6 @@ impl View for Shelf {
                 match (self.hit(l).filter(|_| same), &self.from) {
                     (Some(MORE), None) => more(),
                     (Some(MORE | ALL), Some((p, ..))) => { sys::ourselves(&format!("--files \"{}\"", p.display())); win::post(self.me, WM_CLOSE, 0, 0); }
-                    // In a folder one press opens, as in the dock itself
                     (Some(n), Some(_)) => if let Some(p) = self.of(n).pop() { sys::start(&p.to_string_lossy(), ""); win::post(self.me, WM_CLOSE, 0, 0); },
                     _ => {}
                 }
@@ -169,7 +163,7 @@ impl View for Shelf {
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.hit(l).is_some()) }
     fn frame(&mut self) -> bool { self.put(); if self.going && !self.shown.moving() { win::hide(self.me); win::post(self.me, WM_CLOSE, 1, 0); return false; } self.shown.moving() }
 }
-/// This stays inside of Windows until it is over, so it runs without the view being held: `true` if the message was this one.
+/// DoDragDrop blocks, so it runs outside of the view. `true`: handled.
 pub const DRAG: u32 = win::APP + 66;
 pub fn drag(m: &MSG) -> bool { if m.message != DRAG { return false; } let l = *unsafe { Box::from_raw(m.wParam.0 as *mut Vec<PathBuf>) }; if !crate::DRY { ops::drag(m.hwnd, &l); } true }
 fn more() {

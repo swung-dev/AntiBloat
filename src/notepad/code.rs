@@ -1,4 +1,4 @@
-//! Colours for code. One reader goes through a line and knows from the line before where it is: in a comment, in a text over several lines, in a script inside of a page.
+//! Syntax highlighting. A line tokenizer that carries its state (comment, string, embedded script) to the next line.
 //! A language is one entry in `LANGS`.
 use std::{collections::HashMap, path::Path, sync::LazyLock};
 
@@ -7,7 +7,7 @@ use std::{collections::HashMap, path::Path, sync::LazyLock};
 pub enum Ink { Plain, Comment, Str, Escape, Number, Word, Type, Const, Call, Sign, Attr, Tag, Prop, Head, Link, Added, Removed }
 use Ink::*;
 
-/// A text in the code: how it begins and ends, whether `\` protects the next character, whether it goes over several lines, and how code inside of it begins.
+/// String syntax: delimiters, escapes, multiline, start of an interpolation
 #[derive(Clone, Copy)]
 struct Quote { open: &'static str, close: &'static str, escape: bool, long: bool, hole: &'static str }
 const fn q(open: &'static str, close: &'static str) -> Quote { Quote { open, close, escape: true, long: false, hole: "" } }
@@ -19,7 +19,7 @@ const fn hole(q: Quote, hole: &'static str) -> Quote { Quote { hole, ..q } }
 #[derive(Clone, Copy, PartialEq)]
 enum How { Plain, Code, Page, Style, Mark, Keys, Yaml, Diff }
 
-/// What else is special, one bit each.
+/// Flags for language quirks
 const CASE: u32 = 1; // words in capitals or not, as in SQL
 const CAPS: u32 = 2; // a name with a capital is a type
 const RUST: u32 = 4; // lifetimes, r#""#, macros, #[...]
@@ -37,7 +37,7 @@ const PERCENT: u32 = 8192; // %name%
 const CPP: u32 = 16384; // R"x(...)x"
 const COLON: u32 = 32768; // a line that ends with : begins a block
 
-pub struct Lang { pub name: &'static str, /** Endings, and whole names of files. */ pub ends: &'static str, how: How, /** What begins a comment to the end of the line. */ line: &'static [&'static str], block: Option<(&'static str, &'static str)>, quotes: &'static [Quote], words: &'static str, types: &'static str, consts: &'static str, flags: u32 }
+pub struct Lang { pub name: &'static str, /** Extensions and full file names */ pub ends: &'static str, how: How, /** Line comment */ line: &'static [&'static str], block: Option<(&'static str, &'static str)>, quotes: &'static [Quote], words: &'static str, types: &'static str, consts: &'static str, flags: u32 }
 const NONE: Lang = Lang { name: "Plain text", ends: "txt log text", how: How::Plain, line: &[], block: None, quotes: &[], words: "", types: "", consts: "", flags: 0 };
 const C: Lang = Lang { how: How::Code, line: &["//"], block: Some(("/*", "*/")), quotes: &[q("\"", "\""), q("'", "'")], consts: "true false null NULL nullptr", ..NONE };
 const HASHES: Lang = Lang { how: How::Code, line: &["#"], quotes: &[q("\"", "\""), q("'", "'")], consts: "true false null nil", ..NONE };
@@ -101,14 +101,14 @@ pub static LANGS: &[Lang] = &[
 
 static WORDS: LazyLock<Vec<HashMap<&'static str, Ink>>> = LazyLock::new(|| LANGS.iter().map(|l| [(l.types, Type), (l.consts, Const), (l.words, Word)].into_iter().flat_map(|(s, i)| s.split_ascii_whitespace().map(move |w| (w, i))).collect()).collect());
 pub fn by_name(name: &str) -> Option<usize> { LANGS.iter().position(|l| l.name == name) }
-/// By the name of the file. `None`: not known.
+/// By file name. `None`: unknown.
 pub fn by_file(p: &Path) -> Option<usize> {
     let name = p.file_name()?.to_string_lossy().to_string();
-    // Whole names first: CMakeLists.txt is no text
+    // Full names first, for CMakeLists.txt
     let find = |s: &str| LANGS.iter().position(|l| l.ends.split_ascii_whitespace().any(|e| e == s));
     find(&name).or_else(|| find(&p.extension()?.to_string_lossy().to_lowercase()))
 }
-/// By what stands at the beginning, for a file whose name says nothing.
+/// By the first line, for files without a known name
 pub fn by_start(s: &str) -> Option<usize> {
     let s = s.trim_start_matches('\u{FEFF}').trim_start();
     let low: String = s.chars().take(120).collect::<String>().to_lowercase();
@@ -119,14 +119,14 @@ pub fn by_start(s: &str) -> Option<usize> {
     by_name(name)
 }
 impl Lang {
-    /// Text to read, not code: long lines are wrapped, and brackets are left alone.
+    /// Prose wraps and gets no automatic brackets
     pub fn prose(&self) -> bool { matches!(self.how, How::Plain | How::Mark) }
-    /// What a line begins with that is no code any more, for the key that turns lines off.
+    /// Line comment prefix
     pub fn off(&self) -> Option<(&'static str, &'static str)> { match (self.how, self.line.first()) { (How::Mark, _) => Some(("<!--", "-->")), (How::Page, _) if self.name != "PHP" => self.block, (How::Style, _) => self.block, (_, Some(l)) => Some((if *l == "rem " { "rem" } else { l }, "")), _ => self.block } }
     pub fn colon(&self) -> bool { self.flags & COLON != 0 }
 }
 
-/// Where the reader is at the beginning of a line: what is open, the last one opened at the end. Deeper than eight nobody writes.
+/// State at the start of a line, a stack of up to eight open constructs
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
 pub struct State { open: [(u8, u8); 8], n: u8 }
 const COMMENT: u8 = 1; // how deep
@@ -147,7 +147,7 @@ impl State {
     fn down_to(&mut self, n: usize) { while self.n as usize > n { self.pop(); } }
 }
 
-/// The colours of one line: where each ends, and what it is. `st` goes on with the next line.
+/// Colour runs of a line. Updates `st`.
 pub fn line(lang: usize, st: &mut State, s: &str) -> Vec<(u32, Ink)> {
     let mut r = Reader { s, b: s.as_bytes(), i: 0, out: vec![], st: *st, last: 0, value: true, makes: false };
     let l = &LANGS[lang];
@@ -165,11 +165,10 @@ pub fn line(lang: usize, st: &mut State, s: &str) -> Vec<(u32, Ink)> {
     r.out
 }
 
-struct Reader<'a> { s: &'a str, b: &'a [u8], i: usize, out: Vec<(u32, Ink)>, st: State, /** The last character that was no space. */ last: u8, /** A value can stand here, so / begins a pattern and < a tag. */ value: bool, /** The next name is that of a function. */ makes: bool }
+struct Reader<'a> { s: &'a str, b: &'a [u8], i: usize, out: Vec<(u32, Ink)>, st: State, /** Last non-blank character */ last: u8, /** A value can follow, so / starts a regex and < a tag */ value: bool, /** The next name is a function */ makes: bool }
 fn begins(c: char) -> bool { c.is_alphabetic() || c == '_' }
 
 impl Reader<'_> {
-    /// Up to `to` it is `ink`.
     fn put(&mut self, to: usize, ink: Ink) {
         let mut to = to.min(self.s.len());
         while !self.s.is_char_boundary(to) { to += 1; }
@@ -179,7 +178,6 @@ impl Reader<'_> {
     }
     fn rest(&self) -> &str { &self.s[self.i..] }
     fn at(&self, k: usize) -> u8 { self.b.get(self.i + k).copied().unwrap_or(0) }
-    /// End of the name that begins at `i`.
     fn name(&self, i: usize, dash: bool) -> usize { self.s[i..].char_indices().find(|(n, c)| !(c.is_alphanumeric() || *c == '_' || dash && *c == '-' && self.s[i + n + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '-'))).map_or(self.s.len(), |x| i + x.0) }
     fn number(&mut self) {
         let hex = self.at(0) == b'0' && matches!(self.at(1) | 32, b'x' | b'b' | b'o');
@@ -194,7 +192,6 @@ impl Reader<'_> {
         (self.last, self.value) = (b'0', false);
     }
 
-    /// Code of `lang` up to `end`.
     fn code(&mut self, lang: usize, end: usize) {
         let l = &LANGS[lang];
         let has = |f: u32| l.flags & f != 0;
@@ -210,7 +207,7 @@ impl Reader<'_> {
             }
             let (i, c) = (self.i, self.at(0));
             if c.is_ascii_whitespace() { let k = self.b[i..end].iter().position(|c| !c.is_ascii_whitespace()).map_or(end, |n| i + n); self.put(k, Plain); continue; }
-            // Lua: --[[ ... ]] and [[ ... ]]
+            // Lua long brackets
             if has(LUA) && (c == b'[' || self.rest().starts_with("--[")) {
                 let from = if c == b'[' { 0 } else { 2 };
                 let level = self.b[i + from + 1..].iter().take_while(|c| **c == b'=').count();
@@ -246,7 +243,7 @@ impl Reader<'_> {
                 }
             }
             if has(CPP) && self.rest().starts_with("R\"") && let Some(n) = self.s[i + 2..].find('(').filter(|n| *n < 17) { self.put(i + 3 + n, Str); self.st.push(RAW, n as u8); continue; }
-            // The name of a value in JSON
+            // JSON key
             if has(KEYS) && matches!(c, b'"' | b'\'') && let Some(e) = self.shut(i, end) && self.s[e..end].trim_start().starts_with(':') { self.put(e, Prop); (self.last, self.value) = (b'"', false); continue; }
             if let Some(k) = l.quotes.iter().position(|q| self.rest().starts_with(q.open)) {
                 self.put(i + l.quotes[k].open.len(), Str);
@@ -273,10 +270,10 @@ impl Reader<'_> {
             self.put(i + ch.len_utf8(), if c < 128 { Sign } else { Plain });
             (self.last, self.value) = (c, !matches!(c, b')' | b']' | b'}'));
         }
-        // What cannot go on in the next line ends here
+        // Constructs that end with the line
         while let (TEXT, k) = self.st.top() && !l.quotes.get(k as usize).is_some_and(|q| q.long) && !(self.b.last() == Some(&b'\\') && !has(CASE)) { self.st.pop(); if self.st.top().0 == HOLE { self.st.pop(); } }
     }
-    /// Where the text that begins at `i` ends, if it does so in this line.
+    /// End of the string that starts at `i`, if it is on this line
     fn shut(&self, i: usize, end: usize) -> Option<usize> { let mut k = i + 1; while k < end { if self.b[k] == b'\\' { k += 1; } else if self.b[k] == self.b[i] { return Some(k + 1); } k += 1; } None }
     fn word(&mut self, lang: usize, end: usize) {
         let l = &LANGS[lang];
@@ -288,7 +285,7 @@ impl Reader<'_> {
         let w = &self.s[i..k];
         let known = if has(CASE) { WORDS[lang].get(w.to_ascii_lowercase().as_str()).or_else(|| WORDS[lang].get(w.to_ascii_uppercase().as_str())) } else { WORDS[lang].get(w) }.copied();
         let after = self.s[k..].trim_start();
-        // A name after a point is never a keyword: x.type, x.match
+        // After a dot it's a member, not a keyword
         let part = self.last == b'.' && !self.s[..i].ends_with("..");
         let ink = match known {
             Some(x) if !part && !(has(REGEX) && after.starts_with(':') && self.last != b'?' && !matches!(w, "default" | "case")) => x,
@@ -300,11 +297,11 @@ impl Reader<'_> {
             _ => Plain,
         };
         self.put(k, ink);
-        // After `return` a value follows, after a name an operator
+        // A slash after `return` starts a regex, after a name it divides
         self.makes = ink == Word && matches!(w, "fn" | "func" | "fun" | "function" | "def" | "sub");
         (self.last, self.value) = (b'a', ink == Word && !matches!(w, "this" | "super"));
     }
-    /// $name, ${name}, $(command), $1.
+    /// $name, ${name}, $(command), $1
     fn dollar(&mut self) {
         let i = self.i;
         let k = match self.at(1) { b'{' => self.s[i..].find('}').map_or(self.s.len(), |n| i + n + 1), b'(' => i + 2, c if c.is_ascii_digit() || b"?!#@*$-".contains(&c) && !(c == b'$' && self.at(2).is_ascii_alphabetic()) => i + 2, _ => { let mut k = self.name(i + 1, false); while self.b.get(k) == Some(&b':') && self.b.get(k + 1).is_some_and(|c| c.is_ascii_alphabetic()) { k = self.name(k + 1, false); } k } };
@@ -320,7 +317,6 @@ impl Reader<'_> {
         self.st.set(deep);
         self.put(end, Comment);
     }
-    /// In a text, up to its end or to code inside of it.
     fn text(&mut self, q: Quote, end: usize) {
         while self.i < end {
             let r = &self.b[self.i..end];
@@ -331,7 +327,7 @@ impl Reader<'_> {
                 self.put((self.i + long).min(end), Escape);
                 continue;
             }
-            // "" inside of a text that knows no \ is one quote
+            // Doubled quote as an escape
             if r.starts_with(q.close.as_bytes()) {
                 if !q.escape && q.close.len() == 1 && r.get(1) == Some(&q.close.as_bytes()[0]) { let k = self.i + 2; self.put(k, Escape); continue; }
                 self.put(self.i + q.close.len(), Str);
@@ -351,7 +347,7 @@ impl Reader<'_> {
             self.put(k, Str);
         }
     }
-    /// r#"..."#, R"x(...)x", [==[...]==]: nothing inside of it means anything.
+    /// Raw strings: r#"..."#, R"x(...)x", [==[...]==]
     fn raw(&mut self, n: u8, flags: u32, end: usize) {
         let (lua, cpp) = (flags & LUA != 0, flags & CPP != 0);
         let (level, ink) = if lua { (n as usize / 2, if n % 2 == 1 { Comment } else { Str }) } else { (n as usize, Str) };
@@ -363,7 +359,7 @@ impl Reader<'_> {
         for k in self.i..end { if let Some(more) = closes(&self.b[k..end]) { self.st.pop(); self.put(k + more, ink); (self.last, self.value) = (b'"', false); return; } }
         self.put(end, ink);
     }
-    /// A pattern between two strokes. `None`: it is a division after all.
+    /// Regex literal. `None`: a division.
     fn pattern(&self) -> Option<usize> {
         let (mut k, mut set) = (self.i + 1, false);
         if matches!(self.at(1), b' ' | b'=' | b'*' | b'/') { return None; }
@@ -374,10 +370,8 @@ impl Reader<'_> {
         None
     }
 
-    // ---- tags
-    /// <T,>(x) and <T extends Y>(x) are no tags.
+    /// Generics, not JSX: <T,>(x), <T extends Y>(x)
     fn generic(&self) -> bool { let r = self.s[self.name(self.i + 1, false)..].trim_start(); r.starts_with(',') || r.starts_with("extends ") }
-    /// < or </ with its name.
     fn open_tag(&mut self) {
         let (i, ends) = (self.i, self.at(1) == b'/');
         self.put(i + 1 + ends as usize, Sign);
@@ -386,7 +380,7 @@ impl Reader<'_> {
         self.put(k, Tag);
         self.st.push(TAG, if ends { 1 } else if name == "script" { 2 } else if name == "style" { 3 } else { 0 });
     }
-    /// Inside of < >: names, texts, and in code also { }.
+    /// Inside a tag
     fn tag(&mut self, kind: u8, end: usize) {
         while self.i < end {
             let (i, c) = (self.i, self.at(0));
@@ -408,7 +402,7 @@ impl Reader<'_> {
             }
         }
     }
-    /// Words between tags in code, up to the next < or {.
+    /// JSX text up to the next < or {
     fn inside(&mut self, end: usize) {
         while self.i < end {
             let i = self.i;
@@ -419,12 +413,12 @@ impl Reader<'_> {
             }
         }
     }
-    /// HTML, XML and PHP.
+    /// HTML, XML, PHP
     fn page(&mut self, lang: usize) {
         let all = self.s.len();
         let php = LANGS[lang].name == "PHP";
         while self.i < all {
-            // A script or style goes on until its end tag, whatever is open in it
+            // A script or style ends at its closing tag, whatever is open in it
             if let Some((n, inner)) = self.st.find(SCRIPT) {
                 let low = self.s[self.i..].to_ascii_lowercase();
                 let own = inner as usize == lang;
@@ -445,13 +439,12 @@ impl Reader<'_> {
         }
     }
 
-    // ---- other files
     fn style(&mut self, lang: usize, end: usize) {
         while self.i < end {
             match self.st.top() { (COMMENT, d) => { self.comment(("/*", "*/"), d, false, end); continue; } (TEXT, k) => { self.text(if k == 0 { q("\"", "\"") } else { q("'", "'") }, end); if self.i >= end { self.st.pop(); } continue; } _ => {} }
             let (i, c) = (self.i, self.at(0));
             let deep = if let (BRACE, n) = self.st.top() { n } else { 0 };
-            // `color: red` against `a:hover {`
+            // CSS: property or selector
             let head = |r: &str| { let e = r.find([';', '{', '}']); e.is_some_and(|e| r.as_bytes()[e] == b'{') || deep == 0 && e.is_none() };
             match c {
                 b'/' if self.at(1) == b'*' => { self.put(i + 2, Comment); self.st.push(COMMENT, 1); }
@@ -477,7 +470,7 @@ impl Reader<'_> {
         }
         let _ = lang;
     }
-    /// `name = value`, and [parts].
+    /// INI, TOML, YAML
     fn keys(&mut self, lang: usize, signs: &str) {
         let t = self.s.trim_start();
         let first = self.s.len() - t.len();
@@ -494,10 +487,8 @@ impl Reader<'_> {
         self.put(i, Plain);
         if self.s.starts_with("---") || self.s.starts_with("...") { return self.put(self.s.len(), Head); }
         while self.s[i..].starts_with("- ") { self.put(i + 1, Sign); i += 2 + self.s[i + 2..].len() - self.s[i + 2..].trim_start().len(); self.put(i, Plain); }
-        // A name is what stands before ": " or before : at the end
         let r = &self.s[i..];
         if self.st.n == 0 && !r.starts_with('#') && let Some(k) = r.match_indices(':').map(|m| m.0).find(|k| r[k + 1..].is_empty() || r[k + 1..].starts_with(' ')).filter(|k| !r[..*k].contains(" #")) { self.put(i + k, Prop); self.put(i + k + 1, Sign); }
-        // Only words that stand alone are values. The rest is text, with whatever is in it
         let v = self.rest().trim();
         let bare = v.split(" #").next().unwrap_or(v).trim();
         if self.st.n == 0 && !bare.is_empty() && !bare.starts_with(['"', '\'', '[', '{', '#', '&', '*', '!', '|', '>']) && !WORDS[lang].contains_key(bare) && bare.parse::<f64>().is_err() { let k = self.i + self.rest().find(bare).unwrap_or(0) + bare.len(); self.put(k, Str); }
@@ -508,7 +499,7 @@ impl Reader<'_> {
         let t = self.s.trim_start();
         if let (Some((_, k)), fence) = (self.st.find(FENCE), t.starts_with("```") || t.starts_with("~~~")) {
             if fence && t.trim_end().trim_start_matches(['`', '~']).is_empty() { self.st.down_to(0); return self.put(all, Attr); }
-            // The code in it is coloured like a file of its own
+            // Fenced code blocks use their own language
             let k = k as usize;
             return if k == 0 { self.put(all, Str) } else { match LANGS[k - 1].how { How::Style => self.style(k - 1, all), How::Keys => self.keys(k - 1, "=:"), How::Yaml => self.yaml(k - 1), How::Code => self.code(k - 1, all), How::Diff => { let mut st = State::default(); self.out = line(k - 1, &mut st, self.s); self.i = all; } _ => self.put(all, Str) } };
         }
@@ -542,7 +533,6 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// The parts of a text with what they are, spaces and plain words left out.
     fn read(lang: &str, s: &str) -> Vec<(String, Ink)> {
         let (lang, mut st, mut l) = (by_name(lang).unwrap(), State::default(), vec![]);
         for t in s.lines() {
@@ -562,7 +552,6 @@ mod tests {
     #[test]
     fn scripts() {
         is("JavaScript", "const s = `a ${b + `in ${1}` } c`; x = a / b / c; y = /[/\"]+/gi.test(z); o = { type: 1 }", &[("const", Word), ("`a", Str), ("${", Escape), ("1", Number), ("c`", Str), ("/[/\"]+/gi", Escape), ("test", Call), ("type", Prop)]);
-        // Words between tags are words, and code after them is code again
         is("JavaScript", "return <div className=\"a\" on={() => go(1)}>don't return {name}<br/></div>;\nconst z = 1", &[("return", Word), ("div", Tag), ("className", Prop), ("\"a\"", Str), ("go", Call), ("br", Tag), ("const", Word)]);
         assert_eq!(read("JavaScript", "x = <a>const</a>").iter().filter(|x| x.1 == Word).count(), 0);
         is("TypeScript", "const f = <T>(x: Array<T>): x is string => x < 3;", &[("Array", Type), ("string", Word), ("3", Number)]);
@@ -596,7 +585,6 @@ mod tests {
         assert_eq!(by_start("#!/usr/bin/env python3\n").map(|n| LANGS[n].name), Some("Python"));
         for (i, l) in LANGS.iter().enumerate() { assert_eq!(by_name(l.name), Some(i), "{} is there twice", l.name); for e in l.ends.split(' ') { assert!(LANGS[..i].iter().all(|x| x.ends.split(' ').all(|y| y != e)), "{e} is there twice"); } }
     }
-    /// Whatever stands there, no language falls over it, and nothing is lost.
     #[test]
     fn nothing_breaks_it() {
         let mut d = crate::monkey::Dice(77);

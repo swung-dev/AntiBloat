@@ -1,9 +1,9 @@
-//! Buttons, switches and lines of the window.
+//! Widgets of the settings window.
 use super::{Act, Settings};
 use crate::ui::{Theme, draw::*, field::Field, sign};
 use std::cell::RefCell;
 
-pub struct Kit<'a> { pub c: &'a Canvas<'a>, pub t: Theme, pub hots: RefCell<Vec<(Rect, Act)>>, pub s: &'a Settings, /** Where clicks count: not under the head and the foot. */ pub view: std::cell::Cell<Rect> }
+pub struct Kit<'a> { pub c: &'a Canvas<'a>, pub t: Theme, pub hots: RefCell<Vec<(Rect, Act)>>, pub s: &'a Settings, /** Clip area for clicks */ pub view: std::cell::Cell<Rect> }
 
 impl Kit<'_> {
     pub fn hot(&self, r: Rect, a: Act) {
@@ -17,7 +17,7 @@ impl Kit<'_> {
     pub fn seen(&self, y: f32, h: f32) -> bool { let v = self.view.get(); y + h > v.y && y < v.bottom() }
     pub fn card(&self, r: Rect) { self.c.round(r, self.t.corner.min(12.0), self.t.card); }
     pub fn say(&self, s: &str, x: f32, y: f32, w: f32, f: Font, c: Color) { self.c.text(s, rect(x, y, w, f.1 * 1.5), f, c, Align::Left); }
-    /// Ends at `right`. Returns where it begins.
+    /// Right-aligned at `right`, returns its left edge
     pub fn button(&self, label: &str, right: f32, y: f32, main: bool, a: Act) -> f32 {
         let w = width(label, medium(13.0)) + 30.0;
         let r = rect(right - w, y, w, 32.0);
@@ -46,7 +46,7 @@ impl Kit<'_> {
         if on { self.c.round(r, self.t.corner.min(6.0), self.t.accent); self.c.glyph(sign::CHECK, r, 12.0, self.t.on_accent); } else { self.c.edge(r, self.t.corner.min(6.0), if self.over(&a) { self.t.ash } else { self.t.faint }, 1.5); }
         self.hot(rect(x - 8.0, y - 8.0, 36.0, 36.0), a);
     }
-    /// Choices next to each other, ending at `right`.
+    /// Segmented control, right-aligned at `right`
     pub fn picks(&self, right: f32, y: f32, l: &[(&str, bool, Act)]) {
         let w: Vec<f32> = l.iter().map(|p| width(p.0, medium(12.5)) + 24.0).collect();
         let all = w.iter().sum::<f32>() + 6.0;
@@ -61,7 +61,6 @@ impl Kit<'_> {
             x += w;
         }
     }
-    /// A field to look for something.
     pub fn field(&self, r: Rect, name: &'static str, value: &Field, empty: &str) {
         let on = self.s.typing == name;
         self.c.round(r, self.t.corner.min(9.0), self.t.card);

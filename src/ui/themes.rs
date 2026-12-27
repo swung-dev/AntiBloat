@@ -1,14 +1,13 @@
-//! Colours that belong together. A template decides the shapes, a theme the colours, and each has a dark and a light half.
+//! Colour themes, each with a dark and a light half.
 use super::{Theme, draw::Color, wall::Inks};
 
-/// back, card, fold, raised, line, faint, ash, text, strong, accent, meters, good, warn, bad
 pub type Half = [u32; 14];
-/// Colours for code: words, types, calls, texts, numbers, tags. `None`: those of AntiBloat.
+/// Syntax colours: keywords, types, functions, strings, numbers, tags. `None`: defaults.
 type Code = Option<[u32; 6]>;
-pub struct Look { pub id: &'static str, pub name: &'static str, pub dark: Half, pub light: Half, code: [Code; 2], /** What wallpapers are painted with, dark and light. */ pub inks: [Inks; 2] }
+pub struct Look { pub id: &'static str, pub name: &'static str, pub dark: Half, pub light: Half, code: [Code; 2], /** For the generated wallpapers, dark and light */ pub inks: [Inks; 2] }
 
 const fn i(high: u32, low: u32, glow: u32, land: u32) -> Inks { Inks { high, low, glow, land } }
-/// The first is the look AntiBloat always had: `theme` in `mod.rs` gives its colours, and those here are only for its small picture.
+/// The first is the original look. `theme()` provides its colours, these are only for the preview.
 pub const LOOKS: &[Look] = &[
     Look { id: "plain", name: "Black and white", code: [None, None],
         dark: [0x000000, 0x0F0F0F, 0x1C1C1C, 0x232323, 0x262626, 0x3A3A3A, 0x909090, 0xDADADA, 0xFFFFFF, 0xFFFFFF, 0xFF6B1A, 0x4CC38A, 0xE8B04B, 0xF2686B],
@@ -34,7 +33,7 @@ pub const LOOKS: &[Look] = &[
     Look { id: "phosphor", name: "Phosphor", code: [Some([0x4DFF6A, 0x9DF7A9, 0x7CEB8B, 0x5FC36E, 0xC8FFCF, 0x8BE59A]), Some([0x14772A, 0x2A6A38, 0x1C6B30, 0x3F6645, 0x0E5A1F, 0x2F7340])],
         dark: [0x050805, 0x0A110B, 0x101B12, 0x17271A, 0x142316, 0x2C5233, 0x5FA86B, 0xA8EBB0, 0xD9FFDD, 0x4DFF6A, 0x33E052, 0x4DFF6A, 0xD8F05A, 0xFF7A5C],
         light: [0xEFF7EF, 0xFFFFFF, 0xDDEBDD, 0xD0E2D1, 0xC7DBC8, 0x9CC3A0, 0x3F6645, 0x14301A, 0x071A0B, 0x14772A, 0x1E9A3A, 0x14772A, 0x6E6300, 0xB0402B], inks: [i(0x031006, 0x1C7A34, 0x7CFF95, 0x020603), i(0xB6DDBD, 0xE8F6E8, 0xFFFFFF, 0x2C6B3A)] },
-    // Known ones. Where the values are from stands in THIRD-PARTY.md
+    // Sources are listed in THIRD-PARTY.md
     Look { id: "catppuccin", name: "Catppuccin", code: [Some([0xCBA6F7, 0xF9E2AF, 0x89B4FA, 0xA6E3A1, 0xFAB387, 0xF38BA8]), Some([0x8839EF, 0xA9690F, 0x1E66F5, 0x2F7D1F, 0xC2470A, 0xD20F39])],
         dark: [0x1E1E2E, 0x181825, 0x313244, 0x45475A, 0x313244, 0x585B70, 0xA6ADC8, 0xCDD6F4, 0xF2F4FF, 0xCBA6F7, 0x89B4FA, 0xA6E3A1, 0xF9E2AF, 0xF38BA8],
         light: [0xEFF1F5, 0xFAFBFD, 0xDCE0E8, 0xCCD0DA, 0xD5D9E2, 0xBCC0CC, 0x5C5F77, 0x4C4F69, 0x2B2D42, 0x8839EF, 0x1E66F5, 0x2F7D1F, 0x8A5A0A, 0xD20F39], inks: [i(0x24243A, 0xB58BD9, 0xF5C2E7, 0x11111B), i(0xB7BDF8, 0xF2D5E5, 0xFFF4E8, 0x5B5F8A)] },
@@ -58,36 +57,35 @@ pub const LOOKS: &[Look] = &[
 pub fn find(id: &str) -> &'static Look { LOOKS.iter().find(|l| l.id == id).unwrap_or(&LOOKS[0]) }
 impl Look {
     pub fn half(&self, dark: bool) -> &Half { if dark { &self.dark } else { &self.light } }
-    /// Puts these colours into a theme. What is to be read gets as much contrast as reading needs. `own`: the user has an accent of their own.
+    /// Applies a theme and fixes contrast where needed. `own`: the user picked an accent.
     pub fn dress(&self, t: &mut Theme, own: bool) {
         if self.id == "plain" { return; }
         let [back, card, fold, raised, line, faint, ash, text, strong, accent, ring, good, warn, bad] = self.half(t.dark).map(|c| Color(c, 1.0));
         (t.back, t.card, t.fold, t.raised, t.line, t.faint, t.strong) = (Color(back.0, t.back.1), card, fold, raised, line, faint, strong);
-        // The lightest ground of the dark ones and the darkest of the light ones is the hardest
+        // `fold` is the worst case for contrast
         (t.strong, t.text, t.ash) = (strong.seen(fold, 7.0), text.seen(fold, 4.5), ash.seen(fold, 4.5));
         (t.good, t.warn, t.bad) = (good.seen(card, 4.5), warn.seen(card, 4.5), bad.seen(card, 4.5));
         if !own { (t.accent, t.ring, t.sound) = (accent.seen(back, 3.0), ring.seen(back, 3.0), accent.seen(back, 3.0)); }
         t.on_accent = ink_on(t.accent);
     }
 }
-/// Black or white, whichever can be read better on a colour.
 pub fn ink_on(c: Color) -> Color { let (b, w) = (Color(0x000000, 1.0), Color(0xFFFFFF, 1.0)); if b.against(c) >= w.against(c) { b } else { w } }
-/// The colours for code of the theme in use: words, types, calls, texts, numbers, tags.
+/// Syntax colours of the current theme
 pub fn code(t: &Theme) -> Option<[Color; 6]> {
-    // Asked for each word that is drawn, so it is worked out once for a ground
+    // Called per token, so cached
     type Key = (usize, bool, u32);
     thread_local!(static KEPT: std::cell::Cell<Option<(Key, Option<[Color; 6]>)>> = const { std::cell::Cell::new(None) });
     let l = find(crate::config::cfg().get("colors"));
     let key = (l as *const Look as usize, t.dark, t.back.0);
     if let Some((k, c)) = KEPT.get() && k == key { return c; }
-    // Themes without colours for code of their own have grounds other than black and white, and those of AntiBloat are made for these two
+    // Fallback for themes without syntax colours, adjusted for contrast
     let own = [[0xC49BFFu32, 0x6CC7F5, 0x7AB0FF, 0x9CCB86, 0xF2A272, 0xF07E86], [0x7A3EB8, 0x0B649E, 0x2456C4, 0x22703A, 0xA8420B, 0xB02C38]][!t.dark as usize];
     let c = if l.id == "plain" { None } else { Some(l.code[!t.dark as usize].unwrap_or(own).map(|c| Color(c, 1.0).seen(t.back, 4.5))) };
     KEPT.set(Some((key, c)));
     c
 }
 
-/// A theme with a colour from somewhere else, as from the wallpaper: it becomes the accent, and a breath of it goes into everything behind.
+/// Applies an accent from the wallpaper or song and tints the backgrounds with it
 pub fn tinted(t: &mut Theme, c: Color) {
     let breath = |to: Color, part: f32| Color(to.mix(c, part).0, to.1);
     let part = if t.dark { 0.07 } else { 0.05 };
@@ -107,7 +105,6 @@ mod tests {
             assert!(c.against(on) >= least - 0.02, "{name}: {n} has only {:.2}", c.against(on));
         }
     }
-    /// Everything can be read in every theme, in both halves, and with any colour a wallpaper can bring.
     #[test]
     fn all_can_be_read() {
         for l in &LOOKS[1..] {
@@ -123,7 +120,7 @@ mod tests {
         }
         for (n, l) in LOOKS.iter().enumerate() { assert!(LOOKS[..n].iter().all(|o| o.id != l.id && o.name != l.name)); }
     }
-    /// With nothing chosen everything looks as it did in 1.8.4, to the last value.
+    /// The default theme must match 1.8.4 exactly
     #[test]
     fn the_old_look_stays() {
         config::set_for_test("colors", "plain");

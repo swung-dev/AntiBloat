@@ -1,12 +1,11 @@
-//! `rules.txt` and the colours, as they are looked up.
+//! Lookup of `rules.txt` and the colours.
 use std::sync::LazyLock;
 
 #[derive(Debug, PartialEq)]
 pub struct Part { pub kind: String, pub name: String }
 #[derive(Debug)]
-pub struct Rule { /** The element itself first, then what it is in. */ pub path: Vec<Part>, pub set: Vec<(String, String)> }
+pub struct Rule { /** Selectors: the element, then its ancestors */ pub path: Vec<Part>, pub set: Vec<(String, String)> }
 
-/// Rules for Explorer and for the panels.
 pub static EXPLORER: LazyLock<Vec<Rule>> = LazyLock::new(|| read(include_str!("../rules.txt"), "explorer"));
 pub static PANELS: LazyLock<Vec<Rule>> = LazyLock::new(|| read(include_str!("../rules.txt"), "panels"));
 
@@ -27,13 +26,13 @@ fn read(text: &str, of: &str) -> Vec<Rule> {
 }
 
 impl Part {
-    /// "Grid" fits "Windows.UI.Xaml.Controls.Grid". With a dot in it the whole name has to fit.
+    /// "Grid" matches "Windows.UI.Xaml.Controls.Grid", names with a dot must match fully
     pub fn fits(&self, kind: &str, name: &str) -> bool {
         (self.name.is_empty() || self.name == name) && (self.kind == "*" || if self.kind.contains('.') { self.kind == kind } else { kind.rsplit('.').next() == Some(&self.kind) })
     }
 }
 
-/// The colours AntiBloat has written next to this library.
+/// Colours from look.txt
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Look { pub on: bool, pub dark: bool, pub log: bool, pub corner: f32, pub colors: Vec<(String, String)> }
 impl Look {
@@ -45,9 +44,8 @@ impl Look {
         l
     }
     pub fn color(&self, name: &str) -> Option<&str> { self.colors.iter().find(|c| c.0 == name).map(|c| c.1.as_str()) }
-    /// RRGGBB as Windows' drawing functions want it.
+    /// COLORREF
     pub fn gdi(&self, name: &str) -> u32 { let n = self.color(name).and_then(|c| u32::from_str_radix(c.get(c.len().saturating_sub(6)..)?, 16).ok()).unwrap_or(0); (n & 255) << 16 | n & 0xFF00 | n >> 16 & 255 }
-    /// A value of the rules as XAML understands it.
     pub fn value(&self, property: &str, value: &str) -> Value {
         const X: &str = "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"";
         match property {
@@ -65,7 +63,7 @@ impl Look {
     }
 }
 #[derive(Debug, PartialEq)]
-pub enum Value { /** Read as XAML. */ Xaml(String), /** A type of XAML, and its text. */ Made(&'static str, String), /** A number. */ Plain(&'static str, String) }
+pub enum Value { Xaml(String), Made(&'static str, String), Plain(&'static str, String) }
 
 #[cfg(test)]
 mod tests {

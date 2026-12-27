@@ -1,12 +1,12 @@
-//! Two texts beside each other, line by line. What is different can be taken over with a press.
+//! Side by side diff.
 use super::{paint::Kit, view::shown, *};
 
-/// Lines of the left text that stand for lines of the right one. Equal ones are not in here.
+/// Lines of the left text replaced by lines of the right one
 #[derive(Clone, PartialEq, Debug)]
 pub struct Hunk { pub a: Range<usize>, pub b: Range<usize> }
-pub struct Compare { /** Which tab is on the left, and in which state it was looked at. */ pub of: (u64, u64), pub name: String, pub other: Text, pub hunks: Vec<Hunk>, pub scroll: f32, /** Each row: line at the left, line at the right, and the hunk it belongs to. */ pub rows: Vec<(Option<usize>, Option<usize>, Option<usize>)> }
+pub struct Compare { /** Left tab and its version */ pub of: (u64, u64), pub name: String, pub other: Text, pub hunks: Vec<Hunk>, pub scroll: f32, /** Left line, right line, hunk */ pub rows: Vec<(Option<usize>, Option<usize>, Option<usize>)> }
 
-/// The shortest way from one list to the other (Myers). After too many differences the rest counts as another text: nobody reads that line by line.
+/// Myers diff with an upper limit, beyond it the rest counts as changed
 pub fn hunks(a: &[u64], b: &[u64]) -> Vec<Hunk> {
     let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
@@ -35,7 +35,7 @@ pub fn hunks(a: &[u64], b: &[u64]) -> Vec<Hunk> {
         }
     }
     let Some(d) = found else { return whole() };
-    // The way back, and with it which lines are equal
+    // Backtrack
     let mut same: Vec<(usize, usize)> = vec![];
     let (mut px, mut py) = (n, m);
     for d in (0..=d).rev() {
@@ -78,7 +78,6 @@ impl Notepad {
         if h.is_empty() { self.compare = None; self.see(false); return self.say("Both are the same"); }
         let of = (s.id, s.doc.version);
         let r = rows(&h, s.text().lines());
-        // At the first difference, with a few lines above it
         let first = r.iter().position(|x| x.2.is_some()).unwrap_or(0).saturating_sub(4) as f32;
         let scroll = self.compare.as_ref().map(|c| c.scroll);
         let high = self.geo().high;
@@ -86,14 +85,12 @@ impl Notepad {
         self.typing = None;
         self.paint();
     }
-    /// The other tabs, to choose one from.
     pub(super) fn menu_compare(&mut self) {
         let me = self.sheet().id;
         let l: Vec<Item> = self.sheets.iter().filter(|s| s.id != me && !s.asleep && s.error.is_none()).map(|s| { let id = s.id; self.entry("\u{E8A5}", s.title.clone(), "", move |n| if let Some(x) = n.find_id(id) { let (t, s) = (n.sheets[x].title.clone(), n.sheets[x].text().clone()); n.compare_with(t, s); }) }).collect();
         if l.is_empty() { return self.say("Open the other text in a tab first"); }
         menu::show(l, self.below(Hit::View, false), false);
     }
-    /// The lines of the other side take the place of ours.
     pub(super) fn compare_take(&mut self, n: usize) {
         let Some(c) = &self.compare else { return };
         let Some(h) = c.hunks.get(n).cloned() else { return };
@@ -103,7 +100,7 @@ impl Notepad {
         let from = if h.a.start >= t.lines() { t.len() } else { t.start(h.a.start) };
         let r = from..end(t, &h.a);
         let mut new = if h.b.is_empty() { String::new() } else { other.slice(other.start(h.b.start)..end(&other, &h.b)) };
-        // The last line of a text has no end of its own
+        // The last line has no line break
         let eol = if t.slice(0..t.len().min(t.start(1.min(t.lines() - 1)))).ends_with("\r\n") { "\r\n" } else { "\n" };
         if r.end < t.len() && !new.is_empty() && !new.ends_with('\n') { new += eol; }
         if r.start == t.len() && r.start > 0 && t.byte(t.len() - 1) != Some(b'\n') && !new.is_empty() { new.insert_str(0, eol); }
@@ -161,7 +158,6 @@ mod tests {
         assert_eq!(way("", "ab"), [(0..0, 0..2)]);
         assert_eq!(way("ab", ""), [(0..2, 0..0)]);
         assert_eq!(way("a1b2c", "aXbYYc"), [(1..2, 1..2), (3..4, 3..5)]);
-        // Whatever comes: with the differences put in, the left text is the right one
         let mut d = crate::monkey::Dice(7);
         for _ in 0..400 {
             let mut some = |n: usize| -> Vec<u64> { (0..d.roll(n)).map(|_| d.roll(5) as u64).collect() };

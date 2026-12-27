@@ -1,13 +1,13 @@
-//! Heat of the graphics card and speed of the network. A thread that lives only while somebody looks.
+//! GPU temperature and network throughput, sampled only while displayed.
 use super::stats::{self, Meter};
 use crate::ui::win;
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::Win32::{Foundation::HWND, NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp}};
 
 #[derive(Clone, Copy, Default, Debug)]
-pub struct Hardware { pub gpu: Option<f32>, /** Degrees, 0 when nobody knows. */ pub heat: u32, pub down: f64, pub up: f64 }
+pub struct Hardware { pub gpu: Option<f32>, /** °C, 0 if unknown */ pub heat: u32, pub down: f64, pub up: f64 }
 
-/// Tells `h` once a second, with a Box<Hardware> in w, until the answer is set to false.
+/// Posts a Box<Hardware> every second until the flag is cleared
 pub fn watch(h: HWND, message: u32) -> Arc<AtomicBool> {
     let on = Arc::new(AtomicBool::new(true));
     let (mine, h) = (on.clone(), h.0 as isize);
@@ -31,14 +31,14 @@ fn traffic() -> (u64, u64) {
         let mut t = std::ptr::null_mut();
         if GetIfTable2(&mut t).is_err() { return (0, 0); }
         let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
-        // Bit 0: a real card, not one that a program made up
+        // Skips virtual adapters
         let s = rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0 && r.OperStatus == IfOperStatusUp).fold((0, 0), |a, r| (a.0 + r.InOctets, a.1 + r.OutOctets));
         FreeMibTable(t as _);
         s
     }
 }
 
-/// "12th Gen Intel(R) Core(TM) i5-12400" is "Core i5-12400".
+/// "12th Gen Intel(R) Core(TM) i5-12400" -> "Core i5-12400"
 pub fn processor() -> String {
     let n = super::reg::string(super::reg::Root::Machine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default();
     short(&n)

@@ -1,9 +1,9 @@
-//! The pages about what goes on right now: the mixer, the call, and the words and the queue of a song.
+//! Mixer, call, lyrics and queue.
 use super::*;
 use crate::{shell::{item, tile}, sys::{audio::{Channel, Device, Main}, bridge::{self, Track}, discord::{self, Call, Person}, spicetify}};
 use windows::Win32::System::Com::*;
 
-/// What the mixer shows. Collected on a thread of its own, because Windows takes a while for it.
+/// Collected on a thread, enumerating devices is slow
 pub struct Mixer { pub out: Option<Main>, pub mic: Option<Main>, pub out_name: (String, String), pub mic_name: (String, String), pub list: Vec<Channel> }
 pub fn collect(h: HWND, message: u32) {
     let h = h.0 as isize;
@@ -15,13 +15,12 @@ pub fn collect(h: HWND, message: u32) {
     });
 }
 impl Mixer {
-    /// 0 is the loudspeaker, 1 the microphone, then the programs.
+    /// 0 output, 1 microphone, then programs
     pub fn level(&self, n: usize) -> (f32, bool) { match n { 0 => self.out.as_ref().map_or((0.0, true), |m| m.level()), 1 => self.mic.as_ref().map_or((0.0, true), |m| m.level()), n => self.list.get(n - 2).map_or((0.0, true), |c| c.level()) } }
     pub fn peak(&self, n: usize) -> f32 { match n { 0 => self.out.as_ref().map_or(0.0, |m| m.peak()), 1 => self.mic.as_ref().map_or(0.0, |m| m.peak()), n => self.list.get(n - 2).map_or(0.0, |c| c.peak()) } }
     pub fn set(&self, n: usize, to: f32) { match n { 0 => if let Some(m) = &self.out { m.set(to) }, 1 => if let Some(m) = &self.mic { m.set(to) }, n => if let Some(c) = self.list.get(n - 2) && !c.voices.is_empty() { audio::player_set(&c.voices, to) } } }
     pub fn hush(&self, n: usize, on: bool) { match n { 0 => if let Some(m) = &self.out { m.mute(on) }, 1 => if let Some(m) = &self.mic { m.mute(on) }, n => if let Some(c) = self.list.get(n - 2) && !c.voices.is_empty() { audio::player_mute(&c.voices, on) } } }
 }
-/// The devices to choose from. The one in use has a tick.
 pub fn choose(input: bool, me: HWND) {
     let me = me.0 as isize;
     let l: Vec<menu::Item> = audio::devices(input).into_iter().map(|d: Device| item(if d.main { "\u{E73E}" } else { "" }, d.name, move || { audio::choose(&d.id); win::post(HWND(me as _), super::MIXED, 0, 0); })).chain([menu::line(), item("\u{E713}", "Sound settings", || sys::start("ms-settings:sound", ""))]).collect();
@@ -29,15 +28,13 @@ pub fn choose(input: bool, me: HWND) {
 }
 
 pub const ROW: f32 = 45.0;
-/// Somebody in one of several calls, and what is above and below the people there.
 const SMALL: f32 = 36.0;
 const LIST: (f32, f32) = (74.0, 54.0);
-/// More Discords than that have no room next to each other.
+/// No room for more columns
 pub const COLUMNS: usize = 4;
 fn calls() -> Vec<Call> { sh(|s| s.calls.calls.iter().take(COLUMNS).cloned().collect()) }
 fn column(n: usize, of: usize) -> Rect { let w = (700.0 - 10.0 * (of as f32 - 1.0)) / of as f32; rect(20.0 + n as f32 * (w + 10.0), 56.0, w, 274.0) }
 impl Pages {
-    /// A line with the volume, in which the sound itself moves.
     fn meter(&self, k: &Kit, r: Rect, n: usize, color: Color) {
         let Some(m) = &self.mixer else { return };
         let (v, mute) = m.level(n);
@@ -61,7 +58,6 @@ impl Pages {
         let v = match self.drag { Some((Hit::Level(x), v)) if x == n => v, _ => v };
         k.say(title, rect(r.x + 18.0, r.y + 13.0, 120.0, 20.0), semi(13.0), t.text, Align::Left);
         k.say(&if mute { "Off".into() } else { bar::percent(v) }, rect(r.right() - 88.0, r.y + 13.0, 70.0, 20.0), semi(13.0), if mute { t.ash } else { t.strong }, Align::Right);
-        // The device, and a way to another one
         let b = rect(r.x + 10.0, r.y + 38.0, r.w - 20.0, 40.0);
         k.press(b, Hit::Device(n == 1), k.round(11.0), Some(t.fold));
         k.c.glyph(sign, rect(b.x + 5.0, b.y, 32.0, b.h), 14.0, t.strong);
@@ -98,9 +94,6 @@ impl Pages {
         k.arrive(3, || k.pill(20.0, "\u{E713}", "Sound settings", Hit::Sound));
     }
 
-    // ---- the call
-    /// The one that is shown. With several Discords each can have its own.
-    /// One call for each Discord, all of them next to each other.
     pub(super) fn call(&self, k: &Kit) {
         let (c, t) = (k.c, k.t);
         let l = calls();
@@ -126,15 +119,14 @@ impl Pages {
             let mut s = if n == 0 { String::new() } else { format!("{n} {}", if n == 1 { "person" } else { "people" }) };
             if call.ping > 0 { s += &format!("{}{} ms", if n > 0 { ", " } else { "" }, call.ping); }
             k.say(&s, rect(r.x + 18.0, r.y + 163.0, r.w - 36.0, 20.0), text(12.5), t.ash, Align::Left);
-            // Microphone, headphones, and out
             self.buttons(k, call, r.x + 24.0, r.bottom() - 62.0, 48.0, 66.0);
         });
         k.arrive(1, || {
             let r = bx(262.0, 56.0, 720.0, 330.0);
             k.card(r);
-            // Discord only has the people while it shows them
+            // Discord only exposes participants in the call view
             let foot = if call.fresh { 0.0 } else { 46.0 };
-            // It opens by itself, so the way to it is only for when that does not work
+            // Fallback if it can't be opened automatically
             if !call.fresh && ms_since(self.entered) < 1800.0 { k.say("Opening the call in Discord", if call.people.is_empty() { r } else { rect(r.x, r.bottom() - 40.0, r.w, 30.0) }, text(12.5), t.ash, Align::Center); }
             else if !call.fresh {
                 let (s, f) = ("Open the channel", medium(12.5));
@@ -150,7 +142,6 @@ impl Pages {
             self.people(k, call, inner, ROW, self.down.now());
         });
     }
-    /// Microphone, headphones, and out.
     fn buttons(&self, k: &Kit, call: &Call, x: f32, y: f32, size: f32, step: f32) {
         let (t, w) = (k.t, call.window);
         for (i, (s, off, h)) in [(if call.mute { "\u{F781}" } else { "\u{E720}" }, call.mute, Hit::Mic(w)), (if call.deaf { "\u{E74F}" } else { "\u{E7F6}" }, call.deaf, Hit::Deaf(w)), ("\u{E778}", true, Hit::Leave(w))].into_iter().enumerate() {
@@ -174,7 +165,7 @@ impl Pages {
             self.person(k, p, rect(r.x, y, r.w, row));
         });
     }
-    /// The same as for a single call, in a narrow card.
+    /// Narrow variant for several calls
     fn column(&self, k: &Kit, call: &Call, r: Rect, n: usize) {
         let (c, t) = (k.c, k.t);
         k.card(r);
@@ -201,7 +192,6 @@ impl Pages {
         let (c, t) = (k.c, k.t);
         let d = r.h * 0.69;
         let a = rect(r.x + 16.0, r.y + (r.h - d) / 2.0, d, d);
-        // Who speaks has a ring of light
         if p.speaks { c.glow(a, d / 2.0, 7.0, t.sound.a(0.5)); c.round(a.inset(-2.5), d / 2.0 + 2.5, t.sound); c.round(a.inset(-0.8), d / 2.0 + 0.8, t.card); }
         match sh(|s| s.faces.get(&p.name).cloned()) { Some(i) => c.image(&i, a, d / 2.0, 1.0), None => { c.round(a, d / 2.0, t.raised); k.say(&p.name.chars().find(|c| c.is_alphanumeric()).unwrap_or('?').to_uppercase().collect::<String>(), a, semi(14.0), t.strong, Align::Center); } }
         let mut end = r.right() - 18.0;
@@ -214,8 +204,7 @@ impl Pages {
         if p.me { k.say("You", rect(x + w + 9.0, r.y, 30.0, r.h), text(12.0), t.ash, Align::Left); }
     }
 
-    // ---- the words and the queue of a song
-    /// The signs in the upper right corner of the song: what the piece inside Spotify makes possible, or the way to it.
+    /// Buttons that need the Spotify extension
     pub(super) fn extras(&self, k: &Kit, right: f32, y: f32, player: &str, color: Color) {
         if player != "Spotify" { return; }
         let l = bridge::now();
@@ -245,12 +234,10 @@ impl Pages {
         if lines.is_empty() { return k.say("Spotify has no words for this song", r, text(13.0), t.ash, Align::Center); }
         let song = sh(|s| s.song.length).max(1.0);
         let sung = bridge::line_at(&lines, at);
-        // Words without times go along with the song
         let n = sung.unwrap_or(if lines.iter().any(|x| x.0 > 0.0) { 0 } else { ((at / song) * lines.len() as f64) as usize }).min(lines.len() - 1);
         let f = |i: usize| if Some(i) == sung { semi(17.0) } else { text(14.5) };
         let tall = |i: usize| height(if lines[i].1.is_empty() { "\u{266A}" } else { &lines[i].1 }, f(i), r.w) + 9.0;
         k.c.clipped(r, || {
-            // The line that is sung stands a little below the top, and comes up from its place before
             let mut y = r.y + 38.0 + self.lift.now() * 30.0;
             let mut up = y;
             for i in (n.saturating_sub(2)..n).rev() { up -= tall(i); self.word(k, rect(r.x, up, r.w, tall(i)), i, &lines[i], f(i), t.ash.a(0.55)); }
@@ -269,7 +256,6 @@ impl Pages {
             let y = r.y + n as f32 * 34.0 - self.down.now();
             if y + 34.0 <= r.y || y >= r.bottom() { continue; }
             let row = rect(r.x - 8.0, y, r.w + 16.0, 33.0);
-            // Only the part that can be seen can be clicked
             let seen = rect(row.x, row.y.max(r.y), row.w, row.bottom().min(r.bottom()) - row.y.max(r.y));
             if self.hover == Some(Hit::Next2(n)) { k.c.round(row, k.round(9.0), t.over()); }
             k.hots.borrow_mut().push((seen, Hit::Next2(n)));
@@ -279,9 +265,9 @@ impl Pages {
             k.say(&x.by, rect(r.x + 38.0 + w, y, r.w - w - 38.0, 33.0), text(12.0), t.ash, Align::Left);
         });
     }
-    /// The call that a key is meant for: the one below the pointer, otherwise the first.
+    /// Call under the pointer, otherwise the first
     pub(super) fn meant(&self) -> Option<isize> { match self.hover { Some(Hit::Mic(w) | Hit::Deaf(w) | Hit::Leave(w) | Hit::Show(w) | Hit::Person(w, _)) => Some(w), _ => calls().first().map(|c| c.window) } }
-    /// Moves the people of the call at `x`. `by` 0 only sees to it that nobody is out of sight after others have left. `false`: there is nothing to move.
+    /// Scrolls the participants of the call at `x`. `by` 0 only clamps. `false`: nothing to scroll.
     pub(super) fn roll(&mut self, x: f32, by: f32) -> bool {
         let l = calls();
         if l.len() < 2 { return false; }
@@ -294,7 +280,6 @@ impl Pages {
         }
         any
     }
-    /// How far a list can go down.
     pub(super) fn deepest(&self) -> f32 {
         let (n, row, room) = match self.tab { MIXER => (self.mixer.as_ref().map_or(0, |m| m.list.len()), ROW, 268.0), CALL => calls().first().map_or((0, 0.0, 0.0), |c| (c.people.len(), ROW, if c.fresh { 268.0 } else { 222.0 })), MUSIC if self.side_view == 2 => (bridge::now().next.len(), 34.0, 136.0), _ => (0, 0.0, 0.0) };
         (n as f32 * row - room).max(0.0)

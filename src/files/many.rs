@@ -1,9 +1,9 @@
-//! Many files get new names at once. Every new name stands beside the old one before anything happens.
+//! Batch rename with a live preview.
 use super::{list::Item, paint::Kit, *};
 use crate::notepad::find::{Finder, Query};
 use std::collections::HashMap;
 
-pub(super) struct Many { pub list: Vec<Rc<Item>>, /** The new name, what is looked for in it, and what takes its place. */ pub fields: [Field; 3], pub pattern: bool, pub new: Vec<(String, Option<&'static str>)>, pub scroll: f32, /** When a photo was taken, asked once. */ taken: HashMap<PathBuf, Option<String>> }
+pub(super) struct Many { pub list: Vec<Rc<Item>>, /** Pattern, search, replace */ pub fields: [Field; 3], pub pattern: bool, pub new: Vec<(String, Option<&'static str>)>, pub scroll: f32, /** EXIF date, cached */ taken: HashMap<PathBuf, Option<String>> }
 pub(super) const FIELDS: [&str; 3] = ["many0", "many1", "many2"];
 const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
 
@@ -14,7 +14,7 @@ fn day(i: &Item) -> String {
     unsafe { if FileTimeToSystemTime(&f, &mut u).is_err() || SystemTimeToTzSpecificLocalTime(None, &u, &mut s).is_err() { return String::new(); } }
     format!("{:04}-{:02}-{:02}", s.wYear, s.wMonth, s.wDay)
 }
-/// The name of one file. `n`: which of them it is, from 0. `day`: its date.
+/// `n`: index from 0. `day`: date of the file.
 fn name(i: &Item, n: usize, all: usize, form: &str, find: Option<&Finder>, with: &str, day: &dyn Fn() -> String) -> String {
     let (mut stem, ext) = match i.name.rsplit_once('.') { Some((a, b)) if !i.dir && !a.is_empty() => (a.to_string(), format!(".{b}")), _ => (i.name.clone(), String::new()) };
     if let Some(f) = find {
@@ -34,17 +34,17 @@ fn name(i: &Item, n: usize, all: usize, form: &str, find: Option<&Finder>, with:
             "name" => out.push_str(&stem),
             "date" => out.push_str(&day()),
             "n" => out.push_str(&(n + 1).to_string()),
-            // As many digits as there are letters, and never fewer than the last one needs
+            // Pad to the pattern's width, or wider if the last number needs it
             w if !w.is_empty() && w.bytes().all(|b| b == b'n') => out.push_str(&format!("{:0>1$}", n + 1, w.len().max(all.to_string().len()))),
             _ => out.push_str(&rest[a..=b]),
         }
         rest = &rest[b + 1..];
     }
     out.push_str(rest);
-    // A form that has an ending of its own keeps that of the file as well: nobody turns a photo into text by accident
+    // Keep the original extension even if the pattern contains one
     out.trim().to_string() + &ext
 }
-/// What is wrong with each new name. `there`: names in the folder, in small letters.
+/// Error for each new name. `there`: lower case names in the folder.
 fn check(old: &[String], new: Vec<String>, there: &HashSet<String>) -> Vec<(String, Option<&'static str>)> {
     let mut seen: HashMap<String, usize> = HashMap::new();
     for n in &new { *seen.entry(n.to_lowercase()).or_default() += 1; }
@@ -92,7 +92,7 @@ impl Files {
         match n {
             1 => { m.pattern ^= true; m.work(&there); }
             2 => { let l = m.changed(); if m.wrong() == 0 && !l.is_empty() { self.over = None; self.write_in(""); self.job(Job::Many(l)); } }
-            // What can stand in a name, put where the caret is
+            // Placeholders that can be inserted at the caret
             n @ 3..=5 => { let d = ["{n}", "{nn}", "{date}"][n - 3]; let s = format!("{}{d}", &*m.fields[0]); m.fields[0].put(&s); m.work(&there); self.write_in(FIELDS[0]); }
             _ => {}
         }

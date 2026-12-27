@@ -1,4 +1,4 @@
-//! Lock, sleep, restart and so on as five large signs over the dimmed desktop, with a letter for each.
+//! Full screen power menu.
 use super::power;
 use crate::ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};

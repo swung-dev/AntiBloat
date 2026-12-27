@@ -1,4 +1,4 @@
-//! Pictures out of files, with everything Windows has a decoder for.
+//! Image decoding and encoding through WIC.
 use crate::sys::media::Pixels;
 use std::path::Path;
 use windows::{
@@ -6,13 +6,13 @@ use windows::{
     core::{GUID, HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 
-/// More pixels than this are made fewer while reading: 24 million fill 92 MB, and no screen shows them.
+/// Larger pictures are scaled down while decoding: 24 megapixels take 92 MB
 const MOST: f64 = 24e6;
-/// All pictures of an animation together. The rest is left out.
+/// Memory limit for animations, further frames are dropped
 const FILM: usize = 192 << 20;
 
-/// What a file holds. `film`: each picture and how long it stands, in milliseconds. One picture stands for ever.
-pub struct Read { pub film: Vec<(Pixels, u32)>, /** Its size in the file, the right way up. */ pub real: (u32, u32), pub clear: bool }
+/// `film`: frames with their duration in ms. Stills have one.
+pub struct Read { pub film: Vec<(Pixels, u32)>, /** Original size, after rotation */ pub real: (u32, u32), pub clear: bool }
 
 fn factory() -> windows::core::Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }
 fn number(r: &IWICMetadataQueryReader, name: &str) -> Option<u32> {
@@ -37,7 +37,7 @@ fn pixels(f: &IWICImagingFactory, s: &IWICBitmapSource) -> windows::core::Result
 }
 fn sized(f: &IWICImagingFactory, s: &IWICBitmapSource, w: u32, h: u32) -> windows::core::Result<IWICBitmapSource> { unsafe { let z = f.CreateBitmapScaler()?; z.Initialize(s, w.max(1), h.max(1), WICBitmapInterpolationModeFant)?; z.cast() } }
 
-/// Needs COM.
+/// Needs COM
 pub fn read(p: &Path) -> Result<Read, String> {
     let work = || -> windows::core::Result<Read> {
         unsafe {
@@ -45,18 +45,18 @@ pub fn read(p: &Path) -> Result<Read, String> {
             let d = f.CreateDecoderFromFilename(&HSTRING::from(p), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
             let n = d.GetFrameCount()?;
             if n > 1 && d.GetContainerFormat()? == GUID_ContainerFormatGif && let Some(r) = film(&f, &d, n) { return Ok(r); }
-            // An icon holds one picture several times, and the largest is the one to see
+            // Largest image of an ICO
             let size = |i: u32| d.GetFrame(i).and_then(|x| { let (mut w, mut h) = (0, 0); x.GetSize(&mut w, &mut h)?; Ok(w * h) }).unwrap_or(0);
             let at = if d.GetContainerFormat()? == GUID_ContainerFormatIco { (0..n).max_by_key(|i| size(*i)).unwrap_or(0) } else { 0 };
             let frame = d.GetFrame(at)?;
             let (mut w, mut h) = (0, 0);
             frame.GetSize(&mut w, &mut h)?;
-            // Telephones hold a picture any way and only note how
+            // EXIF orientation
             let way = frame.GetMetadataQueryReader().ok().and_then(|r| number(&r, "System.Photo.Orientation")).unwrap_or(1);
             let mut s: IWICBitmapSource = frame.cast()?;
             let all = w as f64 * h as f64;
             if all > MOST { let k = (MOST / all).sqrt(); s = sized(&f, &s, (w as f64 * k) as u32, (h as f64 * k) as u32)?; }
-            // Windows mirrors first and turns then
+            // WIC flips before it rotates
             let turn = match way { 2 => WICBitmapTransformFlipHorizontal.0, 3 => WICBitmapTransformRotate180.0, 4 => WICBitmapTransformFlipVertical.0, 5 => WICBitmapTransformRotate270.0 | WICBitmapTransformFlipHorizontal.0, 6 => WICBitmapTransformRotate90.0, 7 => WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0, 8 => WICBitmapTransformRotate270.0, _ => 0 };
             let mut p = pixels(&f, &s)?;
             if turn != 0 { p = turned((p.w, p.h, &p.data), WICBitmapTransformOptions(turn)).ok_or(E_FAIL)?; }
@@ -83,7 +83,7 @@ fn film(f: &IWICImagingFactory, d: &IWICBitmapDecoder, n: u32) -> Option<Read> {
             let before = (after == 3).then(|| all.clone());
             let (pw, ph) = ((p.w as usize).min((w as usize).saturating_sub(left)), (p.h as usize).min((h as usize).saturating_sub(top)));
             for y in 0..ph { for x in 0..pw { let (a, b) = ((y * p.w as usize + x) * 4, (y + top) * row + (x + left) * 4); if p.data[a + 3] > 127 { all[b..b + 4].copy_from_slice(&p.data[a..a + 4]); } } }
-            // Browsers slow down what claims to have no pause at all, and people know animations that way
+            // Like browsers: a delay below 20 ms means 100 ms
             film.push((Pixels { w, h, data: all.clone() }, if wait < 2 { 100 } else { wait * 10 }));
             if after == 2 { for y in 0..ph { let b = (y + top) * row + left * 4; all[b..b + pw * 4].fill(0); } }
             if let Some(b) = before { all = b; }
@@ -92,14 +92,13 @@ fn film(f: &IWICImagingFactory, d: &IWICBitmapDecoder, n: u32) -> Option<Read> {
         Some(Read { film, real: (w, h), clear })
     }
 }
-/// Width, height and pixels.
 type Raw<'a> = (u32, u32, &'a [u8]);
 fn memory(f: &IWICImagingFactory, (w, h, data): Raw) -> windows::core::Result<IWICBitmap> { unsafe { f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppPBGRA, w * 4, data) } }
-/// Fewer pixels, each made of all it stands for. That is what makes a large photo look sharp in a small window.
+/// High quality downscaling
 pub fn smaller(p: Raw, w: u32, h: u32) -> Option<Pixels> { let f = factory().ok()?; let b = memory(&f, p).ok()?; pixels(&f, &sized(&f, &b.cast().ok()?, w, h).ok()?).ok() }
 pub fn turned(p: Raw, how: WICBitmapTransformOptions) -> Option<Pixels> { unsafe { let f = factory().ok()?; let b = memory(&f, p).ok()?; let r = f.CreateBitmapFlipRotator().ok()?; r.Initialize(&b, how).ok()?; pixels(&f, &r.cast().ok()?).ok() } }
 
-/// Writes a picture into a file: PNG if its name says so, otherwise JPEG. Under another name first, because a file that is only half written must never take the place of a whole one. Needs COM.
+/// PNG by extension, otherwise JPEG. Writes a temp file and renames it. Needs COM.
 pub fn save(p: Raw, to: &Path) -> windows::core::Result<()> {
     let (w, h, data) = p;
     let png = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
@@ -129,7 +128,7 @@ pub fn save(p: Raw, to: &Path) -> windows::core::Result<()> {
     std::fs::rename(part, to).map_err(|e| { windows::core::Error::new(E_FAIL, e.to_string()) })
 }
 
-/// What Windows knows about a file, in its own words and in the language of the user. Needs COM.
+/// Shell properties, localised. Needs COM.
 pub fn about(p: &Path) -> Vec<(&'static str, String)> {
     const fn key(g: u128, pid: u32) -> PROPERTYKEY { PROPERTYKEY { fmtid: GUID::from_u128(g), pid } }
     use windows::Win32::Storage::EnhancedStorage::*;
@@ -145,7 +144,7 @@ pub fn about(p: &Path) -> Vec<(&'static str, String)> {
         let t = PSFormatForDisplayAlloc(k, &v, PDFF_DEFAULT).ok()?;
         let s = PCWSTR(t.0).to_string().unwrap_or_default();
         CoTaskMemFree(Some(t.0 as _));
-        // Windows wraps numbers in marks for the direction of writing
+        // Strip Windows' left-to-right marks
         let s: String = s.chars().filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}')).collect();
         (!s.trim().is_empty()).then(|| (*name, s.trim().to_string()))
     }).collect()
@@ -158,14 +157,12 @@ mod tests {
     #[test]
     fn turning_and_shrinking() {
         ready();
-        // Three wide, two high, each pixel another blue
         let data: Vec<u8> = (1..=6u8).flat_map(|n| [n, 0, 0, 255]).collect();
         let p: Raw = (3, 2, &data);
         let blue = |p: &Pixels| p.data.chunks_exact(4).map(|c| c[0]).collect::<Vec<_>>();
         let r = turned(p, WICBitmapTransformRotate90).unwrap();
         assert_eq!(((r.w, r.h), blue(&r)), ((2, 3), vec![4, 1, 5, 2, 6, 3]));
         assert_eq!(blue(&turned(p, WICBitmapTransformFlipHorizontal).unwrap()), [3, 2, 1, 6, 5, 4]);
-        // The two ways a camera can hold a picture that are neither only turned nor only mirrored
         let t = |a: WICBitmapTransformOptions| blue(&turned(p, WICBitmapTransformOptions(a.0 | WICBitmapTransformFlipHorizontal.0)).unwrap());
         assert_eq!((t(WICBitmapTransformRotate270), t(WICBitmapTransformRotate90)), (vec![1, 4, 2, 5, 3, 6], vec![6, 3, 5, 2, 4, 1]));
         let s = smaller((400, 200, &vec![255; 400 * 200 * 4]), 40, 20).unwrap();

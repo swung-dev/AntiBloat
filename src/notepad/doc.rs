@@ -1,8 +1,8 @@
-//! One open text: what is marked in it, what every key does to it, and the way back. It knows nothing of a window, so all of it is tested without one.
+//! Text document: selections, editing commands, undo. No window involved, so it can be tested alone.
 use super::{code::LANGS, file::{Enc, Eol}, text::Text};
 use std::{collections::VecDeque, ops::Range};
 
-/// A caret, and where its marking began. `goal`: how far to the right up and down want to be.
+/// Caret and anchor. `goal`: wanted x for up and down.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Sel { pub from: usize, pub at: usize, pub goal: Option<f32> }
 impl Sel {
@@ -16,24 +16,24 @@ struct Edit { at: usize, gone: String, new: String }
 struct Step { id: u64, edits: Vec<Edit>, before: Vec<Sel>, after: Vec<Sel>, doing: u8 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Indent { pub tabs: bool, pub size: usize }
-/// What takes the place of a marking, and where in it the caret and the beginning of the marking stand.
+/// Replacement text, and where caret and anchor end up in it
 struct Put { r: Range<usize>, new: String, at: usize, from: usize }
 
-/// Kinds of steps that grow together while one types.
+/// Typing steps that merge into one undo step
 const TYPING: u8 = 1;
 const BACK: u8 = 2;
 const AHEAD: u8 = 3;
 
 pub struct Doc {
-    pub text: Text, pub sels: Vec<Sel>, /** The one the window follows. */ pub main: usize,
-    past: VecDeque<Step>, future: Vec<Step>, /** What the text is called now. After undo it has its old name again. */ base: u64, saved: u64, count: u64, doing: u8,
-    /** Another number after each change. */ pub version: u64, /** The first place that has changed since somebody asked. */ pub touched: Option<usize>,
+    pub text: Text, pub sels: Vec<Sel>, /** The one the view follows */ pub main: usize,
+    past: VecDeque<Step>, future: Vec<Step>, /** Revision, returns to the old value on undo */ base: u64, saved: u64, count: u64, doing: u8,
+    /** Increases with every change */ pub version: u64, /** First changed offset since the last query */ pub touched: Option<usize>,
     pub enc: Enc, pub eol: Eol, pub indent: Indent, pub lang: usize,
 }
 impl Default for Doc { fn default() -> Doc { Doc::new(Text::default(), 0) } }
 
 fn close_of(c: char) -> Option<char> { Some(match c { '(' => ')', '[' => ']', '{' => '}', '"' => '"', '\'' => '\'', '`' => '`', _ => return None }) }
-/// Where a place is after the changes. `right`: behind what is put in right there.
+/// Maps a position through the edits. `right`: stick behind an insertion at the same place.
 fn through(l: &[(Range<usize>, String)], p: usize, right: bool) -> usize {
     let mut shift = 0isize;
     for (r, new) in l {
@@ -52,15 +52,15 @@ impl Doc {
     }
     fn name(&self) -> u64 { self.past.back().map_or(self.base, |s| s.id) }
     pub fn dirty(&self) -> bool { self.name() != self.saved }
-    /// What is noted when saving begins, for `is_saved` when it is done.
+    /// Revision at the start of saving, for `is_saved`
     pub fn mark(&mut self) -> u64 { self.doing = 0; self.name() }
     pub fn is_saved(&mut self, mark: u64) { self.saved = mark; }
-    /// As if it had been changed: other line ends, or a text that was kept without being saved.
+    /// Marks as modified
     pub fn soil(&mut self) { self.saved = u64::MAX; }
     pub fn can(&self, undo: bool) -> bool { if undo { !self.past.is_empty() } else { !self.future.is_empty() } }
     fn code(&self) -> bool { !LANGS[self.lang].prose() }
 
-    /// Tabs or how many spaces the text itself uses.
+    /// Detects tabs or the number of spaces
     fn guess(&self) -> Indent {
         let (mut tabs, mut steps, mut last) = (0, [0usize; 9], 0);
         let mut at = 0;
@@ -79,13 +79,12 @@ impl Doc {
         if tabs > steps.iter().sum::<usize>() { Indent { tabs: true, size: 4 } } else if steps[best] > 0 { Indent { tabs: false, size: best } } else { Indent { tabs: !self.code() || matches!(LANGS[self.lang].name, "Go" | "Makefile"), size: 4 } }
     }
 
-    // ---- changes and the way back
     fn change(&mut self, l: &[(Range<usize>, String)]) {
         if let Some(f) = l.first() { self.touched = Some(self.touched.map_or(f.0.start, |t| t.min(f.0.start))); }
         self.text.replace_many(l.iter().map(|x| (x.0.clone(), x.1.as_str())));
         self.version += 1;
     }
-    /// From the front to the back, none over another.
+    /// Edits sorted by position, not overlapping
     fn edit(&mut self, l: Vec<(Range<usize>, String)>, after: Vec<Sel>, doing: u8) {
         if l.is_empty() { self.set(after); return; }
         let gone: Vec<String> = l.iter().map(|x| self.text.slice(x.0.clone())).collect();
@@ -100,10 +99,10 @@ impl Doc {
         if self.past.len() > 5000 && let Some(s) = self.past.pop_front() { self.base = s.id; }
         self.doing = doing;
     }
-    /// One more letter of the same word belongs to the step before.
+    /// Merge into the previous typing step
     fn grown(&mut self, l: &[(Range<usize>, String)], gone: &[String], doing: u8) -> bool {
         let Some(s) = self.past.back_mut().filter(|s| s.doing == doing && s.edits.len() == l.len()) else { return false };
-        // Where each edit of the last step begins now, before this one
+        // Offsets of the previous step's edits
         let mut shift = 0isize;
         let starts: Vec<usize> = s.edits.iter().map(|e| { let p = (e.at as isize + shift) as usize; shift += e.new.len() as isize - e.gone.len() as isize; p }).collect();
         let fits = s.edits.iter().zip(&starts).zip(l).all(|((e, p), (r, new))| match doing { TYPING => r.is_empty() && r.start == p + e.new.len(), BACK => new.is_empty() && e.new.is_empty() && r.end == *p, _ => new.is_empty() && e.new.is_empty() && r.start == *p });
@@ -123,11 +122,9 @@ impl Doc {
         if undo { self.future.push(s) } else { self.past.push_back(s) }
         true
     }
-    /// The next letter is a step of its own.
     pub fn pause(&mut self) { self.doing = 0; }
 
-    // ---- what is marked
-    /// Sorted, and those that touch become one. The last of the list is the one the window follows.
+    /// Sorts and merges. The last selection is the one the view follows.
     pub fn set(&mut self, mut l: Vec<Sel>) {
         if l.is_empty() { l.push(Sel::default()); }
         let n = self.text.len();
@@ -149,7 +146,7 @@ impl Doc {
     }
     pub fn sel(&self) -> Sel { self.sels[self.main.min(self.sels.len() - 1)] }
     pub fn one(&mut self, from: usize, at: usize) { self.set(vec![Sel::new(from, at)]); self.doing = 0; }
-    /// Every caret goes somewhere. `keep`: the marking grows.
+    /// `keep`: extend the selection
     pub fn go(&mut self, keep: bool, f: impl Fn(&Doc, &Sel) -> usize) {
         let mut l: Vec<Sel> = self.sels.iter().map(|s| { let at = f(self, s); Sel::new(if keep { s.from } else { at }, at) }).collect();
         let m = l.remove(self.main.min(l.len() - 1));
@@ -158,28 +155,27 @@ impl Doc {
         self.doing = 0;
     }
     pub fn all(&mut self) { self.one(0, self.text.len()); }
-    /// Home: first to the first letter, then to the beginning.
+    /// First non-blank character, then column 0
     pub fn home(&self, at: usize) -> usize {
         let r = self.text.line(self.text.line_of(at));
         let head = self.text.slice(r.start..self.text.whole(r.end.min(r.start + 4000)));
         let first = r.start + head.len() - head.trim_start().len();
         if at == first { r.start } else { first }
     }
-    /// The lines that are marked, those that touch in one piece.
+    /// Selected line ranges, merged
     fn rows(&self) -> Vec<Range<usize>> {
         let mut l: Vec<Range<usize>> = vec![];
         for s in &self.sels {
             let (a, mut b) = (self.text.line_of(s.a()), self.text.line_of(s.b()));
-            // Up to the beginning of a line does not mean that line
+            // A selection ending at column 0 doesn't include that line
             if s.any() && b > a && self.text.start(b) == s.b() { b -= 1; }
             match l.last_mut() { Some(p) if a <= p.end => p.end = p.end.max(b + 1), _ => l.push(a..b + 1) }
         }
         l
     }
-    /// The whole lines, with their ends.
     pub fn mark_lines(&mut self) { let l = self.rows().into_iter().map(|r| Sel::new(self.text.start(r.start), self.text.start(r.end))).collect(); self.set(l); self.doing = 0; }
     pub fn marked(&self) -> usize { self.sels.iter().map(|s| s.r().len()).sum() }
-    /// The word at the caret first, then the next place with the same text, each as a marking of its own.
+    /// Ctrl + D: select the word, then the next match
     pub fn next_same(&mut self) -> bool {
         let s = self.sel();
         if !s.any() { let w = self.text.word_at(s.at); if w.is_empty() { return false; } let mut l = self.sels.clone(); l.retain(|x| *x != s); l.push(Sel::new(w.start, w.end)); self.set(l); return true; }
@@ -197,7 +193,6 @@ impl Doc {
         let mut at = from;
         while at < self.text.len() {
             let mut end = at;
-            // Some lines at a time
             for _ in 0..500 { end = self.text.after_line(end); if end >= self.text.len() || end - at > 1 << 20 { break; } }
             if let Some(n) = self.text.slice(at..end).find(what) { return Some(at + n); }
             at = end;
@@ -213,8 +208,7 @@ impl Doc {
         self.set(l);
     }
 
-    // ---- writing
-    /// Line ends as this text has them.
+    /// Converts line breaks to the document's
     fn fit(&self, s: &str) -> String { if s.contains(['\r', '\n']) { let s = s.replace("\r\n", "\n").replace('\r', "\n"); if self.eol == Eol::Crlf { s.replace('\n', "\r\n") } else { s } } else { s.into() } }
     fn put(&mut self, l: Vec<Put>, doing: u8) {
         let mut shift = 0isize;
@@ -225,15 +219,14 @@ impl Doc {
     }
     pub fn insert(&mut self, s: &str) {
         let s = self.fit(s);
-        // As many lines as carets: one for each
+        // One line per caret
         let lines: Vec<&str> = s.lines().collect();
         let each = self.sels.len() > 1 && lines.len() == self.sels.len();
         let l = self.sels.iter().enumerate().map(|(n, x)| { let new = if each { lines[n].to_string() } else { s.clone() }; Put { r: x.r(), at: new.len(), from: new.len(), new } }).collect();
         self.put(l, 0);
     }
-    /// A letter from the keyboard. In code brackets and quotes come in pairs.
+    /// Typed character, with auto-closing brackets and quotes in code
     pub fn typed(&mut self, c: char) {
-        // Each word is a step of its own for undo
         if c.is_whitespace() { self.doing = 0; }
         let code = self.code();
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -246,7 +239,7 @@ impl Doc {
             if code && let Some(e) = close_of(c) {
                 if s.any() { pairs = true; let t = self.text.slice(s.r()); let n = t.len(); let (from, at) = if s.at >= s.from { (1, n + 1) } else { (n + 1, 1) }; return Put { r: s.r(), new: format!("{c}{t}{e}"), at, from }; }
                 let free = next.is_none_or(|n| n.is_whitespace() || matches!(n, ')' | ']' | '}' | ',' | ';' | ':' | '>'));
-                // An apostrophe in a word, and a lifetime in Rust, stay alone
+                // Not after a letter (don't) and not for Rust lifetimes
                 if free && !(quote && (word(before) || before == Some(c))) && !(c == '\'' && LANGS[self.lang].name == "Rust") { pairs = true; return one(s.r(), format!("{c}{e}"), 1); }
             }
             one(s.r(), c.to_string(), c.len_utf8())
@@ -255,7 +248,7 @@ impl Doc {
         self.put(l, if pairs || marked { 0 } else { TYPING });
         if marked && !pairs { self.doing = TYPING; if let Some(s) = self.past.back_mut() { s.doing = TYPING; } }
     }
-    /// A new line begins below the last one, and one step further in after an opening bracket.
+    /// Enter with auto indent
     pub fn enter(&mut self) {
         self.doing = 0;
         let (eol, step, code) = (self.eol.text(), self.step(), self.code());
@@ -282,7 +275,7 @@ impl Doc {
             let r = if marked { s.r() } else if !back { s.at..if word { t.word_after(s.at) } else { t.next(s.at) } } else if word { t.word_before(s.at)..s.at } else {
                 let (a, b) = (t.char_before(s.at), t.char(s.at));
                 if code && a.is_some_and(|a| close_of(a) == b) && b.is_some() { t.before(s.at)..t.next(s.at) } else if a == Some(' ') && !self.indent.tabs {
-                    // Spaces at the beginning of a line go like a tab
+                    // Backspace in the indentation removes one level
                     let start = t.start(t.line_of(s.at));
                     let head = t.slice(start..s.at.min(start + 1000));
                     let n = if head.bytes().all(|c| c == b' ') && start + head.len() == s.at { (head.len() - 1) % self.indent.size + 1 } else { 1 };
@@ -291,13 +284,13 @@ impl Doc {
             };
             Put { r, new: String::new(), at: 0, from: 0 }
         }).collect::<Vec<Put>>();
-        // Two carets can want the same letters
+        // Two carets may touch the same character
         let mut end = 0;
         let l = l.into_iter().map(|mut p| { p.r.start = p.r.start.max(end); p.r.end = p.r.end.max(p.r.start); end = p.r.end; p }).collect();
         self.put(l, if marked || word { 0 } else if back { BACK } else { AHEAD });
     }
     fn step(&self) -> String { if self.indent.tabs { "\t".into() } else { " ".repeat(self.indent.size) } }
-    /// The lines that are marked go in or out one step. Within one line it is a tab, or spaces up to the next step.
+    /// Indent or outdent selected lines, otherwise insert a tab
     pub fn tab(&mut self, out: bool) {
         self.doing = 0;
         let many = self.sels.iter().any(|s| s.any() && self.text.line_of(s.a()) != self.text.line_of(s.b()));
@@ -315,7 +308,7 @@ impl Doc {
             if out { let n = if head.starts_with('\t') { 1 } else { head.bytes().take(d.indent.size).take_while(|c| *c == b' ').count() }; (n > 0).then(|| (r.start..r.start + n, String::new())) } else { (!r.is_empty()).then(|| (r.start..r.start, step.clone())) }
         });
     }
-    /// The same change in every marked line. What is marked stays marked.
+    /// Applies the same edit to every selected line
     fn each_line(&mut self, f: impl Fn(&Doc, Range<usize>) -> Option<(Range<usize>, String)>) {
         let mut l = vec![];
         for r in self.rows() { let mut at = self.text.start(r.start); for _ in r { l.extend(f(self, self.text.body(at))); at = self.text.after_line(at); } }
@@ -324,13 +317,13 @@ impl Doc {
         sels.push(m);
         self.edit(l, sels, 0);
     }
-    /// Turns the marked lines into comments, or back.
+    /// Toggles line comments
     pub fn comment(&mut self) {
         let Some((a, b)) = LANGS[self.lang].off() else { return };
         let lines: Vec<(usize, String)> = self.rows().into_iter().flatten().map(|n| { let r = self.text.line(n); (r.start, self.text.slice(r)) }).filter(|l| !l.1.trim().is_empty()).collect();
         if lines.is_empty() { return; }
         let all = lines.iter().all(|l| l.1.trim_start().starts_with(a) && l.1.trim_end().ends_with(b));
-        // All in one column, as far left as the first of them
+        // At the smallest indentation of the block
         let col = lines.iter().map(|l| l.1.len() - l.1.trim_start().len()).min().unwrap_or(0);
         let mut l = vec![];
         for (at, s) in lines {
@@ -349,7 +342,7 @@ impl Doc {
         self.edit(l, sels, 0);
         self.doing = 0;
     }
-    /// The marked lines change places with the one above or below.
+    /// Moves the selected lines up or down
     pub fn shift(&mut self, down: bool) {
         let rows = self.rows();
         let last = self.text.lines() - 1;
@@ -362,7 +355,7 @@ impl Doc {
             let gap = if down { self.text.slice(b..o.start) } else { self.text.slice(o.end..a) };
             if down { l.push((a..o.end, format!("{other}{gap}{mine}"))); by.push((a..b, (other.len() + gap.len()) as isize)); } else { l.push((o.start..b, format!("{mine}{gap}{other}"))); by.push((a..b, -((other.len() + gap.len()) as isize))); }
         }
-        // Two blocks that want the same line stay where they are
+        // Blocks that would collide stay
         if l.windows(2).any(|w| w[1].0.start < w[0].0.end) { return; }
         let to = |p: usize| by.iter().find(|x| x.0.start <= p && p <= x.0.end).map_or(p, |x| (p as isize + x.1) as usize);
         let end = self.text.len();
@@ -370,7 +363,7 @@ impl Doc {
         self.edit(l, sels, 0);
         self.doing = 0;
     }
-    /// The marked lines once more below. Something marked within a line: that once more behind it.
+    /// Duplicates the lines, or the selection
     pub fn double(&mut self) {
         let mut l: Vec<(Range<usize>, String)> = vec![];
         for s in &self.sels {
@@ -386,7 +379,7 @@ impl Doc {
     pub fn delete_lines(&mut self) {
         let l: Vec<(Range<usize>, String)> = self.rows().into_iter().map(|r| {
             let (mut a, b) = (self.text.start(r.start), self.text.start(r.end));
-            // The last line takes the line end before it along
+            // The last line has no break of its own
             if r.end >= self.text.lines() && r.start > 0 { a = self.text.line(r.start - 1).end; }
             (a..b, String::new())
         }).collect();
@@ -412,13 +405,12 @@ impl Doc {
         let l = self.sels.iter().map(|s| { let r = if s.any() { s.r() } else { self.text.word_at(s.at) }; let t = self.text.slice(r.clone()); let new = if big { t.to_uppercase() } else { t.to_lowercase() }; Put { r, at: new.len(), from: 0, new } }).collect::<Vec<Put>>();
         if l.windows(2).all(|w| w[0].r.end <= w[1].r.start) { self.put(l, 0); }
     }
-    /// What goes to the clipboard, with the line ends of Windows. Without a marking the whole line does.
+    /// Clipboard text with CRLF. Without a selection: the whole line.
     pub fn copied(&self) -> String {
         let s = if self.marked() > 0 { self.sels.iter().filter(|s| s.any()).map(|s| self.text.slice(s.r())).collect::<Vec<_>>().join("\r\n") } else { self.rows().into_iter().map(|r| { let s = self.text.slice(self.text.start(r.start)..self.text.start(r.end)); if s.ends_with('\n') { s } else { s + "\r\n" } }).collect() };
         if self.eol == Eol::Crlf { s } else { s.replace("\r\n", "\n").replace('\n', "\r\n") }
     }
     pub fn cut(&mut self) { if self.marked() > 0 { self.doing = 0; self.erase(true, false) } else { self.delete_lines() } }
-    /// Many places at once, as "Replace all" does.
     pub fn replace(&mut self, l: Vec<(Range<usize>, String)>) {
         let l: Vec<(Range<usize>, String)> = l.into_iter().map(|(r, s)| (r, self.fit(&s))).collect();
         let s = self.sel();
@@ -426,7 +418,6 @@ impl Doc {
         self.edit(l, vec![one], 0);
         self.doing = 0;
     }
-    /// A new text from the disk. It can be taken back like a change.
     pub fn renew(&mut self, text: &Text) {
         let at = self.sel().at;
         let new: String = text.slice(0..text.len());
@@ -435,13 +426,12 @@ impl Doc {
         self.one(at, at);
         self.saved = self.name();
     }
-    /// Other line ends in the whole text.
     pub fn turn(&mut self, eol: Eol) {
         if eol == self.eol { return; }
         let line = self.text.line_of(self.sel().at);
         self.text = super::file::turned(&self.text, eol);
         self.eol = eol;
-        // The steps before have the old ones in them
+        // Older undo steps contain the old line breaks
         self.past.clear(); self.future.clear();
         self.count += 1; self.base = self.count; self.version += 1; self.touched = Some(0);
         let at = self.text.start(line);
@@ -492,7 +482,6 @@ mod tests {
         assert!(all(&d).starts_with("let a") && !d.dirty());
         while d.back(false) {}
         assert!(all(&d).starts_with("va1 a"));
-        // Next to each other they become one
         d.set(vec![Sel::new(0, 3), Sel::new(2, 5), Sel::new(7, 7), Sel::new(7, 7)]);
         assert_eq!(d.sels.len(), 2);
     }
@@ -542,7 +531,7 @@ mod tests {
         assert_eq!(doc("Rust", "a").indent, Indent { tabs: false, size: 4 });
         assert!(doc("Plain text", "a").indent.tabs);
     }
-    /// Somebody presses whatever there is. Undo leads back to the first letter, redo to the last.
+    /// Random keys; undo returns to the start, redo to the end
     #[test]
     fn there_and_back() {
         let mut r = crate::monkey::Dice(4711);

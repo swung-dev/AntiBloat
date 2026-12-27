@@ -1,16 +1,16 @@
-//! Who uses the microphone and the camera, and what enters itself into autostart. Windows wakes these threads when something changes. Nothing is asked over and over.
+//! Notifications about microphone and camera use and new autostart entries, through registry change events.
 use super::{apps, audio, reg::{self, Root}};
 use crate::{debloat::startup::{self, Program}, ui::win};
 use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU64, Ordering::SeqCst}};
 use windows::Win32::{Foundation::*, System::{Registry::*, Threading::*}};
 
 const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
-/// `kind`: 0 the microphone, 1 the camera.
+/// `kind`: 0 microphone, 1 camera
 #[derive(Clone, PartialEq, Debug)]
-pub struct Use { pub kind: usize, pub name: String, /** It goes on right now. */ pub now: bool, /** 100 ns since 1601: the last time. */ pub last: u64 }
+pub struct Use { pub kind: usize, pub name: String, /** In use now */ pub now: bool, /** 100 ns since 1601 */ pub last: u64 }
 
 fn time(path: &str, name: &str) -> Option<u64> { reg::read(Root::User, path, name).and_then(|r| r.data.get(..8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))) }
-/// Windows notes a start, and a stop when it is over. A start with a stop of zero goes on.
+/// LastUsedTimeStop is 0 while in use
 fn used(kind: usize) -> Vec<Use> {
     let root = format!("{STORE}\\{}", ["microphone", "webcam"][kind]);
     let one = |path: String, name: String| { let (a, b) = (time(&path, "LastUsedTimeStart")?, time(&path, "LastUsedTimeStop")?); (a > 0).then(|| Use { kind, name, now: b == 0, last: a.max(b) }) };
@@ -20,10 +20,10 @@ fn used(kind: usize) -> Vec<Use> {
     l.sort_by_key(|u| std::cmp::Reverse((u.now, u.last)));
     l
 }
-/// Both, those that go on first.
+/// Active ones first
 pub fn uses() -> Vec<Use> { [0, 1].into_iter().flat_map(used).collect() }
 
-/// A thread that sleeps until one of these keys changes. It ends when `turn` is another one.
+/// Waits for changes of these keys until `turn` changes
 fn sleeper(turn: &'static AtomicU64, mine: u64, keys: &[(Root, String)], bell: &'static AtomicIsize, mut woken: impl FnMut()) {
     unsafe {
         let open: Vec<HKEY> = keys.iter().filter_map(|(r, p)| { let mut k = HKEY::default(); RegOpenKeyExW(if *r == Root::User { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE }, &windows::core::HSTRING::from(p.as_str()), None, KEY_NOTIFY | KEY_READ, &mut k).is_ok().then_some(k) }).collect();
@@ -33,7 +33,7 @@ fn sleeper(turn: &'static AtomicU64, mine: u64, keys: &[(Root, String)], bell: &
             for k in &open { let _ = RegNotifyChangeKeyValue(*k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, Some(e), true); }
             WaitForSingleObject(e, INFINITE);
             if turn.load(SeqCst) != mine { break; }
-            // Several values are written one after another
+            // Several values are written in a row
             std::thread::sleep(std::time::Duration::from_millis(120));
             woken();
         }
@@ -46,7 +46,7 @@ fn ring(bell: &AtomicIsize) { let b = bell.swap(0, SeqCst); if b != 0 { unsafe {
 
 static EARS: AtomicU64 = AtomicU64::new(0);
 static EARS_BELL: AtomicIsize = AtomicIsize::new(0);
-/// Tells `to` with a Box<Vec<Use>> of what goes on, each time that changes.
+/// Posts a Box<Vec<Use>>
 pub fn privacy(on: bool, to: HWND, message: u32) {
     static ON: Mutex<bool> = Mutex::new(false);
     let mut now = ON.lock().unwrap();
@@ -66,9 +66,8 @@ pub fn privacy(on: bool, to: HWND, message: u32) {
 
 static STARTS: AtomicU64 = AtomicU64::new(0);
 static STARTS_BELL: AtomicIsize = AtomicIsize::new(0);
-/// What is in `new` and was not there before, by name and place.
 fn arrived(old: &[Program], new: &[Program]) -> Vec<Program> { new.iter().filter(|n| n.on && !old.iter().any(|o| o.name == n.name && o.place == n.place && o.on)).cloned().collect() }
-/// Tells `to` with a Box<Program> when a program enters itself into autostart.
+/// Posts a Box<Program> for a new autostart entry
 pub fn autostart(on: bool, to: HWND, message: u32) {
     static ON: Mutex<bool> = Mutex::new(false);
     let mut now = ON.lock().unwrap();
@@ -103,7 +102,7 @@ mod tests {
         assert_eq!(arrived(&old, &new).iter().map(|p| (p.name.as_str(), p.place)).collect::<Vec<_>>(), [("b", Place::UserRun), ("a", Place::MachineRun)]);
         assert!(arrived(&new, &new).is_empty());
     }
-    /// Only how many, never which.
+    /// Prints counts only
     #[test]
     fn who_listens_here() { let l = uses(); println!("{} programs have used them, {} do now", l.len(), l.iter().filter(|u| u.now).count()); assert!(l.iter().all(|u| !u.name.is_empty() && u.last > 0)); }
 }

@@ -1,15 +1,14 @@
-//! What Start answers by itself: sums, switches, commands, open windows, emoji, snippets, copied things, the web. Nothing of what is typed leaves the PC until somebody chooses a line of the web.
+//! Direct answers in Start: sums, switches, commands, windows, emoji, snippets, clipboard, web search. Nothing typed leaves the PC unless a web result is opened.
 use super::{clips, launcher::{Row, What}, media, menu, search::score, sh, sums, vpn};
 use crate::{config::{self, Kind, OPTIONS, cfg}, sys::{self, audio, desktops, media::Do, mullvad}, ui::{sign, win}};
 use windows::Win32::Foundation::HWND;
 
-/// Something that is done, not opened.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Deed {
-    Copy(String), /** Put where the caret was. */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
+    Copy(String), /** Into the previous window */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
     Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons, Scene(String), SceneEnd,
 }
-/// A line, and how well it fits.
+/// Result with its score
 type Line = (u32, Row);
 fn line(points: u32, sign: &'static str, name: impl Into<String>, more: impl Into<String>, d: Deed) -> Line { (points, Row { what: What::Do(sign, d), name: name.into(), more: more.into() }) }
 
@@ -18,7 +17,7 @@ const COMMANDS: &[(&str, &str, &str, Deed)] = &[
     ("Play or pause", "music song", sign::PLAY, Deed::Media("toggle")), ("Next song", "skip music", sign::NEXT, Deed::Media("next")), ("Previous song", "back music", sign::BACK, Deed::Media("back")), ("Mute or unmute the PC", "sound volume silent", sign::MUTE, Deed::Mute),
     ("Empty the Recycle Bin", "trash delete", sign::BIN, Deed::Bin), ("Show the desktop", "minimise all windows", sign::SCREEN, Deed::Desktop), ("Another wallpaper", "background next picture", "\u{E91B}", Deed::Wall), ("Film of the screen", "record video capture", "\u{E714}", Deed::Capture("film")), ("Measure on the screen", "ruler pixels distance", "\u{E759}", Deed::Capture("ruler")), ("Quick note", "write jot memo", "\u{E70B}", Deed::NoteSheet), ("All quick notes", "memo jot open", "\u{E70B}", Deed::Notes), ("Icons of the desktop, on or off", "hide show", sign::SCREEN, Deed::Icons), ("Keep the PC awake", "caffeine no sleep on off", "\u{E7E8}", Deed::Awake), ("Overview of all windows", "expose windows switch", "\u{E7C4}", Deed::Overview), ("Remember my windows", "arrangement layout save", "\u{E737}", Deed::Remember), ("Put my windows back", "arrangement layout restore", "\u{E737}", Deed::PutBack), ("Power page", "goodbye", sign::POWER, Deed::Goodbye), ("Picture of the screen", "screenshot capture snip", sign::SNIP, Deed::Capture("area")), ("Text from the screen", "ocr read copy words", "\u{E8C1}", Deed::Capture("words")), ("Pick a colour from the screen", "color picker eyedropper hex", "\u{EF3C}", Deed::Capture("color")), ("Edit snippets", "texts templates", "\u{E70F}", Deed::Snippets),
 ];
-/// Short forms for the web, and where they lead.
+/// Web shortcuts and their URLs
 const SITES: &[(&str, &str, &str)] = &[
     ("yt", "YouTube", "https://www.youtube.com/results?search_query="), ("gh", "GitHub", "https://github.com/search?q="), ("w", "Wikipedia", "https://en.wikipedia.org/w/index.php?search="), ("r", "Reddit", "https://www.reddit.com/search/?q="), ("maps", "Google Maps", "https://www.google.com/maps/search/"),
     ("rust", "Rust docs", "https://doc.rust-lang.org/std/?search="), ("npm", "npm", "https://www.npmjs.com/search?q="), ("so", "Stack Overflow", "https://stackoverflow.com/search?q="), ("g", "Google", "https://www.google.com/search?q="), ("ddg", "DuckDuckGo", "https://duckduckgo.com/?q="),
@@ -28,7 +27,6 @@ fn engine() -> (&'static str, &'static str) { let c = cfg(); let id = match c.ge
 
 pub fn today() -> (i64, i64, i64) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; (t.wYear as i64, t.wMonth as i64, t.wDay as i64) }
 
-/// Lines that stand among the apps. `raw`: as it was typed, `q`: in small letters.
 pub fn lines(raw: &str, q: &str) -> Vec<Line> {
     let c = cfg();
     let mut l: Vec<Line> = vec![];
@@ -50,7 +48,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
             match o.kind {
                 Kind::Toggle if title > 0 => { let on = c.on(o.key); l.push(line(title.saturating_sub(90), if on { sign::CHECK } else { sign::GEAR }, format!("{}: {}", o.title, if on { "on" } else { "off" }), format!("{about}. Enter switches it"), if o.key == "autostart" { Deed::Page(o.page) } else { Deed::Set(o.key, if on { "off" } else { "on" }.into()) })); }
                 Kind::Choice(picks) => for (id, name) in picks.iter().filter(|p| !p.0.is_empty() || o.key != "font") {
-                    // "nord" finds Colours: Nord, and "theme light" finds Theme: Light
+                    // "nord" finds "Colours: Nord", "theme light" finds "Theme: Light"
                     let n = if title >= 400 || q.len() > 3 { score(&format!("{} {name}", o.title), q) } else { 0 }.max(if q.len() > 2 && !matches!(*id, "on" | "off") { score(name, q).saturating_sub(120) } else { 0 });
                     if n > 0 { let now = c.get(o.key) == *id; l.push(line(n.saturating_sub(100), if now { sign::CHECK } else { sign::PAINT }, format!("{}: {name}", o.title), if now { "In use".into() } else { about.to_string() }, Deed::Set(o.key, id.to_string()))); }
                 },
@@ -69,16 +67,14 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
     }
     if c.on("find_web") {
         if let Some((k, rest)) = raw.trim().split_once(' ') && let Some(s) = SITES.iter().find(|s| s.0.eq_ignore_ascii_case(k)) && !rest.trim().is_empty() { l.push(line(850, "\u{E774}", rest.trim(), format!("Search on {}", s.1), Deed::Url(format!("{}{}", s.2, escaped(rest.trim()))))); }
-        // Always the last one
         let (name, url) = engine();
         l.push(line(1, "\u{E774}", raw.trim(), format!("Search with {name}"), Deed::Url(format!("{url}{}", escaped(raw.trim())))));
     }
     l
 }
-/// The names of the pages, for a line that says where an option belongs.
 const PAGE: &[(&str, &str)] = &[("look", "Look"), ("wall", "Wallpaper"), ("desk", "On the wallpaper"), ("windows", "Windows"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Start"), ("files", "Files"), ("keys", "Keys"), ("link", "Music"), ("system", "AntiBloat")];
 
-/// A list of its own that takes the place of the files: emoji, snippets, copied things. With its name.
+/// Lists that replace the files column: emoji, snippets, clipboard
 pub fn aside(raw: &str, clips_only: bool) -> Option<(&'static str, Vec<Row>)> {
     let q = raw.trim().to_lowercase();
     if clips_only || q == "clip" || q.starts_with("clip ") || q.starts_with("clipboard") {
@@ -100,16 +96,14 @@ pub fn aside(raw: &str, clips_only: bool) -> Option<(&'static str, Vec<Row>)> {
     }
     None
 }
-/// Sign, name, and other words for it.
+/// Emoji, name, keywords
 fn emoji() -> &'static [(&'static str, &'static str, &'static str)] {
     static ALL: std::sync::LazyLock<Vec<(&str, &str, &str)>> = std::sync::LazyLock::new(|| include_str!("../../catalog/emoji.txt").lines().filter_map(|l| { let mut p = l.split('\t'); Some((p.next()?, p.next()?, p.next().unwrap_or(""))) }).collect());
     &ALL
 }
 
-// ---- snippets: texts that are needed again
 fn snippet_file() -> std::path::PathBuf { config::home().join("snippets.txt") }
 const FIRST: &str = "Snippets for Start. Type \"snip\" and a part of the name there.\nA name stands in brackets, and everything below it is the text. {date}, {time} and {clipboard} are filled in.\n\n[Kind regards]\nKind regards,\n\n[Today]\n{date}\n\n[Shrug]\n\u{AF}\\_(\u{30C4})_/\u{AF}\n";
-/// Names and texts of a file that is written by hand.
 fn read_snippets(t: &str) -> Vec<(String, String)> {
     let mut l: Vec<(String, String)> = vec![];
     for line in t.lines() {
@@ -127,7 +121,7 @@ fn filled(t: &str, me: HWND) -> String {
     t
 }
 
-/// Does it. `true`: Start stays open, because something in its list has changed.
+/// `true`: Start stays open and refreshes
 pub fn run(d: Deed, me: HWND) -> bool {
     let hub = sh(|s| s.hub);
     match d {
@@ -165,12 +159,11 @@ pub fn run(d: Deed, me: HWND) -> bool {
     }
     false
 }
-/// These end something, so they want a second Enter.
+/// Destructive commands need a second Enter
 pub fn grave(d: &Deed) -> bool { matches!(d, Deed::Power("restart" | "off" | "leave")) }
-/// Windows asks by itself before it empties the bin.
+/// SHEmptyRecycleBin asks for confirmation itself
 pub fn empty_bin(me: HWND) { if !crate::DRY { let h = me.0 as isize; std::thread::spawn(move || unsafe { use windows::Win32::{System::Com::*, UI::Shell::*}; let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let _ = SHEmptyRecycleBinW(Some(HWND(h as _)), None, 0); CoUninitialize(); }); } }
 pub fn show_desktop() { unsafe { use windows::Win32::{System::Com::*, UI::Shell::*}; if !crate::DRY && let Ok(s) = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL) { let _ = s.ToggleDesktop(); } } }
-/// What a right click on such a line offers.
 pub fn options(d: &Deed) -> Vec<menu::Item> {
     match d.clone() {
         Deed::Clip(id) => { let on = clips::pinned(id); vec![menu::item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin" } else { "Pin" }, move || clips::pin(id, !on)), menu::item(sign::BIN, "Forget this", move || clips::forget(Some(id))), menu::item(sign::BIN, "Forget everything that is not pinned", || clips::forget(None))] }
@@ -208,7 +201,7 @@ mod tests {
 #[cfg(test)]
 mod speed {
     use super::*;
-    /// A letter in Start is answered before the next one is typed. Worth something with `--release` only.
+    /// Timings, only meaningful with `--release`
     #[test]
     #[ignore = "a measurement"]
     fn how_long_a_letter_takes() {

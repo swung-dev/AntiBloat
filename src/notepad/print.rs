@@ -1,8 +1,8 @@
-//! On paper, or as PDF through the printer of Windows for that. Black on white, whatever the window looks like.
+//! Printing, always black on white.
 use super::*;
 use windows::Win32::{Storage::Xps::*, UI::Controls::Dialogs::*};
 
-/// Rows as they fit on paper: the number of the line where it begins, and the text.
+/// Wrapped rows with line numbers
 fn rows(t: &Text, wide: usize, tab: usize) -> Vec<(Option<usize>, String)> {
     let mut out = vec![];
     let mut at = 0;
@@ -22,8 +22,8 @@ fn rows(t: &Text, wide: usize, tab: usize) -> Vec<(Option<usize>, String)> {
     }
     out
 }
-struct Paper { w: i32, h: i32, /** Points of the printer in an inch. */ dpi: (i32, i32), edge: (i32, i32) }
-/// One page. `at`: from which row on. Gives back where the next one begins.
+struct Paper { w: i32, h: i32, /** Printer DPI */ dpi: (i32, i32), edge: (i32, i32) }
+/// Prints one page, returns the next row
 fn page(dc: HDC, p: &Paper, l: &[(Option<usize>, String)], at: usize, title: &str, n: usize, numbers: bool) -> usize {
     let px = |mm: f32, dpi: i32| (mm / 25.4 * dpi as f32) as i32;
     unsafe {
@@ -60,7 +60,7 @@ fn page(dc: HDC, p: &Paper, l: &[(Option<usize>, String)], at: usize, title: &st
         i.max(at + 1)
     }
 }
-/// How many characters fit beside each other.
+/// Characters per row
 fn wide(dc: HDC, p: &Paper, numbers: bool) -> usize {
     unsafe {
         let f = CreateFontW(-(9.5 / 72.0 * p.dpi.1 as f32) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Consolas"));
@@ -74,7 +74,7 @@ fn wide(dc: HDC, p: &Paper, numbers: bool) -> usize {
         (((p.w as f32 - 2.0 * left) / one) as usize).saturating_sub(if numbers { 6 } else { 0 }).max(20)
     }
 }
-/// Asks Windows for a printer. Stays in Windows until somebody has chosen, so the view is not held meanwhile.
+/// PrintDlg blocks, so it runs outside of the view
 pub fn ask(h: HWND) {
     if crate::DRY { return; }
     let Some((text, title, numbers, tab)) = with(h, |n| { let s = n.sheet(); (s.text().clone(), s.title.clone(), n.numbers(), s.doc.indent.size.max(1)) }) else { return };
@@ -104,7 +104,6 @@ mod tests {
         let l = rows(&Text::from("one\n\tab\n12345678901\n"), 10, 4);
         assert_eq!(l, [(Some(1), "one".into()), (Some(2), "    ab".into()), (Some(3), "1234567890".into()), (None, "1".into()), (Some(4), "".into())]);
     }
-    /// Pages on a picture instead of paper: all rows come, none twice, and there is ink on them.
     #[test]
     fn fills_pages() {
         unsafe {

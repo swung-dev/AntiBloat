@@ -1,4 +1,4 @@
-//! Windows and the message loop. A program with nothing to do sits in `WaitMessage` and costs nothing.
+//! Windows and the message loop. Idle means blocked in `WaitMessage`.
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use windows::{
     Win32::{
@@ -11,15 +11,13 @@ use windows::{
 };
 
 pub trait View {
-    /// The window exists now.
     fn attach(&mut self, _me: HWND) {}
-    /// `None`: Windows does the usual thing.
+    /// `None`: DefWindowProc
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT>;
-    /// The pointer over this place: a hand on everything that can be clicked, a bar on text.
     fn cursor(&self, _l: LPARAM) -> PCWSTR { IDC_ARROW }
-    /// The left button went down or up. For views whose buttons show that.
+    /// Mouse button went down or up, for pressed states
     fn touched(&mut self) {}
-    /// One step of movement, in time with the screen. `true` while there is more to come.
+    /// One animation frame. `true` while there is more to come.
     fn frame(&mut self) -> bool { false }
 }
 pub type Shared = Rc<RefCell<dyn View>>;
@@ -27,27 +25,27 @@ pub type Shared = Rc<RefCell<dyn View>>;
 thread_local! {
     static VIEWS: RefCell<HashMap<isize, Shared>> = RefCell::default();
     static MOVING: RefCell<Vec<isize>> = RefCell::default();
-    /// Windows that draw their own top row instead of the title of Windows.
+    /// Windows with a custom title bar
     static BARE: RefCell<Vec<isize>> = RefCell::default();
-    /// Windows that got a new size, or were asked for a picture, while they were in the middle of something else.
+    /// Windows that missed WM_SIZE or WM_PAINT while their view was borrowed
     static MISSED: RefCell<Vec<isize>> = RefCell::default();
 }
 
 pub const DONE: Option<LRESULT> = Some(LRESULT(0));
-/// What one part of the shell tells another.
+/// Private messages
 pub const APP: u32 = WM_APP + 100;
-/// To a window of ours: come to the desktop in use. Only its own process may move it.
+/// Asks one of our windows to move to the current virtual desktop. Only its own process may do that.
 pub const HERE: u32 = APP + 190;
 
 pub fn find(h: HWND) -> Option<Shared> { VIEWS.try_with(|v| v.borrow().get(&(h.0 as isize)).cloned()).ok().flatten() }
 
 extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let view = find(h);
-    // Asked at any time, also while the view is busy, and the answer needs nothing of it
+    // Can arrive while the view is borrowed
     if m == WM_NCCALCSIZE && w.0 == 1 && BARE.with(|b| b.borrow().contains(&(h.0 as isize))) { return frame_of(h, w, l); }
     if m == HERE { crate::sys::desktops::come(h); return LRESULT(0); }
     if m == WM_NCDESTROY { VIEWS.with(|v| v.borrow_mut().remove(&(h.0 as isize))); }
-    // A message that Windows sends while the view is in the middle of another one gets the usual treatment.
+    // Reentrant message, leave it to Windows
     if let Some(answer) = view.as_ref().and_then(|v| v.try_borrow_mut().ok().and_then(|mut v| v.message(m, w, l))) {
         if matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP) && let Some(v) = &view && visible(h) && let Ok(mut v) = v.try_borrow_mut() { v.touched(); }
         caught_up(h, view);
@@ -66,7 +64,7 @@ extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     caught_up(h, view);
     r
 }
-/// A view that changes its own window, by a button for the largest size for instance, is busy when Windows tells it about the new size. It hears about it here, as soon as it is free.
+/// Delivers WM_SIZE that arrived while the view was borrowed (e.g. from its own maximise button)
 fn caught_up(h: HWND, view: Option<Shared>) {
     let Some(v) = view else { return };
     if v.try_borrow_mut().is_err() || !MISSED.with(|l| { let mut l = l.borrow_mut(); let n = l.len(); l.retain(|x| *x != h.0 as isize); l.len() < n }) { return; }
@@ -79,13 +77,12 @@ fn caught_up(h: HWND, view: Option<Shared>) {
         let _ = InvalidateRect(Some(h), None, false);
     }
 }
-/// The title goes, the edges for changing the size stay. Pushed over the edge of the screen in its largest size, the window keeps that much free above.
+/// Removes the title bar but keeps the resize borders. Maximised windows overlap the screen edge, so add the inset at the top.
 fn frame_of(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
     use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
     unsafe {
         let p = l.0 as *mut NCCALCSIZE_PARAMS;
         let all = (*p).rgrc[0];
-        // Without edges it fills the whole screen
         if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_THICKFRAME.0 == 0 { return LRESULT(0); }
         let r = DefWindowProcW(h, WM_NCCALCSIZE, w, l);
         let d = GetDpiForWindow(h);
@@ -93,13 +90,12 @@ fn frame_of(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
         r
     }
 }
-/// From now on the window draws its own top row.
 pub fn bare(h: HWND) {
     BARE.with(|b| b.borrow_mut().push(h.0 as isize));
     unsafe { let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
 }
 
-/// The whole screen, over everything, and back to where it was. `was`: the place to go back to, while it fills the screen.
+/// Toggles full screen. `was`: the placement to restore.
 pub fn whole(h: HWND, was: &mut Option<WINDOWPLACEMENT>) {
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_STYLE);
@@ -121,7 +117,7 @@ pub fn whole(h: HWND, was: &mut Option<WINDOWPLACEMENT>) {
         }
     }
 }
-/// Width and height at 100 percent and whether it is maximised, so that the next window can be like this one. `full`: the place it goes back to from full screen.
+/// Size at 100 % and maximised state for the next start. `full`: placement before full screen.
 pub fn size_to_keep(h: HWND, full: &Option<WINDOWPLACEMENT>, scale: f32) -> Option<(i32, i32, bool)> {
     let mut p = full.unwrap_or(WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() });
     if full.is_none() { unsafe { GetWindowPlacement(h, &mut p) }.ok()?; }
@@ -131,7 +127,7 @@ pub fn size_to_keep(h: HWND, full: &Option<WINDOWPLACEMENT>, scale: f32) -> Opti
 
 pub struct Style { pub class: &'static str, pub title: &'static str, pub style: WINDOW_STYLE, pub ex: WINDOW_EX_STYLE, pub rect: RECT, pub owner: Option<HWND> }
 
-/// A window without frame whose every pixel can be more or less clear. It never takes the keyboard unless asked to.
+/// Layered popup that doesn't take focus by default
 pub fn floating(class: &'static str) -> Style {
     Style { class, title: "", style: WS_POPUP, ex: WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, rect: RECT::default(), owner: None }
 }
@@ -154,15 +150,15 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
     }
 }
 
-/// Lets go of all views, at the end of the program.
+/// Drops all views at exit
 pub fn forget() { drop(VIEWS.with(|v| std::mem::take(&mut *v.borrow_mut()))); }
 
-/// Calls `frame` of this window with every picture of the screen, until it says that it stands still.
+/// Calls `frame` on every vsync until it returns false
 pub fn animate(h: HWND) {
     MOVING.with(|m| { let mut m = m.borrow_mut(); if !m.contains(&(h.0 as isize)) { m.push(h.0 as isize); } });
 }
 
-/// `before`: sees each message first. `true`: it has dealt with it.
+/// `before`: sees every message first, `true` if it handled it
 pub fn run(mut before: impl FnMut(&MSG) -> bool) {
     let mut m = MSG::default();
     loop {
@@ -198,7 +194,7 @@ pub fn title_of(h: HWND) -> String { let mut b = [0u16; 256]; let n = unsafe { G
 pub fn rect_of(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { let _ = GetWindowRect(h, &mut r); } r }
 pub fn pointer() -> POINT { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } p }
 
-/// Where a mouse message happened, in units of 96 dpi like everything drawn.
+/// Mouse position in 96 dpi units
 pub fn spot(l: LPARAM, scale: f32) -> (f32, f32) { ((l.0 as u16 as i16) as f32 / scale, ((l.0 >> 16) as u16 as i16) as f32 / scale) }
 pub fn wheel(w: WPARAM) -> f32 { ((w.0 >> 16) as u16 as i16) as f32 / 120.0 }
 pub fn tell_when_left(h: HWND) {
@@ -230,11 +226,9 @@ fn screen(m: HMONITOR) -> Option<Screen> {
     }
     Some(Screen { all: i.rcMonitor, work: i.rcWork, scale: x as f32 / 96.0, main: i.dwFlags & 1 != 0 })
 }
-/// Where a window is, or was before it was minimised.
 pub fn screen_of(h: HWND) -> Screen { unsafe { screen(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or_else(|| screen_at(POINT::default())) }
 pub fn screen_at(p: POINT) -> Screen { unsafe { screen(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or(Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, work: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale: 1.0, main: true }) }
 
-/// A game or video that covers its whole screen, on the screen given.
 pub fn covered(s: &Screen) -> bool { fills(unsafe { GetForegroundWindow() }, s) }
 pub fn fills(h: HWND, s: &Screen) -> bool {
     unsafe {
@@ -245,9 +239,9 @@ pub fn fills(h: HWND, s: &Screen) -> bool {
     }
 }
 
-/// Brings a window of another process of ours to the user, also from another desktop.
+/// Brings a window of another of our processes here, also from another virtual desktop
 pub fn call_over(h: HWND) { unsafe { SendMessageTimeoutW(h, HERE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 800, None); } focus(h); }
-/// Makes `h` the window with the keyboard. Windows allows that only to the program that had the last input, so an unused key is pressed first.
+/// SetForegroundWindow only works for the process with the last input, so press an unused key first
 pub fn focus(h: HWND) {
     unsafe {
         if !SetForegroundWindow(h).as_bool() || GetForegroundWindow() != h { keys(&[(VK_NONAME, false), (VK_NONAME, true)]); let _ = SetForegroundWindow(h); }
@@ -263,13 +257,11 @@ pub fn keys(list: &[(VIRTUAL_KEY, bool)]) {
     }).collect();
     unsafe { SendInput(&all, size_of::<INPUT>() as i32); }
 }
-/// Marks keys that this program pressed itself.
+/// dwExtraInfo of our own key presses
 pub const OURS: usize = 0x4142_4C54;
-/// The left button is down right now, for the picture of a pressed button.
 pub fn pressed() -> bool { unsafe { GetKeyState(VK_LBUTTON.0 as i32) < 0 } }
 pub fn hand(on: bool) -> PCWSTR { if on { IDC_HAND } else { IDC_ARROW } }
-/// Down at the moment the message that is being dealt with was made. For everything a window does.
+/// State at the time of the current message
 pub fn held(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
-/// Down right now, whoever has the keyboard.
 pub fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(k.0 as i32) < 0 } }
 pub fn hub() -> HWND { unsafe { FindWindowW(w!("AntiBloat.Hub"), None).unwrap_or_default() } }

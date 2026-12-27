@@ -1,12 +1,11 @@
-//! A small live picture of a window that stays over everything: a video, a download, a build. Windows paints it, so it costs nearly nothing.
+//! Always-on-top live thumbnail of a window (DwmRegisterThumbnail).
 use super::menu::{self, item, line};
 use crate::{sys::windows as open, ui::{draw::*, sign, theme, win::{self, DONE, View}}};
 use windows::Win32::{Foundation::*, Graphics::Dwm::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
-struct Eye { me: HWND, of: isize, picture: isize, surface: Surface, scale: f32, r: RECT, /** Height for each dot of width. */ shape: f32, solid: u8, hover: bool, /** Where the pointer took hold of it, and whether it was moved. */ held: Option<(POINT, RECT, bool)> }
+struct Eye { me: HWND, of: isize, picture: isize, surface: Surface, scale: f32, r: RECT, /** Aspect ratio */ shape: f32, solid: u8, hover: bool, /** Drag start, and whether it moved */ held: Option<(POINT, RECT, bool)> }
 const LOOK: usize = 1;
 
-/// Begins to watch a window. A second time on the same one does nothing.
 pub fn begin(h: HWND) {
     let r = win::rect_of(h);
     let s = win::screen_at(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
@@ -26,13 +25,13 @@ pub fn begin(h: HWND) {
     let w = (340.0 * s.scale) as i32;
     let hh = (w as f32 * e.shape) as i32;
     let gap = (16.0 * s.scale) as i32;
-    // The lower right corner, and the next one above it
+    // Bottom right, stacked upwards
     let n = others(me);
     e.r = RECT { left: s.work.right - w - gap, right: s.work.right - gap, top: s.work.bottom - (hh + gap) * (n + 1), bottom: s.work.bottom - gap - (hh + gap) * n };
     if e.r.top < s.work.top { let d = s.work.top + gap - e.r.top; e.r.top += d; e.r.bottom += d; }
     e.paint();
     unsafe { let _ = ShowWindow(me, SW_SHOWNA); }
-    // Now and then whether the window is still there. Windows tells nobody
+    // Poll, there is no event for a closed window here
     win::timer(me, LOOK, 2000);
 }
 fn others(me: HWND) -> i32 {
@@ -55,7 +54,6 @@ impl Eye {
         let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: e, top: e, right: w - e, bottom: h - e }, opacity: self.solid, fVisible: true.into(), fSourceClientAreaOnly: false.into(), ..Default::default() };
         if self.picture != 0 { unsafe { let _ = DwmUpdateThumbnailProperties(self.picture, &p); } }
     }
-    /// Larger or smaller around its middle, and never out of sight.
     fn grow(&mut self, by: f32) {
         let s = win::screen_at(POINT { x: (self.r.left + self.r.right) / 2, y: (self.r.top + self.r.bottom) / 2 });
         let w = ((self.r.right - self.r.left) as f32 * by).clamp(140.0 * self.scale, (s.work.right - s.work.left) as f32 * 0.8) as i32;
@@ -64,7 +62,6 @@ impl Eye {
         self.put(x, y, w, h, &s);
     }
     fn put(&mut self, x: i32, y: i32, w: i32, h: i32, s: &win::Screen) {
-        // A little of it always stays on the screen
         let (x, y) = (x.clamp(s.all.left - w * 2 / 3, s.all.right - w / 3), y.clamp(s.all.top, s.all.bottom - h / 3));
         self.r = RECT { left: x, top: y, right: x + w, bottom: y + h };
         self.paint();
@@ -101,7 +98,7 @@ impl View for Eye {
             WM_TIMER => {
                 let h = HWND(self.of as _);
                 if !crate::DRY && !unsafe { IsWindow(Some(h)) }.as_bool() { win::post(self.me, WM_CLOSE, 0, 0); return DONE; }
-                // Another shape, as when a video goes from upright to wide
+                // The aspect ratio changed
                 if self.held.is_none() && let Ok(q) = unsafe { DwmQueryThumbnailSourceSize(self.picture) } && q.cx > 0 && q.cy > 0 { let s = (q.cy as f32 / q.cx as f32).clamp(0.2, 3.0); if (s - self.shape).abs() > 0.02 { self.shape = s; self.grow(1.0); } }
             }
             WM_DESTROY => { if self.picture != 0 { unsafe { let _ = DwmUnregisterThumbnail(self.picture); } } return None; }

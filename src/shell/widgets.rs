@@ -1,22 +1,20 @@
-//! Things that lie on the wallpaper, below all windows: clocks, the song, the month, the load. They let every click through. In the mode for moving they can be dragged.
+//! Widgets on the wallpaper: clocks, song, month, load, photo, countdown, note. Click-through, except in move mode.
 use super::{bar, sh, sums};
 use crate::{config::{self, cfg}, sys::{media::Pixels, weather, windows as open}, ui::{Theme, draw::*, ground, theme, win::{self, DONE, Screen, View}}};
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 use windows::{Win32::{Foundation::*, System::SystemInformation::GetLocalTime, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
 
-/// The middle of each, as a part of the screen, and nothing else.
+/// Centre, relative to the screen
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Spot(pub f32, pub f32);
-/// Option, and where it stands at first.
+/// Option and default position
 const ALL: [(&str, Spot); 9] = [("w_words", Spot(0.5, 0.80)), ("w_weather", Spot(0.86, 0.24)), ("w_note", Spot(0.14, 0.24)), ("w_photo", Spot(0.17, 0.50)), ("w_count", Spot(0.86, 0.46)), ("w_clock", Spot(0.5, 0.30)), ("w_song", Spot(0.5, 0.62)), ("w_month", Spot(0.86, 0.72)), ("w_load", Spot(0.14, 0.80))];
 struct Thing { me: HWND, key: usize, screen: Screen, surface: Surface, shown: String, held: Option<(POINT, POINT)>, at: POINT }
 thread_local! { static PHOTO: std::cell::RefCell<Option<(String, Image)>> = const { std::cell::RefCell::new(None) }; static ASKED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; static MOVES: Cell<bool> = const { Cell::new(false) }; static LIST: std::cell::RefCell<Vec<(usize, HWND)>> = const { std::cell::RefCell::new(vec![]) }; static ABOVE: Cell<bool> = const { Cell::new(false) }; }
 
-/// On, and with something to show.
 fn on(key: &str) -> bool { !matches!(cfg().get(key), "off" | "") }
 pub fn wanted() -> bool { ALL.iter().any(|a| on(a.0)) }
-/// Brings them in line with the settings.
 pub fn build(main: Screen) {
     fetch(sh(|s| s.hub), false);
     LIST.with_borrow_mut(|l| {
@@ -36,19 +34,16 @@ pub fn build(main: Screen) {
     });
 }
 pub fn end() { LIST.with_borrow_mut(|l| for (_, h) in l.drain(..) { win::close(h); }); }
-/// The song, the minute or the load is another one.
 pub fn tell() { LIST.with_borrow(|l| for (_, h) in l { win::post(*h, super::REDRAW, 0, 0); }); }
 pub fn down(h: HWND, above: bool) { win::place(h, RECT::default(), if above { HWND_TOPMOST } else { HWND_BOTTOM }, SWP_NOMOVE | SWP_NOSIZE); if !above { unsafe { let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } }
-/// "Show the desktop" lifts the desktop over everything. Then they have to come along, and go down again afterwards.
+/// "Show desktop" raises the desktop above our widgets, so raise them too
 pub fn front(h: HWND) {
     let desk = matches!(win::class_of(h).as_str(), "WorkerW" | "Progman");
     if ABOVE.replace(desk) != desk { LIST.with_borrow(|l| for (_, h) in l { down(*h, desk); }); }
 }
-/// Dragging on or off.
 pub fn moving(on: bool) { MOVES.set(on); LIST.with_borrow(|l| for (_, h) in l { win::post(*h, super::RELOAD, 0, 0); if on { down(*h, true); } else { down(*h, ABOVE.get()); } }); }
 pub fn is_moving() -> bool { MOVES.get() }
 
-/// "ten past nine".
 pub fn words(h: u32, m: u32) -> String {
     const N: [&str; 12] = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
     let five = (m + 2) / 5;
@@ -60,7 +55,6 @@ fn light(s: f32) -> Font { Font(Face::Text, s, 250) }
 impl Thing {
     fn k(&self) -> f32 { self.screen.scale * cfg().num("w_size") / 100.0 }
     fn size(&self) -> (f32, f32) { match ALL[self.key].0 { "w_clock" => match cfg().get("w_clock") { "stack" => (320.0, 330.0), "words" => (560.0, 150.0), "line" => (520.0, 60.0), "hands" => (260.0, 260.0), _ => (620.0, 230.0) }, "w_song" => (420.0, 110.0), "w_words" => (900.0, 130.0), "w_weather" => (290.0, 176.0), "w_note" => (300.0, 200.0), "w_photo" => (360.0, 270.0), "w_count" => (300.0, 150.0), "w_month" => (262.0, 262.0), _ => (250.0, 120.0) } }
-    /// Everything that is on it, as one text.
     fn state(&self) -> String {
         match ALL[self.key].0 {
             "w_clock" => bar::time_text(false) + &bar::date_text(w!("dddd, d MMMM")),
@@ -75,7 +69,6 @@ impl Thing {
         }
     }
     fn update(&mut self, anew: bool) {
-        // Below a window that fills the screen nobody sees it
         if !anew && !MOVES.get() && covered(&self.screen) { return; }
         let s = self.state();
         if anew || s != self.shown { self.shown = s; self.paint(); }
@@ -100,9 +93,8 @@ impl Thing {
         self.surface.show(self.me, self.at.x, self.at.y, 1.0);
     }
 }
-/// A window that is maximised or fills this screen lies over everything here.
+/// By a maximised or full screen window
 pub fn covered(s: &Screen) -> bool { let h = unsafe { GetForegroundWindow() }; open::is_window(h) && (unsafe { IsZoomed(h) }.as_bool() || win::fills(h, s)) && { let r = win::rect_of(h); (r.left + r.right) / 2 >= s.all.left && (r.left + r.right) / 2 < s.all.right } }
-/// Letters on a picture get a breath of shadow, so that they can be read on busy places.
 fn write(c: &Canvas, t: &Theme, s: &str, r: Rect, f: Font, ink: Color, a: Align) { let dark = Color(if t.dark { 0 } else { 0xFFFFFF }, 0.10); for (x, y) in [(0.0, 1.5), (1.2, 0.0), (-1.2, 0.0), (0.0, -1.0)] { c.text(s, Rect { x: r.x + x, y: r.y + y, ..r }, f, dark, a); } c.text(s, r, f, ink, a); }
 fn clock(c: &Canvas, t: &Theme, base: &Theme, w: f32, h: f32) {
     let time = bar::time_text(false);
@@ -149,10 +141,8 @@ fn month(c: &Canvas, t: &Theme, base: &Theme, w: f32) {
     }
 }
 fn days() -> Option<(String, i64)> { if super::postcard::drawing() { return Some(("Summer".into(), 176)); } sums::until(cfg().get("w_count"), super::answers::today()) }
-/// What is sung now in large letters, and the next line below it.
 fn sung(c: &Canvas, t: &Theme, w: f32) {
     let Some((now, next)) = super::words_now() else { return };
-    // One line that is too wide gets smaller letters instead of an end with dots
     let size = (40.0 * (w - 20.0) / width(&now, bold(40.0)).max(1.0)).clamp(20.0, 40.0);
     write(c, t, &now, rect(0.0, 6.0, w, 64.0), bold(size), t.strong, Align::Center);
     write(c, t, &next, rect(0.0, 78.0, w, 34.0), medium(20.0), t.ash, Align::Center);
@@ -185,7 +175,6 @@ fn count(c: &Canvas, t: &Theme, w: f32) {
 }
 fn picture_of(c: &Canvas, w: f32, h: f32, k: f32) {
     PHOTO.with_borrow(|p| if let Some((_, i)) = p {
-        // As large as fits, with room for the shadow
         let s = ((w - 24.0) / (i.w as f32 / k)).min((h - 24.0) / (i.h as f32 / k));
         let (iw, ih) = (i.w as f32 / k * s, i.h as f32 / k * s);
         let r = rect((w - iw) / 2.0, (h - ih) / 2.0, iw, ih);
@@ -193,7 +182,7 @@ fn picture_of(c: &Canvas, w: f32, h: f32, k: f32) {
         c.image(i, r, 14.0, 1.0);
     });
 }
-/// A photo, or the next one of a folder. Read on a thread of its own, because a large one takes a while. `now`: for a picture of the desktop.
+/// Loads the photo on a thread. `now`: synchronously, for previews.
 fn fetch(hub: HWND, now: bool) {
     let p = std::path::PathBuf::from(cfg().get("w_photo"));
     if p.as_os_str().is_empty() { return PHOTO.set(None); }
@@ -215,7 +204,6 @@ fn fetch(hub: HWND, now: bool) {
     std::thread::spawn(move || { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); } if let Some(x) = read() { win::post(HWND(h as _), super::PHOTO, Box::into_raw(Box::new(x)) as usize, 0); } });
 }
 pub fn photo(key: String, p: Pixels) { PHOTO.set(Some((key, Image::new(p.w, p.h, p.data)))); tell(); }
-/// Once a minute: another photo, a new day.
 pub fn minute(hub: HWND) { if on("w_photo") { fetch(hub, false); }
     if on("w_count") || on("w_note") { tell(); } }
 fn load(c: &Canvas, t: &Theme, base: &Theme, w: f32) {
@@ -234,13 +222,12 @@ impl View for Thing {
         match m {
             super::REDRAW => self.update(false),
             super::RELOAD => self.update(true),
-            // Everything else is for whatever lies below
+            // Everything else is click-through
             WM_NCHITTEST if !MOVES.get() => return Some(LRESULT(HTTRANSPARENT as isize)),
             WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_LBUTTONDOWN => { self.held = Some((win::pointer(), self.at)); unsafe { SetCapture(self.me); } }
             WM_MOUSEMOVE => if let Some((from, was)) = self.held {
                 let p = win::pointer();
-                // A quiet grid, so that several line up
                 let snap = |v: i32| (v as f32 / (12.0 * self.screen.scale)).round() as i32 * (12.0 * self.screen.scale) as i32;
                 self.at = POINT { x: snap(was.x + p.x - from.x), y: snap(was.y + p.y - from.y) };
                 self.surface.show(self.me, self.at.x, self.at.y, 1.0);
@@ -259,7 +246,7 @@ impl View for Thing {
     }
     fn cursor(&self, _: LPARAM) -> windows::core::PCWSTR { IDC_SIZEALL }
 }
-/// For a picture, without windows.
+/// For previews, without windows
 pub fn picture(screen: Screen) -> Vec<(Surface, POINT)> {
     fetch(HWND::default(), true);
     ALL.iter().enumerate().filter(|(_, a)| on(a.0)).map(|(k, _)| { let mut t = Thing { me: HWND::default(), key: k, screen, surface: Surface::default(), shown: String::new(), held: None, at: POINT::default() }; t.paint(); let at = t.stand(); (t.surface, at) }).collect()

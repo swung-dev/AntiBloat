@@ -31,15 +31,14 @@ pub mod windows;
 use ::windows::{Win32::{System::Com::*, UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}}, core::{HSTRING, PCWSTR, w}};
 use std::path::Path;
 
-/// Opens a program, file, folder or address, with the rights of the user.
+/// With the user's rights
 pub fn start(what: &str, args: &str) { start_in(what, args, None); }
-/// The same, in a folder.
 pub fn start_in(what: &str, args: &str, at: Option<&Path>) { start_as(what, args, at, false); }
-/// `admin`: with all rights. Windows asks first.
+/// `admin`: elevated
 pub fn start_as(what: &str, args: &str, at: Option<&Path>, admin: bool) {
     if crate::DRY { return; }
     let (what, args, at) = (what.to_string(), args.to_string(), at.map(Path::to_path_buf));
-    // Some programs answer slowly. The bar must not wait for them.
+    // ShellExecute can block for seconds
     std::thread::spawn(move || start_now(&what, &args, at.as_deref(), admin));
 }
 pub fn start_now(what: &str, args: &str, at: Option<&Path>, admin: bool) {
@@ -51,5 +50,4 @@ pub fn start_now(what: &str, args: &str, at: Option<&Path>, admin: bool) {
         CoUninitialize();
     }
 }
-/// This program once more, with other arguments.
 pub fn ourselves(args: &str) { if let Ok(me) = std::env::current_exe() { start(&me.to_string_lossy(), args); } }

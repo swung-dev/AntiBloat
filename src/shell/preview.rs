@@ -1,10 +1,10 @@
-//! Live pictures of the windows of one app, above its icon. Windows itself paints them, so they cost this program nothing.
+//! Window thumbnails above dock icons (DWM thumbnails).
 use super::sh;
 use crate::{sys::windows as open, ui::{Glide, draw::*, sign, theme, win::{self, DONE, View}}};
 use std::rc::Rc;
 use windows::Win32::{Foundation::*, Graphics::Dwm::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
-struct Card { h: isize, title: String, /** Its own name, if it is the only window. Of several, only the titles tell them apart. */ app: String, picture: isize, at: Rect, inside: Rect }
+struct Card { h: isize, title: String, /** App name for a single window. Several are told apart by title. */ app: String, picture: isize, at: Rect, inside: Rect }
 struct Preview { me: HWND, cards: Vec<Card>, icon: Option<Rc<Image>>, surface: Surface, scale: f32, shown: Glide, open: bool, x: i32, y: i32, w: f32, h: f32, hover: Option<(usize, bool)> }
 const ROOM: f32 = 18.0;
 const WIDE: f32 = 212.0;
@@ -15,22 +15,20 @@ thread_local! {
     static WHOSE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 fn now() -> HWND { HWND(NOW.get() as _) }
-/// Something is shown and the pointer is on it.
 pub fn busy() -> bool { let h = now(); !h.is_invalid() && win::visible(h) && unsafe { WindowFromPoint(win::pointer()) } == h }
 pub fn is_open() -> bool { let h = now(); !h.is_invalid() && win::visible(h) }
 pub fn close() { win::post(now(), WM_CLOSE, 0, 0); }
 
-/// `at`: the middle of the lower edge, in real pixels.
+/// `at`: bottom centre in physical pixels
 pub fn show(id: &str, name: &str, windows: &[isize], icon: Option<Rc<Image>>, at: POINT) {
     let s = win::screen_at(at);
-    // As many as fit next to each other
     let most = (((s.all.right - s.all.left) as f32 / s.scale - 60.0) / (WIDE + 8.0)) as usize;
     let mut cards = vec![];
     let mut tall = 0.0f32;
     for (i, h) in windows.iter().take(most.max(1)).enumerate() {
         let r = win::rect_of(HWND(*h as _));
         let (w, hh) = ((r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
-        // A minimised window says nothing about its shape
+        // Minimised windows have no useful size
         let ratio = if unsafe { IsIconic(HWND(*h as _)).as_bool() } { 0.6 } else { (hh / w).clamp(0.3, 0.75) };
         let x = ROOM + 8.0 + i as f32 * (WIDE + 8.0);
         let ph = (WIDE - 16.0) * ratio;
@@ -60,7 +58,7 @@ pub fn show(id: &str, name: &str, windows: &[isize], icon: Option<Rc<Image>>, at
     p.pictures();
     win::animate(me);
 }
-/// What a title says besides the name of the program: "Friends - Discord" of Discord Canary is "Friends".
+/// "Friends - Discord" of Discord Canary -> "Friends"
 fn other<'a>(title: &'a str, app: &str) -> &'a str {
     if title == app { return ""; }
     match title.rsplit_once(" - ") { Some((rest, last)) if !last.is_empty() && (app.starts_with(last) || last.starts_with(app)) => rest, _ => title }
@@ -92,7 +90,6 @@ impl Preview {
         self.put();
     }
     fn put(&self) { let p = self.shown.now(); self.surface.show(self.me, self.x, self.y + ((1.0 - p) * 10.0 * self.scale) as i32, p); }
-    /// Asks Windows to paint the windows into the boxes.
     fn pictures(&mut self) {
         let k = self.scale;
         for c in &mut self.cards {
@@ -120,7 +117,7 @@ impl View for Preview {
                     win::post(self.me, WM_CLOSE, 0, 0);
                 } else { win::post(self.me, WM_CLOSE, 0, 0); if unsafe { IsIconic(h).as_bool() } { unsafe { let _ = ShowWindowAsync(h, SW_RESTORE); } } win::focus(h); }
             },
-            // Fades out first. The pictures go at once: Windows does not fade them with the rest
+            // DWM thumbnails can't fade with the window
             WM_CLOSE if self.open => { self.open = false; for c in &mut self.cards { if c.picture != 0 { unsafe { let _ = DwmUnregisterThumbnail(std::mem::take(&mut c.picture)); } } } self.shown.go(0.0, 110.0); win::animate(self.me); }
             WM_DESTROY => { if NOW.get() == self.me.0 as isize { NOW.set(0); } for c in &self.cards { if c.picture != 0 { unsafe { let _ = DwmUnregisterThumbnail(c.picture); } } } return None; }
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => win::post(self.me, WM_CLOSE, 0, 0),

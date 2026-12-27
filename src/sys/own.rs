@@ -1,20 +1,19 @@
-//! A command of the user whose first line stands in the bar. It is typed into the settings by hand and is never part of a look that somebody hands on.
+//! The user's own command for the bar. Never part of a shared look.
 use crate::ui::win;
 use std::{io::Read, os::windows::{io::AsRawHandle, process::CommandExt}, process::{Command, Stdio}, sync::{Mutex, atomic::{AtomicBool, AtomicU32, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::Win32::{Foundation::*, System::JobObjects::*};
 
 static SAYS: Mutex<String> = Mutex::new(String::new());
-/// Goes up with each change. A thread that finds another number than its own ends.
+/// Generation counter, old threads stop when it changes
 static TURN: AtomicU32 = AtomicU32::new(0);
 static REST: AtomicBool = AtomicBool::new(false);
 const MOST: Duration = Duration::from_secs(3);
 
 pub fn now() -> String { SAYS.lock().map(|s| s.clone()).unwrap_or_default() }
-/// While a game or a film has the screen.
 pub fn rest(on: bool) { REST.store(on, SeqCst); }
-/// The first line that says something, without what cannot be seen.
+/// First non-empty line without control characters
 fn first(b: &[u8]) -> String { String::from_utf8_lossy(b).lines().map(|l| l.chars().filter(|c| !c.is_control()).take(60).collect::<String>().trim().to_string()).find(|l| !l.is_empty()).unwrap_or_default() }
-/// Runs it without a window. After three seconds it and everything it has started is ended.
+/// Hidden, killed with its children after three seconds
 fn run(line: &str, most: Duration) -> Option<String> {
     unsafe {
         let job = CreateJobObjectW(None, None).ok()?;
@@ -35,7 +34,7 @@ fn run(line: &str, most: Duration) -> Option<String> {
         r
     }
 }
-/// Begins again whenever the command or the pace is another one. "": nothing runs.
+/// "" stops it
 pub fn want(line: &str, every: u64, to: HWND, message: u32) {
     static IS: Mutex<String> = Mutex::new(String::new());
     let now = if line.trim().is_empty() { String::new() } else { format!("{every} {line}") };

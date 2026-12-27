@@ -1,5 +1,5 @@
-//! Takes the look into File Explorer, right click menus, quick settings and notifications. Off unless the user wants it: for this a small library (folder `look`) has to run inside of these programs.
-//! Everything here happens on one thread of its own, because it has to wait for other programs.
+//! Loads the theming DLL (folder `look`) into Explorer and the shell flyouts. Optional, off by default.
+//! Runs on its own thread, because it waits for other processes.
 use super::reg::{self, Root};
 use crate::ui::{Theme, win};
 use std::{path::{Path, PathBuf}, sync::{Mutex, OnceLock, atomic::{AtomicU32, Ordering::SeqCst}, mpsc::{Receiver, Sender, channel}}, time::Instant};
@@ -14,7 +14,7 @@ use windows::{
 static LIBRARY: &[u8] = include_bytes!(env!("AB_LOOK"));
 const CLASS: GUID = GUID::from_u128(0x3c1ce5a5_6f0b_4d55_9a0f_a17b10a7d00c);
 
-enum Job { /** What stands in look.txt. Empty: off. */ Look(String), Meet }
+enum Job { /** Content of look.txt. Empty: off. */ Look(String), Meet }
 struct Guest { id: u32, process: isize, news: isize }
 impl Drop for Guest { fn drop(&mut self) { unsafe { let _ = CloseHandle(HANDLE(self.process as _)); let _ = CloseHandle(HANDLE(self.news as _)); } } }
 
@@ -22,22 +22,20 @@ fn worker() -> &'static Sender<Job> {
     static TO: OnceLock<Sender<Job>> = OnceLock::new();
     TO.get_or_init(|| { let (a, b) = channel(); std::thread::spawn(move || run(b)); a })
 }
-/// The theme or the switch has changed.
 pub fn show(on: bool, t: &Theme) {
     static LAST: Mutex<String> = Mutex::new(String::new());
     let text = if on && able() { words(t) } else { String::new() };
     if let Ok(mut l) = LAST.lock() { if *l == text { return; } l.clone_from(&text); }
     let _ = worker().send(Job::Look(text));
 }
-/// A window has come: maybe one of a program that was not there before.
 pub fn meet() { static LAST: Mutex<Option<Instant>> = Mutex::new(None); if let Ok(mut l) = LAST.lock() && l.is_none_or(|t| t.elapsed().as_millis() > 400) { *l = Some(Instant::now()); let _ = worker().send(Job::Meet); } }
 
-/// Only on processors of the same kind: the library runs inside of Windows' own programs.
+/// Same architecture only
 pub fn able() -> bool {
     let (mut a, mut b) = (IMAGE_FILE_MACHINE(0), IMAGE_FILE_MACHINE(0));
     unsafe { IsWow64Process2(GetCurrentProcess(), &mut a, Some(&mut b)).is_ok() && b.0 == 0x8664 }
 }
-/// Protection of a game that looks for foreign code. It has to be named before the user switches this on.
+/// Known anti-cheat drivers, named before the user turns this on
 pub fn watchdog() -> Option<&'static str> {
     [("vgk", "Riot Vanguard"), ("FACEIT", "FACEIT Anti-Cheat"), ("EasyAntiCheat", "Easy Anti-Cheat"), ("EasyAntiCheat_EOS", "Easy Anti-Cheat"), ("BEService", "BattlEye")].iter()
         .find(|s| reg::exists(Root::Machine, &format!(r"SYSTEM\CurrentControlSet\Services\{}", s.0))).map(|s| s.1)
@@ -52,7 +50,7 @@ fn words(t: &Theme) -> String {
 }
 
 pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("AntiBloat").join("look") }
-/// The library in a folder of its version. Explorer may still hold the last one.
+/// Versioned folder, because Explorer may still have the old DLL loaded
 fn unpack() -> Option<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
@@ -60,7 +58,7 @@ fn unpack() -> Option<PathBuf> {
     let dir = home().join(format!("{:016x}", h.finish()));
     for old in std::fs::read_dir(home()).into_iter().flatten().flatten() { if old.path() != dir { let _ = std::fs::remove_dir_all(old.path()); } }
     let _ = std::fs::create_dir_all(home());
-    // The panels of Windows run in a closed box. They may read this folder, and nobody but the user may write to it
+    // AppContainer processes need read access. Only the user can write.
     unsafe {
         let mut d = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(w!("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;AC)(A;OICI;0x1200a9;;;S-1-15-2-2)"), 1, &mut d, None).ok()?;
@@ -69,7 +67,7 @@ fn unpack() -> Option<PathBuf> {
         LocalFree(Some(HLOCAL(d.0)));
     }
     let dll = dir.join("antibloat-look.dll");
-    // Always compared: what is loaded into Explorer must be what was built
+    // Compared on every start: only our own build may be loaded
     if std::fs::read(&dll).ok().as_deref() != Some(LIBRARY) && let Err(e) = std::fs::write(&dll, LIBRARY) { crate::log(&format!("look: {e}")); return None; }
     Some(dll)
 }
@@ -85,7 +83,7 @@ fn run(jobs: Receiver<Job>) {
             }
             if dll.is_none() { dll = unpack(); }
             let Some(d) = &dll else { continue };
-            // Another name first, so that nobody reads half of it
+            // Write under another name first
             let (to, part) = (d.with_file_name("look.txt"), d.with_file_name("look.new"));
             if let Err(e) = std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, &to)) { crate::log(&format!("look: {e}")); }
             for g in &guests { unsafe { let _ = SetEvent(HANDLE(g.news as _)); } }
@@ -99,7 +97,7 @@ fn run(jobs: Receiver<Job>) {
     }
 }
 
-/// Explorer and the panels, of this user only.
+/// Of this user only
 fn hosts() -> Vec<(u32, String)> {
     let mut l = vec![];
     unsafe {
@@ -119,10 +117,10 @@ fn hosts() -> Vec<(u32, String)> {
     l
 }
 
-/// When Explorer was entered last, in seconds since AntiBloat began.
+/// Seconds since start
 static ENTERED: AtomicU32 = AtomicU32::new(0);
 fn clock() -> u32 { static T: OnceLock<Instant> = OnceLock::new(); T.get_or_init(Instant::now).elapsed().as_secs() as u32 + 1 }
-/// Explorer has begun anew. If that happens twice shortly after we came in, it is our fault: `true`, and the switch goes off.
+/// `true`: Explorer crashed twice shortly after loading the DLL, so the option gets turned off
 pub fn explorer_began() -> bool {
     static TIMES: AtomicU32 = AtomicU32::new(0);
     let e = ENTERED.swap(0, SeqCst);
@@ -134,7 +132,7 @@ fn enter(id: u32, name: &str, dll: &Path) -> Option<Guest> {
         let p = OpenProcess(PROCESS_DUP_HANDLE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
         let news = CreateEventW(None, false, false, None).unwrap_or_default();
         let g = Guest { id, process: p.0 as isize, news: news.0 as isize };
-        // The guest gets handles of its own: to notice our end, and to hear about news
+        // Handles for the DLL: our process, and an event for changes
         let give = |h: HANDLE, rights: u32| { let mut o = HANDLE::default(); DuplicateHandle(GetCurrentProcess(), h, p, &mut o, rights, false, DUPLICATE_HANDLE_OPTIONS(0)).is_ok().then_some(o.0 as isize) };
         let owner = give(GetCurrentProcess(), PROCESS_SYNCHRONIZE.0)?;
         let ear = give(news, SYNCHRONIZATION_SYNCHRONIZE.0)?;
@@ -146,7 +144,7 @@ fn enter(id: u32, name: &str, dll: &Path) -> Option<Guest> {
 }
 const SYNCHRONIZATION_SYNCHRONIZE: PROCESS_ACCESS_RIGHTS = PROCESS_SYNCHRONIZE; // the same bit for every object
 
-/// Explorer: Windows loads a library into the thread whose messages it wants to see.
+/// Explorer: SetWindowsHookEx
 unsafe fn through_window(id: u32, dll: &Path, owner: isize, news: isize) -> bool {
     unsafe {
         let Some((h, thread)) = window_of(id) else { return false };
@@ -177,7 +175,7 @@ fn window_of(id: u32) -> Option<(HWND, u32)> {
     l.found
 }
 
-/// The panels: the interface that Windows has for tools looking at XAML brings the library in by itself.
+/// XAML panels: InitializeXamlDiagnosticsEx
 unsafe fn through_xaml(id: u32, dll: &Path, owner: isize, news: isize) -> bool {
     unsafe {
         let Ok(xaml) = LoadLibraryExW(w!("Windows.UI.Xaml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return false };
@@ -196,7 +194,7 @@ unsafe fn through_xaml(id: u32, dll: &Path, owner: isize, news: isize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// Enters the one program with the number AB_PID for AB_SECONDS, and goes out again. For trying things without the real Explorer.
+    /// Loads it into process AB_PID for AB_SECONDS
     #[test]
     #[ignore]
     fn enter_one() {

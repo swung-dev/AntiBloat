@@ -1,32 +1,31 @@
-//! Mullvad VPN without its window. The service of Mullvad does the work, and its own tool `mullvad.exe` talks to it. Only the connection and the location are ever changed: no account, no lockdown mode, no DNS. Where somebody is connected is written down nowhere.
+//! Mullvad VPN through its command line tool. Only connection and location are changed. The current location is never logged.
 use super::reg::{self, Root};
 use crate::ui::win;
 use std::{io::{BufRead, BufReader}, path::PathBuf, process::{Child, Command, Stdio}, os::windows::process::CommandExt, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::Win32::Foundation::*;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Stand { #[default] Off, /** On the way there or back. */ Busy, On, /** Mullvad lets nothing through. */ Blocked }
+pub enum Stand { #[default] Off, Busy, On, /** Blocked by the kill switch */ Blocked }
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct State { pub stand: Stand, pub country: String, pub city: String, pub host: String }
 impl State {
-    /// In a few words, for the bar and the panel.
     pub fn says(&self) -> &str { match self.stand { Stand::Off => "Off", Stand::Busy => "Connecting", Stand::On => "Connected", Stand::Blocked => "No internet" } }
     pub fn place(&self) -> String { match (self.city.as_str(), self.country.as_str()) { ("", c) => c.into(), (a, "") => a.into(), (a, b) => format!("{a}, {b}") } }
 }
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct City { pub name: String, pub code: String, /** With whether the machine belongs to Mullvad. */ pub hosts: Vec<(String, bool)> }
+pub struct City { pub name: String, pub code: String, /** Server and whether it is owned by Mullvad */ pub hosts: Vec<(String, bool)> }
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Country { pub name: String, pub code: String, pub cities: Vec<City> }
 
-/// One line of `status --json listen`. A state nobody knows here yet counts as being on the way.
+/// One line of `status --json listen`. Unknown states count as connecting.
 fn state(line: &str) -> Option<State> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     let at = |n: &str| v["details"]["location"][n].as_str().unwrap_or_default().to_string();
     let stand = match v["state"].as_str()? { "connected" => Stand::On, "disconnected" if v["details"]["locked_down"] == true => Stand::Blocked, "disconnected" => Stand::Off, "error" => Stand::Blocked, _ => Stand::Busy };
-    // Without the VPN this is where the user really is, which is nobody's business
+    // While disconnected this is the real location, so drop it
     Some(if matches!(stand, Stand::On | Stand::Busy) { State { stand, country: at("country"), city: at("city"), host: at("hostname") } } else { State { stand, ..Default::default() } })
 }
-/// `relay list`: a country at the beginning of the line, a city after one tab, a server after two.
+/// `relay list`: countries, cities (one tab), servers (two tabs)
 fn places(text: &str) -> Vec<Country> {
     let code = |s: &str| -> Option<(String, String)> { let (name, rest) = s.rsplit_once(" (")?; let code = rest.split(')').next()?; (!code.is_empty() && code.len() <= 4 && code.bytes().all(|b| b.is_ascii_lowercase())).then(|| (name.trim().to_string(), code.to_string())) };
     let mut l: Vec<Country> = vec![];
@@ -44,7 +43,7 @@ fn places(text: &str) -> Vec<Country> {
     l
 }
 
-/// The tool, found by the service and only where programs are installed.
+/// Path from the service, must be inside Program Files
 fn tool() -> Option<PathBuf> {
     let s = reg::string(Root::Machine, r"SYSTEM\CurrentControlSet\Services\MullvadVPN", "ImagePath")?;
     let exe = s.strip_prefix('"').and_then(|s| s.split('"').next()).map(String::from).unwrap_or_else(|| s.split(".exe").next().map(|p| format!("{p}.exe")).unwrap_or_default());
@@ -53,7 +52,7 @@ fn tool() -> Option<PathBuf> {
     (t.starts_with(&home) && t.is_file()).then_some(t)
 }
 pub fn here() -> bool { if crate::DRY { return true; } tool().is_some() }
-/// A program without a window that ends together with this one, however this one ends.
+/// Hidden child process in a job object, so it ends with us
 fn begin(exe: &std::path::Path, args: &[&str]) -> std::io::Result<Child> {
     use windows::Win32::System::JobObjects::*;
     static JOB: std::sync::LazyLock<isize> = std::sync::LazyLock::new(|| unsafe {
@@ -67,12 +66,12 @@ fn begin(exe: &std::path::Path, args: &[&str]) -> std::io::Result<Child> {
     unsafe { use std::os::windows::io::AsRawHandle; if *JOB != 0 { let _ = AssignProcessToJobObject(HANDLE(*JOB as _), HANDLE(c.as_raw_handle() as _)); } }
     Ok(c)
 }
-/// What a program says, or why it did not work. It has a few seconds for that.
+/// With a timeout
 fn ask_program(exe: &std::path::Path, args: &[&str], wait: Duration) -> Result<String, String> {
     use std::io::Read;
     let mut c = begin(exe, args).map_err(|e| e.to_string())?;
     let (mut out, mut err) = (c.stdout.take().unwrap(), c.stderr.take().unwrap());
-    // Read beside the waiting: a full pipe would stop the program for good
+    // Read on a thread, a full pipe would block the tool
     let read = std::thread::spawn(move || { let mut b = vec![]; let _ = out.read_to_end(&mut b); String::from_utf8_lossy(&b).to_string() });
     let wrong = std::thread::spawn(move || { let mut b = vec![]; let _ = err.read_to_end(&mut b); String::from_utf8_lossy(&b).to_string() });
     let t = Instant::now();
@@ -84,7 +83,7 @@ fn ask_program(exe: &std::path::Path, args: &[&str], wait: Duration) -> Result<S
 }
 #[cfg(test)]
 type Fake = Box<dyn FnMut(&[&str]) -> Result<String, String> + Send>;
-/// In tests somebody else answers: a change of the real one would cut every connection of the user.
+/// Tests must never touch the real VPN
 #[cfg(test)]
 pub static FAKE: Mutex<Option<Fake>> = Mutex::new(None);
 fn ask(args: &[&str]) -> Result<String, String> {
@@ -97,11 +96,11 @@ fn ask(args: &[&str]) -> Result<String, String> {
 static TURN: AtomicU64 = AtomicU64::new(0);
 static LISTENS: Mutex<Option<Child>> = Mutex::new(None);
 static NOW: Mutex<Option<State>> = Mutex::new(None);
-/// How things stand. `None`: nobody knows, or Mullvad is not there.
+/// `None`: unknown, or Mullvad isn't running
 pub fn now() -> Option<State> { NOW.lock().ok()?.clone() }
 #[cfg(test)]
 pub fn set_for_test(s: Option<State>) { *NOW.lock().unwrap() = s; }
-/// Hears about every change from now on, or no longer. Nothing is asked over and over: Mullvad's tool waits and reports. `message` goes to `to`.
+/// Starts or stops `status listen`, which pushes changes
 pub fn want(on: bool, to: HWND, message: u32) {
     static ON: AtomicBool = AtomicBool::new(false);
     if crate::DRY || ON.swap(on, SeqCst) == on { return; }
@@ -124,13 +123,13 @@ pub fn want(on: bool, to: HWND, message: u32) {
             if TURN.load(SeqCst) != turn { return; }
             if let Ok(mut l) = LISTENS.lock() && let Some(mut c) = l.take() { let _ = c.wait(); }
             set(None);
-            // The service has ended or is being renewed
+            // The service stopped or is being updated
             std::thread::sleep(Duration::from_secs(if began.elapsed().as_secs() > 60 { 2 } else { wait }));
             if TURN.load(SeqCst) != turn { return; }
         }
     });
 }
-/// All places, asked for once a day at most. Can take a tenth of a second.
+/// Cached for a day
 pub fn list() -> Vec<Country> {
     static KEPT: Mutex<Option<(Vec<Country>, Instant)>> = Mutex::new(None);
     if !crate::DRY && let Ok(k) = KEPT.lock() && let Some((l, t)) = &*k && t.elapsed().as_secs() < 86_400 { return l.clone(); }
@@ -138,32 +137,29 @@ pub fn list() -> Vec<Country> {
     if !l.is_empty() && let Ok(mut k) = KEPT.lock() { *k = Some((l.clone(), Instant::now())); }
     l
 }
-/// The lists the user has made in Mullvad, by name.
 pub fn own_lists() -> Vec<String> { ask(&["custom-list", "list"]).map(|t| t.lines().filter(|l| !l.starts_with(char::is_whitespace) && !l.trim().is_empty()).map(|l| l.trim().to_string()).collect()).unwrap_or_default() }
-/// Mullvad blocks everything while it is not connected.
 pub fn locked() -> bool { ask(&["lockdown-mode", "get"]).is_ok_and(|t| t.trim().to_lowercase().ends_with("on")) }
 pub fn connect(on: bool) -> Result<(), String> { ask(&[if on { "connect" } else { "disconnect" }]).map(|_| ()) }
-/// Another server in the same place.
 pub fn other() -> Result<(), String> { ask(&["reconnect"]).map(|_| ()) }
-/// Goes to a place: "se", "se mma", "se mma se-mma-wg-001", or "list NAME". Connects if there is no connection. Takes a moment, so not on the thread that draws.
+/// "se", "se mma", "se mma se-mma-wg-001" or "list NAME". Connects if needed. Blocks.
 pub fn go(code: &str) -> Result<(), String> {
     if let Some(name) = code.strip_prefix("list ") {
         if !own_lists().iter().any(|l| l == name) { return Err("This list is not there any more".into()); }
         ask(&["relay", "set", "custom-list", name])?;
         return ask(&["connect"]).map(|_| ());
     }
-    // Only what Mullvad itself has named goes to its tool
+    // Only pass on names that Mullvad listed itself
     if name_of(&list(), code).is_none() { return Err("Mullvad does not know this place".into()); }
     let parts: Vec<&str> = code.split(' ').collect();
     ask(&[&["relay", "set", "location"], parts.as_slice()].concat())?;
     let is = || ask(&["status", "--json"]).ok().and_then(|t| state(t.trim())).unwrap_or_default();
     if is().stand == Stand::Off { return ask(&["connect"]).map(|_| ()); }
-    // Connected already, it goes over by itself. If it has not done so after a moment, it is told to
+    // Usually reconnects by itself, otherwise ask it to
     let there = |s: &State| s.stand == Stand::Busy || if parts.len() > 2 { s.host == parts[2] } else { s.host.starts_with(&format!("{}-", parts.join("-"))) };
     for _ in 0..5 { if there(&is()) { return Ok(()); } std::thread::sleep(Duration::from_millis(if crate::DRY { 1 } else { 300 })); }
     other()
 }
-/// "Malmö, Sweden" for "se mma". `None`: there is no such place.
+/// "se mma" -> city and country. `None`: unknown.
 pub fn name_of(l: &[Country], code: &str) -> Option<String> {
     let mut p = code.split(' ');
     let c = l.iter().find(|c| Some(c.code.as_str()) == code.split(' ').next())?;
@@ -175,7 +171,6 @@ pub fn name_of(l: &[Country], code: &str) -> Option<String> {
     city.hosts.iter().any(|h| h.0 == host).then(|| host.to_string())
 }
 
-/// A small world for tests and for pictures.
 #[cfg(test)]
 pub const EXAMPLE: &str = "Austria (at)\n\tVienna (vie) @ 48.21°N, 16.37°W\n\t\tat-vie-wg-001 (192.0.2.1, 2001:db8::1) - hosted by Example (rented)\n\nGermany (de)\n\tBerlin (ber) @ 52.52°N, 13.40°W\n\t\tde-ber-wg-001 (192.0.2.2, 2001:db8::2) - hosted by Example (rented)\n\tFrankfurt (fra) @ 50.11°N, 8.68°W\n\t\tde-fra-wg-001 (192.0.2.3, 2001:db8::3) - hosted by Example (rented)\n\nJapan (jp)\n\tTokyo (tyo) @ 35.68°N, 139.69°W\n\t\tjp-tyo-wg-001 (192.0.2.4, 2001:db8::4) - hosted by Example (rented)\n\nSweden (se)\n\tGothenburg (got) @ 57.70°N, 11.96°W\n\t\tse-got-wg-001 (192.0.2.5, 2001:db8::5) - hosted by Example (Mullvad-owned)\n\tMalmö (mma) @ 55.60°N, 13.00°W\n\t\tse-mma-wg-001 (192.0.2.6, 2001:db8::6) - hosted by Example (Mullvad-owned)\n\t\tse-mma-wg-002 (192.0.2.7, 2001:db8::7) - hosted by Example (rented)\n\tStockholm (sto) @ 59.33°N, 18.06°W\n\t\tse-sto-wg-001 (192.0.2.8, 2001:db8::8) - hosted by Example (Mullvad-owned)\n\nUnited Kingdom (gb)\n\tLondon (lon) @ 51.51°N, 0.12°W\n\t\tgb-lon-wg-001 (192.0.2.9, 2001:db8::9) - hosted by Example (rented)\n\nUSA (us)\n\tNew York, NY (nyc) @ 40.71°N, 74.00°W\n\t\tus-nyc-wg-001 (192.0.2.10, 2001:db8::a) - hosted by Example (rented)\n";
 
@@ -183,7 +178,7 @@ pub const EXAMPLE: &str = "Austria (at)\n\tVienna (vie) @ 48.21°N, 16.37°W\n\t
 pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, MutexGuard};
-    /// Somebody who answers like Mullvad's tool: connects, goes over by itself if `follows`, and notes what it was told.
+    /// Fake tool that records its commands. `follows`: reconnects by itself.
     pub struct Stands { pub on: bool, pub host: String, pub said: Vec<String> }
     static ONE: Mutex<()> = Mutex::new(());
     pub fn stand_in(follows: bool) -> (MutexGuard<'static, ()>, Arc<Mutex<Stands>>) {
@@ -220,7 +215,6 @@ pub(crate) mod tests {
             assert_eq!(s.lock().unwrap().said.len(), if follows { 1 } else { 2 }, "told again only if it stays where it was");
             go("jp").unwrap();
             assert!(s.lock().unwrap().host.starts_with("jp-"));
-            // Nothing that Mullvad has not named itself
             s.lock().unwrap().said.clear();
             for bad in ["", "xx", "se xyz", "--help", "se mma se-mma-wg-999", "se mma se-mma-wg-001 more", "list Nobody", "se; calc"] { assert!(go(bad).is_err(), "{bad}"); }
             assert!(s.lock().unwrap().said.is_empty());
@@ -243,11 +237,9 @@ pub(crate) mod tests {
         assert_eq!(s(r#"{"state":"something new"}"#).unwrap().0, Stand::Busy);
         assert_eq!(s(r#"{"state":"error","details":{"cause":{"reason":"x"}}}"#).unwrap().0, Stand::Blocked);
         for bad in ["", "Connected", "{", "[]", "{\"state\":5}"] { assert_eq!(s(bad), None, "{bad}"); }
-        // Damaged lists: cut off anywhere, and lines that make no sense
         for n in 0..EXAMPLE.len() { if EXAMPLE.is_char_boundary(n) { places(&EXAMPLE[..n]); places(&EXAMPLE[n..]); } }
         assert!(places("\t\tse-x-1 (1)\n\tCity (abc)\nno code\nToo long (abcdefgh)\n\tA (bcd)\n").is_empty());
     }
-    /// A tool that fails, and one that never ends.
     #[test]
     fn waits_only_so_long() {
         let sys = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
@@ -257,7 +249,7 @@ pub(crate) mod tests {
         assert!(ask_program(&sys.join("ping.exe"), &["-n", "20", "127.0.0.1"], Duration::from_millis(300)).is_err() && t.elapsed().as_secs() < 3);
         assert!(ask_program(&sys.join("nothing here.exe"), &[], Duration::from_secs(1)).is_err());
     }
-    /// The real one, only read: how much there is, never where.
+    /// Read only, prints counts
     #[test]
     #[ignore = "needs Mullvad"]
     fn on_this_pc() {

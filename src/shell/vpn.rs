@@ -1,4 +1,4 @@
-//! Mullvad: the state, one switch and all places. The dropdown and the settings show them, and the bar if somebody wants that. Mullvad's own window never opens.
+//! Mullvad UI: state, switch and location list. Shared by the panel, the settings and the popup of the bar.
 use super::{menu::{self, item, line}, search};
 use crate::{config::{self, cfg}, sys::{self, mullvad::{self, Country, Stand}}, ui::{Glide, Theme, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{cell::Cell, collections::HashSet, time::Instant};
@@ -9,33 +9,29 @@ const EDGE: f32 = 26.0;
 const HEAD: f32 = 62.0;
 const FIND: f32 = 34.0;
 const ROW: f32 = 30.0;
-/// The list shows this much at once.
 const LIST: f32 = 330.0;
 pub const LISTED: u32 = win::APP + 97; // w: Box<Known>
 pub const SAID: u32 = win::APP + 98; // w: Box<String>, what did not work
-/// How many places are remembered as used last.
 const LAST: usize = 5;
 
-/// Open or closed lock. Told apart without colour as well.
+/// Different shapes, not only colours
 pub fn lock(s: Stand) -> &'static str { if s == Stand::On { sign::LOCK } else { sign::UNLOCK } }
 
 type Known = (Vec<Country>, Vec<String>, bool);
 #[derive(Clone, PartialEq, Debug)]
-pub enum Line { Title(&'static str), /** `open`: whether what is in it is shown, `None` if nothing is. */ Place { code: String, name: String, about: String, deep: u8, open: Option<bool> } }
+pub enum Line { Title(&'static str), /** `open`: expanded, `None` without children */ Place { code: String, name: String, about: String, deep: u8, open: Option<bool> } }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit { Switch, Field, Row(usize), Fold(usize) }
-/// The places and how it stands. The bar, the panel and the settings each show them in their own way.
-pub struct Places { me: HWND, /** The list shows this much at once. */ high: f32, pub query: Field, known: Option<Known>, open: HashSet<String>, pub lines: Vec<Line>, at: Option<usize>, scroll: Glide, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, /** Where it is on its way to, and since when. */ to: Option<(String, Instant)>, wrong: Option<String> }
-struct Vpn { me: HWND, screen: Screen, x: i32, y: i32, /** It hangs from the bar. */ hangs: bool, blind: super::hang::Blind, surface: Surface, shown: Glide, p: Places, going: bool }
+/// State of the location list
+pub struct Places { me: HWND, /** Visible height */ high: f32, pub query: Field, known: Option<Known>, open: HashSet<String>, pub lines: Vec<Line>, at: Option<usize>, scroll: Glide, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, /** Target and start time */ to: Option<(String, Instant)>, wrong: Option<String> }
+struct Vpn { me: HWND, screen: Screen, x: i32, y: i32, hangs: bool, blind: super::hang::Blind, surface: Surface, shown: Glide, p: Places, going: bool }
 impl std::ops::Deref for Vpn { type Target = Places; fn deref(&self) -> &Places { &self.p } }
 impl std::ops::DerefMut for Vpn { fn deref_mut(&mut self) -> &mut Places { &mut self.p } }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 pub fn is_open() -> bool { OPEN.get() != 0 }
-/// Something has changed at Mullvad.
 pub fn heard() { for h in [OPEN.get(), super::sh(|s| s.panel).0 as isize] { win::post(HWND(h as _), super::VPN, 0, 0); } }
 
-/// Out of the bar, below the point given, or away again.
 pub fn toggle(under: POINT) {
     let h = HWND(OPEN.get() as _);
     if !h.is_invalid() && win::visible(h) { return win::post(h, WM_CLOSE, 0, 0); }
@@ -69,7 +65,7 @@ fn open(under: POINT) -> windows::core::Result<HWND> {
     win::animate(h);
     Ok(h)
 }
-/// Goes there on a thread of its own, and notes the place among those used last.
+/// Runs on a thread and updates the recent places
 fn go(code: String, tell: isize) {
     config::change(|c| { c.vpn_last.retain(|x| *x != code); c.vpn_last.insert(0, code.clone()); c.vpn_last.truncate(LAST); });
     act(move || mullvad::go(&code), tell);
@@ -78,12 +74,11 @@ fn act(what: impl FnOnce() -> Result<(), String> + Send + 'static, tell: isize) 
     if crate::DRY { return; }
     std::thread::spawn(move || if let Err(e) = what() { crate::log("Mullvad refused"); win::post(HWND(tell as _), SAID, Box::into_raw(Box::new(e)) as usize, 0); });
 }
-/// Places that fit a text typed into Start, the best first: how Mullvad calls them, and how people do.
+/// Matches for Start
 pub fn fitting(q: &str, most: usize) -> Vec<(String, String)> { lines_for(&mullvad::list(), &[], q).into_iter().filter_map(|l| match l { Line::Place { code, name, about, .. } => Some((code, if about.is_empty() { name } else { format!("{name}, {about}") })), _ => None }).take(most).collect() }
 pub fn travel(code: &str) { go(code.into(), 0); }
 pub fn switch(on: bool) { act(move || mullvad::connect(on), 0); }
 
-/// The menu of the sign in the bar.
 pub fn options(at: POINT, up: bool) {
     let now = mullvad::now().unwrap_or_default();
     let mut m = vec![];
@@ -100,11 +95,10 @@ pub fn options(at: POINT, up: bool) {
     menu::show(m, at, up);
 }
 fn called(l: &[Country], code: &str) -> Option<String> { code.strip_prefix("list ").map(String::from).or_else(|| mullvad::name_of(l, code)) }
-/// Letters without their marks, so that "malmo" finds Malmö.
+/// Strips accents, "malmo" finds "Malmö"
 fn plain(s: &str) -> String {
     s.to_lowercase().chars().map(|c| match c { 'à'..='å' | 'ā' | 'ą' => 'a', 'ç' | 'ć' | 'č' => 'c', 'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e', 'ì'..='ï' | 'ī' => 'i', 'ñ' | 'ń' => 'n', 'ò'..='ö' | 'ø' | 'ō' => 'o', 'ś' | 'š' => 's', 'ù'..='ü' | 'ū' | 'ů' => 'u', 'ý' | 'ÿ' => 'y', 'ź'..='ž' => 'z', c => c }).collect()
 }
-/// What fits a text, the best first.
 fn lines_for(l: &[Country], own: &[String], q: &str) -> Vec<Line> {
     let q = plain(q.trim());
     let place = |code: String, name: &str, about: &str| Line::Place { code, name: name.into(), about: about.into(), deep: 0, open: None };
@@ -114,7 +108,7 @@ fn lines_for(l: &[Country], own: &[String], q: &str) -> Vec<Line> {
         for t in &c.cities {
             let code = format!("{} {}", c.code, t.code);
             found.push((search::score(&plain(&t.name), &q).max(if t.code == q { 940 } else { 0 }), place(code.clone(), &t.name, &c.name)));
-            // Servers only for somebody who writes like one
+            // Servers only if the query looks like one
             if q.contains('-') { for h in &t.hosts { if h.0.starts_with(&q) { found.push((500, place(format!("{code} {}", h.0), &h.0, &t.name))); } } }
         }
     }
@@ -125,14 +119,12 @@ fn lines_for(l: &[Country], own: &[String], q: &str) -> Vec<Line> {
 
 impl Places {
     pub fn new(high: f32) -> Places { Places { me: HWND::default(), high, query: Field::default(), known: None, open: HashSet::new(), lines: vec![], at: None, scroll: Glide::at(0.0), hots: vec![], hover: None, to: None, wrong: None } }
-    /// Asks Mullvad for its places. The answer comes to this window.
     pub fn begin(&mut self, me: HWND) {
         self.me = me;
         self.arrange();
         let me = me.0 as isize;
         if !crate::DRY { std::thread::spawn(move || { let k: Known = (mullvad::list(), mullvad::own_lists(), mullvad::locked()); win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(k)) as usize, 0); }); }
     }
-    /// The places a test knows.
     #[cfg(test)]
     pub fn fill_for_test(&mut self) { self.known = Some((mullvad::list(), mullvad::own_lists(), true)); self.arrange(); }
     pub fn arrange(&mut self) {
@@ -164,10 +156,9 @@ impl Places {
     }
     pub fn tall(l: &Line) -> f32 { if matches!(l, Line::Title(_)) { 26.0 } else { ROW } }
     fn most(&self) -> f32 { (self.lines.iter().map(Places::tall).sum::<f32>() - self.high).max(0.0) }
-    /// This is where it is connected now.
     pub fn here(code: &str) -> bool { let Some(s) = mullvad::now().filter(|s| s.stand == Stand::On) else { return false }; let p: Vec<&str> = code.split(' ').collect(); match p.len() { 1 | 2 => s.host.starts_with(&format!("{}-", p.join("-"))), _ => s.host == p[2] } }
 
-    /// What stands beside the lock: a title, a line below it, and whether that is a warning.
+    /// Title, second line, and whether it is a warning
     pub fn words(&self) -> (String, String, bool) {
         let now = mullvad::now();
         let s = now.clone().unwrap_or_default();
@@ -177,9 +168,8 @@ impl Places {
         let about = if let Some(w) = &self.wrong { w.clone() } else if self.hover == Some(Hit::Switch) && on && self.locked() { "Turning it off blocks your internet".into() } else if s.stand == Stand::Blocked { "Connect to get back online".into() } else if s.stand == Stand::Off { "Websites see your own address".into() } else if going.is_some() { s.host.clone() } else { s.place() };
         (title, about, self.wrong.is_some() || s.stand == Stand::Blocked)
     }
-    /// Lockdown mode of Mullvad: without it nothing gets out.
+    /// Mullvad's lockdown mode
     pub fn locked(&self) -> bool { self.known.as_ref().is_some_and(|k| k.2) }
-    /// How it stands, and one switch.
     pub fn draw_state(&self, c: &Canvas, t: &Theme, r: Rect, hots: &mut Vec<(Rect, Hit)>) {
         let s = mullvad::now().unwrap_or_default();
         let on = matches!(s.stand, Stand::On | Stand::Busy);
@@ -194,7 +184,6 @@ impl Places {
         c.round(rect(if on { b.right() - 19.0 } else { b.x + 3.0 }, b.y + 3.0, 16.0, 16.0), 8.0, if on { t.on_accent } else { t.ash });
         hots.push((b.inset(-6.0), Hit::Switch));
     }
-    /// The search and the places below it.
     pub fn draw_list(&self, c: &Canvas, t: &Theme, f: Rect, body: Rect, hots: &mut Vec<(Rect, Hit)>) {
         c.round(f, t.corner.min(9.0), t.fold);
         c.glyph(sign::SEARCH, rect(f.x + 3.0, f.y, 26.0, f.h), 12.0, t.ash);
@@ -274,10 +263,11 @@ impl Places {
         menu::show(vec![item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin" } else { "Pin" }, move || { config::change(|c| if on { c.vpn_pins.retain(|x| *x != code) } else { c.vpn_pins.push(code) }); win::post(HWND(me as _), super::VPN, 1, 0); })], win::pointer(), false);
     }
     pub fn hit(&self, p: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    /// Everything that belongs to the list. `at`: where the pointer is in it. `None`: it was not for the list.
+    /// Input for the list. `at`: pointer position. `None`: not handled.
     pub fn hear(&mut self, m: u32, w: WPARAM, l: LPARAM, at: (f32, f32), scale: f32) -> Option<()> {
         match m {
-            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; } if w.0 == 1 { self.arrange(); } }
+            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; }
+                if w.0 == 1 { self.arrange(); } }
             LISTED => { self.known = Some(*unsafe { Box::from_raw(w.0 as *mut Known) }); self.arrange(); }
             SAID => (self.wrong, self.to) = (Some(*unsafe { Box::from_raw(w.0 as *mut String) }), None),
             WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
@@ -338,7 +328,7 @@ impl View for Vpn {
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 && self.query.is_empty() => { self.close(); return DONE; }
             WM_KEYDOWN if w.0 as u16 == VK_TAB.0 => { self.p.step(if win::held(VK_SHIFT) { -1 } else { 1 }); self.paint(); return DONE; }
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.close(); } return None; }
-            // With 1 it has faded away, and Windows takes the window down
+            // w 1: faded out, really close
             WM_CLOSE if w.0 == 0 => { self.close(); return DONE; }
             WM_DESTROY => { super::hang::tell(self.me, None); if OPEN.get() == self.me.0 as isize { OPEN.set(0); } return None; }
             _ => {}
@@ -378,10 +368,8 @@ mod tests {
             let shot = |n: &str| with(h, |v| { v.shown.jump(1.0); let to = v.scroll.to; v.scroll.jump(to); v.paint(); v.surface.save(&format!("vpn-{theme}-{n}.bmp")); });
             with(h, |v| assert_eq!(names(v)[..8], ["[Pinned]", "Tokyo, Japan", "Near", "[Last used]", "Malmö, Sweden", "Germany", "[All countries]", "Austria"]));
             shot("open");
-            // A country opens to its cities, a city to its servers
             with(h, |v| { let n = names(v).iter().rposition(|n| n == "Sweden").unwrap(); v.fold(n, None); let n = names(v).iter().rposition(|n| n == "Malmö").unwrap(); assert!(Places::here("se mma") && Places::here("se") && !Places::here("se got")); v.fold(n, None); assert!(names(v).contains(&"se-mma-wg-002".to_string())); let to = v.most(); v.scroll.jump(to); v.hover = Some(Hit::Switch); });
             shot("unfolded");
-            // Typed without the marks above the letters, and the first is chosen already
             for (q, first) in [("mal", "Malmö"), ("malmo", "Malmö"), ("sweden", "Sweden"), ("se", "Sweden"), ("new", "New York, NY"), ("jap", "Japan"), ("near", "Near"), ("se-mma", "se-mma-wg-001")] {
                 with(h, |v| { v.query.put(q); v.edited(Did::Changed); assert_eq!(names(v).first().map(String::as_str), Some(first), "{q}: {:?}", names(v)); assert_eq!(v.at, Some(0)); });
             }

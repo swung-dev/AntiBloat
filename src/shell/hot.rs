@@ -1,4 +1,4 @@
-//! Corners of the screen that do something when the pointer rests in them.
+//! Hot corners.
 use super::{sh, taken};
 use crate::{config::cfg, ui::{draw::*, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
@@ -6,9 +6,8 @@ use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndM
 pub const KEYS: [&str; 4] = ["corner_tl", "corner_tr", "corner_bl", "corner_br"];
 const REST: usize = 1;
 const LEAVE: usize = 2;
-/// `key`: which of the options. `done`: it has done its work and waits until the pointer has gone.
+/// `key`: index of the option. `done`: triggered, waits until the pointer leaves.
 struct Hot { me: HWND, key: usize, screen: Screen, at: RECT, done: bool }
-/// A few dots in each corner that has something to do.
 pub fn open(s: &Screen) -> Vec<HWND> {
     let n = (3.0 * s.scale).ceil() as i32;
     KEYS.iter().enumerate().filter(|k| cfg().get(k.1) != "off").filter_map(|(k, _)| {
@@ -31,7 +30,7 @@ impl View for Hot {
             WM_MOUSEMOVE => if !self.done { win::timer(self.me, REST, 200); self.done = true; win::timer(self.me, LEAVE, 400); },
             WM_TIMER if w.0 == REST => {
                 win::stop(self.me, REST);
-                // Not while something is dragged, and not over a game
+                // Not while dragging or in full screen
                 if self.there() && !win::down(VK_LBUTTON) && !win::down(VK_RBUTTON) && !taken(&self.screen) { act(cfg().get(KEYS[self.key])); }
             }
             WM_TIMER => if !self.there() { self.done = false; win::stop(self.me, LEAVE); },

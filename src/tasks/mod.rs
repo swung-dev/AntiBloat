@@ -1,4 +1,4 @@
-//! Task Manager. A program of its own, gone with its memory when it is closed, and without any work while it is minimised.
+//! Task Manager, its own process. Does nothing while minimised.
 mod act;
 mod data;
 pub mod history;
@@ -29,29 +29,29 @@ const SNAP: u32 = win::APP + 130; // w: Box<Snap>
 const SERVED: u32 = win::APP + 131; // w: Box<Vec<Service>>
 const SAID: u32 = win::APP + 132; // w: Box<Result<String, No>>, what became of something that took a while
 const TOAST: usize = 1;
-/// How many values a graph remembers.
+/// Samples per graph
 const PAST: usize = 61;
 
 pub const PAGES: [(&str, &str, &str); 9] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}"), ("slow", "What is slow", "\u{E9D2}"), ("online", "Who is online", "\u{E774}")];
 const SPANS: [(&str, usize); 3] = [("Today", 1), ("7 days", 7), ("30 days", 30)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Page(usize), Vital(usize), Find, FindClear, New, End, More, Row(usize), Fold(usize), Switch(usize), Sort(usize), Bar, Device(usize), Cores, Span(usize), Forget, Rest, Ease, Place, Menu, Serve(u8), Yes, No, /** What a sentence leads to. */ Then(usize), Admin, Core(usize), AllCores, Order, Fix, Sheet }
-/// A question in the middle of the window.
-enum Sheet { Ask { title: String, text: String, yes: &'static str, what: Box<dyn FnOnce(&mut Tasks)> }, /** A new program. */ Run { admin: bool }, /** The cores a process may use, and those there are. */ Cores { who: Who, name: String, mask: usize, all: usize } }
+enum Hit { Min, Max, Close, Page(usize), Vital(usize), Find, FindClear, New, End, More, Row(usize), Fold(usize), Switch(usize), Sort(usize), Bar, Device(usize), Cores, Span(usize), Forget, Rest, Ease, Place, Menu, Serve(u8), Yes, No, /** Action of a sentence */ Then(usize), Admin, Core(usize), AllCores, Order, Fix, Sheet }
+/// Modal dialog
+enum Sheet { Ask { title: String, text: String, yes: &'static str, what: Box<dyn FnOnce(&mut Tasks)> }, Run { admin: bool }, /** Affinity mask, system mask */ Cores { who: Who, name: String, mask: usize, all: usize } }
 
 struct Tasks {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, sampler: Option<Sampler>,
-    page: usize, snap: Snap, lines: Vec<Line>, /** Column and direction for each page. */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
-    /** Values of the last minute by name. */ past: HashMap<String, Vec<f32>>, /** The same for each process: load and memory. */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
-    device: usize, span: usize, /** What is slow, and who is connected where. */ said: Vec<slow::Said>, links: Vec<online::Link>, drives: Vec<crate::files::list::Drive>, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
+    page: usize, snap: Snap, lines: Vec<Line>, /** Column, descending, per page */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
+    /** History by name */ past: HashMap<String, Vec<f32>>, /** History per process: CPU, memory */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
+    device: usize, span: usize, said: Vec<slow::Said>, links: Vec<online::Link>, drives: Vec<crate::files::list::Drive>, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
     sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool,
 }
 
 pub fn run(page: &str) {
     unsafe { let _ = OleInitialize(None); }
     let page = PAGES.iter().position(|p| p.0 == page);
-    // As administrator it takes the place of the one without the rights
+    // The elevated instance replaces the normal one
     let admin = act::elevated();
     if !crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok() {
         if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } win::call_over(h); }
@@ -64,11 +64,11 @@ pub fn run(page: &str) {
     shell::forget_all();
     win::forget();
 }
-/// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
+/// `scale`: only for tests, 0 uses the screen's
 fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<RefCell<Tasks>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
-    // Paused is for this window only: a new one has to show something
+    // Pausing isn't kept
     if cfg().tasks.pace == Some(0) { keep(|t| t.pace = None); }
     let c = cfg();
     let size = c.tasks.size.filter(|_| scale == 0.0).map_or((1040.0, 660.0), |w| ((w.0 as f32).max(560.0), (w.1 as f32).max(400.0)));
@@ -99,15 +99,14 @@ fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<Re
     }
     Ok((h, v))
 }
-/// Milliseconds between two looks.
+/// Milliseconds between samples
 fn pace() -> u32 { cfg().tasks.pace.unwrap_or(1000) }
 fn keep(f: impl FnOnce(&mut config::Tasks)) { config::change(|c| f(&mut c.tasks)); }
-/// A name from the version of a file takes a moment to read, and stays the same.
+/// Version info is slow to read, so cached
 fn about(path: &str, what: &'static str) -> String {
     thread_local!(static KNOWN: RefCell<HashMap<(String, &'static str), String>> = RefCell::default());
     KNOWN.with_borrow_mut(|k| k.entry((path.to_lowercase(), what)).or_insert_with(|| if what == "name" { data::title(path) } else { apps::told(path, what).unwrap_or_default() }).clone())
 }
-/// Who is signed in.
 fn people() -> Vec<table::Person> {
     let mut l = vec![];
     let (mut p, mut n) = (std::ptr::null_mut(), 0);
@@ -146,11 +145,10 @@ impl Tasks {
         self.arrange();
         self.paint();
     }
-    /// What only this page needs.
     fn enter(&mut self) {
         match self.page {
             2 => {
-                // The desktop writes it down every few minutes. Now somebody wants to see it
+                // Ask the shell to write the history now
                 if !crate::DRY { unsafe { SendMessageTimeoutW(win::hub(), shell::USED, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 400, None); } }
                 self.used = history::sum(&history::read(), SPANS[self.span].1);
             }
@@ -162,7 +160,6 @@ impl Tasks {
             _ => {}
         }
     }
-    /// The sentences for how things are now.
     fn judge(&mut self) {
         let m = |k: &str| slow::mean(self.past.get(k).map_or(&[], |l| &l[..]), 8);
         let each = |id: u32, born: i64| self.each.get(&(id, born)).map_or(0.0, |l| slow::mean(&l.iter().map(|x| x.0).collect::<Vec<_>>(), 8));
@@ -177,7 +174,6 @@ impl Tasks {
         std::thread::spawn(move || win::post(HWND(me as _), SERVED, Box::into_raw(Box::new(services::all(&last))) as usize, 0));
     }
     fn columns(&self) -> &'static [Column] { match self.page { 0 | 4 => &table::LOAD, 2 => &table::USED, 3 => &table::START, 5 => &table::DETAILS, 6 => &table::SERVICES, 8 => &online::ONLINE, _ => &[] } }
-    /// Fills the table anew.
     fn arrange(&mut self) {
         let hold = matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && matches!(self.page, 0 | 4 | 5 | 8);
         let old = std::mem::take(&mut self.lines);
@@ -227,7 +223,6 @@ impl Tasks {
         if d != Did::No { self.paint(); }
     }
 
-    // ---- what is chosen
     fn who(&self, k: &Key) -> Vec<&Proc> {
         match k {
             Key::Proc(id, born) => self.snap.procs.iter().filter(|p| p.raw.id == *id && p.raw.born == *born).collect(),
@@ -255,7 +250,6 @@ impl Tasks {
     fn ask(&mut self, title: String, text: String, yes: &'static str, what: impl FnOnce(&mut Tasks) + 'static) { self.sheet = Some(Sheet::Ask { title, text, yes, what: Box::new(what) }); self.paint(); }
     fn rest(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.raw.asleep); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::rest(*w, on))); self.told(r, if on { "Suspended" } else { "Running again" }); }
     fn ease(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.eased); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::ease(*w, on))); self.told(r, if on { "Efficiency mode on" } else { "Efficiency mode off" }); }
-    /// The file behind what is chosen.
     fn file(&self) -> Option<String> {
         match self.sel.as_ref()? {
             Key::Used(p) => Some(p.clone()), Key::Start(n) => self.startup.get(*n).map(|p| if p.command.ends_with(".lnk") { p.command.clone() } else { expand(&crate::settings::split(&p.command).0) }),
@@ -267,7 +261,7 @@ impl Tasks {
         let me = self.me.0 as isize;
         self.say(match what { Do::Start => "Starting", Do::Stop => "Stopping", Do::Restart => "Restarting" }, false);
         std::thread::spawn(move || match services::act(&name, what) {
-            // Windows asks for the rights, and does it itself
+            // Elevation prompt
             Err(true) => services::ask(&name, what),
             r => win::post(HWND(me as _), SAID, Box::into_raw(Box::new(r.map(|_| "Done".to_string()).map_err(|_| No::Other("Windows did not do it. The service may not allow it".into())))) as usize, 0),
         });
@@ -324,7 +318,6 @@ impl Tasks {
         }
         menu::show(l, win::pointer(), false);
     }
-    /// What concerns the whole window.
     fn more(&mut self) {
         let me = self.me.0 as isize;
         let act = |s: &'static str, t: &str, f: fn(&mut Tasks)| item(s, t, move || with(HWND(me as _), f));
@@ -346,7 +339,7 @@ impl Tasks {
         let Some(p) = self.startup.get(n) else { return };
         let c = startup::Change { name: p.name.clone(), place: p.place, on: !p.on };
         if crate::DRY { self.startup[n].on ^= true; }
-        // What starts for everybody is changed on the page of the settings, which asks for the rights and writes it down for undo
+        // Machine-wide autostart is changed in the settings, which can elevate and undo
         else if p.place.machine() { sys::ourselves("--settings startup"); return self.say("This one starts for all users. The settings can change it", false); }
         else if let Err(e) = startup::set(&c, &crate::debloat::steps::Whom(None)) { return self.say(e, false); }
         else { self.startup = startup::list(); }
@@ -354,7 +347,6 @@ impl Tasks {
         self.paint();
     }
 
-    // ---- moving about
     fn most(&self) -> f32 { (self.lines.len() as f32 * paint::ROW + 6.0 - self.room().h).max(0.0) }
     fn scroll_to(&mut self, y: f32, ms: f32) { self.scroll.go(y.clamp(0.0, self.most()), ms); win::animate(self.me); }
     fn place_of(&self) -> Option<usize> { self.sel.as_ref().and_then(|k| self.lines.iter().position(|l| l.key == *k)) }
@@ -406,7 +398,6 @@ impl Tasks {
                 Some(Sheet::Run { admin }) => { self.type_in(false); let (what, args) = crate::settings::split(&expand(self.order.trim())); if !what.is_empty() { if admin && !self.admin { act::as_admin(&what, &args, true); } else { sys::start(&what, &args); } } }
                 None => {}
             },
-            // Ends when the other one is there
             Hit::Fix => { self.toast = None; if let Ok(me) = std::env::current_exe() { act::as_admin(&me.to_string_lossy(), &format!("--tasks {}", PAGES[self.page].0), true); } }
             Hit::Bar | Hit::Order | Hit::Sheet => {}
         }
@@ -437,9 +428,8 @@ impl Tasks {
     fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
 }
 
-/// All of it is done, whatever happens to one of them, and the first reason counts.
+/// Runs all and returns the first error
 fn first(l: impl Iterator<Item = Result<(), No>>) -> Result<(), No> { l.collect::<Vec<_>>().into_iter().collect() }
-/// The steps of the priority, in a menu of their own.
 fn levels(me: isize, who: Who, now: usize) {
     let l = act::LEVELS.iter().enumerate().map(|(n, l)| item(if n == now { "\u{E73E}" } else { "" }, l.0, move || with(HWND(me as _), |v| { let r = act::set_level(who, n); v.told(r, "Priority changed until it ends"); }))).collect();
     menu::show(l, win::pointer(), false);
@@ -462,7 +452,6 @@ impl View for Tasks {
                 let at = (p.x as f32 / self.scale, p.y as f32 / self.scale);
                 if at.1 < 5.0 && !IsZoomed(self.me).as_bool() { return Some(LRESULT(HTTOP as isize)); }
                 let h = self.hit(at);
-                // Over this one Windows shows its choice of places
                 return Some(LRESULT(if h == Some(Hit::Max) { HTMAXBUTTON } else if at.1 < paint::TOP && h.is_none() { HTCAPTION } else { HTCLIENT } as isize));
             },
             WM_NCMOUSEMOVE => { let h = (w.0 as u32 == HTMAXBUTTON).then_some(Hit::Max); if h != self.hover { self.hover = h; self.paint(); }
@@ -531,7 +520,6 @@ impl View for Tasks {
 mod tests {
     use super::*;
     use crate::monkey;
-    /// Until the first numbers are there.
     fn ready(v: &Rc<RefCell<Tasks>>) { let t = Instant::now(); while v.borrow().ticks < 2 { assert!(t.elapsed().as_secs() < 10, "no numbers"); monkey::pump(20); } }
     #[test]
     fn every_page_works() {
@@ -542,9 +530,7 @@ mod tests {
         let key = |k: VIRTUAL_KEY| unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(k.0 as usize)), Some(LPARAM(0))); };
         let me = std::process::id();
         assert!(v.borrow().lines.len() > 10 && v.borrow().lines.iter().any(|l| l.key == Key::Head("Windows")));
-        // Written into the window it searches at once, and what is found can be chosen with the keys
         for c in me.to_string().chars() { unsafe { SendMessageW(h, WM_CHAR, Some(WPARAM(c as usize)), Some(LPARAM(0))); } }
-// The digits may also be in the path of another program, so this one is looked for among those found
         let own = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
         let found = v.borrow().lines.iter().filter(|l| matches!(l.key, Key::Group(_))).count();
         assert!((1..6).contains(&found) && v.borrow().lines.iter().any(|l| l.key == Key::Group(own.clone())), "{:?}", v.borrow().lines);
@@ -552,7 +538,6 @@ mod tests {
         v.borrow_mut().sel = Some(Key::Group(own));
         assert!(v.borrow().chosen().iter().any(|p| p.raw.id == me));
         assert!(v.borrow().hots.iter().any(|x| x.1 == Hit::End), "it can be ended");
-        // Without rights to anything outside a test only says what it would do
         key(VK_DELETE);
         assert!(v.borrow().toast.is_some() || v.borrow().sheet.is_some());
         key(VK_ESCAPE);
@@ -567,10 +552,8 @@ mod tests {
                 assert!(l.hots.iter().all(|x| x.0.x >= -0.1 && x.0.right() <= l.w + 0.1), "page {p} at {size:?}: {:?}", l.hots.iter().find(|x| x.0.x < -0.1 || x.0.right() > l.w + 0.1));
             }
         }
-        // Each device has a page of its own
         let all = v.borrow().devices().len();
         for n in 0..all { v.borrow_mut().go(1); v.borrow_mut().act(Hit::Device(n)); assert!(v.borrow().hots.iter().any(|x| x.1 == Hit::Device(n))); }
-        // Minimised, nothing is counted any more
         unsafe { let _ = ShowWindow(h, SW_SHOWNA); let _ = ShowWindow(h, SW_SHOWMINNOACTIVE); }
         monkey::pump(1300);
         let n = v.borrow().ticks;
@@ -578,7 +561,6 @@ mod tests {
         assert_eq!(v.borrow().ticks, n, "it works while nobody looks");
         win::close(h);
     }
-    /// The two pages that speak: what is slow, and who is connected where. With made-up programs.
     #[test]
     fn what_is_slow_and_who_is_online() {
         use machine::*;
@@ -650,7 +632,7 @@ mod tests {
             }
         }
     }
-    /// The picture for the readme, of a PC that does not exist.
+    /// Readme picture with made-up hardware
     #[test]
     #[ignore = "only draws, for the readme"]
     fn for_the_readme() {

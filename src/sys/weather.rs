@@ -1,4 +1,4 @@
-//! The weather of a place that somebody has typed in, from Open-Meteo: without an account, without a key, and without asking Windows where this PC is.
+//! Weather from Open-Meteo for a place the user typed in. No account, no location access.
 use super::net;
 use crate::ui::win;
 use std::sync::Mutex;
@@ -7,23 +7,22 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sky { Clear, Some, Cloud, Fog, Rain, Snow, Storm }
 #[derive(Clone, PartialEq, Debug)]
-pub struct Day { /** Of the week, 0 is Monday. */ pub week: usize, pub sky: Sky, pub low: f32, pub high: f32 }
+pub struct Day { /** 0 is Monday */ pub week: usize, pub sky: Sky, pub low: f32, pub high: f32 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Weather { pub place: String, pub sky: Sky, pub night: bool, pub now: f32, pub feels: f32, pub days: Vec<Day> }
 static NOW: Mutex<Option<Weather>> = Mutex::new(None);
-/// What was asked for, and where that is.
+/// Geocoding result for the last query
 static PLACE: Mutex<Option<(String, String, f64, f64)>> = Mutex::new(None);
 const HOSTS: [&str; 2] = ["geocoding-api.open-meteo.com", "api.open-meteo.com"];
 
 pub fn now() -> Option<Weather> { NOW.lock().ok()?.clone() }
 pub fn forget() { if let Ok(mut n) = NOW.lock() { *n = None; } }
 
-/// The numbers of the World Meteorological Organization.
+/// WMO weather codes
 fn sky(code: u64) -> Sky { match code { 0 => Sky::Clear, 1 | 2 => Sky::Some, 3 => Sky::Cloud, 45 | 48 => Sky::Fog, 71..=77 | 85 | 86 => Sky::Snow, 95..=99 => Sky::Storm, _ => Sky::Rain } }
 impl Sky { pub fn says(self) -> &'static str { match self { Sky::Clear => "Clear", Sky::Some => "Some clouds", Sky::Cloud => "Cloudy", Sky::Fog => "Fog", Sky::Rain => "Rain", Sky::Snow => "Snow", Sky::Storm => "Thunderstorm" } } }
-/// In the unit of the user.
 pub fn degrees(c: f32, f: bool) -> String { let v = (if f { c * 1.8 + 32.0 } else { c }).round() as i32; format!("{v}\u{B0}") }
-/// 0 is Monday.
+/// 0 is Monday
 fn week(date: &str) -> Option<usize> {
     let p: Vec<i64> = date.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
     let [y, m, d] = p[..] else { return None };
@@ -52,11 +51,11 @@ fn look(asked: &str) -> Result<Weather, String> {
             p
         }
     };
-    // Two digits are a kilometre. Nobody needs to know it better
+    // Two decimals are about 1 km, that is enough
     let t = net::get(&format!("https://{}/v1/forecast?latitude={lat:.2}&longitude={lon:.2}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5", HOSTS[1]), &HOSTS, 1 << 16)?;
     read(&t, &name).ok_or("another answer than expected".into())
 }
-/// On a thread of its own. `message` once there is something new, w 1: it did not work.
+/// On a thread. `message` when done, w 1: failed.
 pub fn ask(place: &str, to: HWND, message: u32) {
     if crate::DRY || place.trim().is_empty() { return; }
     let (p, h) = (place.trim().to_string(), to.0 as isize);

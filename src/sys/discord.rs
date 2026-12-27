@@ -1,5 +1,5 @@
-//! Who is in the call, read from the window of Discord the way a screen reader does it. No account, no key, nothing sent anywhere. Every Discord that runs is read, each with its own call.
-//! Only while somebody looks at it: a thread begins with the page and ends with it.
+//! Reads the current call from Discord's window through UI Automation. No token, no API. Supports several Discord clients at once.
+//! The thread only runs while the call page is open.
 mod menu;
 mod veil;
 pub use veil::{from_tray, mend, rest};
@@ -13,18 +13,17 @@ use std::{collections::HashMap, sync::{Arc, Mutex, mpsc::{Receiver, RecvTimeoutE
 use windows::{Win32::{Foundation::*, Graphics::Gdi::*, Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow}, System::Com::*, UI::{Accessibility::*, WindowsAndMessaging::*}}, core::Interface};
 
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Person { pub name: String, pub mute: bool, pub deaf: bool, pub speaks: bool, /** Shows the screen. */ pub live: bool, pub me: bool }
+pub struct Person { pub name: String, pub mute: bool, pub deaf: bool, pub speaks: bool, /** Streaming */ pub live: bool, pub me: bool }
 #[derive(Clone, Default, Debug)]
-pub struct Call { /** Its window, by which it is known. */ pub window: isize, /** Which Discord: Discord, Discord Canary, Discord PTB. */ pub client: String, pub name: String, pub place: String, pub people: Vec<Person>, /** They can be seen now. Otherwise Discord shows another server, and these are the last ones known. */ pub fresh: bool, pub mute: bool, pub deaf: bool, pub ping: u32, pub since: Option<Instant> }
+pub struct Call { pub window: isize, /** Discord, Discord Canary or Discord PTB */ pub client: String, pub name: String, pub place: String, pub people: Vec<Person>, /** Visible right now, otherwise the last known participants */ pub fresh: bool, pub mute: bool, pub deaf: bool, pub ping: u32, pub since: Option<Instant> }
 impl Call {
-    /// What a press will make of it, as Discord does it: who does not hear does not speak, who speaks again also hears again, and who hears again is as silent as `before`.
+    /// Same rules as Discord: deafen also mutes, unmute also undeafens, undeafen restores `before`
     pub fn press(&mut self, d: Do, before: bool) { match d { Do::Deaf => { self.deaf ^= true; self.mute = self.deaf || before; } Do::Mute => { self.mute ^= true; self.deaf &= self.mute; } _ => {} } }
 }
-/// What is known, and what was pressed and is not seen in the window yet.
+/// Last read state plus clicks that aren't visible in the window yet
 #[derive(Default)]
-struct Board { seen: Seen, wishes: HashMap<isize, Wish>, /** Whether the microphone was off when the ears were last on. */ before: HashMap<isize, bool> }
+struct Board { seen: Seen, wishes: HashMap<isize, Wish>, /** Mute state before deafening */ before: HashMap<isize, bool> }
 impl Board {
-    /// Counts from now on, whatever an older look at the window says.
     fn press(&mut self, h: isize, d: Do) {
         let Some(c) = self.seen.calls.iter_mut().find(|c| c.window == h) else { return };
         if !c.deaf { self.before.insert(h, c.mute); }
@@ -41,22 +40,22 @@ impl Board {
     }
 }
 #[derive(Clone, Default, Debug)]
-pub struct Seen { /** Every Discord was looked at once. */ pub ready: bool, /** Those that run. */ pub clients: Vec<String>, pub calls: Vec<Call> }
+pub struct Seen { /** First scan finished */ pub ready: bool, /** Running clients */ pub clients: Vec<String>, pub calls: Vec<Call> }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Do { Mute, Deaf, Leave, /** Discord opens the channel, so that the people in it can be seen. */ Show }
-enum In { Do(isize, Do), /** The menu of a person. */ Ask(isize, String), /** One of its lines, and how far for the volume. */ Line(String, Option<f32>), Shut, End }
-/// The messages the reader sends. `face`: somebody's picture has come, w: Box<Face>. `menu`: w: Box<Option<Menu>>, `None` if Discord did not open one. `front`: Discord has something to show, w: its window.
+pub enum Do { Mute, Deaf, Leave, Show }
+enum In { Do(isize, Do), /** Participant menu */ Ask(isize, String), /** Menu entry, with a value for sliders */ Line(String, Option<f32>), Shut, End }
+/// Messages to the UI. `face`: Box<Face>. `menu`: Box<Option<Menu>>, `None` if it didn't open. `front`: Discord came to the front.
 #[derive(Clone, Copy, Default)]
 pub struct Posts { pub to: isize, pub call: u32, pub face: u32, pub menu: u32, pub front: u32 }
 
-/// Lives as long as somebody looks.
+/// Stops on drop
 pub struct Reader { to: Sender<In>, all: Arc<Mutex<Board>> }
 impl Reader {
-    /// `last`: the calls as they were when nobody looked any more.
-    /// `follow`: Discord opens the page of the call, because it only has the people then, and goes back when nobody looks any more.
+    /// `last`: calls from the previous time
+    /// `follow`: opens the call view, because participants are only listed there, and goes back at the end
     pub fn new(posts: Posts, last: Vec<Call>, follow: bool) -> Reader { Reader::of(posts, last, windows, !crate::DRY, follow) }
-    /// `list`: the windows to read. `real`: their buttons are really pressed.
+    /// `list`: windows to read. `real`: buttons really get pressed.
     fn of(posts: Posts, last: Vec<Call>, list: fn() -> Vec<(isize, &'static str)>, real: bool, follow: bool) -> Reader {
         let (to, from) = channel();
         let all = Arc::new(Mutex::new(Board { seen: Seen { calls: last.clone(), ..Default::default() }, ..Default::default() }));
@@ -69,25 +68,23 @@ impl Reader {
         Reader { to, all }
     }
     pub fn seen(&self) -> Seen { self.all.lock().map(|a| a.seen.clone()).unwrap_or_default() }
-    /// `seen` already says what will come of it.
     pub fn tell(&self, window: isize, d: Do) { if let Ok(mut a) = self.all.lock() { a.press(window, d); } let _ = self.to.send(In::Do(window, d)); }
-    /// Opens the menu of a person in Discord. The answer comes as a message, and again whenever something in it is different.
+    /// Opens a participant's context menu. Answers through `menu`, also on later changes.
     pub fn ask(&self, window: isize, who: &str) { let _ = self.to.send(In::Ask(window, who.into())); }
     pub fn line(&self, id: &str, to: Option<f32>) { let _ = self.to.send(In::Line(id.into(), to)); }
     pub fn shut(&self) { let _ = self.to.send(In::Shut); }
 }
 impl Drop for Reader { fn drop(&mut self) { let _ = self.to.send(In::End); } }
-/// Name and picture, for faces cut out of the window.
 pub type Face = (String, Pixels);
 
-/// What the window tells about one of its parts.
+/// Cached element of the accessibility tree
 #[derive(Clone, Default)]
-struct Node { class: String, name: String, kind: i32, on: Option<bool>, at: RECT, hidden: bool, kids: Vec<Node>, it: Option<IUIAutomationElement>, /** Only read for a menu: what it is called in the page, whether it leads to another menu, whether it cannot be pressed, and the number of a volume. */ id: String, more: bool, off: bool, range: Option<(f32, f32)> }
+struct Node { class: String, name: String, kind: i32, on: Option<bool>, at: RECT, hidden: bool, kids: Vec<Node>, it: Option<IUIAutomationElement>, /** Menus only: automation id, submenu, disabled, slider value */ id: String, more: bool, off: bool, range: Option<(f32, f32)> }
 const BUTTON: i32 = 50000;
 const LINK: i32 = 50005;
 const TEXT: i32 = 50020;
 impl Node {
-    /// The classes of Discord have a name and a random end. The name stays, whatever the language.
+    /// Discord's CSS classes are a name plus a hash. The name is language independent.
     fn is(&self, class: &str) -> bool { self.class.split(' ').any(|c| c.strip_prefix(class).is_some_and(|r| r.starts_with('_'))) }
     fn each<'a>(&'a self, f: &mut dyn FnMut(&'a Node)) { f(self); for k in &self.kids { k.each(f); } }
     fn find<'a>(&'a self, ok: &dyn Fn(&Node) -> bool) -> Option<&'a Node> { if ok(self) { return Some(self); } self.kids.iter().find_map(|k| k.find(ok)) }
@@ -95,9 +92,9 @@ impl Node {
     fn texts(&self) -> Vec<&str> { let mut l = vec![]; self.each(&mut |n| if n.kind == TEXT && !n.name.trim().is_empty() { l.push(n.name.trim()); }); l }
 }
 
-/// Programs that are Discord, and how people call them.
+/// Executable and display name
 fn client(exe: &str) -> Option<&'static str> { Some(match exe.rsplit('\\').next()? { "discord.exe" => "Discord", "discordcanary.exe" => "Discord Canary", "discordptb.exe" => "Discord PTB", "discorddevelopment.exe" => "Discord Development", "vesktop.exe" => "Vesktop", "equibop.exe" => "Equibop", "legcord.exe" => "Legcord", _ => return None }) }
-/// The windows of all of them, also when they are minimised or in the tray.
+/// Also minimised ones and those in the tray
 fn windows() -> Vec<(isize, &'static str)> {
     extern "system" fn each(h: HWND, l: LPARAM) -> windows::core::BOOL { unsafe { if GetWindowTextLengthW(h) > 0 && win::class_of(h) == "Chrome_WidgetWin_1" { (*(l.0 as *mut Vec<HWND>)).push(h); } } true.into() }
     let mut l: Vec<HWND> = vec![];
@@ -105,15 +102,15 @@ fn windows() -> Vec<(isize, &'static str)> {
     l.into_iter().filter_map(|h| client(&open::path_of(open::process_of(h))).map(|c| (h.0 as isize, c))).collect()
 }
 
-struct Eyes { a: IUIAutomation, ask: IUIAutomationCacheRequest, /** The same with what a menu needs. */ full: IUIAutomationCacheRequest }
+struct Eyes { a: IUIAutomation, ask: IUIAutomationCacheRequest, /** With the properties for menus */ full: IUIAutomationCacheRequest }
 impl Eyes {
     fn new() -> windows::core::Result<Eyes> {
-        // Two threads that begin with it in the same moment get in each other's way
+        // Initialising UIA in parallel can fail
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock();
         unsafe {
             let a: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_ALL)?;
-            // Everything in one question. Asked for each part by itself it would take a hundred times as long
+            // One cached query, about 100 times faster than single ones
             let (ask, full) = (a.CreateCacheRequest()?, a.CreateCacheRequest()?);
             for r in [&ask, &full] {
                 for p in [UIA_NamePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_ToggleToggleStatePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId] { r.AddProperty(p)?; }
@@ -121,9 +118,8 @@ impl Eyes {
                 r.SetTreeFilter(&a.RawViewCondition()?)?;
             }
             for p in [UIA_AutomationIdPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsEnabledPropertyId, UIA_RangeValueValuePropertyId, UIA_RangeValueMaximumPropertyId] { full.AddProperty(p)?; }
-            // A Discord that hangs must not hold anybody up
             if let Ok(a) = a.cast::<IUIAutomation2>() { 
-                // Otherwise Windows first gives the focus to the window of a button that is pressed, and waits two seconds for it: Discord comes to the front, and everything here stands still
+                // Without this UIA focuses the window first, which brings Discord to the front and blocks for two seconds
                 let _ = a.SetAutoSetFocus(false);
                 let _ = a.SetTransactionTimeout(3000); let _ = a.SetConnectionTimeout(2000); }
             Ok(Eyes { a, ask, full })
@@ -135,7 +131,6 @@ impl Eyes {
 fn node(e: &IUIAutomationElement, deep: u32) -> Node {
     unsafe {
         let mut n = Node { class: e.CachedClassName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default(), name: e.CachedName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default(), kind: e.CachedControlType().map_or(0, |k| k.0), at: e.CachedBoundingRectangle().unwrap_or_default(), hidden: e.CachedIsOffscreen().is_ok_and(|b| b.as_bool()), ..Default::default() };
-        // Only the larger question has it
         if let Ok(id) = e.CachedAutomationId() {
             n.id = String::from_utf16_lossy(&id);
             n.off = e.CachedIsEnabled().is_ok_and(|b| !b.as_bool());
@@ -150,13 +145,13 @@ fn node(e: &IUIAutomationElement, deep: u32) -> Node {
     }
 }
 
-/// What the lower left corner of Discord tells about a call, and its buttons.
-struct Panel<'a> { call: Call, time: Option<Duration>, link: &'a Node, /** The name shown, and that of the account. */ me: Vec<String>, mute: Option<&'a Node>, deaf: Option<&'a Node>, leave: Option<&'a Node> }
+/// Voice panel in the lower left corner
+struct Panel<'a> { call: Call, time: Option<Duration>, link: &'a Node, /** Nickname and account name */ me: Vec<String>, mute: Option<&'a Node>, deaf: Option<&'a Node>, leave: Option<&'a Node> }
 fn panel(all: &Node) -> Option<Panel<'_>> {
     let p = all.find(&|n| n.is("panels"))?;
     let mut l: Vec<&Node> = vec![];
     p.each(&mut |n| l.push(n));
-    // The channel is the only link there. Without a call there is none
+    // The channel name is the only link there
     let at = l.iter().position(|n| n.kind == LINK && !n.name.trim().is_empty())?;
     let (said, time) = timed(l[at].name.trim());
     let (name, place) = said.split_once(" / ").unwrap_or((said, ""));
@@ -166,7 +161,7 @@ fn panel(all: &Node) -> Option<Panel<'_>> {
     let me = l.iter().find(|n| n.is("accountPopoutButtonWrapper")).map(|n| n.texts().iter().take(2).map(|t| t.to_string()).collect()).unwrap_or_default();
     Some(Panel { time, call: Call { name: name.trim().into(), place: place.trim().into(), ping, deaf: on(1), mute: on(0) || on(1), ..Default::default() }, link: l[at], me, mute: audio.first().copied(), deaf: audio.get(1).copied(), leave: l[at + 1..].iter().find(|n| n.kind == BUTTON).copied() })
 }
-/// "Name 12:34": in a private call the time stands behind the name.
+/// "Name 12:34": private calls append the duration
 fn timed(t: &str) -> (&str, Option<Duration>) {
     let Some((name, clock)) = t.rsplit_once(' ') else { return (t, None) };
     let l: Vec<&str> = clock.split(':').collect();
@@ -175,20 +170,19 @@ fn timed(t: &str) -> (&str, Option<Duration>) {
     (name.trim_end(), Some(Duration::from_secs(l.iter().rev().zip(unit).map(|(p, u)| p.parse::<u64>().unwrap_or(0) * u).sum())))
 }
 fn number(t: &str) -> Option<u32> { let d: String = t.trim().chars().take_while(|c| c.is_ascii_digit()).collect(); d.parse().ok() }
-/// Where the people of a call stand in the window.
-struct Room<'a> { /** The smallest part that has all of them. */ all: &'a Node, people: Vec<&'a Node>, time: Option<Duration> }
-/// Those in a voice channel stand below it in the list of channels, those in a private call at the top of the chat. Only if Discord shows it.
+struct Room<'a> { /** Smallest common ancestor */ all: &'a Node, people: Vec<&'a Node>, time: Option<Duration> }
+/// Voice channel: participants are in the channel list. Private call: at the top of the chat.
 fn room<'a>(all: &'a Node, name: &str, place: &str) -> Option<Room<'a>> {
     let (mut rows, mut l): (Vec<(&Node, Vec<&Node>)>, Vec<&Node>) = (vec![], vec![]);
     all.each(&mut |n| l.push(n));
     if place.is_empty() && let Some(n) = l.iter().find(|n| n.is("voiceCallWrapper")) {
         let mut people = vec![];
         n.each(&mut |p| if p.is("participant") && caller(p).is_some() { people.push(p); });
-        // Another private chat can have a call as well. This one is with somebody, or has the name of the group
+        // Other private chats may have a call too, so compare the name
         return (!people.is_empty()).then_some(Room { all: n, people, time: None });
     }
     for n in l { if n.is("voiceUser") && n.kind != BUTTON { if let Some(r) = rows.last_mut() { r.1.push(n); } } else if n.is("link") && matches!(n.kind, BUTTON | LINK) { rows.push((n, vec![])); } }
-    // "Lounge (voice channel), 3 of 6 users, call duration 5 minutes, 2 seconds". What follows the name depends on the language
+    // "Lounge (voice channel), 3 of 6 users, ...". Only the name in front is language independent.
     let mine = |n: &str| n.strip_prefix(name).is_some_and(|r| r.is_empty() || r.starts_with(" (") || r.starts_with(',') || r.starts_with('\u{FF08}') || r.starts_with(" -"));
     let (link, people) = rows.into_iter().filter(|r| !r.1.is_empty() && mine(r.0.name.trim())).max_by_key(|r| (r.0.kind == LINK, r.1.len()))?;
     let has = |n: &Node, x: &Node| n.find(&|k| std::ptr::eq(k, x)).is_some();
@@ -196,7 +190,7 @@ fn room<'a>(all: &'a Node, name: &str, place: &str) -> Option<Room<'a>> {
     while let Some(k) = at.kids.iter().find(|k| has(k, link) && has(k, last)) { at = k; }
     Some(Room { all: at, time: lasted(&link.name), people })
 }
-/// The name somebody has in a private call. A picture that is shared says before it what it is.
+/// Name in a private call. Screen shares have a prefix.
 fn caller(n: &Node) -> Option<&str> { n.find(&|x| x.is("focusTarget") && !x.name.trim().is_empty()).map(|x| x.name.rsplit(", ").next().unwrap_or(&x.name).trim()) }
 fn lasted(t: &str) -> Option<Duration> {
     let (_, t) = t.split_once("call duration")?;
@@ -204,9 +198,9 @@ fn lasted(t: &str) -> Option<Duration> {
     let s = w.windows(2).filter_map(|p| Some(p[0].parse::<u64>().ok()? * match p[1] { "day" | "days" => 86400, "hour" | "hours" => 3600, "minute" | "minutes" => 60, "second" | "seconds" => 1, _ => return None })).sum();
     (s > 0).then(|| Duration::from_secs(s))
 }
-/// Somebody in a private call: a picture with a ring, and signs for what is off.
+/// Participant in a private call: avatar with ring and status icons
 fn guest(name: &str, n: &Node, me: &[String]) -> Person {
-    // There it is the name of the account, but everybody knows the other one of themselves
+    // Shown under the account name there
     let mine = me.iter().any(|m| m == name);
     let mut p = Person { name: if mine { me[0].clone() } else { name.into() }, me: mine, ..Default::default() };
     n.each(&mut |x| for c in x.class.split(' ').filter_map(|c| c.split('_').next()).map(|c| c.to_lowercase()) { p.speaks |= c.ends_with("speaking"); p.mute |= c.contains("mute") || c == "statuscontainer"; p.deaf |= c.contains("deaf"); p.live |= c == "live" || c == "livebadge"; });
@@ -217,7 +211,7 @@ fn guest(name: &str, n: &Node, me: &[String]) -> Person {
 fn person(n: &Node, me: &[String]) -> Option<Person> {
     if n.is("participant") { return Some(guest(caller(n)?, n, me)); }
     let name = n.find(&|x| x.is("username")).and_then(|x| x.texts().first().map(|t| t.to_string())).or_else(|| n.find(&|x| x.kind == BUTTON).map(|b| b.name.trim().to_string())).filter(|s| !s.is_empty())?;
-    // Beside the name stand the badge of a stream, and a word for each sign: silenced, and then also deaf
+    // Status labels: muted, or muted and deafened
     let (mut said, mut live, mut speaks) = (vec![], false, false);
     fn go<'a>(n: &'a Node, said: &mut Vec<&'a str>, live: &mut bool, speaks: &mut bool) {
         *speaks |= n.class.split(' ').any(|c| c.split('_').next().is_some_and(|c| c.to_lowercase().ends_with("speaking")));
@@ -234,20 +228,20 @@ fn person(n: &Node, me: &[String]) -> Option<Person> {
     Some(Person { me: me.contains(&name), name, mute, deaf, speaks: speaks && !mute, live })
 }
 
-/// One window with what is needed to look at only a part of it next time.
+/// Cached parts of a window, for partial updates
 #[derive(Default)]
-struct Known { /** `None`: no call. */ call: Option<Call>, /** The lower left corner, the people, and the places for menus. */ corner: Option<Node>, room: Option<Node>, layers: Vec<Node>, link: Option<Node>, mute: Option<Node>, deaf: Option<Node>, leave: Option<Node>, people: Vec<Node>, me: Vec<String>, faces: Vec<String>, /** Discord itself has said who speaks. */ rings: bool, ears: Option<Ears>,
-    client: &'static str, cover: Cover, /** Since when it is under a menu that was not opened from here, and whether that one was asked to close. */ under: Option<Instant>, asked: bool, /** Since when nothing of Discord is in the window. */ lost: Option<Instant>, /** How long the call lasted when Discord last said so. */ said: Option<Duration>, /** When the whole window was read, how long that took, and whether something in it is new. */ looked: Option<Instant>, cost: Duration, soon: bool, /** Where a click does nothing. */ free: Option<POINT>, /** When a picture of the window was taken for the faces, and how often. */ taken: (Option<Instant>, u32) }
-/// While something lies over the page, Discord hides the rest of it from screen readers. The call goes on meanwhile.
+struct Known { call: Option<Call>, /** Voice panel, participants, popup containers */ corner: Option<Node>, room: Option<Node>, layers: Vec<Node>, link: Option<Node>, mute: Option<Node>, deaf: Option<Node>, leave: Option<Node>, people: Vec<Node>, me: Vec<String>, faces: Vec<String>, /** Speaking state is available */ rings: bool, ears: Option<Ears>,
+    client: &'static str, cover: Cover, /** Covered by a menu since, and whether we tried to close it */ under: Option<Instant>, asked: bool, /** Nothing found since */ lost: Option<Instant>, /** Last reported duration */ said: Option<Duration>, /** Last full read: time, duration, stale */ looked: Option<Instant>, cost: Duration, soon: bool, /** Harmless spot to click */ free: Option<POINT>, /** Last capture for avatars, attempts */ taken: (Option<Instant>, u32) }
+/// Discord hides the page from accessibility while a dialog covers it. The call continues.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
-enum Cover { #[default] No, Menu, /** The settings, or something else as large as the window. */ Page }
-/// A private call need not say who speaks. With two people the sound does: what Discord plays is the other one, the microphone is oneself.
-struct Ears { out: Vec<audio::Channel>, mic: Option<audio::Main>, /** When the two were heard last. */ last: [Option<Instant>; 2] }
+enum Cover { #[default] No, Menu, /** Settings or another full page dialog */ Page }
+/// Private calls may not expose who is speaking. With two people the audio meters tell.
+struct Ears { out: Vec<audio::Channel>, mic: Option<audio::Main>, /** Last sound of both sides */ last: [Option<Instant>; 2] }
 impl Ears {
     fn new(h: isize) -> Ears { let exe = open::path_of(open::process_of(HWND(h as _))); Ears { out: audio::channels().into_iter().filter(|c| c.exe.eq_ignore_ascii_case(&exe)).collect(), mic: audio::Main::new(true), last: [None; 2] } }
     fn hear(&mut self, people: &mut [Person]) { let (out, mic) = (self.out.iter().map(|c| c.peak()).fold(0.0, f32::max), self.mic.as_ref().map_or(0.0, |m| m.peak())); heard(&mut self.last, mic, out, people); }
 }
-/// Between two words there is a little silence, which does not count.
+/// Ignore short pauses
 fn heard(last: &mut [Option<Instant>; 2], mic: f32, out: f32, people: &mut [Person]) {
     for (l, loud) in last.iter_mut().zip([mic > 0.04, out > 0.008]) { if loud { *l = Some(Instant::now()); } }
     for p in people { p.speaks = !p.mute && last[!p.me as usize].is_some_and(|t| t.elapsed().as_millis() < 300); }
@@ -259,7 +253,7 @@ impl Known {
         if !self.rings { let h = c.window; self.ears.get_or_insert_with(|| Ears::new(h)).hear(&mut c.people); }
     }
     fn fresh(&self) -> bool { self.call.as_ref().is_some_and(|c| c.fresh) }
-    /// What the corner says. `false`: it is another call than before, or none any more, or the first one.
+    /// `false`: another call than before, or none
     fn hear(&mut self, p: Option<Panel>) -> bool {
         let Some(p) = p else { return self.call.is_none() };
         let Some(c) = self.call.as_mut().filter(|c| c.name == p.call.name && c.place == p.call.place) else { return false };
@@ -272,19 +266,18 @@ impl Known {
         let Some(c) = &mut self.call else { return };
         let l: Vec<(Person, &Node)> = r.people.iter().filter_map(|n| person(n, &self.me).map(|p| (p, *n))).collect();
         (c.people, self.people) = (l.iter().map(|x| x.0.clone()).collect(), l.iter().map(|x| x.1.clone()).collect());
-        // What is off here is known better than a picture tells it
         if let Some(p) = c.people.iter_mut().find(|p| p.me) { (p.mute, p.deaf) = (c.mute, c.deaf); p.speaks &= !c.mute; }
         c.fresh = true;
         lasts(c, &mut self.said, r.time);
     }
-    /// A window without a call only has to be asked now and then. A large server takes longer to read: when it is not urgent, never more than a tenth of the time goes into it.
+    /// Windows without a call are polled rarely, and reading takes at most 10 % of the time
     fn due(&self) -> bool {
         let rest = match self.cover { Cover::No if self.soon => (self.cost * 2).max(Duration::from_millis(80)), Cover::No if self.call.is_some() && !self.fresh() => (self.cost * 9).max(Duration::from_millis(500)), Cover::No => self.cost * 9 + Duration::from_millis(if self.corner.is_some() { 3000 } else { 1000 }), _ => (self.cost * 9).max(Duration::from_millis(150)) };
         self.looked.is_none_or(|t| t.elapsed() > rest)
     }
     fn button(&self, d: Do) -> Option<&Node> { match d { Do::Mute => &self.mute, Do::Deaf => &self.deaf, Do::Leave => &self.leave, Do::Show => &self.link }.as_ref() }
     fn row(&self, who: &str) -> Option<&Node> { self.people.get(self.call.as_ref()?.people.iter().position(|p| p.name == who)?) }
-    /// Reads the whole window.
+    /// Full read
     fn whole(&mut self, eyes: &Eyes, h: isize, posts: Posts) {
         let began = Instant::now();
         let n = eyes.window(h);
@@ -294,7 +287,7 @@ impl Known {
     fn read(&mut self, n: Option<&Node>, h: isize, posts: Posts) {
         let Some((n, corner)) = n.and_then(|n| Some((n, n.find(&|n| n.is("panels"))?))) else {
             self.cover = n.map_or(self.cover, |n| if n.find(&|n| n.kind == menu::MENU).is_some() { Cover::Menu } else if n.find(&|n| n.is("layer")).is_some() { Cover::Page } else { Cover::No });
-            // Neither the page nor anything over it: Discord loads anew, or has crashed. That may also be a moment in between
+            // Page and dialogs missing: Discord is reloading or crashed
             if self.cover != Cover::No { self.lost = None; } else if self.lost.get_or_insert_with(Instant::now).elapsed().as_secs() >= 5 { *self = Known { client: self.client, lost: self.lost, faces: std::mem::take(&mut self.faces), ..Default::default() }; }
             if self.cover == Cover::Page && let Some(c) = &mut self.call { c.fresh = false; }
             if let Some(c) = &mut self.call { for p in &mut c.people { p.speaks = false; } }
@@ -317,7 +310,7 @@ impl Known {
         if let Some(r) = room(n, &c.name.clone(), &c.place.clone()) { self.room = Some(bare(r.all)); self.meet(&r); self.listen(); }
         self.see(h, posts);
     }
-    /// Fetches the faces that are missing. Again and again at first, as Discord loads them late, and nobody who speaks: they have a ring over it.
+    /// Missing avatars. Retried at first, because they load late. Skips speakers, whose avatar has a ring.
     fn see(&mut self, h: isize, posts: Posts) {
         let Some(c) = &self.call else { return };
         if !c.fresh || self.cover != Cover::No || self.taken.0.is_some_and(|t| t.elapsed().as_millis() < if self.taken.1 < 15 { 300 } else { 3000 }) || !self.lacks() { return; }
@@ -325,7 +318,7 @@ impl Known {
         cut(h, c, &self.people, &mut self.faces, posts);
     }
     fn lacks(&self) -> bool { self.call.as_ref().is_some_and(|c| c.people.iter().any(|p| !self.faces.contains(&p.name))) }
-    /// Reads only the corner and the people again. What is not there any more, or another one, makes the whole window due.
+    /// Partial read. Triggers a full one if elements are gone.
     fn part(&mut self, eyes: &Eyes, h: isize, posts: Posts) {
         match self.corner.as_ref().and_then(|n| eyes.again(n)) { Some(n) => self.soon |= !self.hear(panel(&n)), None => self.soon |= self.corner.is_some() }
         let Some(c) = self.call.as_ref().filter(|c| c.fresh) else { return };
@@ -337,7 +330,7 @@ impl Known {
         }
     }
 }
-/// Discord writes the time anew each second, but in a window nobody sees much later. So it only counts in the moment in which it is another one than before, and the clock does not jump back.
+/// The duration is only trusted at the moment it changes, hidden windows update it late
 fn lasts(c: &mut Call, said: &mut Option<Duration>, new: Option<Duration>) {
     if new.is_none() || new == *said { return; }
     let now = new.and_then(|t| Instant::now().checked_sub(t));
@@ -347,14 +340,14 @@ fn lasts(c: &mut Call, said: &mut Option<Duration>, new: Option<Duration>) {
 #[derive(Clone, Copy)]
 struct Wish { mute: bool, deaf: bool, gone: bool, since: Instant }
 impl Wish {
-    /// `None`: it has come true, or it did not in all that time. A window that is small or covered may tell it late.
+    /// `None`: confirmed or timed out
     fn still(self, c: &Call, small: bool) -> Option<Wish> { let came = !self.gone && (c.mute, c.deaf) == (self.mute, self.deaf); (!came && self.since.elapsed().as_millis() < if small { 20_000 } else { 2500 }).then_some(self) }
 }
 fn bare(n: &Node) -> Node { Node { class: n.class.clone(), name: n.name.clone(), kind: n.kind, on: n.on, at: n.at, hidden: n.hidden, kids: vec![], it: n.it.clone(), id: n.id.clone(), more: n.more, off: n.off, range: n.range } }
 
-/// The whole window is only read when something in it is another one. In between, up to twenty times a second, just the corner with the buttons and the people of the call. Each Discord goes its own way: nothing that happens in one touches the call of another.
+/// Main loop: full reads only on structure changes, in between the voice panel up to 20 times a second
 fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Call>, list: fn() -> Vec<(isize, &'static str)>, real: bool, follow: bool) -> windows::core::Result<()> {
-    // The one before first puts everything back
+    // The previous thread restores its windows first
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock();
     let eyes = Eyes::new()?;
@@ -363,9 +356,9 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
     let mut menu: Option<menu::Open> = None;
     let tell = |o: Option<&menu::Open>| win::post(HWND(posts.to as _), posts.menu, Box::into_raw(Box::new(o.map(|o| o.told()))) as usize, 0);
     let mut later: std::collections::VecDeque<In> = Default::default();
-    // The windows that were sent to their call, with the page they showed before and the one that came
+    // Windows switched to the call view, with the page to go back to
     let (mut sent, mut tried): (HashMap<isize, (String, Option<String>)>, Vec<(isize, String)>) = Default::default();
-    // What hides the windows in which something is done
+    // Cover windows during automation
     let mut veils: HashMap<isize, Veil> = Default::default();
     loop {
         if listed.is_none_or(|t| t.elapsed().as_millis() > 1000) {
@@ -377,18 +370,18 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
         let began = Instant::now();
         for (h, k) in &mut known {
             if k.due() { k.whole(&eyes, *h, posts); } else if k.cover == Cover::No { k.part(&eyes, *h, posts); } else { k.listen(); }
-            // A menu closes when Discord loses the keyboard. One that is open in the back was opened from here and forgotten, and hides the call. It is asked once
+            // A context menu left open in the background blocks the call view, so close it
             let theirs = k.cover == Cover::Menu && menu.as_ref().is_none_or(|m| m.h != *h) && unsafe { GetForegroundWindow() } != HWND(*h as _);
             if !theirs { k.under = None; k.asked = false; } else if !k.asked && k.under.get_or_insert_with(Instant::now).elapsed().as_millis() > 1200 && real { k.asked = true; let v = veils.remove(h).unwrap_or_else(|| Veil::hang(*h)); eyes.uncover(*h, k.free); k.whole(&eyes, *h, posts); if !v.is_picture() || sent.contains_key(h) { veils.insert(*h, v); } }
-            // Once for each call: whoever opens something else there afterwards wants to see that
+            // Once per call
             if let (Some(c), Some(l), Cover::No) = (&k.call, &k.link, k.cover) && follow && real && !tried.iter().any(|t| t.0 == *h && t.1 == c.name) {
                 tried.push((*h, c.name.clone()));
                 if !c.fresh { if !veil::small(HWND(*h as _)) { veils.entry(*h).or_insert_with(|| Veil::hang(*h)); } sent.entry(*h).or_insert_with(|| (page(*h), None)); press(l, Do::Show); k.soon = true; }
             }
-            // A small window has nothing to show, so for faces nobody has seen yet it comes out once
+            // Minimised windows have no pixels. Restored once behind the cover to get the avatars.
             if real && k.fresh() && k.cover == Cover::No && veil::small(HWND(*h as _)) && !veils.contains_key(h) && FACES.lock().is_ok_and(|f| k.call.iter().flat_map(|c| &c.people).any(|p| !f.contains(&p.name))) { veils.insert(*h, Veil::hang(*h)); k.taken = (None, 0); k.whole(&eyes, *h, posts); }
         }
-        // Somebody wants to use Discord itself: it is as before at once, and to the front
+        // The user wants Discord itself: restore everything and bring it to the front
         for (h, now) in veils.iter().map(|v| (*v.0, v.1.state())).filter(|v| v.1 != Now::Fits).collect::<Vec<_>>() {
             let Some(v) = veils.remove(&h) else { continue };
             if now == Now::Small { continue; }
@@ -406,19 +399,17 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
         let now = shared.lock().map(|mut a| { (a.seen.ready, a.seen.clients) = (true, clients); a.publish(calls, small); let s = &a.seen; format!("{:?}{:?}", s.clients, s.calls.iter().map(|c| (c.window, &c.name, &c.people, c.fresh, c.mute, c.deaf, c.ping)).collect::<Vec<_>>()) }).unwrap_or_default();
         if now != told { told = now; win::post(HWND(posts.to as _), posts.call, 0, 0); }
         for (h, (was, came)) in &mut sent { if came.is_none() && known.get(h).is_some_and(|k| k.fresh()) { *came = Some(page(*h)).filter(|p| p != was); } }
-        // An open menu shows what Discord makes of it, whoever pressed there
         if let Some(o) = &menu && let Some(n) = eyes.renew(o) && n.told() != o.told() { tell(Some(&n)); menu = Some(n); }
         let next = match later.pop_front() { Some(n) => Ok(n), None => from.recv_timeout(if some { (began.elapsed() * 4).clamp(Duration::from_millis(50), Duration::from_millis(100)) } else { Duration::from_millis(250) }) };
         match next {
             Err(RecvTimeoutError::Timeout) => {}
             Ok(In::Do(h, d)) => {
                 if let Some(k) = known.get_mut(&h) && real {
-                    // Under a menu the buttons are out of reach
                     if let Some(o) = menu.take_if(|m| m.h == h) { eyes.shut(o, k.free); k.whole(&eyes, h, posts); }
                     let hang = k.cover == Cover::Menu || d == Do::Show && !veil::small(HWND(h as _));
                     if hang { veils.entry(h).or_insert_with(|| Veil::hang(h)); }
                     if k.cover == Cover::Menu { eyes.uncover(h, k.free); k.whole(&eyes, h, posts); }
-                    // Which button is which is looked up in this moment. Discord may have built its corner anew
+                    // Look the button up again, Discord may have rebuilt the panel
                     k.part(&eyes, h, posts);
                     if d == Do::Show { sent.entry(h).or_insert_with(|| (page(h), None)); }
                     if !k.button(d).is_some_and(|n| press(n, d)) { k.whole(&eyes, h, posts); if let Some(n) = k.button(d) { press(n, d); } }
@@ -438,13 +429,11 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
                 tell(menu.as_ref());
             }
             Ok(In::Line(id, to)) => {
-                // Of a pull only the last place counts
+                // Only the last position of a drag
                 let mut to = to;
                 while let Ok(m) = from.try_recv() { match m { In::Line(i, t @ Some(_)) if i == id && later.is_empty() => to = t, m => later.push_back(m) } }
-                // Somebody may have closed it in Discord
                 let there = menu.take().and_then(|o| eyes.renew(&o).or_else(|| { let k = known.get_mut(&o.h)?; k.whole(&eyes, o.h, posts); let n = eyes.menu_of(o.h, &o.who, k); if n.is_some() { k.cover = Cover::Menu; } n }));
                 let Some(mut o) = there else { tell(None); for h in known.keys() { done(&mut veils, &sent, *h); } continue };
-                // Minimised since it was opened
                 if real && veil::small(HWND(o.h as _)) { veils.remove(&o.h); veils.insert(o.h, Veil::hang(o.h)); match eyes.renew(&o) { Some(n) => o = n, None => { tell(None); continue } } }
                 let Some((l, n)) = o.lines.iter().find(|l| l.0.id == id).cloned() else { menu = Some(o); continue };
                 match (l.what, to) {
@@ -454,12 +443,11 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
                         let h = o.h;
                         press(&n, Do::Show);
                         if l.shows() {
-                            // From here on it belongs to whoever pressed
                             sent.remove(&h);
                             if let Some(v) = veils.remove(&h) { if v.is_picture() { drop(v); } else { v.lift(); } }
                             win::post(HWND(posts.to as _), posts.front, h as usize, 0);
                         } else {
-                            // The menu closes by itself. Whoever helps with that may press something else
+                            // Give the menu time to close
                             if !eyes.gone(&o, 1500) { eyes.shut(o, known.get(&h).and_then(|k| k.free)); }
                             if let Some(k) = known.get_mut(&h) { k.whole(&eyes, h, posts); }
                             done(&mut veils, &sent, h);
@@ -477,21 +465,21 @@ fn watch(from: &Receiver<In>, shared: &Mutex<Board>, posts: Posts, last: Vec<Cal
         }
     }
 }
-/// Nothing is done in the window any more: whoever can see it sees it itself again. One that was small stays out until the end, and one that shows another page than before is hidden as long as it does.
+/// Restores the window's state and page
 fn done(veils: &mut HashMap<isize, Veil>, sent: &HashMap<isize, (String, Option<String>)>, h: isize) { if !sent.contains_key(&h) && veils.get(&h).is_some_and(|v| v.is_picture()) { veils.remove(&h); } }
-/// Where the inside of a window is on the screen. `None`: it has no place there.
+/// Client area on the screen. `None`: not visible.
 fn inner(h: HWND) -> Option<RECT> {
     if veil::small(h) { return None; }
     let (mut r, mut p) = (RECT::default(), POINT::default());
     unsafe { GetClientRect(h, &mut r).ok()?; let _ = ClientToScreen(h, &mut p); }
     Some(RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
 }
-/// What the window shows, as its title says it, without the number of unread messages before it.
+/// Title without the unread count
 fn page(h: isize) -> String { let t = win::title_of(HWND(h as _)); t.trim_start_matches(|c: char| "()• ".contains(c) || c.is_ascii_digit()).to_string() }
 impl Eyes {
-    /// The menu of somebody, if it is still them who stand there.
+    /// Only if the element still belongs to that person
     fn menu_of(&self, h: isize, who: &str, k: &Known) -> Option<menu::Open> { let n = k.row(who)?; person(&self.again(n)?, &k.me).filter(|p| p.name == who)?; self.bring(h, who, n, &k.layers) }
-    /// Back to the page from before, with the button at the top of Discord. Not if somebody has opened another one meanwhile.
+    /// Uses Discord's back button, unless the user went somewhere else
     fn back(&self, h: isize, was: &str, came: Option<String>) {
         let began = Instant::now();
         while page(h) == was { if began.elapsed().as_millis() > 500 { return; } std::thread::sleep(Duration::from_millis(20)); }
@@ -499,9 +487,8 @@ impl Eyes {
         if let Some(w) = self.window(h) && let Some(b) = w.find(&|n| n.is("leading")).and_then(|n| n.find(&|b| b.kind == BUTTON && !b.is("disabled"))) { press(b, Do::Show); }
     }
 }
-/// Whether this window belongs to a Discord.
 pub fn owns(h: HWND) -> bool { client(&open::path_of(open::process_of(h))).is_some() }
-/// The same as a click on it. `false`: it is not there any more.
+/// Invoke pattern. `false`: the element is gone.
 fn press(n: &Node, d: Do) -> bool {
     let Some(e) = &n.it else { return false };
     unsafe {
@@ -511,9 +498,9 @@ fn press(n: &Node, d: Do) -> bool {
         done.is_ok()
     }
 }
-/// Whose face was ever sent. A window that is small has to come out for them, so that is not done twice.
+/// Avatars that were already sent
 static FACES: Mutex<Vec<String>> = Mutex::new(vec![]);
-/// The faces are pictures without words, so they are cut out of the window. Once for each person, and only when the window shows them.
+/// Avatars are cut out of a window capture, once per person
 fn cut(h: isize, call: &Call, people: &[Node], had: &mut Vec<String>, posts: Posts) {
     let w = HWND(h as _);
     let want: Vec<(&Person, &Node)> = call.people.iter().zip(people).filter(|(p, n)| !n.hidden && !p.speaks && !had.contains(&p.name)).collect();
@@ -523,7 +510,7 @@ fn cut(h: isize, call: &Call, people: &[Node], had: &mut Vec<String>, posts: Pos
     let Some(all) = picture(w, width, height) else { return };
     let scale = win::scale(w);
     for (p, n) in want {
-        // 24 points wide, 8 from the left edge of the line, in the middle of its height. In a private call it is all there is of somebody
+        // 24 px, 8 px from the left, vertically centred
         let whole = n.is("participant");
         let size = if whole { (n.at.right - n.at.left).min(n.at.bottom - n.at.top) } else { (24.0 * scale).round() as i32 };
         let (x, y) = (n.at.left - r.left + if whole { 0 } else { (8.0 * scale).round() as i32 }, (n.at.top + n.at.bottom) / 2 - r.top - size / 2);
@@ -538,14 +525,14 @@ fn cut(h: isize, call: &Call, people: &[Node], had: &mut Vec<String>, posts: Pos
         win::post(HWND(posts.to as _), posts.face, Box::into_raw(Box::new((p.name.clone(), Pixels { w: size as u32, h: size as u32, data: b }) as Face)) as usize, 0);
     }
 }
-/// It is a round picture on one colour: its corners are alike, and its middle is not.
+/// Checks that a round avatar was captured
 fn round(b: &[u8], n: usize) -> bool {
     let at = |x: usize, y: usize| [b[(y * n + x) * 4], b[(y * n + x) * 4 + 1], b[(y * n + x) * 4 + 2]].map(|v| v as i32);
     let far = |a: [i32; 3], c: [i32; 3]| a.iter().zip(c).map(|(a, c)| (a - c).abs()).max().unwrap_or(0);
     let c = at(0, 0);
     [(n - 1, 0), (0, n - 1), (n - 1, n - 1)].iter().all(|p| far(c, at(p.0, p.1)) < 10) && (0..n).filter(|i| far(c, at(*i, n / 2)) > 12).count() > n / 2
 }
-/// What a window shows, also when others are in front of it.
+/// PrintWindow, also works for covered windows
 fn picture(h: HWND, w: i32, ht: i32) -> Option<Vec<u8>> {
     if !(1..=8000).contains(&w) || !(1..=8000).contains(&ht) { return None; }
     unsafe {
@@ -557,7 +544,7 @@ fn picture(h: HWND, w: i32, ht: i32) -> Option<Vec<u8>> {
         ReleaseDC(None, screen);
         let r = made.ok().and_then(|b| {
             let old = SelectObject(dc, b.into());
-            // 2: also what the graphics card has drawn
+            // PW_RENDERFULLCONTENT
             let ok = PrintWindow(h, dc, PRINT_WINDOW_FLAGS(2)).as_bool();
             let _ = GdiFlush();
             let v = ok.then(|| std::slice::from_raw_parts(bits as *const u8, (w * ht * 4) as usize).to_vec());
@@ -604,10 +591,8 @@ mod tests {
         let l: Vec<Person> = r.people.iter().filter_map(|x| person(x, &me)).collect();
         let is = |i: usize| (l[i].name.as_str(), l[i].speaks, l[i].mute, l[i].deaf, l[i].live, l[i].me);
         assert_eq!([is(0), is(1), is(2), is(3)], [("Me", true, false, false, false, true), ("Robin", true, false, false, true, false), ("Sam", false, true, false, false, false), ("Kim", false, true, true, false, false)]);
-        // Another language has other words, but as many of them
         let k = person(&user("Kim", false, vec![t("Stummgeschaltet"), t("Taub")]), &me).unwrap();
         assert!(k.mute && k.deaf && !person(&user("Kim", false, vec![]), &me).unwrap().mute);
-        // Another server is open: the call is known, its people are not
         assert!(room(&window("Lounge / My place", vec![]), "Lounge", "My place").is_none());
     }
     #[test]
@@ -651,20 +636,16 @@ mod tests {
         let read = |mute, deaf| vec![Call { window: 7, mute, deaf, ..Default::default() }];
         let mut b = Board::default();
         let is = |b: &Board| b.seen.calls.first().map(|c| (c.mute, c.deaf));
-        // Muted, then deaf: hearing again is still muted
         b.publish(read(true, false), |_| false);
         b.press(7, Do::Deaf);
         assert_eq!(is(&b), Some((true, true)));
-        // Somebody speaks, and an older look at the window comes in
         for _ in 0..5 { b.publish(read(true, false), |_| false); assert_eq!(is(&b), Some((true, true)), "it jumped back"); }
         b.publish(read(true, true), |_| false);
         b.press(7, Do::Deaf);
         assert_eq!(is(&b), Some((true, false)));
         b.publish(read(true, false), |_| false);
-        // Fast fingers: each press counts, before the window shows the first one
         b.press(7, Do::Mute); b.press(7, Do::Deaf); b.press(7, Do::Mute);
         assert_eq!(is(&b), Some((false, false)));
-        // Discord did not do it, a server can forbid that: after a while the window is right
         b.publish(read(false, false), |_| false);
         b.press(7, Do::Mute);
         b.wishes.get_mut(&7).unwrap().since = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
@@ -672,7 +653,6 @@ mod tests {
         assert_eq!(is(&b), Some((true, false)), "a minimised window tells it late");
         b.publish(read(false, false), |_| false);
         assert_eq!(is(&b), Some((false, false)));
-        // Left: gone at once, although the window still shows the call
         b.press(7, Do::Leave);
         assert!(is(&b).is_none());
         b.publish(read(false, false), |_| false);
@@ -684,7 +664,7 @@ mod tests {
         assert!(round(&make(&|x, y| if x * x + y * y < 130 { 200 } else { 30 }), 24));
         assert!(!round(&make(&|_, _| 30), 24) && !round(&make(&|x, _| if x < 0 { 200 } else { 30 }), 24));
     }
-    /// The stand-in in a browser, on a desktop nobody sees. AB_BROWSER: which one, with a profile of its own. Only Electron can open more than one.
+    /// Stand-in page in a browser on a hidden desktop. AB_BROWSER: path. Only Electron can open several.
     fn browser(f: impl FnOnce(isize)) { browsers(1, |l| f(l[0])) }
     fn browsers(count: usize, f: impl FnOnce(&[isize])) {
         let Some(b) = std::env::var_os("AB_BROWSER") else { return };
@@ -692,7 +672,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("antibloat-standin-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("page.html"), include_str!("discord/standin.html")).unwrap();
-        // Electron is what Discord is made of: it goes on working while its window is small, which a browser does not
+        // Electron keeps rendering while minimised, browsers don't
         let mut c = std::process::Command::new(&b);
         if b.to_string_lossy().ends_with("electron.exe") {
             std::fs::write(d.join("package.json"), r#"{"name":"standin","main":"main.js"}"#).unwrap();
@@ -706,7 +686,6 @@ mod tests {
         let mut l: Vec<isize> = vec![];
         let began = Instant::now();
         while l.len() < count && began.elapsed().as_secs() < 20 { l.clear(); unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut l as *mut _ as isize)); } std::thread::sleep(Duration::from_millis(100)); }
-        // Whatever happens, the browser goes
         let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&l)));
         for h in &l { win::post(HWND(*h as _), WM_CLOSE, 0, 0); }
         std::thread::sleep(Duration::from_millis(1500));
@@ -715,7 +694,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         if let Err(e) = went { std::panic::resume_unwind(e); }
     }
-    /// Presses the buttons for real, in a page built like Discord.
     #[test]
     #[ignore = "starts a browser"]
     fn presses_the_buttons() {
@@ -731,7 +709,6 @@ mod tests {
         hit(Do::Mute); all.push(("unmute", until(Some((false, false, 2)))));
         hit(Do::Deaf); all.push(("deafen", until(Some((true, true, 2)))));
         hit(Do::Deaf); all.push(("hear again", until(Some((false, false, 2)))));
-        // The way the panel sees it: one press is one change, and nothing jumps back while others talk
         static AT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
         AT.store(h, std::sync::atomic::Ordering::SeqCst);
         let r = Reader::of(Posts::default(), vec![], || vec![(AT.load(std::sync::atomic::Ordering::SeqCst), "Stand-in")], true, false);
@@ -749,7 +726,7 @@ mod tests {
         }
         drop(r);
         hit(Do::Show); std::thread::sleep(Duration::from_millis(500)); all.push(("show", win::title_of(HWND(h as _)) == "Page server"));
-        // Minimised it can be pressed as well, and stays small. This browser only tells about it once it is large again, Discord at once: it has switched the rest for hidden windows off
+        // Browsers report the change only after restoring, Discord right away because it disables background throttling
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWMINNOACTIVE); }
         std::thread::sleep(Duration::from_millis(700));
         hit(Do::Deaf); all.push(("stays minimised", unsafe { IsIconic(HWND(h as _)) }.as_bool()));
@@ -760,7 +737,6 @@ mod tests {
         assert!(all.iter().all(|x| x.1));
         });
     }
-    /// Others come, go and are silent, another page is open, a private call: how long it takes until it is known. Then the menu of somebody, pressed line by line.
     #[test]
     #[ignore = "starts a browser"]
     fn sees_everything_at_once() {
@@ -785,8 +761,6 @@ mod tests {
         let t = hit("silent"); check("is silent", until(400, &|| r.seen().calls.first().is_some_and(|c| c.people.iter().any(|p| p.name == "Robin" && p.mute))), t);
         let t = hit("Mute"); check("my microphone, pressed in Discord", until(400, &|| r.seen().calls.first().is_some_and(|c| c.mute && c.people[0].mute)), t);
         hit("Mute");
-        // The menu
-        // Waits for the menu that is as it should be, and says what came instead
         let answer = |most: u64, ok: &dyn Fn(&Menu) -> bool| { let (t, mut last) = (Instant::now(), None); loop {
             let mut m = MSG::default();
             while unsafe { PeekMessageW(&mut m, Some(hub), 0, 0, PM_REMOVE) }.as_bool() {
@@ -797,7 +771,6 @@ mod tests {
             if t.elapsed().as_millis() as u64 > most { if let Some(l) = last { println!("    came: {l:?}"); } return false; }
             std::thread::sleep(Duration::from_millis(3)); } };
         let what = |m: &Menu, id: &str| m.lines.iter().find(|l| l.id == format!("user-context-{id}")).map(|l| l.what);
-        // The number in the title, however the edge of a point falls
         let near = |who: &str, v: i32| title().strip_prefix(&format!("volume {who} ")).and_then(|t| t.parse::<i32>().ok()).is_some_and(|n| (n - v).abs() < 2);
         for person in ["Robin", "Me"] {
             let t = Instant::now(); r.ask(h, person);
@@ -809,25 +782,21 @@ mod tests {
             let t = Instant::now(); for v in 0..60 { r.line("user-context-user-volume", Some(200.0 - v as f32 * 3.0)); std::thread::sleep(Duration::from_millis(4)); }
             check("pulled to 23", until(1500, &|| near(person, 23)), t);
         }
-        // Somebody closes it in Discord meanwhile: it is opened again for the next press
         menu::tap(HWND(h as _), 660, 440);
         check("closed there", until(500, &|| title() == "Closed by press"), Instant::now());
         let t = Instant::now(); r.line("user-context-mute", None); 
         check("and still taken back", answer(2500, &|m| what(m, "mute") == Some(What::Tick(false))) && until(300, &|| title() == "user-context-mute Me false"), t);
-        // Minimised: the volume needs a place on the screen
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWMINNOACTIVE); } std::thread::sleep(Duration::from_millis(300));
         let t = Instant::now(); r.line("user-context-user-volume", Some(60.0));
         check("volume of a minimised one", until(3000, &|| near("Me", 60)), t);
         let t = Instant::now(); r.shut();
         check("closed, and nobody sees it", until(1500, &|| title().starts_with("Closed by")) && unsafe { !GetPropW(HWND(h as _), windows::core::w!("AntiBloat.Glass")).is_invalid() }, t);
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE); } std::thread::sleep(Duration::from_millis(300));
-        // A line that needs Discord brings it to the front, others do not
         let robin = |m: &Menu| m.who == "Robin";
         r.ask(h, "Robin"); answer(2500, &robin); let t = Instant::now(); r.line("user-context-user-profile", None);
         check("profile", answer(1500, &|m| m.who == "front" && m.window == h) && until(300, &|| title() == "Closed by user-context-user-profile"), t);
         r.ask(h, "Robin"); answer(2500, &robin); let t = Instant::now(); r.line("user-context-copy-id", None);
         check("a number is copied", !answer(500, &|m| m.who == "front") && until(300, &|| title() == "Closed by user-context-copy-id"), t);
-        // Other pages
         let t = hit("other"); check("another page", until(600, &|| who() == is(false, "Me Robin")), t);
         std::thread::sleep(Duration::from_millis(700));
         let t = Instant::now(); r.tell(h, Do::Show); check("and back", until(700, &|| who().0), t);
@@ -835,7 +804,6 @@ mod tests {
         check("somebody speaks there", until(900, &|| r.seen().calls[0].people[1].speaks), Instant::now());
         let t = Instant::now(); r.ask(h, "Robin"); check("menu there", answer(2500, &|m| m.who == "Robin" && m.lines.len() == 9), t);
         let t = Instant::now(); drop(r); check("the end closes it", until(1500, &|| title().starts_with("Closed by")), t); rest();
-        // The page of the call opens by itself, and the other one is there again afterwards. Not if somebody went on to a third one
         let follow = || Reader::of(Posts::default(), vec![], || vec![(AT.load(std::sync::atomic::Ordering::SeqCst), "Stand-in")], true, true);
         let fresh = |r: &Reader| until(1500, &|| r.seen().calls.first().is_some_and(|c| c.fresh && c.people.len() == 2));
         for on in [false, true] {
@@ -852,7 +820,6 @@ mod tests {
         assert!(good);
         });
     }
-    /// While a menu or the settings are open, Discord hides the rest of its window from screen readers. The call goes on, and its buttons still work.
     #[test]
     #[ignore = "starts a browser"]
     fn stays_while_something_covers_it() {
@@ -868,11 +835,9 @@ mod tests {
         let check = |what: &str, ok: bool, t: Instant| { println!("{what}: {} after {} ms", if ok { "good" } else { "BAD" }, t.elapsed().as_millis()); good.set(good.get() && ok); };
         let until = |most: u64, f: &dyn Fn() -> bool| { let t = Instant::now(); while !f() { if t.elapsed().as_millis() as u64 > most { return false; } std::thread::sleep(Duration::from_millis(5)); } true };
         let people = |r: &Reader| r.seen().calls.first().map_or(0, |c| c.people.len());
-        // The whole time, not only at the end
         let stays = |r: &Reader, ms: u64, fresh: bool| { let t = Instant::now(); while (t.elapsed().as_millis() as u64) < ms { let s = r.seen(); if s.calls.len() != 1 || s.calls[0].people.len() != 2 || s.calls[0].fresh != fresh { println!("    gone after {:?}: {} calls", t.elapsed(), s.calls.len()); return false; } std::thread::sleep(Duration::from_millis(5)); } true };
         let comes = |most: u64| until(most, &|| { let mut m = MSG::default(); let mut came = false; while unsafe { PeekMessageW(&mut m, Some(hub), 0, 0, PM_REMOVE) }.as_bool() { if m.message == menus { came |= unsafe { Box::from_raw(m.wParam.0 as *mut Option<Menu>) }.is_some(); } } came });
         let covered = || eyes.window(h).is_some_and(|w| w.find(&|n| n.is("panels")).is_none());
-        // Small, or out where nobody can see it
         let small = || unsafe { IsIconic(HWND(h as _)).as_bool() || !GetPropW(HWND(h as _), windows::core::w!("AntiBloat.Glass")).is_invalid() };
         let title = || win::title_of(HWND(h as _));
         let theirs = || { let w = eyes.window(h).unwrap(); let n = w.find(&|n| n.is("username") && n.texts().contains(&"Robin")).unwrap(); unsafe { n.it.as_ref().unwrap().cast::<IUIAutomationElement3>().unwrap().ShowContextMenu().unwrap(); } until(1500, &covered) };
@@ -885,14 +850,12 @@ mod tests {
         let t = Instant::now(); check("a menu of their own", theirs() && stays(&r, 4000, true), t);
         let t = Instant::now(); check("mute goes through it", mute(&r, true) && !covered(), t);
         let t = Instant::now(); check("and back", mute(&r, false) && stays(&r, 500, true), t);
-        // Minimised all the time
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWMINNOACTIVE); } std::thread::sleep(Duration::from_millis(500));
         for who in ["Robin", "Me"] {
             let t = Instant::now(); r.ask(h, who); check(&format!("menu of {who} in a small window"), comes(2500) && stays(&r, 3500, true) && small(), t);
             if who == "Me" { let t = Instant::now(); r.shut(); check("closed there", until(2500, &|| !covered() && small()), t); }
         }
         let t = Instant::now(); check("mute after it", mute(&r, true) && mute(&r, false) && small(), t);
-        // Left open by a version before this one: nobody can see it, and it hides the call
         drop(r); check("left open", theirs(), t);
         r = new(); let t = Instant::now(); check("a menu nobody sees is closed", until(3500, &|| people(&r) == 2) && !covered(), t);
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE); } std::thread::sleep(Duration::from_millis(500));
@@ -905,7 +868,6 @@ mod tests {
         assert!(good.get());
         });
     }
-    /// Whatever is done in the window, nobody sees it, and afterwards everything is as it was. No click ever meets anything but a menu.
     #[test]
     #[ignore = "starts Electron"]
     fn nobody_sees_it() {
@@ -924,7 +886,6 @@ mod tests {
         let style = || unsafe { (GetWindowLongW(w, GWL_EXSTYLE), GetPropW(w, windows::core::w!("AntiBloat.Glass")).is_invalid()) };
         let was = style();
         let small = || unsafe { IsIconic(w) }.as_bool();
-        // What somebody in front of the screen would see of it, looked at the whole time
         let seen = std::cell::Cell::new(0);
         let page = std::cell::RefCell::new(String::new());
         let watch = || unsafe {
@@ -936,7 +897,6 @@ mod tests {
             if a != 0 && !over && (title() != *page.borrow() || a != 255) { seen.set(seen.get() + 1); }
         };
         let got = std::cell::RefCell::new(vec![]);
-        // Waits for something and looks on
         let until = |most: u64, f: &dyn Fn(Option<&Menu>) -> bool| { let t = Instant::now(); loop {
             watch();
             let (mut m, mut menu) = (MSG::default(), None);
@@ -972,7 +932,6 @@ mod tests {
         }
         unsafe { let _ = ShowWindow(w, SW_SHOWNOACTIVATE); }
         std::thread::sleep(Duration::from_millis(400));
-        // Somebody presses on the picture: Discord is there, on the page it had
         hit("other"); page.replace(title());
         let r = new(); until(3000, &|_| r.seen().calls.first().is_some_and(|c| c.fresh)); until(400, &|_| false);
         let v = unsafe { FindWindowW(windows::core::w!("AntiBloat.Veil"), None) };
@@ -983,7 +942,6 @@ mod tests {
         assert!(good.get());
         });
     }
-    /// Two Discords, each in a call. Nothing that happens in one touches the other.
     #[test]
     #[ignore = "starts Electron"]
     fn two_at_once() {
@@ -996,7 +954,6 @@ mod tests {
         let good = std::cell::Cell::new(true);
         let check = |what: &str, ok: bool, t: Instant| { println!("{what}: {} after {} ms", if ok { "good" } else { "BAD" }, t.elapsed().as_millis()); good.set(good.get() && ok); };
         let until = |most: u64, f: &dyn Fn() -> bool| { let t = Instant::now(); while !f() { if t.elapsed().as_millis() as u64 > most { return false; } std::thread::sleep(Duration::from_millis(5)); } true };
-        // Client, people, fresh, muted
         let now = || r.seen().calls.iter().map(|c| (c.client.clone(), c.people.len(), c.fresh, c.mute)).collect::<Vec<_>>();
         let is = |l: &[(&str, usize, bool, bool)]| l.iter().map(|c| (c.0.to_string(), c.1, c.2, c.3)).collect::<Vec<_>>();
         let hit = |h: isize, name: &str| { press(eyes.window(h).unwrap().find(&|n| n.kind == BUTTON && n.name == name).unwrap(), Do::Show); };
@@ -1017,7 +974,7 @@ mod tests {
         assert!(good.get());
         });
     }
-    /// The real ones on this PC. Says how much there is, never who or where.
+    /// Real clients on this PC. Prints counts only.
     #[test]
     #[ignore = "reads the Discord that runs here"]
     fn the_real_one() {
@@ -1045,7 +1002,6 @@ mod tests {
             cut(h, &call, &l.iter().map(|x| bare(x)).collect::<Vec<_>>(), &mut had, Posts::default());
             println!("  {} faces cut out in {:?}", had.len(), b.elapsed());
         }
-        // The same as the panel does it
         let (r, b) = (Reader::new(Posts::default(), vec![], false), Instant::now());
         while !r.seen().ready { assert!(b.elapsed().as_secs() < 5, "never ready"); std::thread::sleep(Duration::from_millis(5)); }
         println!("ready after {:?}", b.elapsed());

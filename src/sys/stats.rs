@@ -1,4 +1,4 @@
-//! Load of processor, memory and graphics card, network and battery. Each question takes microseconds.
+//! Cheap counters for the bar: CPU, memory, GPU, network, battery.
 use windows::Win32::{
     Foundation::FILETIME,
     Networking::NetworkListManager::*,
@@ -13,7 +13,7 @@ pub struct Meter { idle: u64, all: u64, gpu: Vec<Engine>, looks: u32, at: Option
 
 struct Engine { card: [u32; 2], node: u32, ran: u64 }
 
-// Windows counts how long every engine of a card has worked. These functions of gdi32 are documented in the driver kit.
+// D3DKMT functions from gdi32, documented in the WDK
 #[repr(C)] struct Adapters { count: u32, list: *mut Adapter }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Adapter { handle: u32, luid: [u32; 2], sources: u32, precise: i32 }
 #[repr(C)] struct Statistics { kind: i32, luid: [u32; 2], process: usize, result: [u64; 97], node: u32, rest: u32 }
@@ -29,7 +29,7 @@ unsafe extern "system" {
     fn D3DKMTQueryStatistics(s: *const Statistics) -> i32;
 }
 
-/// What a card says about itself in its own words. The number is the kind of the question.
+/// D3DKMTQueryAdapterInfo with this type
 unsafe fn tell<T: Default>(card: u32, kind: i32, v: &mut T) -> bool { unsafe { D3DKMTQueryAdapterInfo(&Question { handle: card, kind, answer: v as *mut T as _, size: size_of::<T>() as u32 }) == 0 } }
 fn cards<T>(f: impl FnMut(&Adapter) -> Option<T>) -> Vec<T> {
     let mut list = [Adapter::default(); 16];
@@ -40,7 +40,7 @@ fn cards<T>(f: impl FnMut(&Adapter) -> Option<T>) -> Vec<T> {
     for c in l { unsafe { D3DKMTCloseAdapter(&c.handle); } }
     r
 }
-/// A real graphics card, not one that Windows computes: its engines by number and what they are for, and the pieces of its memory with their size and whether they are its own.
+/// Physical adapter with its engines and memory segments
 #[derive(Clone, Debug, Default)]
 pub struct Card { pub luid: [u32; 2], pub name: String, pub engines: Vec<(u32, &'static str)>, pub memory: Vec<(u32, u64, bool)> }
 pub fn all_cards() -> Vec<Card> {
@@ -49,7 +49,7 @@ pub fn all_cards() -> Vec<Card> {
     #[repr(C, packed(2))] #[derive(Clone, Copy, Default)] struct Node { number: u32, kind: u32, name: [u16; 32], flags: u32, rest: u16 }
     cards(|c| unsafe {
         let (mut words, mut kind) = (Words::default(), 0u32);
-        // Bit 2: computed by the processor
+        // SoftwareDevice
         if tell(c.handle, 15, &mut kind) && kind & 4 != 0 || !tell(c.handle, 8, &mut words) { return None; }
         let name = String::from_utf16_lossy(words.0[..260].split(|c| *c == 0).next().unwrap_or(&[]));
         let first = Meter::ask(c.luid, 0, 0, 0)?[0];
@@ -63,14 +63,13 @@ pub fn all_cards() -> Vec<Card> {
         Some(Card { luid: c.luid, name, engines, memory })
     })
 }
-/// How long an engine has run so far, for everybody or for one process, in tenths of a microsecond.
+/// Running time in 100 ns, for all processes or one
 pub fn engine_ran(luid: [u32; 2], node: u32, process: usize) -> Option<u64> { unsafe { Meter::ask(luid, if process == 0 { 5 } else { 6 }, node, process) }.map(|r| r[0]) }
-/// Bytes in use in one piece of its memory.
 pub fn card_memory(luid: [u32; 2], part: u32) -> u64 { unsafe { Meter::ask(luid, 3, part, 0) }.map_or(0, |r| r[2]) }
 
-/// Heat of the warmest graphics card in degrees, as Task Manager shows it. 0 when the driver does not tell.
+/// Hottest GPU in °C, 0 if the driver doesn't report it
 pub fn heat() -> u32 {
-    // kind 62: how the card is doing. The heat comes in tenths of a degree
+    // KMTQAITYPE_ADAPTERPERFDATA, tenths of a degree
     cards(|c| { let mut n = Condition::default(); unsafe { tell(c.handle, 62, &mut n) }.then_some(n.heat / 10) }).into_iter().max().unwrap_or(0)
 }
 
@@ -99,11 +98,11 @@ impl Meter {
     }
     unsafe fn gpu(&mut self) -> Option<f32> {
         unsafe {
-            // Only engines that have ever worked are kept. Now and then all are looked at again: a laptop may have changed to its other card
+            // Only keep engines that were used. Rescan sometimes, laptops switch GPUs.
             if self.looks.is_multiple_of(120) {
                 self.gpu.clear();
                 self.at = None;
-                // kind 0: the card. Second number of the answer: how many engines it has.
+                // D3DKMT_QUERYSTATISTICS_ADAPTER, second value: node count
                 for (card, nodes) in cards(|c| Some((c.luid, (Self::ask(c.luid, 0, 0, 0)?[0] >> 32) as u32))) {
                     for node in 0..nodes.min(64) { let ran = engine_ran(card, node, 0).unwrap_or(0); if ran > 0 { self.gpu.push(Engine { card, node, ran }); } }
                 }
@@ -113,7 +112,7 @@ impl Meter {
             let span = self.at.replace(now).map(|t| now.duration_since(t).as_nanos() as f64 / 100.0);
             let mut most: Option<f64> = None;
             for e in &mut self.gpu {
-                // kind 5: one engine. First number: its running time so far, in tenths of a microsecond.
+                // D3DKMT_QUERYSTATISTICS_NODE, first value: running time in 100 ns
                 let Some(r) = Self::ask(e.card, 5, e.node, 0) else { continue };
                 if let Some(span) = span.filter(|s| *s > 0.0) && e.ran > 0 { most = Some(most.unwrap_or(0.0).max(r[0].saturating_sub(e.ran) as f64 / span)); }
                 e.ran = r[0];
@@ -134,16 +133,16 @@ pub fn net() -> Net {
     }
 }
 
-/// Calls `told` whenever the way to the internet changes, and once right away. Windows reports it, so nobody has to keep asking.
+/// Calls `told` on every connectivity change and once at the start
 pub fn hear_net(told: fn()) {
     use windows::Win32::NetworkManagement::IpHelper::*;
     extern "system" fn heard(c: *const core::ffi::c_void, _: windows::Win32::Networking::WinSock::NL_NETWORK_CONNECTIVITY_HINT) { let f: fn() = unsafe { std::mem::transmute(c) }; f(); }
     let mut h = windows::Win32::Foundation::HANDLE::default();
-    // For as long as the program runs
+    // Lives as long as the process
     if unsafe { NotifyNetworkConnectivityHintChange(Some(heard), Some(told as *const core::ffi::c_void), 1, &mut h) }.is_err() { told(); }
 }
 
-/// Whether the internet is reached by radio: asks for the network card Windows would use.
+/// Type of the interface with the best route
 fn wifi_in_use() -> bool {
     use windows::Win32::NetworkManagement::IpHelper::*;
     unsafe {
@@ -152,7 +151,7 @@ fn wifi_in_use() -> bool {
     }
 }
 
-/// Charge from 0 to 100 and whether it is plugged in. `None`: a PC without battery.
+/// Percent and whether it is charging. `None`: no battery.
 pub fn battery() -> Option<(u8, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s).ok()?; }
@@ -162,7 +161,6 @@ pub fn battery() -> Option<(u8, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Every engine has a number of its own. Asked at the wrong place, Windows answers with the first one each time.
     #[test]
     fn engines_differ() {
         let l = all_cards();

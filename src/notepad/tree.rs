@@ -1,4 +1,4 @@
-//! A folder at the side. Folders open below themselves, files open as a tab.
+//! Folder tree in the side bar.
 use super::{paint::Kit, *};
 
 pub const WIDE: f32 = 210.0;
@@ -12,14 +12,13 @@ fn read(d: &Path, deep: usize) -> Vec<Node> {
 }
 impl Tree {
     pub fn new(root: PathBuf) -> Tree { let list = read(&root, 0); Tree { root, list, scroll: 0.0 } }
-    /// Opens or closes a folder.
     pub fn turn(&mut self, n: usize) {
         let Some(x) = self.list.get_mut(n).filter(|x| x.dir) else { return };
         x.open ^= true;
         let (on, deep, p) = (x.open, x.deep, x.path.clone());
         if on { let l = read(&p, deep + 1); self.list.splice(n + 1..n + 1, l); } else { let end = self.list[n + 1..].iter().position(|x| x.deep <= deep).map_or(self.list.len(), |i| n + 1 + i); self.list.drain(n + 1..end); }
     }
-    /// Reads all of it again. What was open stays open.
+    /// Reloads, keeps folders open
     pub fn again(&mut self) {
         let open: Vec<PathBuf> = self.list.iter().filter(|n| n.open).map(|n| n.path.clone()).collect();
         self.list = read(&self.root, 0);
@@ -27,7 +26,7 @@ impl Tree {
     }
 }
 impl Notepad {
-    /// The folder that searches and the side go by: the one that was chosen, or else that of the file.
+    /// The chosen folder, or the current file's
     pub(super) fn folder(&self) -> Option<PathBuf> { self.tree.as_ref().map(|t| t.root.clone()).or_else(|| cfg().notepad.folder.as_ref().map(PathBuf::from).filter(|p| p.is_dir())).or_else(|| self.sheet().path.as_ref()?.parent().map(Path::to_path_buf)) }
     pub(super) fn tree_turn(&mut self) {
         if self.tree.take().is_none() {

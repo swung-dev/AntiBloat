@@ -1,4 +1,4 @@
-//! The window. A process of its own, gone with its memory when it is closed.
+//! Settings window, its own process.
 mod kit;
 mod care;
 mod hello;
@@ -32,7 +32,7 @@ const CLEANED: u32 = win::APP + 73; // w: bytes
 const GOT: u32 = win::APP + 80; // w: Box<Result<(), String>>, a program has been fetched
 const ASKED: u32 = win::APP + 81; // w: Box<Result<Option<News>, String>>
 const HAVE: u32 = win::APP + 82; // w: Box<BTreeSet<&str>>, which of the programs are here
-/// The desktop has changed something that is shown here.
+/// The shell changed something that is displayed here
 pub const RENEW: u32 = win::APP + 83;
 const CARE: u32 = win::APP + 84; // w: Box<care::News>
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
@@ -42,43 +42,41 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
-    Page(&'static str), /** Of Mullvad: on or off, another server, a place, and what is in it. */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, /** Of the picture AntiBloat has chosen: never again, the page it is from, and a copy to keep. */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** With what a program left behind. */ Leave(usize), /** Which right, and whose. */ May(usize, usize), /** A setup for another PC. */ Along(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
+    Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
-/// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum State { Open, Part, /** By AntiBloat, so it can be undone. */ Ours, /** It was like that before. */ Already, NotHere }
+pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
 pub struct Installed { title: String, maker: String, how: Remove }
 enum Remove { Package(String), Command(String) }
 
-/// What is being done right now, or has just been.
 struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, end: Option<News>, stores: Vec<String> }
 
 pub struct Settings {
-    /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
+    /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
-    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
-    /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
+    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
+    offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
-    places: crate::shell::vpn::Places, /** The pages at the left: how far they are scrolled, and how far they can be. */ side: Glide, side_most: std::cell::Cell<f32>, /** The wallpaper as it is now, small. */ shown: Option<(String, std::rc::Rc<Image>)>,
+    places: crate::shell::vpn::Places, /** Scroll position and range of the page list */ side: Glide, side_most: std::cell::Cell<f32>, /** Wallpaper preview */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
-/// Pages of the left side: id, name, sign.
+/// Id, name, icon
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "Who may what", "\u{E8D7}"), ("history", "History and undo", HISTORY),
       ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}")]
 };
-/// Whether a page has anything to show on this PC.
+/// Hides pages that make no sense on this PC
 pub fn there(page: &str) -> bool { static VPN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(sys::mullvad::here); page != "vpn" || *VPN }
 
 pub fn run(page: &str) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-    // The first minute, and its last step for somebody who has only been trying
+    // "keep": last step of the first run, for people who are only trying it
     let hello = match page { "hello" => Some(0), "keep" => Some(hello::STEPS - 1), _ => None };
     let page = if hello.is_some() { Some("hello") } else { PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page) };
-    // Only one window. The second start brings the first to the front, on the page asked for
+    // Single window. A second start switches the page and brings it to the front.
     if !crate::first("AntiBloat.Settings") {
         if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::call_over(h); }
         return;
@@ -130,7 +128,7 @@ impl Settings {
         self.side_to();
         self.surface.size(r.right, r.bottom);
     }
-    /// Reads how everything stands. Takes some tens of milliseconds.
+    /// Reads the state of all entries, takes some 10 ms
     fn look(&mut self) {
         let apps = packages::of("");
         self.records = journal::standing();
@@ -142,7 +140,7 @@ impl Settings {
             let has = |x: How| h.contains(&x);
             let here = e.build <= facts::build() && e.needs.iter().all(|n| self.facts.get(n.as_str()) == Some(&true));
             let ours = self.records.iter().any(|r| r.entry == e.id);
-            // A newer version can have more in an entry than was changed at the time. That has not come back
+            // A newer version may add steps to an entry. That doesn't count as "came back".
             self.returned += e.steps.iter().zip(&h).any(|(s, h)| *h == How::Open && mine(s)) as usize;
             let s = if !here || !(has(How::Open) || has(How::Done)) && !ours { State::NotHere } else if has(How::Open) { if ours { State::Part } else { State::Open } } else if ours { State::Ours } else { State::Already };
             self.states.insert(&e.id, s);
@@ -150,12 +148,12 @@ impl Settings {
         self.pick = self.states.iter().filter(|s| *s.1 == State::Ours || *s.1 == State::Part).map(|s| *s.0).collect();
     }
     fn state(&self, id: &str) -> State { self.states.get(id).copied().unwrap_or(State::NotHere) }
-    /// Why an entry must stay as it is on this PC.
+    /// Reason why an entry is locked on this PC
     fn kept(&self, e: &Entry) -> Option<&'static str> { e.keep.iter().find(|k| self.facts.get(k.as_str()) == Some(&true)).map(|k| facts::reason(k)) }
     fn locked(&self, e: &Entry) -> bool { cfg().locked.contains(&e.id) }
     fn may(&self, e: &Entry) -> bool { !self.locked(e) && !matches!(self.state(&e.id), State::NotHere | State::Already) }
 
-    /// Chooses what a level stands for. Entries "by hand" stay as they are, and so does everything this PC uses.
+    /// Preselects a level. Leaves "by hand" entries and things in use alone.
     fn choose(&mut self, l: Level) {
         for e in &CATALOG.entries {
             if !self.may(e) || e.level == Level::Hand { continue; }
@@ -164,9 +162,7 @@ impl Settings {
     }
     fn to_make(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e)).collect() }
     fn to_undo(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| !self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Ours | State::Part)).collect() }
-    /// Another choice was made instead.
     fn taken(&self, e: &Entry) -> bool { CATALOG.entries.iter().any(|o| o.against(e) && self.pick.contains(o.id.as_str())) }
-    /// Entries a level would still change.
     fn left(&self, l: Level) -> usize { CATALOG.entries.iter().filter(|e| e.level <= l && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e) && self.kept(e).is_none() && !self.taken(e)).count() }
 
     fn begin(&mut self, job: Job) {
@@ -209,7 +205,6 @@ impl Settings {
         let me = self.me.0 as isize;
         std::thread::spawn(move || for (n, p) in cleanup::PLACES.iter().enumerate() { win::post(HWND(me as _), SIZES, n, cleanup::size(p.id) as isize); });
     }
-    /// Which of the programs to get are here already, by their names.
     fn look_for_apps(&self) {
         if crate::DRY { return; }
         let me = self.me.0 as isize;
@@ -224,9 +219,9 @@ impl Settings {
         let me = self.me.0 as isize;
         std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); });
     }
-    /// How high a page is in the list at the left. A low window has all of them closer together.
+    /// Row height, tighter in low windows
     fn side_step(&self) -> f32 { ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.iter().filter(|p| there(p.0)).count() - 1) as f32).clamp(24.0, 37.0) }
-    /// Scrolls the list so that the page in use is on it.
+    /// Scrolls the current page into view
     fn side_to(&mut self) {
         let Some(n) = PAGES.iter().filter(|p| there(p.0)).position(|p| p.0 == self.page) else { return };
         let head = PAGES.iter().position(|p| p.0.is_empty()).unwrap_or(0);
@@ -234,7 +229,7 @@ impl Settings {
         let y = 4.0 + if n > head { 36.0 + (n - 1) as f32 * step } else { n as f32 * step };
         self.side.jump(self.side.now().clamp((y + step - room).clamp(0.0, y), y));
     }
-    /// Mullvad is only listened to while its page is open.
+    /// The listener only runs while the page is open
     fn listen(&mut self) { let on = self.page == "vpn"; sys::mullvad::want(on, self.me, crate::shell::VPN); if on { self.places = crate::shell::vpn::Places::new(1e6); self.places.begin(self.me); } }
     fn go(&mut self, page: &'static str) {
         self.page = page;
@@ -255,7 +250,7 @@ impl Settings {
         self.announce();
         self.frame_colors();
     }
-    /// The desktop reads the settings again.
+    /// Tells the shell to reload its settings
     fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
@@ -264,7 +259,7 @@ impl Settings {
             Act::Page(p) => self.go(p),
             Act::Connect => self.places.turn(), Act::OtherServer => self.places.other(), Act::Place(n) => self.places.choose(n), Act::Fold(n) => self.places.fold(n, None),
             Act::Level(l) => { self.page = "debloat"; self.scroll.jump(0.0); self.choose(l); }
-            // Another click on the same choice takes it back, and so does one on what Windows has already
+            // Click again to deselect
             Act::Pick(id) => if let Some(e) = CATALOG.get(&id) && !self.locked(e) && !self.pick.remove(e.id.as_str()) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } if self.may(e) { self.pick.insert(&e.id); } },
             Act::Lock(id) => { if let Some(e) = CATALOG.get(&id) { if self.state(&id) == State::Open { self.pick.remove(e.id.as_str()); } config::change(|c| if let Some(n) = c.locked.iter().position(|x| *x == id) { c.locked.remove(n); } else { c.locked.push(id) }); } }
             Act::Unfold(id) => if !self.open.remove(&id) { self.open.insert(id); },
@@ -284,7 +279,7 @@ impl Settings {
             Act::CleanGo => {
                 let l: Vec<&cleanup::Place> = self.clean.iter().map(|n| &cleanup::PLACES[*n]).collect();
                 if l.iter().any(|p| p.admin) { self.begin(Job { clean: l.iter().map(|p| p.id.to_string()).collect(), ..Default::default() }); } else {
-                    // Files of this user only: no administrator needed
+                    // No elevation for files of this user
                     let (ids, me): (Vec<&'static str>, _) = (l.iter().map(|p| p.id).collect(), self.me.0 as isize);
                     self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, end: None, stores: vec![] });
                     std::thread::spawn(move || { let n: u64 = ids.iter().map(|i| cleanup::clean(i)).sum(); win::post(HWND(me as _), CLEANED, n as usize, 0); });
@@ -310,7 +305,7 @@ impl Settings {
             Act::Source => sys::start(env!("CARGO_PKG_REPOSITORY"), ""),
             Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
             Act::Close => self.work = None,
-            // The copy in its new place opens the window again
+            // The installed copy opens a new window
             Act::Install => match crate::install::install() { Ok(()) => unsafe { let _ = DestroyWindow(self.me); }, Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
             Act::Follow(n) => if let Some(a) = self.follow.get(n).cloned() && !self.asking {
                 (self.asking, self.told) = (true, None);
@@ -329,7 +324,7 @@ impl Settings {
             },
             Act::Scene(a, n) => { self.act_scene(a, n); self.announce(); }
             Act::DropRule(n) => { config::change(|c| if n < c.rules.len() { c.rules.remove(n); }); self.announce(); }
-            // By the keyboard: one step to the left, and from the last place back to the first
+            // Keyboard: moves the part one step left, from the end back to the start
             Act::Part(n) => { let mut l: Vec<String> = cfg().bar_order().iter().map(|s| s.to_string()).collect(); let x = l.remove(n); l.insert(if n == l.len() { 0 } else { n + 1 }, x); config::change(|c| c.bar_order = l); self.announce(); }
             Act::Slide(_) | Act::Nothing => {}
         }
@@ -346,10 +341,10 @@ impl Settings {
         }
         self.paint();
     }
-    /// Gives the keyboard to a field. "": to none.
+    /// "" takes the focus away
     fn write_in(&mut self, f: &'static str) {
         if f == self.typing { return; }
-        // What was typed counts once the field is left, and not with each letter: it can be a command
+        // Commit on blur, not per key, because it can be a command line
         let was = std::mem::take(&mut self.typing);
         if config::option(was).is_some_and(|o| matches!(o.kind, config::Kind::Words(..))) { let s = self.words.trim().to_string(); if s != cfg().get(was) { self.set(was, &s); } }
         if f == "scene" { self.words = Field::only(|c| (!c.is_control()).then_some(c), 30); }
@@ -376,7 +371,7 @@ impl View for Settings {
             WM_RBUTTONUP if matches!(self.hit(l).map(|n| &self.hots[n].1), Some(Act::Place(_) | Act::Fold(_))) => if let Some(Act::Place(n) | Act::Fold(n)) = self.hit(l).map(|n| self.hots[n].1.clone()) { self.places.pin(n); },
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
-            // The desktop may have changed something in the meantime
+            // The shell may have changed the file
             WM_ACTIVATE if w.0 & 0xFFFF != 0 => { config::reload(); self.frame_colors(); self.paint(); return None; }
             WM_SIZE => { self.tiny = w.0 as u32 == SIZE_MINIMIZED; if !self.tiny { self.resize(); let most = (self.tall - self.h).max(0.0); if self.scroll.to > most { self.scroll.jump(most); } self.paint(); } }
             WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
@@ -388,7 +383,7 @@ impl View for Settings {
             SIZES => { if let Some(s) = self.sizes.get_mut(w.0) { *s = Some(l.0 as u64); if l.0 > 0 && cleanup::PLACES[w.0].id != "shader" { self.clean.insert(w.0); } } self.paint(); }
             CLEANED => { if let Some(j) = &mut self.work { j.freed = w.0 as u64; j.end = Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }); } self.clean.clear(); self.sizes = vec![None; cleanup::PLACES.len()]; self.measure_places(); self.paint(); }
             BACK => {
-                // Shown only if something is wrong. The desktop itself says that it worked
+                // Success is announced by the shell
                 if w.0 == 1 { self.work = None; } else if let Some(j) = &mut self.work { j.done = 1; j.said.push((false, "Explorer did not come back. Press Ctrl + Shift + Esc, choose Run new task and type explorer.exe".into())); j.end = Some(News::End { made: 0, undone: 0, failed: 1, explorer: true, pc: false }); }
                 self.paint();
             }
@@ -441,7 +436,8 @@ impl View for Settings {
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
                 VK_TAB => {
                     let n = self.hots.len();
-                    if n > 0 { let step = if win::held(VK_SHIFT) { n - 1 } else { 1 }; let mut at = self.focus.map_or(if step == 1 { 0 } else { n - 1 }, |f| (f + step) % n); for _ in 0..n { if self.hots[at].1 != Act::Nothing { break; } at = (at + step) % n; } self.focus = Some(at); let r = self.hots[at].0; if r.x < NAV && self.side_most.get() > 0.0 { let to = if r.bottom() > self.h - 80.0 { 60.0 } else if r.y < 90.0 { -60.0 } else { 0.0 }; let to = (self.side.to + to).clamp(0.0, self.side_most.get()); self.side.go(to, 120.0); win::animate(self.me); } if r.x > NAV && r.bottom() > self.h - 80.0 { self.scroll_by(160.0) } else if r.x > NAV && r.y < 60.0 { self.scroll_by(-160.0) } }
+                    if n > 0 { let step = if win::held(VK_SHIFT) { n - 1 } else { 1 }; let mut at = self.focus.map_or(if step == 1 { 0 } else { n - 1 }, |f| (f + step) % n); for _ in 0..n { if self.hots[at].1 != Act::Nothing { break; } at = (at + step) % n; } self.focus = Some(at); let r = self.hots[at].0; if r.x < NAV && self.side_most.get() > 0.0 { let to = if r.bottom() > self.h - 80.0 { 60.0 } else if r.y < 90.0 { -60.0 } else { 0.0 }; let to = (self.side.to + to).clamp(0.0, self.side_most.get()); self.side.go(to, 120.0); win::animate(self.me); }
+                        if r.x > NAV && r.bottom() > self.h - 80.0 { self.scroll_by(160.0) } else if r.x > NAV && r.y < 60.0 { self.scroll_by(-160.0) } }
                     self.write_in("");
                     self.paint();
                 }
@@ -455,7 +451,7 @@ impl View for Settings {
                 _ => return None,
             },
             WM_SETTINGCHANGE => { self.frame_colors(); self.paint(); return None; }
-            // Changes that are being made come to their end by themselves. The window does not have to wait
+            // The engine finishes on its own
             WM_DESTROY => unsafe { PostQuitMessage(0); },
             _ => return None,
         }
@@ -474,7 +470,7 @@ pub fn autostart(on: bool) {
     if let Err(e) = r { crate::log(&format!("autostart: {e}")); }
 }
 
-/// The programs Windows lists as installed, and the apps from the Store.
+/// Uninstall entries and Store packages
 fn installed() -> Vec<Installed> {
     let mut l: Vec<Installed> = packages::shown().into_iter().map(|s| Installed { title: s.title, maker: s.maker, how: Remove::Package(s.found.full) }).collect();
     for (root, base) in [(Root::User, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (Root::Machine, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"), (Root::Machine, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")] {
@@ -490,7 +486,7 @@ fn installed() -> Vec<Installed> {
     l.dedup_by(|a, b| a.title == b.title);
     l
 }
-/// A command line into program and arguments. Many of them have spaces and no quotes.
+/// Splits a command line, also unquoted paths with spaces
 pub fn split(c: &str) -> (String, String) {
     let c = c.trim();
     if let Some(r) = c.strip_prefix('"') && let Some((a, b)) = r.split_once('"') { return (a.into(), b.trim().into()); }
@@ -515,7 +511,7 @@ mod tests {
 #[cfg(test)]
 mod monkey {
     use super::*;
-    /// Every page at sizes nobody has thought of. Only drawn, nothing is clicked.
+    /// Renders every page at odd window sizes
     #[test]
     fn pages_fit_any_size() {
         crate::monkey::apart("settings");
@@ -529,7 +525,7 @@ mod monkey {
             }
         }
     }
-    /// Of several choices only one is picked, a second click takes it back, and a level leaves it alone.
+    /// One choice per group, deselect on second click, levels don't override it
     #[test]
     fn only_one_choice() {
         crate::monkey::apart("choices");
@@ -541,14 +537,12 @@ mod monkey {
         for (id, want) in [("icon", vec!["start.search.icon"]), ("box", vec!["start.search.box"]), ("box", vec![]), ("label", vec!["start.search.label"])] { v.act(Act::Pick(format!("start.search.{id}"))); assert_eq!(picked(&v), want); }
         v.choose(Level::Strong);
         assert_eq!((picked(&v), v.left(Level::Strong) > 0), (vec!["start.search.label"], true));
-        // Windows has it already: a click on it only takes the other one back
         v.states.insert("start.search.hide", State::Already);
         v.act(Act::Pick("start.search.hide".into()));
         assert!(picked(&v).is_empty());
         v.choose(Level::Recommended);
         assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
     }
-    /// The whole page of entries in one piece, with a choice made and one card open.
     #[test]
     #[ignore = "only draws, for a look"]
     fn debloat_look() {
@@ -557,11 +551,11 @@ mod monkey {
         let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 7600 }, owner: None };
         let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
         { let mut v = v.borrow_mut(); v.me = me; v.resize(); for a in ["snap.tabs.3", "start.pins.mine", "explorer.open.home", "services.search", "games.memory", "system.care", "system.menus"] { v.act(Act::Pick(a.into())); } v.act(Act::Unfold("one:letters".into())); v.paint(); v.surface.save("debloat.bmp"); v.act(Act::Review); v.paint(); v.surface.save("review.bmp"); }
-        // For the readme: a PC on which nothing was changed yet
+        // Readme picture of an untouched PC
         { let mut v = v.borrow_mut(); (v.review, v.pick, v.records, v.scale) = (false, BTreeSet::new(), vec![], 1.0); for e in &CATALOG.entries { let now = if e.one.is_empty() && v.state(&e.id) == State::NotHere { State::NotHere } else { State::Open }; v.states.insert(&e.id, now); } v.choose(Level::Recommended); (v.w, v.h) = (1080.0, 740.0); v.surface.size(1080, 740); v.paint(); v.surface.save("readme-debloat.bmp"); v.go("home"); v.paint(); v.surface.save("home.bmp"); v.page = "debloat"; for a in ["games.memory", "services.search", "system.restore"] { v.act(Act::Pick(a.into())); } v.act(Act::Review); v.paint(); v.surface.save("readme-red.bmp"); v.act(Act::Sure); v.paint(); v.surface.save("sure.bmp"); }
         win::close(me);
     }
-    /// The pages of options in one piece each, in the themes named by AB_COLORS.
+    /// Renders the pages in AB_PAGES with the themes in AB_COLORS
     #[test]
     #[ignore = "only draws, for a look"]
     fn options_look() {
@@ -595,7 +589,6 @@ mod monkey {
                 v.me = me;
                 v.resize();
                 v.paint();
-                // The whole page at once
                 let tall = v.tall.max(h as f32);
                 v.h = tall;
                 v.surface.size(w, tall as i32);
@@ -660,7 +653,6 @@ mod monkey {
         win::close(me);
         mullvad::set_for_test(None);
     }
-    /// The first minute, step by step, in a large and in a small window.
     #[test]
     fn the_first_minute() {
         crate::monkey::apart("hello");
@@ -683,7 +675,7 @@ mod monkey {
             }
         }
     }
-    /// Which entries have nothing to do on the Windows of this PC, step by step. Only reads.
+    /// Read only: entries whose steps don't apply to this Windows version
     #[test]
     #[ignore = "a look at this PC"]
     fn what_is_not_here() {
@@ -697,7 +689,6 @@ mod monkey {
             if !gone.is_empty() { println!("{:?} | {} | {} of {} | {}", v.state(&e.id), e.id, gone.len(), e.steps.len(), gone.join("; ")); }
         }
     }
-    /// Leftovers, rights, the last update and a setup from another PC, with made-up data. Nothing on this PC is touched.
     #[test]
     fn care_pages() {
         use crate::debloat::{gone::{Known, Left, What}, rights::{App, Right}};
@@ -721,7 +712,6 @@ mod monkey {
         shot("rights", &|v| { let a = |n: &str, may, last| App { key: n.into(), name: n.into(), may, last, now: last == 1 }; v.rights = vec![Right { kind: 0, on: true, programs: Some(true), apps: vec![a("Example Chat", None, 1), a("Camera", Some(true), 0), a("Maps", Some(false), 0)] }, Right { kind: 2, on: false, programs: None, apps: vec![] }]; v.open.insert("right:Microphone".into()); });
         shot("get", &|v| { v.have = ["Git.Git"].into(); v.setup = Some(care::Setup { entries: CATALOG.entries.iter().take(12).map(|e| e.id.clone()).collect(), apps: vec!["Git.Git".into(), "Mozilla.Firefox".into()], look: Some(cfg().look_code()) }); });
         shot("history", &|_| {});
-        // Only ticked, and the list is shown before anything starts
         let mut v = Settings::new("get", 1.0);
         for e in &CATALOG.entries { v.states.insert(&e.id, State::Open); }
         (v.pick, v.records) = (BTreeSet::new(), vec![]);
@@ -729,7 +719,6 @@ mod monkey {
         v.act(Act::Along(2));
         assert!(v.setup.is_none() && v.review && v.page == "debloat" && !v.pick.is_empty() && v.work.is_none());
     }
-    /// A scene is made with a name, begins at a time, and goes again.
     #[test]
     fn scenes_by_hand() {
         crate::monkey::apart("scenepage");
@@ -744,7 +733,6 @@ mod monkey {
         v.act(Act::Scene(9, 1));
         assert_eq!((cfg().scenes.len(), cfg().scenes[0].at), (1, None));
     }
-    /// Every page with somebody who clicks and types whatever comes to mind.
     #[test]
     #[ignore = "clicks and types at random, only when asked for"]
     fn settings_hold() {

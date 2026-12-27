@@ -1,4 +1,4 @@
-//! A picture of the desktop to show around: bar, dock and panel over the wallpaper. Drawn anew with an example song, so that no window, no name and no file of anybody is on it.
+//! Renders a picture of the desktop with sample content, for sharing. Contains no real windows, names or files.
 use super::*;
 use crate::{sys::media::Pixels, ui::{draw::{Align, Surface, medium, rect}, theme, wall}};
 
@@ -6,11 +6,11 @@ const W: i32 = 1920;
 const H: i32 = 1080;
 
 thread_local!(static DRAWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-/// A picture to hand on is being made on this thread. Everything personal has to be an example then: notes, photos, places, days, the text of a command.
+/// True while rendering on this thread: notes, photos, places and command output are replaced with samples
 pub fn drawing() -> bool { DRAWING.get() }
 #[cfg(test)]
 pub fn pretend(on: bool) { DRAWING.set(on); }
-/// On a thread of its own, with a desktop of its own inside: what is really open stays out of it. `wall`: `None` takes the one in use. `windows`: apps that are shown as open.
+/// On a thread with its own state. `wall`: `None` uses the current one. `windows`: number of apps shown as running.
 pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, scale: f32) -> Option<Pixels> {
     let mut worn = (*cfg()).clone();
     if pins.is_some() { worn.pins = pins; }
@@ -22,7 +22,6 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         let pins = cfg().pins.clone().unwrap_or_default();
         let open: Vec<Window> = pins.iter().filter_map(|p| list.iter().find(|a| a.id == *p)).rev().take(windows).enumerate().map(|(n, a)| Window { h: n as isize + 1, title: a.name.clone(), app: a.id.clone(), exe: a.target.clone() }).collect();
         let glow = wall::paint("hills", 300, 300, 5, wall::Inks { high: 0x1B2340, low: 0xD98A6A, glow: 0xFFC98A, land: 0x120E1C });
-        // The colours of the song are left alone: they belong to the theme here
         sh(|s| {
             (s.apps, s.front, s.windows, s.volume) = (Rc::new(list), 1, open, Some((0.6, false)));
             (s.song.title, s.song.artist, s.song.album, s.song.length, s.song.at, s.song.color, s.song.playing, s.song.player) = ("Evening light".into(), "The Examples".into(), "Samples".into(), 204.0, 88.0, Some(0xE0803A), true, "Player".into());
@@ -41,7 +40,6 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         let c = cfg();
         let mut layers: Vec<(Surface, POINT)> = vec![];
         let things = widgets::picture(screen);
-        // With something on the wallpaper the panel would only be in the way
         let bare = !things.is_empty();
         layers.extend(things);
         if c.on("dock") { layers.extend(dock::picture(screen)); }
@@ -52,7 +50,6 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         out.draw(1.0, |g| {
             g.image(&back, rect(0.0, 0.0, W as f32, H as f32), 0.0, 1.0);
             for (i, at) in &layers { g.image(i, rect(at.x as f32, at.y as f32, i.w as f32, i.h as f32), 0.0, 1.0); }
-            // Who made it, small and in the corner
             let t = theme();
             let name = format!("{}  \u{00B7}  AntiBloat", crate::ui::themes::find(c.get("colors")).name);
             let f = medium(13.0);
@@ -68,7 +65,6 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         Some(p)
     }).join().ok().flatten()
 }
-/// The wallpaper of the main screen, cut to the size of the picture.
 fn current() -> Option<Pixels> {
     let path = crate::sys::look::path_of_main()?;
     let p = crate::viewer::picture::read(std::path::Path::new(&path)).ok()?.film.into_iter().next()?.0;
@@ -78,9 +74,8 @@ fn current() -> Option<Pixels> {
     let (x, y) = ((w - W as u32) / 2, (h - H as u32) / 2);
     Some(Pixels { w: W as u32, h: H as u32, data: (0..H as u32).flat_map(|n| { let a = (((n + y) * w + x) * 4) as usize; z.data[a..a + W as usize * 4].iter().copied() }).collect() })
 }
-/// Icons at once instead of a moment later: there is nobody here to be told.
+/// Loads icons synchronously
 pub fn icons_now(ids: &[String], size: i32) { for a in ids { let p = apps::picture_of(a, size).map(|p| Rc::new(Image::new(p.w, p.h, p.data))); sh(|s| { if p.is_none() { s.bare.insert((a.clone(), size)); } s.icons.insert((a.clone(), size), p); }); } }
-/// Into the clipboard as a picture, for chats and editors.
 pub fn to_clipboard(me: HWND, p: &Pixels) -> bool {
     if crate::DRY { return true; }
     use windows::Win32::{Graphics::Gdi::*, System::{DataExchange::*, Memory::*}};
@@ -91,7 +86,7 @@ pub fn to_clipboard(me: HWND, p: &Pixels) -> bool {
         let to = GlobalLock(g) as *mut u8;
         if to.is_null() { return false; }
         std::ptr::copy_nonoverlapping(&head as *const _ as *const u8, to, size_of_val(&head));
-        // From the lowest line up, as this old format wants it
+        // CF_DIB is bottom-up
         for (i, row) in p.data.chunks_exact(p.w as usize * 4).rev().enumerate() { std::ptr::copy_nonoverlapping(row.as_ptr(), to.add(size_of_val(&head) + i * p.w as usize * 4), row.len()); }
         let _ = GlobalUnlock(g);
         if OpenClipboard(Some(me)).is_err() { let _ = GlobalFree(Some(g)); return false; }
@@ -106,7 +101,6 @@ pub fn to_clipboard(me: HWND, p: &Pixels) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Whole desktops with everyday apps, for a look and for the readme. AB_CARDS: "name:key=value,key=value;..."
     #[test]
     #[ignore = "only draws, for the readme"]
     fn cards() {

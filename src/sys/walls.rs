@@ -1,4 +1,4 @@
-//! AntiBloat chooses the wallpaper: black pictures while the theme is dark, white ones while it is light. They come from wallhaven.cc, where people mark each picture, or are painted here.
+//! Wallpaper picker: dark pictures for the dark theme, white ones for the light theme, from wallhaven.cc or generated.
 use super::{media::Pixels, net, web};
 use crate::{config::{self, cfg}, ui::{wall, win}, viewer::picture};
 use serde::{Deserialize, Serialize};
@@ -7,14 +7,14 @@ use std::{path::PathBuf, sync::{Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, 
 use windows::Win32::{Foundation::HWND, System::Com::*};
 
 const HOSTS: [&str; 3] = ["wallhaven.cc", "th.wallhaven.cc", "w.wallhaven.cc"];
-/// What files of ours are called, beside the painted ones of `look`.
+/// File name prefix
 pub const PICKED: &str = "picked-";
-/// More screens than this share pictures.
+/// Above this, screens share pictures
 const SCREENS: usize = 4;
-/// Larger files are left alone.
+/// File size limit
 const MOST: usize = 14 << 20;
 
-/// One kind of picture: its option, its name, and what is asked for in the dark and in the light. The number is the group of wallhaven: 100 general, 010 anime.
+/// Option key, name, queries per theme, wallhaven category (100 general, 010 anime)
 pub struct Kind { pub key: &'static str, pub name: &'static str, dark: &'static [&'static str], light: &'static [&'static str], group: &'static str }
 pub const KINDS: &[Kind] = &[
     Kind { key: "wall_k_anime", name: "Anime", group: "010", dark: &["+\"anime girls\" +\"simple background\"", "+\"anime girls\" +\"black background\"", "+\"anime girls\" +monochrome", "anime +minimalism"], light: &["+\"anime girls\" +\"white background\"", "+\"anime girls\" +\"simple background\"", "anime +minimalism"] },
@@ -27,26 +27,26 @@ pub const KINDS: &[Kind] = &[
     Kind { key: "wall_k_cars", name: "Cars", group: "100", dark: &["+car +\"black background\"", "+car +\"dark background\"", "+car +minimalism"], light: &["+car +\"white background\"", "+car +minimalism"] },
     Kind { key: "wall_k_games", name: "Games", group: "110", dark: &["+\"video games\" +minimalism", "+\"video games\" +\"black background\"", "+\"video games\" +\"simple background\""], light: &["+\"video games\" +minimalism", "+\"video games\" +\"white background\""] },
 ];
-/// The painted ones, beside the others.
+/// Generated ones
 pub const PAINTED: &str = "wall_k_drawn";
-/// Everything is marked as safe for work there, but opinions differ. With one of these it is not taken.
+/// Tags that are refused even though the picture is marked SFW
 const NOT: &[&str] = &["ecchi", "lingerie", "bikini", "underwear", "cleavage", "swimwear", "nude", "nudity", "ass", "boobs", "big boobs", "huge breasts", "thighs", "thigh-highs", "panties", "bra", "stockings", "garter belt", "loli", "lolicon", "shota", "sideboob", "underboob", "bare midriff", "see-through clothing", "wet clothing", "legs", "armpits", "bondage", "tentacles", "blood", "gore", "gun to head"];
-/// Nothing to read, and no jokes.
+/// No text or memes
 const BUSY_ONES: &[&str] = &["quote", "text", "typography", "inspirational", "motivational", "meme", "humor", "diagram", "infographic", "chart", "logo", "watermarked", "writing", "calendar", "periodic table", "map", "news", "politics"];
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
-pub struct Pick { pub id: String, /** Option of its kind. */ pub kind: String, /** The page it is from, or nothing for a painted one. */ pub page: String, pub file: String, /** Seconds since 1970. */ pub at: u64 }
+pub struct Pick { pub id: String, /** Key of its `Kind` */ pub kind: String, /** Empty for generated ones */ pub page: String, pub file: String, /** Unix time */ pub at: u64 }
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
-pub struct State { pub dark: Vec<Pick>, pub light: Vec<Pick>, /** Shown lately, the newest last. */ seen: Vec<String>, /** Never again. */ never: Vec<String> }
+pub struct State { pub dark: Vec<Pick>, pub light: Vec<Pick>, /** Recently shown, newest last */ seen: Vec<String>, /** Blocked */ never: Vec<String> }
 impl State { pub fn of(&self, dark: bool) -> &Vec<Pick> { if dark { &self.dark } else { &self.light } } fn of_mut(&mut self, dark: bool) -> &mut Vec<Pick> { if dark { &mut self.dark } else { &mut self.light } } }
 
 fn note() -> PathBuf { config::home().join("walls.json") }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 pub fn state() -> State { STATE.lock().ok().and_then(|mut s| s.get_or_insert_with(read_state).clone().into()).unwrap_or_default() }
 fn read_state() -> State { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
-/// The settings are another program and look at the file.
+/// For the settings process
 pub fn again() { if let Ok(mut s) = STATE.lock() { *s = None; } }
 fn change(f: impl FnOnce(&mut State)) {
     let Ok(mut s) = STATE.lock() else { return };
@@ -58,26 +58,25 @@ fn change(f: impl FnOnce(&mut State)) {
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 pub fn on() -> bool { cfg().on("wall_auto") }
-/// The files for the screens, in the order of the screens. Empty as long as nothing has been chosen for this light.
+/// One per screen. Empty until something was picked for this theme.
 pub fn files(dark: bool) -> Vec<PathBuf> { state().of(dark).iter().map(|p| config::home().join(&p.file)).filter(|p| p.is_file()).collect() }
-/// How long a picture stays, in seconds. `None`: until somebody wants another one.
+/// In seconds. `None`: only on request.
 fn long() -> Option<u64> { match cfg().get("wall_every") { "15" => Some(900), "60" => Some(3600), "180" => Some(3 * 3600), "day" => Some(86_400), _ => None } }
 fn wanted() -> Vec<&'static str> { let c = cfg(); KINDS.iter().map(|k| k.key).filter(|k| c.on("wall_web") && c.on(k)).chain((c.on(PAINTED) || !c.on("wall_web")).then_some(PAINTED)).collect() }
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
 pub fn busy() -> bool { BUSY.load(SeqCst) }
-/// Whether it is time for another one.
 pub fn due(dark: bool, screens: usize) -> bool {
     if !on() || busy() { return false; }
     let s = state();
     let l = s.of(dark);
     let few = l.is_empty() || files(dark).len() < l.len() || cfg().on("wall_each") && l.len() < screens.min(SCREENS);
     if !(few || long().is_some_and(|n| l.iter().map(|p| p.at).max().is_none_or(|at| now().saturating_sub(at) >= n))) { return false; }
-    // Without the internet it is not asked again each minute
+    // Retry after ten minutes
     FAILED.lock().is_ok_and(|f| f.is_none_or(|t| t.elapsed() > Duration::from_secs(600)))
 }
-/// Chooses on a thread of its own. `message` once the files are there. `never`: the ones of now are not to come again.
+/// On a thread, posts `message` when done. `never`: block the current ones.
 pub fn choose(dark: bool, sizes: Vec<(u32, u32)>, never: bool, to: HWND, message: u32) {
     if crate::DRY || BUSY.swap(true, SeqCst) { return; }
     let to = to.0 as isize;
@@ -98,14 +97,14 @@ pub fn choose(dark: bool, sizes: Vec<(u32, u32)>, never: bool, to: HWND, message
         win::post(HWND(to as _), message, 100, 0);
     });
 }
-/// Files nobody needs any more. Only once the new ones are on the screens.
+/// Deletes files that aren't referenced any more
 pub fn tidy() {
     let s = state();
     for f in std::fs::read_dir(config::home()).into_iter().flatten().flatten() { let n = f.file_name().to_string_lossy().to_string(); if n.starts_with(PICKED) && !s.dark.iter().chain(&s.light).any(|p| p.file == n) { let _ = std::fs::remove_file(f.path()); } }
 }
 
 fn lot(n: usize) -> usize { let r = web::chance::<8>(); (u64::from_le_bytes(r) % n.max(1) as u64) as usize }
-/// One picture for a screen of this size: something from the internet if that is wanted and works, else a painted one.
+/// From the web if enabled and reachable, otherwise generated
 fn one(dark: bool, size: (u32, u32)) -> Option<Pick> {
     let mut l = wanted();
     let last = state().of(dark).first().map(|p| p.kind.clone()).unwrap_or_default();
@@ -113,7 +112,7 @@ fn one(dark: bool, size: (u32, u32)) -> Option<Pick> {
     let kind = l.get(lot(l.len())).copied().unwrap_or(PAINTED);
     if let Some(k) = KINDS.iter().find(|k| k.key == kind) && !metered() {
         match fetch(k, dark, size) { Ok(p) => { if let Ok(mut f) = FAILED.lock() { *f = None; } return Some(p); } Err(e) => { crate::log(&format!("wallpaper from the internet: {e}")); if let Ok(mut f) = FAILED.lock() { *f = Some(Instant::now()); } } }
-        // What is there stays, rather than something nobody asked for
+        // Keep the current one if generated pictures are off
         if !files(dark).is_empty() && !cfg().on(PAINTED) { return None; }
     }
     painted(dark, size).inspect_err(|e| crate::log(&format!("painting a wallpaper: {e}"))).ok()
@@ -129,14 +128,14 @@ fn keep(p: &Pixels, dark: bool, id: &str, kind: &str, page: String) -> Result<Pi
     picture::save((p.w, p.h, &p.data), &config::home().join(&file)).map_err(|e| e.message())?;
     Ok(Pick { id: id.into(), kind: kind.into(), page, file, at: now() })
 }
-/// Somebody pays for what is loaded here.
+/// Metered connection
 fn metered() -> bool {
     use windows::{Win32::Networking::NetworkListManager::*, core::Interface};
     let mut cost = 0u32;
     unsafe { CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).and_then(|m| m.cast::<INetworkCostManager>()).and_then(|m| m.GetCost(&mut cost, std::ptr::null())) }.is_ok_and(|_| cost & (NLM_CONNECTION_COST_FIXED.0 | NLM_CONNECTION_COST_VARIABLE.0) as u32 != 0)
 }
 
-/// The shape of a screen as wallhaven calls it.
+/// Closest ratio that wallhaven knows
 fn shape(w: u32, h: u32) -> &'static str {
     const ALL: &[(&str, f32)] = &[("16x9", 1.778), ("16x10", 1.6), ("21x9", 2.37), ("32x9", 3.556), ("4x3", 1.333), ("5x4", 1.25), ("3x2", 1.5), ("1x1", 1.0), ("9x16", 0.5625), ("10x16", 0.625)];
     let r = w as f32 / h.max(1) as f32;
@@ -144,7 +143,7 @@ fn shape(w: u32, h: u32) -> &'static str {
 }
 fn escaped(q: &str) -> String { q.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 fn question(ask: &str, group: &str, dark: bool, (w, h): (u32, u32), tone: &str) -> String {
-    // The worst of them are left out by the search already. All of them together would make it too long
+    // Only the most important ones, the query length is limited
     let q = format!("{ask} {}", NOT[..14].iter().map(|n| if n.contains(' ') { format!("-\"{n}\"") } else { format!("-{n}") }).collect::<Vec<_>>().join(" "));
     let colour = if tone == "any" { "" } else if dark { "&colors=000000" } else { "&colors=ffffff" };
     format!("https://{}/api/v1/search?q={}&categories={group}&purity=100&atleast={}x{}&ratios={}&sorting=random{colour}", HOSTS[0], escaped(&q), w.min(3840), h.min(2160), shape(w, h))
@@ -157,10 +156,10 @@ fn found(v: &Value, taken: &[String]) -> Vec<Found> {
         .map(|d| Found { id: s(&d["id"]), small: s(&d["thumbs"]["original"]), full: s(&d["path"]), page: s(&d["url"]) })
         .filter(|f| !f.id.is_empty() && f.id.len() < 12 && f.id.bytes().all(|b| b.is_ascii_alphanumeric()) && !taken.contains(&f.id)).collect()
 }
-/// Safe for everybody who looks at the screen.
+/// Checks the tags of the chosen picture
 fn decent(v: &Value) -> bool { v["data"]["purity"] == "sfw" && v["data"]["tags"].as_array().is_some_and(|l| l.iter().all(|t| t["purity"] == "sfw" && t["name"].as_str().is_some_and(|n| { let n = n.to_lowercase(); !NOT.contains(&n.as_str()) && !BUSY_ONES.contains(&n.as_str()) }))) }
 
-/// Whether a picture fits: all black or all white around something, or just dark or bright.
+/// Checks a thumbnail: background black or white with something on it, or just dark or bright
 fn fits(p: &Pixels, dark: bool, tone: &str) -> bool {
     let n = (p.w * p.h).max(1) as f32;
     let px = || p.data.chunks_exact(4);
@@ -170,7 +169,7 @@ fn fits(p: &Pixels, dark: bool, tone: &str) -> bool {
         "dark" => { let m = px().map(|c| (c[0] as u32 + c[1] as u32 + c[2] as u32) as f32 / 765.0).sum::<f32>() / n; if dark { m < 0.30 } else { m > 0.66 } }
         _ => {
             let flat = |c: &[u8]| if dark { hi(c) <= 30 } else { lo(c) >= 228 };
-            // Something has to be on it
+            // Not blank
             let other = px().filter(|c| if dark { hi(c) > 90 } else { lo(c) < 160 }).count() as f32 / n;
             let (w, h) = (p.w as usize, p.h as usize);
             let (mut edge, mut all) = (0, 0);
@@ -179,9 +178,9 @@ fn fits(p: &Pixels, dark: bool, tone: &str) -> bool {
         }
     }
 }
-/// The ground becomes truly black or white, whatever grey it was, so that the picture goes over into the bar.
+/// Levels: maps the background to pure black or white
 fn settle(p: &mut Pixels, dark: bool) {
-    // How far a dot is from black, or from white
+    // Distance from black or white
     let far = |c: &[u8]| if dark { c[0].max(c[1]).max(c[2]) } else { 255 - c[0].min(c[1]).min(c[2]) };
     let (w, h) = (p.w as usize, p.h as usize);
     let mut l: Vec<u8> = (0..w).step_by(3).flat_map(|x| [x, (h - 1) * w + x]).chain((0..h).step_by(3).flat_map(|y| [y * w, y * w + w - 1])).map(|i| far(&p.data[i * 4..i * 4 + 4])).filter(|v| *v <= 30).collect();
@@ -189,14 +188,14 @@ fn settle(p: &mut Pixels, dark: bool) {
     let ground = l.get(l.len() * 3 / 4).copied().unwrap_or(0) as f32;
     let part = |v: f32| { let t = (v / 16.0).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
     let k = 255.0 / (255.0 - ground);
-    // Worked out once for each brightness
+    // Lookup table
     let level: Vec<f32> = (0..256).map(|v| ((v as f32 - ground) * k).max(0.0)).collect();
     for c in p.data.chunks_exact_mut(4) {
         let soft = part(level[far(c) as usize]);
         for v in &mut c[..3] { let n = level[if dark { *v } else { 255 - *v } as usize] * soft; *v = if dark { n + 0.5 } else { 255.5 - n } as u8; }
     }
 }
-/// The size of the screen, and what is too much is cut off on both sides.
+/// Scales and crops to the screen
 fn filled(p: Pixels, w: u32, h: u32) -> Option<Pixels> {
     if (p.w, p.h) == (w, h) { return Some(p); }
     let k = (w as f32 / p.w as f32).max(h as f32 / p.h as f32);
@@ -205,7 +204,6 @@ fn filled(p: Pixels, w: u32, h: u32) -> Option<Pixels> {
     let (x, y) = ((zw - w) / 2, (zh - h) / 2);
     Some(Pixels { w, h, data: (0..h).flat_map(|n| { let a = (((n + y) * zw + x) * 4) as usize; z.data[a..a + w as usize * 4].iter().copied() }).collect() })
 }
-/// Loads a picture and reads it. The file goes at once.
 fn load(url: &str, most: usize) -> Result<Pixels, String> {
     let b = net::get(url, &HOSTS, most)?;
     let f = config::home().join(format!("load-{:016x}.tmp", u64::from_le_bytes(web::chance::<8>())));
@@ -235,7 +233,6 @@ fn fetch(k: &Kind, dark: bool, size: (u32, u32)) -> Result<Pick, String> {
     Err(format!("nothing new for {}", k.name))
 }
 
-/// A chosen picture for a test, without the internet.
 #[cfg(test)]
 pub fn put_for_test(p: &Pixels, dark: bool, kind: &str, page: &str) { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let p = keep(p, dark, "test", kind, page.into()).unwrap(); change(|s| *s.of_mut(dark) = vec![p]); }
 #[cfg(test)]
@@ -300,7 +297,6 @@ mod tests {
         assert_eq!(wanted(), [PAINTED], "without the internet it paints");
         *STATE.lock().unwrap() = None;
     }
-    /// Asks the real server for one of each kind. AB_PICTURES: a sheet of what came, to look at.
     #[test]
     #[ignore = "asks wallhaven.cc"]
     fn really_fetches() {
@@ -316,7 +312,7 @@ mod tests {
                 Ok(p) => { println!("{} {dark}: {} in {:.1} s", k.name, p.page, t.elapsed().as_secs_f32()); let r = picture::read(&config::home().join(&p.file)).unwrap().film.remove(0).0; assert_eq!((r.w, r.h), (1920, 1080)); let z = picture::smaller((r.w, r.h, &r.data), 480, 270).unwrap(); l.push(Image::new(z.w, z.h, z.data)); }
                 Err(e) => { println!("{} {dark}: {e}", k.name); bad += 1; }
             }
-            // Not more than 45 questions a minute
+            // Rate limit: 45 requests per minute
             std::thread::sleep(Duration::from_millis(2500));
         } }
         net::REAL.store(false, SeqCst);

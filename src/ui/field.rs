@@ -1,23 +1,21 @@
-//! One line of text that is edited like everywhere in Windows: caret, marking with keys and mouse, clipboard, undo.
+//! Single line text field: caret, selection, clipboard, undo.
 use super::{Theme, draw::*, win};
 use std::{cell::Cell, ops::Deref, time::Instant};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetCaretBlinkTime}};
 
-/// What a key has done. `No`: it is not for the field.
+/// Result of a key. `No`: not handled.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Did { No, Moved, Changed }
 
-/// Commands of the menu, sent to the window in w.
+/// Context menu commands, sent in w
 pub const EDIT: u32 = win::APP + 90;
-/// The timer of the caret.
 pub const BLINK: usize = 973;
 
 pub struct Field {
-    text: String, /** The caret, and where the marking began. Both are places between characters, in bytes. */ at: usize, from: usize,
-    past: Vec<(String, usize)>, future: Vec<(String, usize)>, /** What is being done, so that a whole word is taken back and not a letter. */ doing: u8,
-    high: u16, /** Marked by a double click: dragging goes on by whole words from here. */ word: Option<(usize, usize)>, dragging: bool, twice: Option<Instant>, since: Instant,
+    text: String, /** Caret and anchor in bytes */ at: usize, from: usize,
+    past: Vec<(String, usize)>, future: Vec<(String, usize)>, /** Kind of edit, for grouping undo steps */ doing: u8,
+    high: u16, /** Extend by words */ word: Option<(usize, usize)>, dragging: bool, twice: Option<Instant>, since: Instant,
     shift: Cell<f32>, place: Cell<Rect>, font: Cell<Font>,
-    /// Which characters it takes, and as what.
     keep: fn(char) -> Option<char>, most: usize,
 }
 impl Default for Field {
@@ -27,21 +25,19 @@ impl Field { pub fn only(keep: fn(char) -> Option<char>, most: usize) -> Field {
 impl Deref for Field { type Target = str; fn deref(&self) -> &str { &self.text } }
 
 fn held(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
-/// Belongs to the character before it: accents, vowel signs, skin colours, joined emoji.
+/// Combining marks, variation selectors, skin tones, ZWJ emoji
 pub fn joined(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x5BF..=0x5C7 | 0x610..=0x61A | 0x64B..=0x65F | 0x670 | 0x93A..=0x93C | 0x93E..=0x94F | 0xE31 | 0xE34..=0xE3A | 0xE47..=0xE4E | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200D | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F) }
 fn sort(c: char) -> u8 { if c.is_whitespace() { 0 } else if c.is_alphanumeric() || c == '_' { 1 } else { 2 } }
 
 impl Field {
     pub fn clear(&mut self) { self.put(""); }
-    /// Another text from outside. Nothing to take back in it.
     pub fn put(&mut self, s: &str) { self.text = s.into(); (self.at, self.from) = (s.len(), s.len()); self.past.clear(); self.future.clear(); self.doing = 0; self.shift.set(0.0); self.wake(); }
-    /// Marks a part, as the name of a file without its ending.
+    /// Selects a part, e.g. a file name without its extension
     pub fn mark(&mut self, from: usize, to: usize) { (self.from, self.at) = (from.min(self.text.len()), to.min(self.text.len())); self.wake(); }
     pub fn all(&mut self) { (self.from, self.at) = (0, self.text.len()); self.doing = 0; self.wake(); }
     fn wake(&mut self) { self.since = Instant::now(); }
     fn marked(&self) -> (usize, usize) { (self.at.min(self.from), self.at.max(self.from)) }
     pub fn any(&self) -> bool { self.at != self.from }
-    /// The caret stands behind the last character and nothing is marked.
     pub fn at_end(&self) -> bool { !self.any() && self.at == self.text.len() }
     pub fn dragging(&self) -> bool { self.dragging }
 
@@ -53,21 +49,18 @@ impl Field {
         n
     }
     fn before(&self, i: usize) -> usize { let (mut p, mut n) = (0, 0); while n < i { p = n; n = self.next(n); } p }
-    /// Beginning of the word before the caret, as Ctrl and Left go.
     fn word_before(&self, i: usize) -> usize {
         let s = &self.text[..i];
         let t = s.trim_end();
         let Some(k) = t.chars().next_back().map(sort) else { return 0 };
         t.char_indices().rev().find(|c| sort(c.1) != k).map_or(0, |(n, c)| n + c.len_utf8())
     }
-    /// Beginning of the next word.
     fn word_after(&self, i: usize) -> usize {
         let s = &self.text[i..];
         let Some(k) = s.chars().next().map(sort) else { return i };
         let end = s.char_indices().find(|c| sort(c.1) != k).map_or(s.len(), |c| c.0);
         i + end + (s[end..].len() - s[end..].trim_start().len())
     }
-    /// The word around a place.
     fn word_at(&self, i: usize) -> (usize, usize) {
         let k = self.text[i..].chars().next().or(self.text[..i].chars().next_back()).map_or(0, sort);
         let a = self.text[..i].char_indices().rev().find(|c| sort(c.1) != k).map_or(0, |(n, c)| n + c.len_utf8());
@@ -80,7 +73,6 @@ impl Field {
         self.future.clear();
         self.doing = doing;
     }
-    /// Puts text in the place of what is marked.
     fn insert(&mut self, s: &str, doing: u8) -> Did {
         let (a, b) = self.marked();
         let room = self.most.saturating_sub(self.text.chars().count() - self.text[a..b].chars().count());
@@ -107,9 +99,8 @@ impl Field {
         Did::Changed
     }
 
-    /// WM_KEYDOWN.
     pub fn key(&mut self, k: VIRTUAL_KEY, me: HWND) -> Did {
-        // AltGr counts as Ctrl and Alt, and writes characters
+        // AltGr is Ctrl + Alt and types characters
         let (ctrl, shift) = (held(VK_CONTROL) && !held(VK_MENU), held(VK_SHIFT));
         let (a, b) = self.marked();
         match k {
@@ -135,7 +126,7 @@ impl Field {
             _ => Did::No,
         }
     }
-    /// WM_CHAR. Characters beyond the first 65536, such as emoji, come in two halves.
+    /// WM_CHAR. Characters outside the BMP arrive as two surrogates.
     pub fn char(&mut self, c: u32) -> Did {
         if c < 32 || c == 127 { return Did::No; }
         let c = match c {
@@ -144,11 +135,11 @@ impl Field {
             _ => char::from_u32(c),
         };
         let Some(c) = c else { return Did::Moved };
-        // Each word is a step of its own for undo
+        // One undo step per word
         if c == ' ' { self.doing = 0; }
         self.insert(c.encode_utf8(&mut [0; 4]), 1)
     }
-    /// 1 cut, 2 copy, 3 paste, 4 mark all, 5 undo.
+    /// 1 cut, 2 copy, 3 paste, 4 select all, 5 undo
     pub fn command(&mut self, n: usize, me: HWND) -> Did {
         let (a, b) = self.marked();
         match n {
@@ -160,7 +151,6 @@ impl Field {
             _ => Did::No,
         }
     }
-    /// The menu of the right button. The commands come back to `me` as EDIT.
     pub fn menu(&self, me: HWND, at: POINT) {
         use crate::shell::menu::{Item, item, show};
         let h = me.0 as isize;
@@ -169,7 +159,6 @@ impl Field {
         show(l, at, false);
     }
 
-    /// The place between characters that is nearest to `x`.
     fn near(&self, x: f32) -> usize {
         let (f, x) = (self.font.get(), x - self.place.get().x + self.shift.get());
         let mut places = vec![0];
@@ -179,7 +168,7 @@ impl Field {
         while b - a > 1 { let m = (a + b) / 2; if far(m) <= x { a = m; } else { b = m; } }
         if (x - far(a)).abs() <= (far(b) - x).abs() { places[a] } else { places[b] }
     }
-    /// The left button goes down, at `x` of the picture that was drawn last. Once: the caret. Twice: the word. Three times: everything.
+    /// Click: caret. Double click: word. Triple click: all.
     pub fn down(&mut self, x: f32, double: bool) {
         let p = self.near(x);
         self.dragging = true;
@@ -198,12 +187,10 @@ impl Field {
     }
     pub fn up(&mut self) { self.dragging = false; }
 
-    /// `on`: it has the keyboard, so there is a caret.
     pub fn draw(&self, c: &Canvas, t: &Theme, r: Rect, f: Font, empty: &str, on: bool) {
         self.font.set(f);
         self.place.set(r);
         let (all, x) = (width(&self.text, f), width(&self.text[..self.at], f));
-        // Long texts move along with the caret
         let mut s = self.shift.get().min((all - r.w + 3.0).max(0.0));
         if x - s > r.w - 3.0 { s = x - r.w + 3.0; }
         if x < s { s = x; }
@@ -220,9 +207,9 @@ impl Field {
             if on && a == b && lit { c.fill(rect((r.x + x - s).floor(), top + 1.0, 1.0, high - 2.0), t.strong); }
         });
     }
-    /// While it has the keyboard the window repaints with this timer. The time Windows is set to.
+    /// Blinks the caret with the system's rate
     pub fn beat(me: HWND, on: bool) { let ms = unsafe { GetCaretBlinkTime() }; if on && ms > 0 && ms < 60_000 { win::timer(me, BLINK, ms); } else { win::stop(me, BLINK); } }
-    /// WM_IME_STARTCOMPOSITION: Chinese, Japanese and Korean are put together at the caret.
+    /// Places the IME window at the caret
     pub fn compose(&self, me: HWND, scale: f32, off: f32) {
         use windows::Win32::UI::Input::Ime::*;
         let r = self.place.get();
@@ -234,7 +221,6 @@ impl Field {
 
 const TEXT: u32 = 13; // CF_UNICODETEXT
 thread_local!(static OWN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
-/// What is on the clipboard, if it is text.
 pub fn pasted(me: HWND) -> Option<String> {
     if crate::DRY { return Some(OWN.with_borrow(|o| o.clone())); }
     use windows::Win32::System::{DataExchange::*, Memory::*};
@@ -245,7 +231,6 @@ pub fn pasted(me: HWND) -> Option<String> {
         t
     }
 }
-/// Text on the clipboard.
 pub fn copy(me: HWND, s: &str) -> bool {
     if crate::DRY { OWN.set(s.into()); return true; }
     use windows::Win32::System::{DataExchange::*, Memory::*};
@@ -257,7 +242,7 @@ pub fn copy(me: HWND, s: &str) -> bool {
             if p.is_null() { return false; }
             std::ptr::copy_nonoverlapping(t.as_ptr(), p, t.len());
             let _ = GlobalUnlock(g);
-            // Windows owns the memory from here on
+            // SetClipboardData took ownership of the memory
             SetClipboardData(TEXT, Some(HANDLE(g.0))).is_ok()
         });
         let _ = CloseClipboard();

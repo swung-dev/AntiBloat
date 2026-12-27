@@ -1,7 +1,7 @@
-//! The brightness of monitors, over the cable (DDC/CI). Some answer slowly and some not at all, so nobody waits for them on the thread that draws.
+//! Monitor brightness over DDC/CI. Slow or unsupported on some monitors, so always on a thread.
 use windows::Win32::{Devices::Display::*, Foundation::*, Graphics::Gdi::*};
 
-/// A monitor that lets itself be asked: its name, and 0 to 1.
+/// Name and brightness, 0 to 1
 #[derive(Clone, PartialEq, Debug)]
 pub struct Light { pub at: (i32, i32), pub name: String, pub now: f32, least: u32, most: u32 }
 fn each(mut f: impl FnMut(&PHYSICAL_MONITOR, (i32, i32))) {
@@ -19,7 +19,7 @@ fn each(mut f: impl FnMut(&PHYSICAL_MONITOR, (i32, i32))) {
         }
     }
 }
-/// Can take a tenth of a second for each.
+/// Up to 100 ms per monitor
 pub fn all() -> Vec<Light> {
     let mut l = vec![];
     each(|m, at| unsafe {
@@ -31,7 +31,7 @@ pub fn all() -> Vec<Light> {
     });
     l
 }
-/// On a thread of its own, and only the last wish counts: a slider asks for many.
+/// On a thread. Skips intermediate values while a slider is dragged.
 pub fn set(l: &Light, to: f32) {
     use std::sync::{Mutex, atomic::{AtomicBool, Ordering::SeqCst}};
     static WISH: Mutex<Vec<((i32, i32), u32)>> = Mutex::new(vec![]);

@@ -1,36 +1,34 @@
-//! The live spot: the middle of the bar says what is going on right now, one thing at a time, and goes back to the song.
+//! Live activities in the middle of the bar, one at a time.
 use super::{sh, timers};
 use crate::ui::win;
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ink { Plain, Good, Warn, Bad }
-/// `rank`: 1 comes before everything else. `ms`: how long it stays. `part`: shown as a line that is this full.
+/// `rank`: 1 is most important. `ms`: duration. `part`: progress.
 #[derive(Clone)]
 pub struct News { pub rank: u8, pub sign: &'static str, pub text: String, pub ms: u64, pub part: Option<f32>, pub ink: Ink, pub act: Option<Rc<dyn Fn()>> }
 struct Said { n: News, until: Instant }
 thread_local!(static LIST: RefCell<Vec<Said>> = const { RefCell::new(vec![]) });
 
-/// Which of them is seen: the lowest rank, and among equals the newest.
+/// Lowest rank first, then the newest
 fn first(l: &[(u8, Instant)], now: Instant) -> Option<usize> { l.iter().enumerate().filter(|x| x.1.1 > now).min_by_key(|x| (x.1.0, std::cmp::Reverse(x.0))).map(|x| x.0) }
 
-/// Something has happened. News with the same sign takes the place of the older one, so that a volume that is being turned stays one thing.
+/// Replaces an entry with the same icon, e.g. while the volume changes
 pub fn say(n: News) {
     let now = Instant::now();
     LIST.with_borrow_mut(|l| { l.retain(|s| s.until > now && s.n.sign != n.sign); l.push(Said { until: now + Duration::from_millis(n.ms), n }); });
     beat();
     super::tell_all(super::REDRAW);
 }
-/// Somebody has dealt with it.
 pub fn dismiss(sign: &str) { LIST.with_borrow_mut(|l| l.retain(|s| s.n.sign != sign)); super::tell_all(super::REDRAW); }
-/// Wakes up when the next one is over.
 pub fn beat() {
     let now = Instant::now();
     let next = LIST.with_borrow_mut(|l| { l.retain(|s| s.until > now); l.iter().map(|s| s.until).min() });
     let hub = sh(|s| s.hub);
     match next { Some(t) => win::timer(hub, super::NEWSOVER, t.saturating_duration_since(now).as_millis() as u32 + 20), None => win::stop(hub, super::NEWSOVER) }
 }
-/// What the spot shows at the moment. A timer counts there for as long as it runs, below news of the first three ranks.
+/// A running timer shows below rank 3
 pub fn now() -> Option<News> {
     let now = Instant::now();
     let said = LIST.with_borrow(|l| first(&l.iter().map(|s| (s.n.rank, s.until)).collect::<Vec<_>>(), now).map(|i| l[i].n.clone()));

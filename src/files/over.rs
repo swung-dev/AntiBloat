@@ -1,4 +1,4 @@
-//! What takes the place of the list for a while: new names for many files, what takes space, and files that are there twice.
+//! Views that replace the list: batch rename, disk usage, duplicates.
 use super::{many::Many, paint::Kit, space::Space, twice::Twice, *};
 
 pub(super) enum Over { Many(Box<Many>), Space(Box<Space>), Twice(Box<Twice>) }
@@ -15,7 +15,7 @@ impl Kit<'_> {
         self.c.glyph(sign::CLOSE, r, 9.0, t.ash);
         self.hot(r, Hit::Over(0));
     }
-    /// A small switch with its name on it. Gives back where it ends.
+    /// Returns its right edge
     pub(super) fn chip(&self, s: &str, x: f32, y: f32, on: bool, h: Hit) -> f32 {
         let r = rect(x, y, width(s, medium(12.0)) + 20.0, 25.0);
         self.c.round(r, self.round(8.0), if on { self.t.accent } else if self.over(&h) { self.t.raised } else { self.t.fold });
@@ -23,7 +23,6 @@ impl Kit<'_> {
         self.hot(r, h);
         r.right()
     }
-    /// The button that does it. Ends at `right`.
     pub(super) fn main(&self, s: &str, right: f32, y: f32, can: bool, h: Hit) {
         let w = width(s, medium(12.5)) + 30.0;
         let r = rect(right - w, y, w, 30.0);
@@ -43,7 +42,7 @@ impl Files {
         if n == 0 { return self.over_end(); }
         match &self.over { Some(Over::Many(_)) => self.many_act(n), Some(Over::Space(_)) => self.space_act(n), Some(Over::Twice(_)) => self.twice_act(n), None => {} }
     }
-    /// `true`: the key was for this.
+    /// `true`: handled
     pub(super) fn over_key(&mut self, k: VIRTUAL_KEY) -> bool {
         match k {
             VK_ESCAPE => self.over_end(),
@@ -51,7 +50,7 @@ impl Files {
             VK_RETURN if matches!(self.over, Some(Over::Many(_))) => self.over_act(2),
             VK_BACK if self.typing.is_empty() && matches!(self.over, Some(Over::Space(_))) => self.over_act(1),
             VK_DOWN | VK_NEXT | VK_UP | VK_PRIOR if self.typing.is_empty() => self.over_wheel(match k { VK_DOWN => -1.0, VK_UP => 1.0, VK_NEXT => -6.0, _ => 6.0 }),
-            // Nothing of the list behind it may be deleted or opened by mistake
+            // Block shortcuts that would act on the list behind it
             _ => return self.typing.is_empty(),
         }
         true

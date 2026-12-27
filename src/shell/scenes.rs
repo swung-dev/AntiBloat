@@ -1,24 +1,22 @@
-//! Scenes: how the desktop looks, how loud it is, what is open and where, under one name. Leaving one puts back what it has changed, except what the user has changed since.
+//! Scenes: look, volume, apps and window positions under one name. Leaving a scene restores what it changed, except for later changes by the user.
 use super::{answers, arrange::{self, Spot}, live, sh, timers, vpn};
 use crate::{config::{self, OPTIONS, cfg}, sys::{audio, mullvad, windows::Window}, ui::win};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::BTreeMap, time::{Duration, Instant}};
 use windows::Win32::Foundation::HWND;
 
-/// Everything is optional. `None` and empty: this scene leaves it alone.
+/// `None` and empty: unchanged
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct Scene {
-    pub name: String, /** Minutes after midnight at which it begins by itself. */ pub at: Option<u32>,
-    pub look: BTreeMap<String, String>, pub seed: Option<u32>, /** In percent. */ pub volume: Option<u32>, pub awake: Option<bool>, /** A place of Mullvad, or "off". */ pub vpn: Option<String>,
-    /// Which apps are open, by their ids, and where all windows stand.
+    pub name: String, /** Start time in minutes after midnight */ pub at: Option<u32>,
+    pub look: BTreeMap<String, String>, pub seed: Option<u32>, /** Percent */ pub volume: Option<u32>, pub awake: Option<bool>, /** Location, or "off" */ pub vpn: Option<String>,
+    /// App ids and positions of all windows
     pub apps: Vec<String>, pub spots: Vec<Spot>,
 }
-/// The parts of a scene, for the settings.
 pub const PARTS: [(&str, &str); 5] = [("look", "Look"), ("volume", "Volume"), ("awake", "Stay awake"), ("vpn", "VPN"), ("apps", "Open apps")];
 impl Scene {
     pub fn has(&self, part: &str) -> bool { match part { "look" => !self.look.is_empty(), "volume" => self.volume.is_some(), "awake" => self.awake.is_some(), "vpn" => self.vpn.is_some(), _ => !self.apps.is_empty() } }
-    /// What it will do, in one line.
     pub fn says(&self) -> String {
         let mut l: Vec<String> = vec![];
         if let Some(c) = self.look.get("colors") { l.push(format!("{}, {}", crate::ui::themes::find(c).name, self.look.get("theme").map_or("", |t| t.as_str()))); }
@@ -29,9 +27,8 @@ impl Scene {
         if l.is_empty() { "Nothing yet. Press what belongs to it".into() } else { l.join("  \u{B7}  ") }
     }
 }
-/// Belongs to the look of a scene: colours, wallpaper, and what is on the screen at all.
+/// Options that belong to the look
 fn looks(key: &str, page: &str) -> bool { matches!(page, "look" | "wall") && !matches!(key, "look_apps" | "look_guest" | "design") || matches!(key, "bar" | "dock" | "bar_hide" | "dock_hide") }
-/// Fills one part with how things are right now, or empties it.
 fn capture(s: &mut Scene, part: &str, on: bool) {
     let c = cfg();
     match part {
@@ -46,16 +43,16 @@ fn capture(s: &mut Scene, part: &str, on: bool) {
         }
     }
 }
-/// Where Mullvad goes at the moment. `None`: it is not here.
+/// `None`: no Mullvad
 fn place() -> Option<String> { let v = mullvad::now()?; Some(if v.stand == mullvad::Stand::Off { "off".into() } else { cfg().vpn_last.first().cloned().unwrap_or("off".into()) }) }
 fn travel(to: &str) { if to == "off" { vpn::switch(false) } else { vpn::travel(to) } }
 
-thread_local!(/** Places for windows that are only just being opened, and until when that counts. */ static WAITS: RefCell<Option<(Vec<Spot>, Instant)>> = const { RefCell::new(None) });
+thread_local!(/** Positions for windows that are about to open, with a deadline */ static WAITS: RefCell<Option<(Vec<Spot>, Instant)>> = const { RefCell::new(None) });
 
 pub fn begin(name: &str) {
     if cfg().scene_now.is_some() { end(); }
     let Some(s) = cfg().scenes.iter().find(|s| s.name == name).cloned() else { return };
-    // How it is now, for the way back. Apps are not closed again: nobody wants to lose what is open in them
+    // State to return to. Apps aren't closed again, there may be unsaved work.
     let mut was = Scene { name: s.name.clone(), ..Default::default() };
     for p in ["look", "volume", "vpn"] { if s.has(p) { capture(&mut was, p, true); } }
     was.awake = s.awake.map(|_| timers::is_awake());
@@ -70,7 +67,6 @@ pub fn begin(name: &str) {
     if !new.is_empty() { WAITS.set(Some((s.spots.clone(), Instant::now() + Duration::from_secs(25)))); for a in new { if !crate::DRY { super::begin_app(a); } } }
     said(&s.name, "\u{E81E}");
 }
-/// Back to how it was. What somebody has changed in the meantime stays.
 pub fn end() {
     let Some((s, was)) = cfg().scene_now.clone() else { return };
     config::change(|c| {
@@ -89,9 +85,8 @@ fn said(s: &str, sign: &'static str) {
     live::say(live::News { rank: 3, sign, text: s.into(), ms: 3500, part: None, ink: live::Ink::Plain, act: None });
     renew();
 }
-/// The settings show it as well.
 pub fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crate::DRY && let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Settings"), None) } { win::post(h, crate::settings::RENEW, 0, 0); } }
-/// From the settings, which are another program: what is open and how loud it is is known here. `w`: 0 begin, 1 leave, 2 and more: a part turned over. `l`: which scene.
+/// From the settings process. `w`: 0 start, 1 leave, 2+: toggle a part. `l`: index.
 pub fn tell(w: usize, l: isize) {
     config::reload();
     let Some(name) = cfg().scenes.get(l as usize).map(|s| s.name.clone()) else {
@@ -103,14 +98,14 @@ pub fn tell(w: usize, l: isize) {
         n => if let Some((p, _)) = PARTS.get(n - 2) { let mut s = cfg().scenes[l as usize].clone(); let on = !s.has(p); capture(&mut s, p, on); config::change(|c| if let Some(x) = c.scenes.iter_mut().find(|x| x.name == name) { *x = s; }); renew(); },
     }
 }
-/// Once a minute: one that begins at this time. Not twice, and not if it is on already.
+/// Scheduled start, once
 pub fn minute(now: u32) {
     thread_local!(static LAST: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) });
     if LAST.replace(now) == now { return; }
     let c = cfg();
     if let Some(s) = c.scenes.iter().find(|s| s.at == Some(now)) && c.scene_now.as_ref().is_none_or(|n| n.0.name != s.name) { let n = s.name.clone(); begin(&n); }
 }
-/// Windows that have just appeared: to the place that their app always gets, or the one of the scene that has opened them.
+/// Places new windows by rule or scene
 pub fn meet(new: &[Window]) {
     let c = cfg();
     let wait = WAITS.with_borrow_mut(|w| { if w.as_ref().is_some_and(|x| x.1 < Instant::now()) { *w = None; } w.as_ref().map(|x| x.0.clone()) });
@@ -121,16 +116,15 @@ pub fn meet(new: &[Window]) {
         if rule.is_some_and(|r| r.top) { on_top(w.h, true); }
     }
 }
-/// The middle of it lies on one of the screens that are there now.
+/// Its centre is on a connected monitor
 fn seen(s: &Spot) -> bool { let (x, y) = ((s.at[0] + s.at[2]) / 2, (s.at[1] + s.at[3]) / 2); win::screens().iter().any(|m| x >= m.all.left && x < m.all.right && y >= m.all.top && y < m.all.bottom) }
 
-/// What always counts for the windows of one program.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct Rule { pub exe: String, pub at: Option<Spot>, pub top: bool }
 pub fn on_top(h: isize, on: bool) { use windows::Win32::UI::WindowsAndMessaging::*; if !crate::DRY { unsafe { let _ = SetWindowPos(HWND(h as _), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); } } }
 fn change(exe: &str, f: impl FnOnce(&mut Rule)) { config::change(|c| { let mut r = c.rules.iter().position(|r| r.exe == exe).map(|n| c.rules.remove(n)).unwrap_or(Rule { exe: exe.into(), ..Default::default() }); f(&mut r); if r.at.is_some() || r.top { c.rules.push(r); } }); }
-/// The lines for it in the menu of an app with one window.
+/// Entries for the app menu
 pub fn lines(w: &Window) -> Vec<super::menu::Item> {
     use super::menu::item;
     if w.exe.is_empty() { return vec![]; }
@@ -140,7 +134,6 @@ pub fn lines(w: &Window) -> Vec<super::menu::Item> {
     let top = item("\u{E70E}", if r.top { "Not on top any more" } else { "Always on top" }, move || { let on = !cfg().rules.iter().any(|r| r.exe == b.exe && r.top); on_top(b.h, on); change(&b.exe, |r| r.top = on); });
     vec![place, top]
 }
-/// For Start.
 pub fn deeds(q: &str) -> Vec<(u32, String, String, answers::Deed)> {
     let c = cfg();
     let mut l = vec![];
@@ -169,12 +162,10 @@ mod tests {
         assert!(cfg().scene_now.is_none());
         minute(540);
         assert_eq!((cfg().get("colors"), cfg().get("theme"), cfg().get("dock"), cfg().get("corners")), ("nord", "dark", "off", "square"));
-        // Somebody changes the colours while it is on. That stays
         wear("colors", "ember");
         end();
         assert_eq!((cfg().get("colors"), cfg().get("theme"), cfg().get("dock"), cfg().get("corners")), ("ember", "light", "on", "round"));
         assert!(cfg().scene_now.is_none());
-        // One into the other: the way back leads to how it was before both
         config::change(|c| { let mut b = c.scenes[0].clone(); b.name = "Night".into(); b.look.insert("colors".into(), "forest".into()); c.scenes.push(b); });
         begin("Work"); begin("Night");
         assert_eq!(cfg().get("colors"), "forest");

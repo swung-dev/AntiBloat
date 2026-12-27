@@ -1,12 +1,12 @@
-//! Volume of the PC.
+//! Volume, sessions and devices (Core Audio).
 use windows::Win32::{Media::Audio::{Endpoints::*, *}, System::Com::*};
 
 fn volume() -> windows::core::Result<IAudioEndpointVolume> {
     unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)?.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None) }
 }
-/// 0 to 1 and whether it is silenced. `None`: no loudspeaker.
+/// Volume and mute. `None`: no output device.
 pub fn level() -> Option<(f32, bool)> {
-    // Finding the loudspeaker takes a hundred times as long as asking it. Another one may be in use after a few seconds
+    // GetDefaultAudioEndpoint is slow, so cache it for a few seconds
     thread_local!(static KEPT: std::cell::RefCell<Option<(IAudioEndpointVolume, std::time::Instant)>> = const { std::cell::RefCell::new(None) });
     KEPT.with_borrow_mut(|k| unsafe {
         if k.as_ref().is_none_or(|k| k.1.elapsed().as_secs() >= 5) { *k = volume().ok().map(|v| (v, std::time::Instant::now())); }
@@ -23,14 +23,13 @@ pub fn mute(on: bool) {
     if crate::DRY { return; }
     unsafe { if let Ok(v) = volume() { let _ = v.SetMute(on, std::ptr::null()); } } }
 
-// ---- the sound of one program, wherever it plays
 
 use super::windows::path_of;
 use crate::ui::win;
 use std::sync::{Mutex, atomic::{AtomicBool, AtomicU32, Ordering::SeqCst}};
 use windows::{Win32::Foundation::HWND, core::Interface};
 
-/// "Spotify.exe" and "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" are both "Spotify".
+/// "Spotify.exe" and "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" -> "Spotify"
 pub fn player_name(id: &str) -> String {
     let low = id.to_lowercase();
     const KNOWN: &[(&str, &str)] = &[("spotify", "Spotify"), ("chrome", "Chrome"), ("msedge", "Edge"), ("firefox", "Firefox"), ("308046b0af4a39cb", "Firefox"), ("brave", "Brave"), ("vlc", "VLC"), ("zunemusic", "Media Player"), ("tidal", "TIDAL"), ("foobar", "foobar2000"), ("discord", "Discord"), ("apple", "Apple Music"), ("youtube", "YouTube Music")];
@@ -40,7 +39,7 @@ pub fn player_name(id: &str) -> String {
 }
 
 pub struct Voice { id: u32, volume: ISimpleAudioVolume, meter: IAudioMeterInformation }
-/// Every output is searched: a program can play on another one than the rest of the PC.
+/// On all devices, a program can use another one than the default
 pub fn voices(player: &str) -> Vec<Voice> {
     let mut l = vec![];
     if player.is_empty() { return l; }
@@ -65,9 +64,9 @@ pub fn voices(player: &str) -> Vec<Voice> {
     let _ = look();
     l
 }
-/// The process whose sound of this player is the loudest at the moment, or the first that has one. Needs COM.
+/// Loudest session of a player. Needs COM.
 pub fn sounding(player: &str) -> Option<u32> { voices(player).iter().map(|v| (unsafe { v.meter.GetPeakValue() }.unwrap_or(0.0), v.id)).fold(None, |a: Option<(f32, u32)>, b| if a.is_none_or(|a| b.0 > a.0) { Some(b) } else { a }).map(|v| v.1) }
-/// Volume of the player alone, or of the whole PC while the player has no sound of its own.
+/// Session volume, or the master volume if there is no session
 pub fn player_level(v: &[Voice]) -> Option<(f32, bool)> { match v.first() { Some(o) => unsafe { Some((o.volume.GetMasterVolume().ok()?, o.volume.GetMute().ok()?.as_bool())) }, None => level() } }
 pub fn player_set(v: &[Voice], to: f32) {
     if crate::DRY { return; }
@@ -81,9 +80,9 @@ static RUNS: AtomicBool = AtomicBool::new(false);
 static LOUD: AtomicU32 = AtomicU32::new(0);
 static PLAYER: Mutex<String> = Mutex::new(String::new());
 static HEAR: Mutex<Vec<isize>> = Mutex::new(vec![]);
-/// How loud the player is at this moment, 0 to 1.
+/// Peak meter, 0 to 1
 pub fn loudness() -> f32 { f32::from_bits(LOUD.load(SeqCst)) }
-/// Listens to a player 15 times a second, which is enough for the eye, and tells the windows with `message`. Ends when nobody wants it any more.
+/// Peak meter 15 times a second for the bars, posts `message`
 pub fn listen(on: bool, player: &str, to: Vec<isize>, message: u32) {
     if let Ok(mut p) = PLAYER.lock() && *p != player { *p = player.into(); }
     if let Ok(mut h) = HEAR.lock() { *h = to; }
@@ -98,7 +97,7 @@ pub fn listen(on: bool, player: &str, to: Vec<isize>, message: u32) {
             if p != who || (list.is_empty() && looked.is_none_or(|t| t.elapsed().as_secs() > 4)) { list = voices(&p); who = p; looked = Some(std::time::Instant::now()); }
             let peak = list.iter().filter_map(|v| unsafe { v.meter.GetPeakValue().ok() }).fold(0.0f32, f32::max);
             LOUD.store(peak.to_bits(), SeqCst);
-            // After two seconds of silence the bars lie still, and nobody has to be told
+            // Stop posting after two seconds of silence
             quiet = if peak > 0.0002 { 0 } else { quiet + 1 };
             if quiet < 30 { tell(); }
             std::thread::sleep(std::time::Duration::from_millis(if quiet < 30 { 66 } else { 250 }));
@@ -111,16 +110,15 @@ pub fn listen(on: bool, player: &str, to: Vec<isize>, message: u32) {
     });
 }
 
-// ---- every program that makes a sound, and the devices
 
-/// One program in the mixer, whatever number of sounds it has.
-pub struct Channel { pub exe: String, pub name: String, pub voices: Vec<Voice>, /** Makes a sound right now, or could at once. */ pub active: bool }
+/// One program with all of its sessions
+pub struct Channel { pub exe: String, pub name: String, pub voices: Vec<Voice>, /** Active session */ pub active: bool }
 impl Channel {
     pub fn peak(&self) -> f32 { self.voices.iter().filter_map(|v| unsafe { v.meter.GetPeakValue().ok() }).fold(0.0, f32::max) }
     pub fn level(&self) -> (f32, bool) { self.voices.first().map_or((0.0, true), |v| unsafe { (v.volume.GetMasterVolume().unwrap_or(0.0), v.volume.GetMute().is_ok_and(|m| m.as_bool())) }) }
 }
 fn all() -> windows::core::Result<IMMDeviceEnumerator> { unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) } }
-/// The loudest first would jump about, so they stand by name, and the sounds of Windows at the end.
+/// By name, system sounds last. Sorting by volume would jump around.
 pub fn channels() -> Vec<Channel> {
     let mut l: Vec<Channel> = vec![];
     let mut look = || -> windows::core::Result<()> {
@@ -153,7 +151,7 @@ fn called(exe: &str) -> String { let p = player_name(exe.rsplit('\\').next().unw
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Device { pub id: String, pub name: String, pub main: bool }
-/// Loudspeakers and headphones, or microphones.
+/// Outputs or inputs
 pub fn devices(input: bool) -> Vec<Device> {
     let way = if input { eCapture } else { eRender };
     let look = || -> windows::core::Result<Vec<Device>> {
@@ -171,24 +169,24 @@ pub fn devices(input: bool) -> Vec<Device> {
     };
     look().unwrap_or_default()
 }
-/// "Speakers (Realtek(R) Audio)" is Speakers, and Realtek Audio.
+/// "Speakers (Realtek(R) Audio)" -> "Speakers", "Realtek Audio"
 pub fn short(name: &str) -> (String, String) { match name.split_once(" (") { Some((a, b)) => (a.into(), b.strip_suffix(')').unwrap_or(b).replace("(R)", "")), None => (name.into(), String::new()) } }
 
-/// The way the sound settings of Windows themselves choose a device. It has no document, and has been the same since Windows 7.
+/// Undocumented interface to set the default device, unchanged since Windows 7
 #[windows::core::interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: windows::core::IUnknown {
     fn mix(&self) -> windows::core::HRESULT; fn format(&self) -> windows::core::HRESULT; fn reset(&self) -> windows::core::HRESULT; fn set_format(&self) -> windows::core::HRESULT; fn period(&self) -> windows::core::HRESULT;
     fn set_period(&self) -> windows::core::HRESULT; fn share(&self) -> windows::core::HRESULT; fn set_share(&self) -> windows::core::HRESULT; fn value(&self) -> windows::core::HRESULT; fn set_value(&self) -> windows::core::HRESULT;
     fn choose(&self, id: windows::core::PCWSTR, role: ERole) -> windows::core::HRESULT;
 }
-/// Everything plays there from now on, or listens there.
+/// Sets the default device
 pub fn choose(id: &str) {
     if crate::DRY { return; }
     let id = windows::core::HSTRING::from(id);
     unsafe { if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&windows::core::GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9), None, CLSCTX_ALL) { for r in [eConsole, eMultimedia, eCommunications] { let _ = p.choose(windows::core::PCWSTR(id.as_ptr()), r); } } }
 }
 
-/// The loudspeaker or the microphone in use: how loud it is set, and how loud it is.
+/// Default device with volume and peak meter
 pub struct Main { volume: IAudioEndpointVolume, meter: IAudioMeterInformation }
 impl Main {
     pub fn new(input: bool) -> Option<Main> { unsafe { let d = all().ok()?.GetDefaultAudioEndpoint(if input { eCapture } else { eRender }, eMultimedia).ok()?; Some(Main { volume: d.Activate(CLSCTX_ALL, None).ok()?, meter: d.Activate(CLSCTX_ALL, None).ok()? }) } }

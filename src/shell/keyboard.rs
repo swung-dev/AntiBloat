@@ -1,4 +1,4 @@
-//! The Windows key alone. A thread of its own answers for each key in microseconds, whatever the rest is doing, so typing never waits for the drawing.
+//! Low level keyboard hook on its own thread, so typing never waits for the UI.
 use super::{LAUNCHER, PANEL};
 use crate::ui::win::{self, OURS};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
@@ -48,21 +48,21 @@ extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             let (vk, up) = (VIRTUAL_KEY(k.vkCode as u16), matches!(w.0 as u32, WM_KEYUP | WM_SYSKEYUP));
             if k.dwExtraInfo != OURS {
-                // From here and not through the hub: this key has to work also when the desktop hangs
+                // Started here, so it works even if the shell hangs
                 if vk == VK_ESCAPE {
-                    // A key that is held comes again and again, and one window is enough
+                    // Ignore auto-repeat
                     let first = !up && !HELD.load(Relaxed);
                     HELD.store(!up, Relaxed);
                     if !up && TASKS.load(Relaxed) && win::down(VK_CONTROL) && win::down(VK_SHIFT) && !win::down(VK_MENU) { if first { crate::sys::ourselves("--tasks"); } return LRESULT(1); }
                 }
                 if vk == VK_SNAPSHOT && PRINT.load(Relaxed) && !win::down(VK_MENU) && !DOWN.load(Relaxed) { if !up { win::post(HWND(HUB.load(Relaxed) as _), super::CAPTURE, 0, 1); } return LRESULT(1); }
                 if vk == VK_TAB && ALT_TAB.load(Relaxed) && k.flags.contains(LLKHF_ALTDOWN) && !RESTS.load(Relaxed) && !win::down(VK_CONTROL) {
-                    // An unused key in between, or the window in front would take Alt alone for its menu
+                    // Send an unused key, otherwise the active window opens its menu on Alt
                     if !up { if !TABS.swap(true, Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); } win::post(HWND(HUB.load(Relaxed) as _), super::OVERVIEW, if win::down(VK_SHIFT) { super::overview::BACK } else { super::overview::ON }, 0); }
                     return LRESULT(1);
                 }
                 if up && matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) && TABS.swap(false, Relaxed) { win::post(HWND(HUB.load(Relaxed) as _), super::OVERVIEW, super::overview::CHOOSE, 0); }
-                // Taken here, Windows has no reason to show its box
+                // Swallowed, so Windows doesn't show its volume overlay
                 if matches!(vk, VK_VOLUME_MUTE | VK_VOLUME_DOWN | VK_VOLUME_UP) && VOLUME.load(Relaxed) && !RESTS.load(Relaxed) {
                     if !up { win::post(HWND(HUB.load(Relaxed) as _), super::KEYVOL, match vk { VK_VOLUME_MUTE => 0, VK_VOLUME_DOWN => 1, _ => 2 }, 0); }
                     return LRESULT(1);
@@ -71,7 +71,7 @@ extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     if !up { if !DOWN.swap(true, Relaxed) { ALONE.store(!win::down(VK_CONTROL) && !win::down(VK_MENU) && !win::down(VK_SHIFT), Relaxed); } }
                     else {
                         DOWN.store(false, Relaxed);
-                        // Another key in between, and Windows does not open its own Start
+                        // Send another key, so Windows' Start doesn't open
                         if ALONE.swap(false, Relaxed) && START.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true), (vk, true)]); win::post(HWND(HUB.load(Relaxed) as _), LAUNCHER, 0, 0); return LRESULT(1); }
                     }
                 } else if !up {

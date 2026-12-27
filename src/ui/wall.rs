@@ -1,30 +1,29 @@
-//! Pictures for the desktop that are worked out and not shipped: hills, waves and so on, in any size and in the colours of the theme. The same number gives the same picture.
+//! Procedural wallpapers in any size and in the theme's colours. Same seed, same picture.
 use crate::sys::media::Pixels;
 
-/// What a picture is painted with: the sky from top to horizon, the light in it, and what lies in front.
+/// Sky from top to horizon, light, foreground
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Inks { pub high: u32, pub low: u32, pub glow: u32, pub land: u32 }
 
 pub const KINDS: &[(&str, &str)] = &[("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist"), ("planet", "Planet"), ("moon", "Moon"), ("silk", "Silk"), ("dunes", "Dunes"), ("heights", "Heights"), ("city", "City"), ("orbits", "Orbits")];
-/// From this one on the ground is all black or all white.
+/// From here on: pure black or white background
 pub const CLEAN: usize = 7;
-/// The light of the day: name, and how far the colours go towards the dark and towards a warm light.
+/// Time of day: name, darkening, warmth
 pub const LIGHTS: [(&str, f32, f32); 4] = [("morning", 0.10, 0.22), ("day", 0.0, 0.0), ("evening", 0.24, 0.34), ("night", 0.55, 0.0)];
-/// Which of them belongs to an hour.
 pub fn light_at(hour: u32) -> usize { match hour { 5..=9 => 0, 10..=16 => 1, 17..=20 => 2, _ => 3 } }
 
 type Rgb = [f32; 3];
 fn rgb(c: u32) -> Rgb { [(c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32] }
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb { let t = t.clamp(0.0, 1.0); [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] }
 fn soft(t: f32) -> f32 { let t = t.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
-/// 0 to 1, by chance but always the same.
+/// Hash noise, 0 to 1
 fn chance(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
     h = (h ^ h >> 15).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ h >> 12).wrapping_mul(0x297A_2D39);
     (h ^ h >> 15) as f32 / u32::MAX as f32
 }
-/// One number after another by chance, -1 to 1.
+/// Sequence of hash noise, -1 to 1
 pub struct Dust { n: i32, seed: u32 }
 impl Dust { pub fn new(seed: u32) -> Dust { Dust { n: 0, seed } } pub fn next(&mut self) -> f32 { self.n += 1; chance(self.n, 1, self.seed) * 2.0 - 1.0 } }
 fn noise(x: f32, y: f32, seed: u32) -> f32 {
@@ -34,11 +33,9 @@ fn noise(x: f32, y: f32, seed: u32) -> f32 {
     let b = chance(i, j + 1, seed) + (chance(i + 1, j + 1, seed) - chance(i, j + 1, seed)) * u;
     a + (b - a) * v
 }
-/// Three of them on top of each other, each finer: -1 to 1.
 fn rough(x: f32, seed: u32) -> f32 { (noise(x, 0.5, seed) * 4.0 + noise(x * 2.1, 7.5, seed) * 2.0 + noise(x * 4.3, 3.5, seed)) / 3.5 - 1.0 }
 
 impl Inks {
-    /// The same colours in another light of the day.
     pub fn lit(self, light: usize) -> Inks {
         let (_, dark, warm) = LIGHTS[light.min(3)];
         let turn = |c: u32, warmth: f32| { let c = mix(mix(rgb(c), [255.0, 150.0, 80.0], warm * warmth), [6.0, 8.0, 20.0], dark); (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32 };
@@ -46,21 +43,18 @@ impl Inks {
     }
 }
 
-/// How many curves a column can have.
 const CURVES: usize = 30;
-/// Several layers of noise, each half as strong and twice as fine: 0 to 1.
+/// Fractal noise, 0 to 1
 fn cloud(x: f32, y: f32, seed: u32, deep: u32) -> f32 { let (mut sum, mut k, mut all, mut s) = (0.0, 1.0, 0.0, 1.0); for n in 0..deep { sum += noise(x * s, y * s, seed + n * 131) * k; all += k; k *= 0.5; s *= 2.03; } sum / all }
 
-/// Everything about one picture that does not change from dot to dot.
-struct Plan { kind: usize, w: f32, h: f32, seed: u32, high: Rgb, low: Rgb, glow: Rgb, land: Rgb, sun: (f32, f32), /** For the clean ones: the ground, and the light on it. */ ground: Rgb, ink: Rgb }
+struct Plan { kind: usize, w: f32, h: f32, seed: u32, high: Rgb, low: Rgb, glow: Rgb, land: Rgb, sun: (f32, f32), /** Clean kinds: background and foreground */ ground: Rgb, ink: Rgb }
 impl Plan {
-    /// Columns go through all dots of one below the other, so what belongs to a column is worked out once.
+    /// Precomputed per column
     fn ridges(&self, x: f32) -> [f32; CURVES] {
         let u = x / self.h;
         let mut r = [0.0; CURVES];
         let s = self.seed as f32;
         match self.kind {
-            // Threads that run apart and together again
             9 => for (n, r) in r.iter_mut().enumerate() {
                 let k = n as f32 / CURVES as f32;
                 let wave = (u * 1.55 + s * 0.7).sin() * 0.16 + (u * 2.9 + s * 1.3 + k * 1.1).sin() * 0.07;
@@ -69,7 +63,7 @@ impl Plan {
             10 => for (n, r) in r.iter_mut().take(5).enumerate() {
                 let k = n as f32;
                 let t = u * (0.55 + k * 0.16) + k * 2.7 + s * 0.61;
-                // Steep on one side, long on the other, as the wind makes them
+                // Asymmetric crests, steep on the lee side
                 let crest = 1.0 - ((t.fract() - 0.62) / if t.fract() > 0.62 { 0.38 } else { 0.62 }).abs();
                 *r = 0.60 + k * 0.105 - soft(crest) * (0.13 + k * 0.012) + (noise(u * 2.3, k, self.seed) - 0.5) * 0.03;
             },
@@ -85,16 +79,16 @@ impl Plan {
         }
         r
     }
-    /// The clean ones. How strong the light is at a dot, 0 to 1, and how much of the theme's colour is in it.
+    /// For the clean kinds: brightness 0 to 1, and how much of the tint is used
     fn light(&self, u: f32, v: f32, x: usize, ridges: &[[f32; CURVES]]) -> (f32, f32) {
         let (one, wide, s) = (1.0 / self.h, self.w / self.h, self.seed);
         let at = |k: i32| chance(k, 17, s);
         let white = self.ground[0] > 0.0;
-        // On white they would look like dirt
+        // They look like dirt on white
         let stars = |many: f32| { if white { return 0.0; } let (i, j) = ((u * 420.0).floor(), (v * 420.0).floor()); let c = chance(i as i32, j as i32, s + 77); if c < 1.0 - many { 0.0 } else { let d = ((u * 420.0 - i - 0.5).powi(2) + (v * 420.0 - j - 0.5).powi(2)).sqrt(); (1.0 - d * 2.2).max(0.0) * (0.25 + 0.75 * chance(j as i32, i as i32, s)) } };
         match self.kind {
             7 => {
-                // The rim of a planet with the sun behind it
+                // Planet rim, lit from behind
                 let (cx, cy, big) = (wide * (0.30 + 0.40 * at(1)), 1.62 + 0.25 * at(2), 1.12);
                 let (dx, dy) = (u - cx, v - cy);
                 let d = dx.hypot(dy) - big;
@@ -110,12 +104,12 @@ impl Plan {
                 let halo = (-(d - 1.0).max(0.0) * 1.9).exp() * 0.07;
                 if edge <= 0.0 { return (halo + stars(0.0025), 0.3); }
                 let z = (1.0 - d * d).max(0.0).sqrt();
-                // The sun stands beside it, so a part lies in the dark
+                // Phase of the moon
                 let turn = 0.5 + 1.1 * at(5);
                 let lit = soft((dx * turn.sin() * (at(6) - 0.5).signum() + z * turn.cos() + 0.06) / 0.34);
                 let seas = soft((cloud(dx * 1.6 + 9.0, dy * 1.6, s, 4) - 0.38) / 0.30);
                 let fine = cloud(dx * 9.0, dy * 9.0, s + 5, 3);
-                // On white it is a stone in soft light, and not the negative of a moon
+                // On white: a grey sphere instead of an inverted moon
                 if white { let shade = 0.10 + 0.52 * (1.0 - lit) + 0.24 * (1.0 - seas) * lit + 0.10 * (fine - 0.4); return ((-(d - 1.0).max(0.0) * 2.6).exp() * 0.05 * (1.0 - edge) + edge * shade.clamp(0.0, 0.7), 0.25); }
                 (halo * (1.0 - edge) + edge * lit * (0.40 + 0.42 * seas + 0.22 * (fine - 0.4)) * (0.55 + 0.45 * z), 0.06)
             }
@@ -140,7 +134,6 @@ impl Plan {
                     let d = v - top;
                     if d < -one { continue; }
                     let slope = (ridges[(x + 2).min(ridges.len() - 1)][n] - top) / (2.0 * one);
-                    // Only the side towards the light shines
                     let lit = soft(0.5 - slope * 1.6);
                     let sand = 0.86 + 0.14 * noise(u * 190.0 + d * 260.0, d * 90.0, s + n as u32);
                     let body = ((-d.max(0.0) / 0.016).exp() * 0.26 + (-d.max(0.0) / 0.075).exp() * 0.20) * lit * sand * (1.0 - n as f32 * 0.10);
@@ -149,7 +142,6 @@ impl Plan {
                 (a, 0.8)
             }
             11 => {
-                // Lines of equal height, clear only around one place
                 let f = |u: f32, v: f32| cloud(u * 1.7 + 3.0, v * 1.7, s, 3) * 26.0;
                 let h = f(u, v);
                 let e = 1.5 * one;
@@ -172,7 +164,6 @@ impl Plan {
                     let top = 0.90 + k * 0.05 - high;
                     if v < top { continue; }
                     a += (0.010 + k * 0.004 - a) * ((v - top) / one).clamp(0.0, 1.0);
-                    // Windows, most of them dark
                     let step = 0.0085 + k * 0.0016;
                     let (wx, wy) = ((u / size + k * 7.3).fract() * size / step, (v - top) / step);
                     let (ix, iy) = (wx.floor(), wy.floor());
@@ -193,7 +184,7 @@ impl Plan {
                 let mut a = (-(sun / 0.018).powi(2)).exp() + (-sun / 0.05).exp() * 0.28 + stars(0.0016);
                 for n in 0..7 {
                     let big = 0.13 + n as f32 * (0.085 + 0.006 * n as f32);
-                    // Along the short way the ring is squeezed, and its line has to be drawn thinner there
+                    // Compensates the line width for the ellipse's squashed axis
                     let thin = (px.abs() / d.max(1e-4)).max(flat).clamp(flat, 1.0) * if (px.abs() / d.max(1e-4)) > 0.7 { 1.0 } else { flat / (flat * flat + (1.0 - flat * flat) * (px / d.max(1e-4)).powi(2)).sqrt() / (px.abs() / d.max(1e-4)).max(flat) };
                     let line = (0.7 - (d - big).abs() * thin / one).clamp(0.0, 1.0);
                     let place = at(20 + n) * std::f32::consts::TAU;
@@ -217,7 +208,6 @@ impl Plan {
                 let mut c = mix(sky(v), self.glow, sun(0.34) * 0.75);
                 for (n, top) in r.iter().take(6).enumerate() {
                     let near = (n as f32 + 1.0) / 6.0;
-                    // Far hills are nearly as light as the air before them
                     let hill = mix(mix(self.low, self.glow, 0.25 * sun(0.6)), self.land, 0.22 + near * 0.76);
                     let foot = mix(hill, self.low, (1.0 - near) * 0.35 * soft((v - top) / 0.22));
                     c = mix(c, foot, (v - top) / one + 0.5);
@@ -230,7 +220,6 @@ impl Plan {
                     let near = (n as f32 + 1.0) / 6.0;
                     let d = v - top;
                     let body = mix(mix(self.low, self.glow, 0.55 - 0.45 * near), self.land, near * 0.8);
-                    // Each sheet has light on its edge and throws a shadow on the one behind
                     c = mix(c, self.land, 0.30 * (1.0 - soft(-d / 0.05)) * (d < 0.0) as i32 as f32);
                     c = mix(c, mix(body, self.glow, 0.5 * (-d.max(0.0) / 0.055).exp()), d / one + 0.5);
                 }
@@ -268,7 +257,6 @@ impl Plan {
             }
             5 => {
                 let s = 0.26;
-                // Leaning triangles, each with a shade of its own
                 let (p, q) = (u / s + v / s * 0.5, v / s * 0.9);
                 let (i, j) = (p.floor(), q.floor());
                 let up = (p - i) + (q - j) > 1.0;
@@ -291,7 +279,7 @@ impl Plan {
     }
 }
 
-/// `kind`: a word of `KINDS`. Takes all cores for a moment: 4K is there in well under a second.
+/// `kind`: one of `KINDS`. Uses all cores; 4K takes well under a second.
 pub fn paint(kind: &str, w: u32, h: u32, seed: u32, i: Inks) -> Pixels {
     let kind = KINDS.iter().position(|k| k.0 == kind).unwrap_or(0);
     let (w, h) = (w.max(1), h.max(1));
@@ -314,14 +302,14 @@ pub fn paint(kind: &str, w: u32, h: u32, seed: u32, i: Inks) -> Pixels {
                         let (a, tint) = p.light((x as f32 + 0.5) / p.h, (y as f32 + 0.5) / p.h, x, ridges);
                         let full = if p.ground[0] > 0.0 { [0.0; 3] } else { [255.0; 3] };
                         let c = mix(p.ground, mix(full, p.ink, tint), a);
-                        // The ground itself stays exactly black or white, only the light gets the noise
+                        // Dither only the light, the background stays exact
                         let grain = if a > 0.004 { chance(x as i32, y as i32, 5) - 0.5 } else { 0.0 };
                         for k in 0..3 { d[2 - k] = (c[k] + grain + 0.5).clamp(0.0, 255.0) as u8; }
                         d[3] = 255;
                         continue;
                     }
                     let c = p.dot(x as f32 + 0.5, y as f32 + 0.5, &ridges[x]);
-                    // Without a little noise a soft sky would show steps
+                    // Dithering against banding
                     let grain = chance(x as i32, y as i32, 5) - chance(y as i32, x as i32, 6);
                     for k in 0..3 { d[2 - k] = (c[k] + grain * 0.8 + 0.5).clamp(0.0, 255.0) as u8; }
                     d[3] = 255;
@@ -332,7 +320,6 @@ pub fn paint(kind: &str, w: u32, h: u32, seed: u32, i: Inks) -> Pixels {
     Pixels { w, h, data }
 }
 
-/// Colours that go well with each other, for examples in tests.
 #[cfg(test)]
 pub const EXAMPLES: [Inks; 6] = [
     Inks { high: 0x1B2340, low: 0xD98A6A, glow: 0xFFC98A, land: 0x120E1C }, Inks { high: 0x7FB4D8, low: 0xF3D9C2, glow: 0xFFF1D6, land: 0x23425A }, Inks { high: 0x0E2A3A, low: 0x2FA39A, glow: 0x9BE8C8, land: 0x050D14 },
@@ -356,7 +343,6 @@ mod tests {
         let sum = |i: Inks| paint("hills", 64, 36, 1, i).data.iter().map(|v| *v as u64).sum::<u64>();
         assert!(sum(EXAMPLES[1].lit(3)) < sum(EXAMPLES[1].lit(1)), "the night is dark");
     }
-    /// The clean ones are black in the dark half of a theme and white in the light one, and there is something on them.
     #[test]
     fn clean_ones_are_all_black_or_all_white() {
         for k in &KINDS[CLEAN..] { for seed in 1..5 { for (inks, want) in [(EXAMPLES[0], 0u8), (EXAMPLES[1], 255)] {
@@ -365,7 +351,7 @@ mod tests {
             assert!((0.55..0.998).contains(&n), "{} {seed}: {:.0} % of it is the ground", k.0, n * 100.0);
         } } }
     }
-    /// All of them for a look: AB_PICTURES. With `--release` also how long a large one takes.
+    /// Saves them to AB_PICTURES, with timings in release builds
     #[test]
     #[ignore = "only draws, for a look"]
     fn walls() {

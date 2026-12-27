@@ -1,18 +1,17 @@
-//! All open windows at a glance, live. Type to filter, press to go. With Alt + Tab the same as a row that follows the key.
+//! Window overview with live thumbnails, also used for Alt + Tab.
 use super::{dock, icon, menu, search, sh};
 use crate::{sys::{desktops, windows::{self as open, Window}}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use std::cell::Cell;
 use windows::Win32::{Foundation::*, Graphics::Dwm::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
-/// What the hub sends: open or close, one on, one back, Alt was let go.
 pub const TOGGLE: usize = 0;
 pub const ON: usize = 1;
 pub const BACK: usize = 2;
 pub const CHOOSE: usize = 3;
 const HEAD: f32 = 34.0;
 
-struct Card { w: Window, id: String, picture: isize, /** Where the window really is, in units of this one. */ from: Rect, to: Rect, was: Rect, title: String }
-struct Overview { me: HWND, screen: Screen, surface: Surface, shown: Glide, all: Vec<Card>, /** The numbers of those that fit the text. */ seen: Vec<usize>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, query: Field, /** For Alt + Tab: small, and it ends with the key. */ row: bool, going: bool, moved: std::time::Instant }
+struct Card { w: Window, id: String, picture: isize, /** Real position */ from: Rect, to: Rect, was: Rect, title: String }
+struct Overview { me: HWND, screen: Screen, surface: Surface, shown: Glide, all: Vec<Card>, /** Filtered indices */ seen: Vec<usize>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, query: Field, /** Alt + Tab mode */ row: bool, going: bool, moved: std::time::Instant }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Card(usize), Close(usize), Desk(usize) }
 
@@ -20,13 +19,12 @@ thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 
 #[cfg(test)]
 fn is_open() -> bool { let h = HWND(OPEN.get() as _); !h.is_invalid() && win::visible(h) }
-/// Boxes with the shapes given, as large as they can be, in rows and in their order.
+/// Packs boxes of given aspect ratios into rows, as large as possible
 pub fn spread(shapes: &[(f32, f32)], room: Rect, gap: f32, most: f32) -> Vec<Rect> {
     if shapes.is_empty() { return vec![]; }
     let ratio: Vec<f32> = shapes.iter().map(|s| (s.0.max(1.0) / s.1.max(1.0)).clamp(0.35, 3.2)).collect();
     let mut best: (f32, Vec<Vec<usize>>) = (0.0, vec![]);
     for rows in 1..=shapes.len().min(8) {
-        // Each row gets about the same width
         let share = ratio.iter().sum::<f32>() / rows as f32;
         let (mut l, mut now, mut wide): (Vec<Vec<usize>>, Vec<usize>, f32) = (vec![], vec![], 0.0);
         for (n, r) in ratio.iter().enumerate() { if !now.is_empty() && wide + r / 2.0 > share * 1.02 && l.len() + 1 < rows { l.push(std::mem::take(&mut now)); wide = 0.0; } now.push(n); wide += r; }
@@ -88,7 +86,7 @@ fn begin(row: bool, first: usize) -> windows::core::Result<HWND> {
 
 impl Overview {
     fn size(&self) -> (f32, f32) { let (s, k) = (self.screen.all, self.screen.scale); ((s.right - s.left) as f32 / k, (s.bottom - s.top) as f32 / k) }
-    /// Gives each window its place. `first`: they come from where they really are.
+    /// `first`: animate from their real positions
     fn arrange(&mut self, first: bool) {
         let q = self.query.trim().to_lowercase();
         self.seen = (0..self.all.len()).filter(|n| q.is_empty() || search::score(&self.all[*n].title, &q) > 0 || self.all[*n].id.to_lowercase().contains(&q)).collect();
@@ -102,7 +100,6 @@ impl Overview {
         if !first { self.moved = std::time::Instant::now(); win::animate(self.me); }
         self.at = self.at.min(self.seen.len().saturating_sub(1));
     }
-    /// How far the windows are on their way.
     fn part(&self) -> f32 { let m = crate::ui::ms(230.0); if m <= 0.0 { 1.0 } else { let p = (self.moved.elapsed().as_secs_f32() * 1000.0 / m).min(1.0); 1.0 - (1.0 - p).powi(4) } }
     fn paint(&mut self) {
         let (t, k) = (theme(), self.screen.scale);
@@ -113,7 +110,6 @@ impl Overview {
         self.surface.draw(k, |c| {
             let all = rect(0.0, 0.0, w, h);
             if self.row {
-                // Only a sheet behind the row
                 let b = self.seen.iter().map(|n| self.all[*n].to).fold(None, |a: Option<Rect>, r| Some(a.map_or(r, |a| { let (x, y) = (a.x.min(r.x), a.y.min(r.y)); rect(x, y, a.right().max(r.right()) - x, a.bottom().max(r.bottom()) - y) }))).unwrap_or_default();
                 let b = rect(b.x - 28.0, b.y - HEAD - 22.0, b.w + 56.0, b.h + HEAD + 46.0);
                 c.shadow(b, t.corner * 1.4, 26.0, t.shade(0.6));
@@ -122,7 +118,6 @@ impl Overview {
             } else {
                 t.ground(c, all, 0.0);
                 c.fill(all, Color(0, if t.dark { 0.12 } else { 0.0 }));
-                // The desktops, and the field on top
                 let n = desktops::places();
                 let f = rect(w / 2.0 - 160.0, 28.0, 320.0, 38.0);
                 c.round(f, t.corner.min(12.0), t.fold);
@@ -152,7 +147,7 @@ impl Overview {
         self.pictures();
         self.surface.show(self.me, self.screen.all.left, self.screen.all.top, p);
     }
-    /// Tells Windows where to paint each window.
+    /// Updates the DWM thumbnails
     fn pictures(&self) {
         let (k, part) = (self.screen.scale, self.part());
         for (n, c) in self.all.iter().enumerate() {
@@ -164,7 +159,6 @@ impl Overview {
         }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    /// `to`: the window that comes to the front.
     fn close(&mut self, to: Option<isize>) {
         if self.going { return; }
         self.going = true;
@@ -185,7 +179,6 @@ impl Overview {
         self.paint();
     }
     fn step(&mut self, by: isize) { let n = self.seen.len() as isize; if n > 0 { self.at = (self.at as isize + by).rem_euclid(n) as usize; self.paint(); } }
-    /// The card above or below.
     fn beside(&mut self, down: bool) {
         let Some(me) = self.seen.get(self.at).map(|n| self.all[*n].to) else { return };
         let mid = me.x + me.w / 2.0;
@@ -242,7 +235,6 @@ impl View for Overview {
 mod tests {
     use super::*;
     use crate::monkey;
-    /// Boxes keep their shape, stay inside and never lie on each other, however many there are.
     #[test]
     fn there_is_room_for_all() {
         let mut d = monkey::Dice(5);
@@ -271,13 +263,11 @@ mod tests {
         with(h, |o| { assert_eq!(o.seen, [1]); o.query.clear(); o.edited(Did::Changed); o.step(-1); assert_eq!(o.at, 4); o.step(1); assert_eq!(o.at, 0); o.beside(true); o.end(0); assert_eq!(o.all.len(), 4); o.choose(1); });
         monkey::pump(30);
         assert!(!is_open() && OPEN.get() == 0);
-        // With the key: opens on the second, goes on, and takes the one it stands on
         tell(ON);
         let h = HWND(OPEN.get() as _);
         with(h, |o| { assert!(o.row && o.at == 1); o.message(super::super::OVERVIEW, WPARAM(ON), LPARAM(0)); assert_eq!(o.at, 2); o.paint(); o.surface.save("alttab.bmp"); o.message(super::super::OVERVIEW, WPARAM(CHOOSE), LPARAM(0)); });
         monkey::pump(30);
         assert!(!is_open());
-        // A window that is watched is there and goes away again
         super::super::eye::begin(HWND(5 as _));
     }
 }

@@ -1,29 +1,27 @@
-//! What hangs from the top bar. The line below the bar leaves it in a curve, runs around the panel and back into the bar, so both are one shape.
+//! Dropdowns that are attached to the bar. The bar's bottom line continues as their outline.
 use super::{REDRAW, sh};
 use crate::{config::cfg, ui::{Theme, draw::*, ground, win::{self, Screen}}};
 use std::cell::RefCell;
 use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::HWND_TOPMOST};
 
-/// The curve between the bar and what hangs from it.
+/// Radius of the concave corners
 pub const CURVE: f32 = 13.0;
-/// How far below the bar something may be meant and still hangs from it.
+/// Popups within this distance attach
 const NEAR: f32 = 12.0;
-thread_local!(/** Window, and where it begins and ends on the screen. */ static ALL: RefCell<Vec<(isize, i32, i32)>> = const { RefCell::new(vec![]) });
+thread_local!(/** Window, left, right */ static ALL: RefCell<Vec<(isize, i32, i32)>> = const { RefCell::new(vec![]) });
 
-/// Lower edge of the bar on this screen. `None`: nothing can hang from it, because it is at the bottom, in pieces, clear, or not there.
+/// Bottom edge of the bar. `None`: bar at the bottom, in pieces, transparent, or off.
 pub fn edge(s: &Screen) -> Option<i32> {
     let c = cfg();
     if !c.on("bar") || c.get("bar_edge") != "top" || c.get("bar_shape") != "whole" || ground::material() == ground::Material::Clear { return None; }
     let usual = s.all.top + (c.num("bar_height") * s.scale).round() as i32;
     if super::postcard::drawing() { return Some(usual); }
     let bar = sh(|x| x.bars.iter().map(|b| win::rect_of(*b)).find(|r| r.left >= s.all.left && r.left < s.all.right && r.bottom > s.all.top - 400 && r.top < s.all.bottom))?;
-    // One that hides may still be on its way in
     Some(if c.get("bar_hide") == "auto" { usual } else { bar.bottom })
 }
-/// The same for something that opens at a point.
 pub fn from(s: &Screen, at: POINT) -> Option<i32> { edge(s).filter(|b| at.y <= b + (NEAR * s.scale) as i32) }
 
-/// From here to there the bar leaves its line out. `None`: the window has gone.
+/// Tells the bar where to interrupt its line. `None`: closed.
 pub fn tell(h: HWND, part: Option<(i32, i32)>) {
     let new = ALL.with_borrow_mut(|l| {
         let was = l.iter().find(|x| x.0 == h.0 as isize).map(|x| (x.1, x.2));
@@ -34,7 +32,7 @@ pub fn tell(h: HWND, part: Option<(i32, i32)>) {
     });
     if new { for b in sh(|s| s.bars.clone()) { win::post(b, REDRAW, 0, 0); } }
 }
-/// The parts without a line on this screen, from the left, and none inside another.
+/// Merged and sorted
 pub fn gaps(s: &Screen) -> Vec<(i32, i32)> {
     let mut l: Vec<(i32, i32)> = ALL.with_borrow(|l| l.iter().filter(|x| x.1 >= s.all.left && x.2 <= s.all.right).map(|x| (x.1, x.2)).collect());
     l.sort();
@@ -43,17 +41,17 @@ pub fn gaps(s: &Screen) -> Vec<(i32, i32)> {
     out
 }
 
-/// Ground, shadow and line of what hangs. `r` begins at the edge of the bar; `x` is where the window begins on the screen.
+/// `r` starts at the bar's edge, `x`: left edge of the window on the screen
 pub fn body(c: &Canvas, t: &Theme, r: Rect, k: f32, s: &Screen, x: i32) {
     let across = ((s.all.left - x) as f32 / s.scale, (s.all.right - x) as f32 / s.scale);
     t.hang(c, Rect { y: r.y - 0.5, h: r.h + 0.5, ..r }, k, CURVE, across);
 }
 
-/// Lets a picture come out from behind the bar: its lower end first.
+/// Roll-out animation
 #[derive(Default)]
 pub struct Blind { out: Surface }
 impl Blind {
-    /// `r`: the body in the picture. `part`: how much of it can be seen.
+    /// `r`: the body inside the surface. `part`: 0 to 1.
     pub fn show(&mut self, from: &Surface, h: HWND, at: POINT, part: f32, r: Rect, k: f32) {
         let left = at.x + (r.x * k).round() as i32;
         tell(h, (part > 0.0).then_some((left, left + (r.w * k).round() as i32)));
@@ -64,12 +62,10 @@ impl Blind {
         self.out.size(from.w, from.h);
         self.out.wipe();
         self.out.piece(from, POINT { x: 0, y: top + all - n }, POINT { x: 0, y: top }, from.w, from.h - top - all + n);
-        // The curves stay at the bar
         if n > f { for x in [px(r.x) - f, px(r.right()) - px(1.5)] { self.out.piece(from, POINT { x, y: top }, POINT { x, y: top }, f + px(1.5), f); } }
         self.out.show(h, at.x, at.y, 1.0);
     }
 }
-/// Over everything, but under the bar.
 pub fn below_bar(h: HWND) {
     let bar = sh(|s| s.bars.first().copied()).unwrap_or(HWND_TOPMOST);
     use windows::Win32::UI::WindowsAndMessaging::{SWP_NOMOVE, SWP_NOSIZE};
@@ -80,7 +76,6 @@ pub fn below_bar(h: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// The bar and what hangs from it as they are on the screen, one over the other.
     #[test]
     fn one_line_with_the_bar() {
         use crate::{config, monkey, shell::{bar, menu, panel}};

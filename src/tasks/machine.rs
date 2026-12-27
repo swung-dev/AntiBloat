@@ -1,4 +1,4 @@
-//! The PC itself: processor, memory, disks, network and graphics card.
+//! CPU, memory, disk, network and GPU counters.
 use crate::sys::{procs, stats};
 use std::collections::HashMap;
 use windows::{
@@ -7,9 +7,9 @@ use windows::{
 };
 
 #[derive(Clone, Default, Debug)]
-pub struct Memory { pub total: u64, pub used: u64, /** Can be given to programs at any time. */ pub cached: u64, pub commit: u64, pub limit: u64, pub paged: u64, pub fixed: u64 }
+pub struct Memory { pub total: u64, pub used: u64, /** Standby memory */ pub cached: u64, pub commit: u64, pub limit: u64, pub paged: u64, pub fixed: u64 }
 #[derive(Clone, Default, Debug)]
-pub struct Disk { pub id: u32, /** Letters of its drives. */ pub drives: String, pub model: String, pub solid: bool, pub size: u64, pub busy: f32, pub read: f64, pub written: f64, /** Milliseconds for one request. */ pub wait: f32 }
+pub struct Disk { pub id: u32, /** Drive letters */ pub drives: String, pub model: String, pub solid: bool, pub size: u64, pub busy: f32, pub read: f64, pub written: f64, /** Response time in ms */ pub wait: f32 }
 #[derive(Clone, Default, Debug)]
 pub struct Net { pub id: u64, pub name: String, pub model: String, pub radio: bool, pub speed: u64, pub down: f64, pub up: f64, pub address: Vec<String> }
 #[derive(Clone, Default, Debug)]
@@ -17,15 +17,14 @@ pub struct Card { pub name: String, pub load: f32, pub engines: Vec<(&'static st
 #[derive(Clone, Default, Debug)]
 pub struct Machine { pub cpu: f32, pub cores: Vec<f32>, pub mhz: f32, pub processes: u32, pub threads: u32, pub handles: u32, pub memory: Memory, pub disks: Vec<Disk>, pub nets: Vec<Net>, pub cards: Vec<Card> }
 
-/// As Windows counts for each disk.
 #[repr(C)] #[derive(Clone, Copy, Default)]
 struct Work { read: i64, written: i64, read_time: i64, write_time: i64, idle: i64, reads: u32, writes: u32, queue: u32, split: u32, at: i64, number: u32, name: [u16; 8] }
 struct Drive { disk: Disk, open: procs::Open, was: Option<Work> }
 
 #[derive(Default)]
-pub struct Watch { looks: u32, cores: Vec<(u64, u64)>, drives: Vec<Drive>, traffic: HashMap<u64, (u64, u64)>, address: HashMap<u64, Vec<String>>, cards: Vec<stats::Card>, /** Card and engine. */ pub engines: Vec<([u32; 2], u32)>, ran: Vec<u64>, clock: Option<Clock> }
+pub struct Watch { looks: u32, cores: Vec<(u64, u64)>, drives: Vec<Drive>, traffic: HashMap<u64, (u64, u64)>, address: HashMap<u64, Vec<String>>, cards: Vec<stats::Card>, pub engines: Vec<([u32; 2], u32)>, ran: Vec<u64>, clock: Option<Clock> }
 
-/// How fast the processor really runs. Only the performance counters of Windows know.
+/// Actual clock speed from the performance counters
 struct Clock { query: PDH_HQUERY, counter: PDH_HCOUNTER, base: f32 }
 impl Clock {
     fn new() -> Option<Clock> {
@@ -40,7 +39,7 @@ impl Clock {
     }
     fn read(&self) -> f32 {
         let mut v = PDH_FMT_COUNTERVALUE::default();
-        // 0x8000: may be more than 100, as it is with turbo
+        // PDH_FMT_NOCAP100, turbo goes above 100 %
         unsafe { if PdhCollectQueryData(self.query) != 0 || PdhGetFormattedCounterValue(self.counter, PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000), None, &mut v) != 0 { return self.base; } self.base * v.Anonymous.doubleValue as f32 / 100.0 }
     }
 }
@@ -50,21 +49,21 @@ fn ask<T: Default>(h: &procs::Open, code: u32, question: &[u32]) -> Option<T> {
     let (mut v, mut n) = (T::default(), 0);
     unsafe { DeviceIoControl(h.0, code, (!question.is_empty()).then_some(question.as_ptr() as _), size_of_val(question) as u32, Some(&mut v as *mut T as _), size_of::<T>() as u32, Some(&mut n), None) }.ok().map(|_| v)
 }
-/// Without any rights: enough to ask, not to read what is on it.
+/// No access rights, enough for IOCTL queries
 fn device(path: &str) -> Option<procs::Open> { unsafe { CreateFileW(&HSTRING::from(path), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) }.ok().map(procs::Open) }
 fn drives() -> Vec<Drive> {
     let mut letters: HashMap<u32, Vec<String>> = HashMap::new();
     let all = unsafe { GetLogicalDrives() };
     for n in (0..26u8).filter(|n| all >> n & 1 == 1) {
         let c = (b'A' + n) as char;
-        // The number of the disk a drive is on. Kind 7 is a disk
+        // Drive letter to disk number. 7: FILE_DEVICE_DISK.
         if let Some(d) = device(&format!(r"\\.\{c}:")).and_then(|h| ask::<[u32; 3]>(&h, 0x2D1080, &[])) && d[0] == 7 { letters.entry(d[1]).or_default().push(format!("{c}:")); }
     }
     (0..32).filter_map(|id| {
         let open = device(&format!(r"\\.\PhysicalDrive{id}"))?;
         #[derive(Clone, Copy)] struct Words([u32; 256]);
         impl Default for Words { fn default() -> Words { Words([0; 256]) } }
-        // Its shape, with the size in bytes behind it
+        // Geometry, followed by the size
         let size = ask::<Words>(&open, 0x700A0, &[]).map_or(0, |w| w.0[6] as u64 | (w.0[7] as u64) << 32);
         if size == 0 { return None; }
         let model = ask::<Words>(&open, 0x2D1400, &[0, 0, 0]).map(|w| {
@@ -72,7 +71,7 @@ fn drives() -> Vec<Drive> {
             let text = |at: u32| b.get(at as usize..).filter(|_| at > 0).map(|s| String::from_utf8_lossy(s.split(|c| *c == 0).next().unwrap_or(&[])).trim().to_string()).unwrap_or_default();
             format!("{} {}", text(w.0[3]), text(w.0[4])).trim().to_string()
         }).unwrap_or_default();
-        // A disk without a moving arm
+        // No seek penalty: SSD
         let solid = ask::<[u32; 3]>(&open, 0x2D1400, &[7, 0, 0]).is_some_and(|w| w[2] as u8 == 0);
         Some(Drive { disk: Disk { id, drives: letters.get(&id).map(|l| l.join(" ")).unwrap_or_default(), model, solid, size, ..Default::default() }, open, was: None })
     }).collect()
@@ -102,11 +101,10 @@ fn addresses() -> HashMap<u64, Vec<String>> {
 }
 
 impl Watch {
-    /// `span`: seconds since the last look.
+    /// `span`: seconds since the last sample
     pub fn look(&mut self, span: Option<f64>) -> Machine {
         let mut m = Machine::default();
         let s = span.unwrap_or(1.0);
-        // What is plugged in changes rarely
         if self.looks.is_multiple_of(10) {
             let mut new = drives();
             for d in &mut new { d.was = self.drives.iter().find(|o| o.disk.id == d.disk.id).and_then(|o| o.was); }
@@ -119,14 +117,12 @@ impl Watch {
             }
         }
         self.looks += 1;
-        // Processor
         let now = procs::cores();
         m.cores = now.iter().enumerate().map(|(n, c)| self.cores.get(n).map_or(0.0, |o| { let all = c.1.saturating_sub(o.1); if all == 0 { 0.0 } else { (1.0 - c.0.saturating_sub(o.0) as f32 / all as f32).clamp(0.0, 1.0) } })).collect();
         self.cores = now;
         m.cpu = m.cores.iter().sum::<f32>() / m.cores.len().max(1) as f32;
         if self.clock.is_none() && self.looks == 1 { self.clock = Clock::new(); }
         m.mhz = self.clock.as_ref().map_or(0.0, |c| c.read());
-        // Memory
         unsafe {
             let mut p = PERFORMANCE_INFORMATION { cb: size_of::<PERFORMANCE_INFORMATION>() as u32, ..Default::default() };
             if GetPerformanceInfo(&mut p, p.cb).is_ok() {
@@ -136,7 +132,6 @@ impl Watch {
                 m.memory = Memory { total: b(p.PhysicalTotal), used: b(p.PhysicalTotal - p.PhysicalAvailable), cached: b(p.SystemCache).min(b(p.PhysicalAvailable)), commit: b(p.CommitTotal), limit: b(p.CommitLimit), paged: b(p.KernelPaged), fixed: b(p.KernelNonpaged) };
             }
         }
-        // Disks
         for d in &mut self.drives {
             let mut x = d.disk.clone();
             let now = ask::<Work>(&d.open, 0x70020, &[]);
@@ -150,12 +145,11 @@ impl Watch {
             d.was = now;
             m.disks.push(x);
         }
-        // Network
         unsafe {
             let mut t = std::ptr::null_mut();
             if GetIfTable2(&mut t).is_ok() {
                 for r in std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize) {
-                    // Bit 0: a real card, not one that a program made up
+                    // HardwareInterface flag, skips virtual adapters
                     if r.InterfaceAndOperStatusFlags._bitfield & 1 == 0 || r.OperStatus != IfOperStatusUp { continue; }
                     let id = r.InterfaceLuid.Value;
                     let was = self.traffic.insert(id, (r.InOctets, r.OutOctets)).filter(|_| span.is_some());
@@ -165,7 +159,7 @@ impl Watch {
                 FreeMibTable(t as _);
             }
         }
-        // Graphics cards: the busiest engine says how busy the card is
+        // The busiest engine is the load of the GPU, as in Task Manager
         let ran: Vec<u64> = self.engines.iter().map(|e| stats::engine_ran(e.0, e.1, 0).unwrap_or(0)).collect();
         for c in &self.cards {
             let mut x = Card { name: c.name.clone(), heat: stats::heat(), ..Default::default() };
@@ -174,7 +168,7 @@ impl Watch {
             }
             x.load = x.engines.iter().fold(0.0, |a, e| a.max(e.1));
             for (n, limit, own) in &c.memory {
-                // The part for the picture that is shown just now is a few megabytes and only confuses
+                // Ignore the few MB of the display engine
                 if *own { x.used += stats::card_memory(c.luid, *n); if *limit < 1 << 40 { x.total += limit; } } else if x.shared == 0 { x.shared = stats::card_memory(c.luid, *n); }
             }
             m.cards.push(x);
@@ -184,7 +178,7 @@ impl Watch {
     }
 }
 
-/// What does not change while the PC runs, for the page about it: names with values.
+/// Static CPU details
 pub fn processor() -> Vec<(&'static str, String)> {
     let mut l = vec![];
     let mut n = 0;
@@ -209,9 +203,9 @@ pub fn processor() -> Vec<(&'static str, String)> {
     if base > 0 { l.insert(0, ("Base speed", format!("{:.2} GHz", base as f32 / 1000.0))); }
     l
 }
-/// Windows itself runs on top of its virtualization, and then no longer sees the switch in the firmware.
+/// Under Hyper-V the firmware flag isn't visible any more
 fn guest() -> bool { #[cfg(target_arch = "x86_64")] { core::arch::x86_64::__cpuid(1).ecx >> 31 & 1 == 1 } #[cfg(not(target_arch = "x86_64"))] { false } }
-/// The modules in the board, from what its firmware tells.
+/// Memory modules from SMBIOS
 pub fn modules() -> Vec<(&'static str, String)> {
     let mut b = vec![0u8; unsafe { GetSystemFirmwareTable(RSMB, 0, None) } as usize];
     let n = unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut b)) } as usize;
@@ -232,7 +226,7 @@ fn tell_modules(mut b: &[u8]) -> Vec<(&'static str, String)> {
                 form = match s.get(0x0E) { Some(9) => "DIMM", Some(0x0D) => "SODIMM", Some(0x0B) => "Soldered", _ => form };
             }
         }
-        // Behind it stand its texts, and two zeros end them
+        // Strings follow the structure, terminated by two zeros
         let Some(end) = b[long..].windows(2).position(|w| w == [0, 0]) else { break };
         b = &b[long + end + 2..];
     }
@@ -249,12 +243,10 @@ mod tests {
     use super::*;
     #[test]
     fn reads_the_modules() {
-        // Two slots, one with 8 GB DDR4 at 3200, the way a firmware writes it
         let slot = |size: u16| { let mut s = vec![0u8; 0x28]; (s[0], s[1], s[0x0E], s[0x12]) = (17, 0x28, 9, 0x1A); s[0x0C..0x0E].copy_from_slice(&size.to_le_bytes()); s[0x20..0x22].copy_from_slice(&3200u16.to_le_bytes()); s.extend(b"Slot\0Maker\0\0"); s };
         let mut b = vec![1, 4, 0, 0, 0, 0];
         b.extend(slot(8192)); b.extend(slot(0)); b.extend([127, 4, 0, 0, 0, 0]);
         assert_eq!(tell_modules(&b), [("Speed", "3200 MT/s".into()), ("Slots used", "1 of 2".into()), ("Type", "DDR4 DIMM".into())]);
-        // Nonsense ends it without harm
         for cut in 0..b.len() { tell_modules(&b[..cut]); }
         println!("{:?} {:?}", processor(), modules());
         assert!(!processor().is_empty());

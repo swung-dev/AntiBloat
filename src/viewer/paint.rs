@@ -1,4 +1,4 @@
-//! How the viewer looks.
+//! Drawing of the viewer.
 use super::*;
 use crate::ui::{Theme, theme};
 use std::cell::RefCell;
@@ -22,7 +22,6 @@ impl Kit<'_> {
         self.c.glyph(s, r, size * self.t.give(over), if h == Hit::Bin && over { self.t.bad } else { self.t.strong });
         self.hot(r, h);
     }
-    /// A line that shows how far something is, and can be pulled.
     fn slider(&self, r: Rect, part: f32, h: Hit) {
         let (over, y) = (self.hover == Some(h), r.y + r.h / 2.0);
         let thick = if over { 5.0 } else { 3.0 };
@@ -32,7 +31,7 @@ impl Kit<'_> {
         self.hot(r, h);
     }
 }
-/// 1:05, or 1:02:05.
+/// 1:05 or 1:02:05
 fn clock(s: f64) -> String { let s = s.max(0.0) as u64; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 
 impl Viewer {
@@ -40,7 +39,6 @@ impl Viewer {
     pub fn stage_top(&self) -> f32 { if self.full.is_some() { 0.0 } else { TOP } }
     pub fn strip_at(&self) -> Option<Rect> { (cfg().viewer.strip && self.full.is_none() && self.list.len() > 1).then(|| rect(0.0, self.h - BAR - STRIP, self.w, STRIP)) }
     fn room(&self) -> Rect { if self.full.is_some() { return rect(0.0, 0.0, self.w, self.h); } rect(0.0, TOP, self.w - self.info(), (self.h - TOP - BAR - self.strip_at().map_or(0.0, |s| s.h)).max(1.0)) }
-    /// Where what is shown may be: between the arrows.
     pub fn inner(&self) -> Rect { let r = self.room(); if self.full.is_some() { return r; } rect(r.x + SIDE, r.y + 2.0, (r.w - 2.0 * SIDE).max(1.0), (r.h - 10.0).max(1.0)) }
 
     pub fn paint(&mut self) {
@@ -65,7 +63,6 @@ impl Viewer {
         unsafe { let dc = GetDC(Some(self.me)); self.surface.copy_to(dc); ReleaseDC(Some(self.me), dc); }
         self.paint_lid();
     }
-    /// The bar that floats in full screen.
     fn paint_lid(&mut self) {
         if self.full.is_none() || !self.lit { self.lids.clear(); if win::visible(self.lid) { win::hide(self.lid); } return; }
         let (t, s) = (theme(), self.scale);
@@ -140,7 +137,6 @@ impl Viewer {
             return self.paint_trim(k);
         }
         if self.kind() != Kind::Music { return; }
-        // Music: its cover, large, with title and artist
         let z = (r.h * 0.62).clamp(60.0, 300.0).min(r.w);
         let a = rect(mid + (r.w - z) / 2.0, y - z / 2.0 - 28.0, z, z);
         let (p, px) = (format!("view:0:{}", self.path().display()), (z * self.scale).round() as i32);
@@ -186,7 +182,6 @@ impl Viewer {
         right(sign::BIN, 13.0, false, Hit::Bin);
         if self.list.len() > 1 { k.button(sign::LEFT, l, y, 12.0, false, Hit::Back); l += B + 2.0; k.button(sign::RIGHT, l, y, 12.0, false, Hit::Next); l += B + 2.0; }
         if self.shot.is_none() { return; }
-        // Zoom in the middle, as far as there is room
         let one = (self.z() - 1.0).abs() < 0.01 && self.whole() < 0.99;
         let all = 5.0 * (B + 2.0) + 50.0;
         let mut x = (r.x + (r.w - all) / 2.0).max(l + 8.0);
@@ -200,7 +195,6 @@ impl Viewer {
         let Some(r) = self.strip_at() else { return };
         let (c, t, s) = (k.c, k.t, self.strip.now());
         let all = self.list.len() as f32 * THUMB;
-        // Few stand in the middle
         let x0 = if all < r.w - 20.0 { (r.w - all) / 2.0 } else { 10.0 - s };
         let from = ((-x0) / THUMB).floor().max(0.0) as usize;
         let px = (46.0 * self.scale).round() as i32;

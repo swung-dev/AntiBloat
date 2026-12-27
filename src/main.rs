@@ -15,26 +15,23 @@ mod tasks;
 mod ui;
 mod viewer;
 
-/// One line in the log. The file starts anew when it gets long.
 pub fn log(line: &str) {
     use std::io::Write;
-    // Tests do not write into the log of the user
+    // Tests must not write to the user's log
     if DRY { return println!("{line}"); }
     let p = config::home().join("log.txt");
     let _ = std::fs::create_dir_all(config::home());
     if p.metadata().is_ok_and(|m| m.len() > 256 << 10) { let _ = std::fs::rename(&p, p.with_extension("old.txt")); }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{} {line}", stamp()); }
 }
-/// Local time as 2026-12-24 09:30:00.
 pub fn stamp() -> String {
     let t = unsafe { ::windows::Win32::System::SystemInformation::GetLocalTime() };
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
-/// Gives memory back that was only needed for a moment.
 pub fn trim() { ui::draw::forget_texts(); unsafe { use ::windows::Win32::System::Threading::*; let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); } }
 
-/// Writes down where the program was when it crashed: places in the file, which the map of the build turns into names. The guard does the rest.
+/// Logs a crash with raw addresses; the build's map file turns them into names. The guard process handles the restart.
 extern "system" fn crashed(p: *const ::windows::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
     use ::windows::Win32::System::{Diagnostics::Debug::RtlCaptureStackBackTrace, LibraryLoader::GetModuleHandleW};
     unsafe {
@@ -48,10 +45,10 @@ extern "system" fn crashed(p: *const ::windows::Win32::System::Diagnostics::Debu
     0
 }
 
-/// In tests nothing outside of the program is touched: no app starts, no key is pressed, no setting is saved, and the clipboard is one of our own.
+/// True in tests: nothing outside the process is touched (no apps, keys, settings or real clipboard).
 pub const DRY: bool = cfg!(test);
 
-/// Whether this is the only one of its kind. The answer holds as long as the program runs.
+/// Single instance check. The mutex is held until the process exits.
 fn first(name: &str) -> bool {
     use ::windows::Win32::{Foundation::*, System::Threading::CreateMutexW};
     unsafe { CreateMutexW(None, true, &::windows::core::HSTRING::from(name)).is_ok_and(|_| GetLastError() != ERROR_ALREADY_EXISTS) }
@@ -69,7 +66,6 @@ fn main() {
         "--install" => if let Err(e) = install::install() { log(&format!("install: {e}")) },
         "--uninstall" => install::uninstall(),
         "--settings" => settings::run(arg(1)),
-        // For one app by its name, or for all that keep it in a file
         "--follow" => for a in sys::follow::all().iter().filter(|a| a.name.eq_ignore_ascii_case(arg(1)) || arg(1) == "all" && !matches!(a.how, sys::follow::How::Discord(_))) { let r = if a.on == Some(true) { Ok(()) } else { sys::follow::set(a, true) }; log(&format!("follow {}: {}", a.name, r.err().unwrap_or("yes".into()))); },
         "--files" => files::run(arg(1)),
         "--view" => viewer::run(arg(1)),

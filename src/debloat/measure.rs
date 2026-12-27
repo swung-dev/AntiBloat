@@ -1,4 +1,4 @@
-//! Numbers of this PC, for "before" and "now".
+//! Before and after numbers.
 use crate::sys::reg::{self, Root};
 use serde::{Deserialize, Serialize};
 use windows::{Win32::{Storage::FileSystem::GetDiskFreeSpaceExW, System::{ProcessStatus::*, Services::*}}, core::{PCWSTR, w}};
@@ -27,7 +27,6 @@ unsafe fn services() -> u32 {
     }
 }
 
-/// How it was the first time AntiBloat looked.
 pub fn first() -> Numbers {
     let p = crate::config::home().join("first.json");
     if let Some(n) = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()) { return n; }
@@ -36,8 +35,8 @@ pub fn first() -> Numbers {
     let _ = std::fs::write(p, serde_json::to_string(&n).unwrap_or_default());
     n
 }
-/// How long Windows has been running, in minutes. Shortly after the start the numbers say little.
-/// Minutes. In tests always the same, so that no picture tells about this PC.
+/// In minutes. Right after boot the numbers mean little.
+/// Constant in tests, for reproducible pictures
 pub fn uptime() -> u64 { if crate::DRY { 372 } else { unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 60000 } } }
 #[allow(dead_code)]
 pub fn edition() -> String { reg::string(Root::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion").unwrap_or_default() }

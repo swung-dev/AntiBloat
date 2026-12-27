@@ -1,4 +1,4 @@
-//! Programs that start with Windows, and the switch Task Manager uses for them.
+//! Autostart entries and StartupApproved, the switch Task Manager uses.
 use super::steps::Whom;
 use crate::sys::{apps, reg::{self, Raw, Root}};
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Place { UserRun, MachineRun, MachineRun32, UserFolder, MachineFolder }
 #[derive(Clone, Debug)]
-pub struct Program { pub name: String, /** The name as people know it. */ pub title: String, pub command: String, pub place: Place, pub on: bool }
+pub struct Program { pub name: String, pub title: String, pub command: String, pub place: Place, pub on: bool }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Change { pub name: String, pub place: Place, pub on: bool }
 
@@ -19,13 +19,13 @@ impl Place {
     fn switch(self) -> String { format!(r"{SWITCH}\{}", match self { Place::UserRun | Place::MachineRun => "Run", Place::MachineRun32 => "Run32", _ => "StartupFolder" }) }
 }
 
-/// "net.mullvad.vpn" is Mullvad VPN, "DiscordCanary" is Discord Canary, but "NetLimiter" stays as it is: the program has to agree.
+/// "net.mullvad.vpn" -> Mullvad VPN, if the exe name agrees. "NetLimiter" stays.
 fn title(name: &str, command: &str) -> String {
     let n = name.trim_end_matches(".lnk");
     if let Some(n) = n.strip_prefix("electron.app.") { return n.into(); }
     let exe = crate::settings::split(command).0;
     if !n.contains(' ') && n.split('.').count() > 2 && !exe.is_empty() { return apps::name_of(&exe); }
-    // Some are started by a helper that gets the real program as a word
+    // Launchers that get the real program as an argument
     let bare = |s: &str| s.to_lowercase().replace(' ', "");
     let l: Vec<&str> = std::iter::once(exe.as_str()).chain(command.split_whitespace().filter(|w| w.to_lowercase().ends_with(".exe"))).collect();
     let stem = |e: &&str| apps::spaced(&std::path::Path::new(e).file_stem().unwrap_or_default().to_string_lossy());
@@ -49,7 +49,7 @@ pub fn list() -> Vec<Program> {
     l
 }
 
-/// Only for programs that are in the list. The program itself is not touched, only the switch next to it.
+/// Only toggles entries that exist
 pub fn set(c: &Change, _whom: &Whom) -> Result<(), String> {
     if !list().iter().any(|p| p.name == c.name && p.place == c.place) { return Err("not in the list".into()); }
     let mut data = vec![if c.on { 2u8 } else { 3 }, 0, 0, 0];

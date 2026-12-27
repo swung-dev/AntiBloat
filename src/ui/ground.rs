@@ -1,4 +1,4 @@
-//! What bar, dock, panels and menus stand on: a colour, the wallpaper seen through frosted glass, or paper. The glass is one small picture for each screen, made when the wallpaper changes, so it costs nothing while it stands still. It shows the wallpaper and not the windows behind.
+//! Backgrounds of bar, dock, panels and menus: solid, frosted wallpaper, or paper. The frosted picture is only rebuilt when the wallpaper changes and doesn't show windows behind.
 use super::{Theme, draw::{Canvas, Color, Image, Rect}};
 use crate::{config::cfg, sys::media::Pixels};
 use std::{cell::RefCell, rc::Rc};
@@ -8,20 +8,16 @@ use windows::Win32::Foundation::{POINT, RECT};
 pub enum Material { Solid, Frost, Clear, Paper }
 pub fn material() -> Material { match cfg().get("material") { "frost" => Material::Frost, "clear" => Material::Clear, "paper" => Material::Paper, _ => Material::Solid } }
 
-/// The wallpaper of one screen, small and blurred.
 pub struct Pane { pub screen: RECT, pub image: Rc<Image> }
 thread_local! {
     static PANES: RefCell<Vec<Pane>> = const { RefCell::new(vec![]) };
     static GRAIN: RefCell<Option<Rc<Image>>> = const { RefCell::new(None) };
 }
-/// New pictures for all screens. None: glass becomes a colour again.
 pub fn take(l: Vec<(RECT, Pixels)>) { PANES.with(|p| *p.borrow_mut() = l.into_iter().map(|(screen, p)| Pane { screen, image: Rc::new(Image::new(p.w, p.h, p.data)) }).collect()); }
-/// The glass at a point of the screen.
 fn pane(at: POINT) -> Option<(RECT, Rc<Image>)> { PANES.with(|p| { let p = p.borrow(); p.iter().find(|p| at.x >= p.screen.left && at.x < p.screen.right && at.y >= p.screen.top && at.y < p.screen.bottom).or(p.first()).map(|p| (p.screen, p.image.clone())) }) }
 
-/// How a shape is filled.
-pub enum Ground { Flat(Color), /** The glass, where its picture lies in the units of the canvas, and the colour over it. */ Glass(Rc<Image>, Rect, Color), Nothing }
-/// For a surface that stands at this place of the screen. `may`: whether it may be clear.
+pub enum Ground { Flat(Color), /** Picture, its rectangle, tint */ Glass(Rc<Image>, Rect, Color), Nothing }
+/// `may`: whether the surface may be fully transparent
 pub fn of(t: &Theme, c: &Canvas, back: Color, may: bool) -> Ground {
     match material() {
         Material::Clear if may => Ground::Nothing,
@@ -29,14 +25,14 @@ pub fn of(t: &Theme, c: &Canvas, back: Color, may: bool) -> Ground {
             let Some((s, i)) = c.at().and_then(pane) else { return Ground::Flat(back) };
             let (at, k) = (c.at().unwrap_or_default(), c.scale());
             let r = super::draw::rect((s.left - at.x) as f32 / k, (s.top - at.y) as f32 / k, (s.right - s.left) as f32 / k, (s.bottom - s.top) as f32 / k);
-            // Enough colour over it that everything stays readable on any picture
+            // Enough tint for readable text on any wallpaper
             let veil = 0.62 + (cfg().num("solid") - 60.0) / 40.0 * 0.22;
             Ground::Glass(i, r, Color(t.back.0, veil))
         }
         _ => Ground::Flat(back),
     }
 }
-/// Fibres of paper, 128 pixels wide, the same again and again.
+/// 128 px paper texture
 fn grain() -> Rc<Image> {
     GRAIN.with(|g| g.borrow_mut().get_or_insert_with(|| {
         let mut d = crate::ui::wall::Dust::new(9);
@@ -45,15 +41,14 @@ fn grain() -> Rc<Image> {
 }
 pub fn fibres(c: &Canvas, r: Rect, radius: f32) { c.tiled(&grain(), r, radius); }
 impl Theme {
-    /// A box to stand on. With paper it gets its fibres.
     pub fn ground(&self, c: &Canvas, r: Rect, radius: f32) { self.stand(c, r, radius, self.back.a(1.0 / self.back.1.max(0.01)), false); }
-    /// The same for what can be clear or let something through: `back` is the colour it would have.
+    /// Like `ground`, for surfaces that can be transparent
     pub fn stand(&self, c: &Canvas, r: Rect, radius: f32, back: Color, may: bool) {
         c.fill_with(r, radius, &of(self, c, back, may));
         if material() == Material::Paper { fibres(c, r, radius); }
     }
 }
-/// How bright the wallpaper is below a piece of the screen, 0 to 1.
+/// Average brightness of the wallpaper below `r`, 0 to 1
 pub fn bright_at(r: RECT) -> Option<f32> {
     let (s, i) = pane(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 })?;
     let (kx, ky) = (i.w as f32 / (s.right - s.left).max(1) as f32, i.h as f32 / (s.bottom - s.top).max(1) as f32);
@@ -64,7 +59,6 @@ pub fn bright_at(r: RECT) -> Option<f32> {
     Some(sum / n.max(1.0))
 }
 
-/// A picture blurred three times by its neighbours, which looks as soft as real glass. `reach` in dots.
 pub fn blur(p: &mut Pixels, reach: usize) {
     let (w, h) = (p.w as usize, p.h as usize);
     let mut other = vec![0u8; p.data.len()];

@@ -1,14 +1,14 @@
-//! One field for everything: commands by their name, files of the folder by a few letters, and words in all of its files.
+//! Command palette, file switcher, and search in all files of the folder.
 use super::{paint::Kit, *};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Commands, Files, Inside }
 #[derive(Clone, PartialEq, Debug)]
-pub enum Go { Run(usize), File(PathBuf), /** Line and column, counted from 0. */ Spot(PathBuf, usize, usize) }
+pub enum Go { Run(usize), File(PathBuf), /** Zero based line and column */ Spot(PathBuf, usize, usize) }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Row { pub name: String, pub more: String, pub go: Go }
-pub struct Palette { pub kind: Kind, pub field: Field, pub rows: Vec<Row>, pub at: usize, pub top: usize, /** All files of the folder. */ pub files: Arc<Vec<PathBuf>>, pub waits: bool, pub turn: u64 }
+pub struct Palette { pub kind: Kind, pub field: Field, pub rows: Vec<Row>, pub at: usize, pub top: usize, pub files: Arc<Vec<PathBuf>>, pub waits: bool, pub turn: u64 }
 /// w: Box<Heard>
 pub enum Heard { Files(PathBuf, Vec<PathBuf>), Found(u64, Vec<Row>) }
 
@@ -25,7 +25,7 @@ pub const COMMANDS: &[Command] = &[
     ("Compare with the saved file", "F8", |n| n.compare_saved()), ("Compare with another tab", "", |n| n.menu_compare()), ("Font", "", |n| n.menu_font()), ("Ligatures", "", |n| { n.keep(|c| c.plain ^= true); n.letters_new(); }),
     ("Zoom in", "Ctrl++", |n| n.zoom(1)), ("Zoom out", "Ctrl+-", |n| n.zoom(-1)), ("Usual size", "Ctrl+0", |n| n.zoom(0)), ("Full screen", "F11", |n| n.whole_screen()), ("Settings", "", |_| sys::ourselves("--settings files")),
 ];
-/// How well some letters fit a name: all of them have to be in it, in this order. Beginnings of words and letters that follow each other count more.
+/// Fuzzy score: all letters in order, better at word starts and in a row
 pub fn fits(name: &str, q: &str) -> Option<i32> {
     let n: Vec<char> = name.chars().collect();
     let low: Vec<char> = n.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
@@ -33,7 +33,7 @@ pub fn fits(name: &str, q: &str) -> Option<i32> {
     for c in q.chars().filter(|c| !c.is_whitespace()) {
         let c = c.to_lowercase().next().unwrap_or(c);
         let begins = |i: usize| i == 0 || !n[i - 1].is_alphanumeric() || n[i].is_uppercase() && n[i - 1].is_lowercase();
-        // The beginning of a word is taken even if the letter comes earlier somewhere, but not across half of the name
+        // Prefer a later word start over an earlier letter, within limits
         let first = (at..n.len()).find(|i| low[*i] == c)?;
         let i = if last != usize::MAX && low.get(last + 1) == Some(&c) { last + 1 } else { (first..n.len()).find(|i| low[*i] == c && begins(*i)).unwrap_or(first) };
         points += if last != usize::MAX && i == last + 1 { 12 } else if begins(i) { 10 } else { 1 };
@@ -42,9 +42,9 @@ pub fn fits(name: &str, q: &str) -> Option<i32> {
     }
     Some(points - n.len() as i32 / 8)
 }
-/// Folders that hold what programs have made, and nobody looks for by hand.
+/// Build output and dependencies
 const NOT: [&str; 9] = [".git", "node_modules", "target", ".venv", "__pycache__", ".next", "dist", "bin", "obj"];
-/// All files below a folder, the nearest first.
+/// Breadth first
 pub fn walk(at: &Path, most: usize) -> Vec<PathBuf> {
     let (mut out, mut todo) = (vec![], std::collections::VecDeque::from([at.to_path_buf()]));
     while let Some(d) = todo.pop_front() {
@@ -58,7 +58,7 @@ pub fn walk(at: &Path, most: usize) -> Vec<PathBuf> {
     }
     out
 }
-/// Words in all files. Those that are no text and those that are very long are left out.
+/// Skips binary and very long files
 fn inside(files: &[PathBuf], at: &Path, q: &str, on: &dyn Fn() -> bool) -> Vec<Row> {
     let Ok(f) = Finder::new(&Query { what: q.into(), ..Default::default() }) else { return vec![] };
     let mut out = vec![];
@@ -78,7 +78,7 @@ impl Notepad {
     pub(super) fn ask_for(&mut self, kind: Kind) {
         if kind != Kind::Commands && self.folder().is_none() { return self.say("Save this text first, or choose a folder: Ctrl + Shift + P, folder"); }
         let mut field = Field::only(|c| (!c.is_control()).then_some(c), 200);
-        // What is marked is most likely what somebody wants to find everywhere
+        // Prefill with the selection
         if kind == Kind::Inside { let d = &self.sheet().doc; let s = d.sel(); if s.any() && s.r().len() < 100 { let m = d.text.slice(s.r()); if !m.contains('\n') { field.put(&m); field.all(); } } }
         self.palette = Some(Palette { kind, field, rows: vec![], at: 0, top: 0, files: Arc::default(), waits: kind != Kind::Commands, turn: 0 });
         self.typing = Some(Hit::Palette);
@@ -87,7 +87,6 @@ impl Notepad {
         self.paint();
     }
     pub(super) fn palette_shut(&mut self) { self.palette = None; self.typing = None; self.paint(); }
-    /// The rows for what stands in the field.
     pub(super) fn palette_look(&mut self) {
         let at = self.folder().unwrap_or_default();
         let me = self.me.0 as isize;
@@ -110,7 +109,7 @@ impl Notepad {
                 p.waits = true;
                 let files = p.files.clone();
                 std::thread::spawn(move || {
-                    // Whoever types on does not start a search with each letter
+                    // Debounced
                     std::thread::sleep(std::time::Duration::from_millis(120));
                     let on = || NOW.load(SeqCst) == turn;
                     let l = inside(&files, &at, &q, &on);
@@ -130,7 +129,7 @@ impl Notepad {
         self.palette_shut();
         match go { Go::Run(n) => COMMANDS[n].2(self), Go::File(p) => { self.open(&p); self.paint(); } Go::Spot(p, line, col) => { self.open(&p); self.go_when_there(line, col); self.paint(); } }
     }
-    /// `true`: the key was for the list.
+    /// `true`: handled
     pub(super) fn palette_key(&mut self, k: VIRTUAL_KEY) -> bool {
         let Some(p) = &mut self.palette else { return false };
         let n = p.rows.len();
@@ -155,7 +154,6 @@ impl Notepad {
         let rows = p.rows.len().min(SHOWN);
         let h = 52.0 + if rows == 0 { 34.0 } else { rows as f32 * HIGH + 8.0 };
         let r = rect(((self.w - w) / 2.0).round(), paint::TOP + 6.0, w, h);
-        // Everything beside it closes it
         k.hot(rect(0.0, 0.0, self.w, self.h), Hit::PaletteShut);
         c.shadow(r, k.round(12.0), 18.0, t.shade(0.5));
         c.round(r, k.round(12.0), t.card.a(1.0));
@@ -176,13 +174,12 @@ impl Notepad {
             k.hot(b, Hit::Pick(i));
         }
     }
-    /// Turns the marked lines, or all of them, into others.
+    /// Line commands: sort, unique, trim, ...
     pub(super) fn lines(&mut self, f: impl FnOnce(&mut Vec<String>)) {
         if !self.can_write() { return; }
         let d = &self.sheet().doc;
         let (t, s) = (&d.text, d.sel());
         let (a, mut b) = if s.any() { (t.line_of(s.a()), t.line_of(s.b())) } else { (0, t.lines() - 1) };
-        // A marking that ends at the beginning of a line does not mean that line
         if s.any() && b > a && t.start(b) == s.b() { b -= 1; }
         if !s.any() && b > 0 && t.line(b).is_empty() { b -= 1; }
         let r = t.start(a)..t.line(b).end;
@@ -194,7 +191,7 @@ impl Notepad {
         if new != old { self.write(|d| d.replace(vec![(r, new)])); }
     }
 }
-/// The search in all files that still counts.
+/// Id of the current search
 static NOW: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]

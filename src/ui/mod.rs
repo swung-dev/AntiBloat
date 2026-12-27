@@ -8,11 +8,10 @@ use crate::config::cfg;
 use draw::Color;
 use std::time::Instant;
 
-/// The colours and shapes everything is drawn with.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** The old look. */ pub linux: bool, pub raised: Color, /** Meters and graphs. */ pub ring: Color, pub sound: Color }
+pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** Linux template */ pub linux: bool, pub raised: Color, /** Meters and graphs */ pub ring: Color, pub sound: Color }
 
-/// The colours in use: those of the template, then those of the theme, then one from the wallpaper or the song.
+/// Template, then theme, then accent from wallpaper or song
 pub fn theme() -> Theme {
     let c = cfg();
     let mut t = base();
@@ -22,9 +21,9 @@ pub fn theme() -> Theme {
     t
 }
 thread_local!(static SONG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
-/// The colour of the cover, for this program. `true`: it is another one than before.
+/// Sets the song colour. `true`: it changed.
 pub fn sing(c: Option<u32>) -> bool { SONG.replace(c) != c }
-/// Dark or light, by what is chosen: always, as Windows, or by the clock.
+/// By setting, by Windows, or by time of day
 pub fn dark() -> bool {
     let c = cfg();
     match c.get("theme") {
@@ -33,20 +32,20 @@ pub fn dark() -> bool {
         _ => crate::sys::reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme").unwrap_or(0) == 0,
     }
 }
-/// Whether an hour lies between two others, also over midnight. The same hour twice: never.
+/// Whether an hour is between two others, also across midnight. Equal hours: never.
 fn day(now: i32, from: i32, to: i32) -> bool { if from <= to { now >= from && now < to } else { now >= from || now < to } }
 fn base() -> Theme {
     let c = cfg();
     let dark = dark();
     let k = |h: u32| Color(h, 1.0);
     let mut accent = k(u32::from_str_radix(c.get("accent"), 16).unwrap_or(0xFFFFFF));
-    // White marks on white would not be seen, nor black on black
+    // The accent must stay visible in the other theme
     if !dark && accent.light() > 0.85 { accent = k(0x111111); } else if dark && accent.light() < 0.12 { accent = k(0xFFFFFF); }
     let on_accent = if accent.light() > 0.55 { k(0x000000) } else { k(0xFFFFFF) };
     let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 0.0 };
     let solid = c.num("solid") / 100.0;
     let linux = c.linux();
-    // Without a colour of the user's own the meters are orange and the sound green, as they were
+    // Default colours of meters and sound bars
     let own = c.get("accent") != "FFFFFF";
     let (raised, ring, sound) = (if dark { k(0x232323) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
     if linux {
@@ -62,7 +61,7 @@ fn base() -> Theme {
 }
 
 impl Theme {
-    /// What stands on the bare wallpaper: black or white, by how bright that is.
+    /// Colours for text directly on the wallpaper
     pub fn on_wall(mut self, bright: f32) -> Theme {
         self.dark = bright < 0.32;
         let k = |v: f32| Color(if self.dark { 0xFFFFFF } else { 0x000000 }, v);
@@ -71,16 +70,14 @@ impl Theme {
         self.on_accent = Color(if self.dark { 0x000000 } else { 0xFFFFFF }, 1.0);
         self
     }
-    /// Behind a button under the pointer. Brighter while it is pressed.
+    /// Hover and pressed background
     pub fn over(&self) -> Color { if win::pressed() { self.raised.mix(self.strong, 0.16) } else { self.raised } }
-    /// How dark a shadow is. On white, less is enough.
+    /// Shadows are lighter in the light theme
     pub fn shade(&self, v: f32) -> f32 { if self.dark { v } else { v * 0.35 } }
-    /// Size of the sign on it: gives way a little to the finger.
+    /// Icons shrink a little while pressed
     pub fn give(&self, over: bool) -> f32 { if over && win::pressed() { 0.86 } else { 1.0 } }
-    /// The light on the edges of the old look, brightest in the upper left.
     pub fn light(&self) -> [(f32, Color); 4] { let i = if self.dark { 0xFFFFFF } else { 0x000000 }; let v = if self.dark { [0x8C, 0x33, 0x17, 0x1F] } else { [0x40, 0x26, 0x17, 0x1F] }; [0.0, 0.28, 0.6, 1.0].into_iter().zip(v).map(|(p, a)| (p, Color(i, a as f32 / 255.0))).collect::<Vec<_>>().try_into().unwrap() }
     fn wash(&self) -> [(f32, Color); 3] { [(0.0, self.strong.a(if self.dark { 0.085 } else { 0.0 })), (0.55, self.strong.a(0.012)), (1.0, self.strong.a(if self.dark { 0.0 } else { 0.035 }))] }
-    /// What floats beside the dock stands on: a shadow, a breath of light from above, and a line of it around the edge.
     pub fn island(&self, c: &draw::Canvas, r: draw::Rect) {
         let k = self.corner * 1.36;
         if ground::material() != ground::Material::Clear { c.shadow(r, k, 16.0, self.shade(0.5)); }
@@ -89,7 +86,7 @@ impl Theme {
         c.blend(r, k, (0.0, r.y), (0.0, r.bottom()), &self.wash());
         self.edge(c, r, k);
     }
-    /// The dock and its neighbour. Without a gap they grow out of the edge of the screen, like the bar at the top. `corner`: the one at the right.
+    /// Dock background. Without a gap it is attached to the screen edge.
     pub fn base(&self, c: &draw::Canvas, r: draw::Rect, gap: f32, corner: bool) {
         if gap > 0.0 { return self.island(c, r); }
         let g = ground::of(self, c, self.back, true);
@@ -97,34 +94,32 @@ impl Theme {
         let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
         c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, &g, self.shade(0.4), &self.wash(), &line);
     }
-    /// The line of the bar and of everything that hangs from it, from the left of the screen to the right.
+    /// Gradient of the bar's line, across the whole screen
     pub fn rail(&self) -> Vec<(f32, Color)> { if self.linux { let i = if self.dark { 0xFFFFFF } else { 0x000000 }; [(0.0, 0.48), (0.5, 0.42), (1.0, 0.34)].map(|(p, a)| (p, Color(i, a))).to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] } }
-    /// What hangs from the bar.
     pub fn hang(&self, c: &draw::Canvas, r: draw::Rect, k: f32, f: f32, across: (f32, f32)) {
         let g = ground::of(self, c, self.back, false);
         c.hung(r, k, f, &g, self.shade(0.45), across, &self.rail());
         if ground::material() == ground::Material::Paper { ground::fibres(c, draw::Rect { y: r.y + 0.5, h: r.h - 0.5, ..r }, k); }
     }
-    /// The edge of something that floats, in the way of the template.
     pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }
 }
 
-/// More height for a line in a list, for those who want that.
+/// Extra row height from the density option
 pub fn air() -> f32 { match cfg().get("density") { "normal" => 4.0, "roomy" => 10.0, _ => 0.0 } }
-/// Which tabs a strip shows when there are more than fit: those around the one in front. First, how many, and how wide each is.
+/// Which tabs to show when not all fit: first index, count, width
 pub fn strip(n: usize, at: usize, room: f32, least: f32, most: f32) -> (usize, usize, f32) {
     let fit = ((room / least) as usize).clamp(1, n.max(1));
     let first = if n > fit { at.saturating_sub(fit / 2).min(n - fit) } else { 0 };
     (first, fit.min(n), (room / fit.min(n).max(1) as f32).min(most))
 }
-/// How long a movement takes, after what the user has chosen. 0: none.
+/// Animation time after the motion option. 0: none.
 pub fn ms(full: f32) -> f32 {
-    // Until somebody chooses, the switch "Animation effects" of Windows counts
+    // Defaults to the Windows setting "Animation effects"
     static MOVES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| unsafe { use windows::Win32::UI::WindowsAndMessaging::*; let mut on = windows::core::BOOL(1); let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), Default::default()); crate::DRY || on.as_bool() });
     match cfg().get("motion") { "full" if !cfg().chosen("motion") && !*MOVES => 0.0, "full" => full, "quick" => full * 0.5, _ => 0.0 }
 }
 
-/// A number on its way to another one: quick at first, soft at the end.
+/// Eased animation from one value to another
 #[derive(Clone, Copy)]
 pub struct Glide { from: f32, pub to: f32, since: Instant, ms: f32 }
 impl Glide {
@@ -136,7 +131,7 @@ impl Glide {
     pub fn moving(&self) -> bool { self.part() < 1.0 && self.from != self.to }
 }
 
-/// Signs from the font Segoe Fluent Icons, which every Windows 11 has.
+/// Segoe Fluent Icons
 pub mod sign {
     pub const SEARCH: &str = "\u{E721}"; pub const GEAR: &str = "\u{E713}"; pub const POWER: &str = "\u{E7E8}"; pub const LOCK: &str = "\u{E72E}"; pub const UNLOCK: &str = "\u{E785}"; pub const PLACE: &str = "\u{E707}";
     pub const SOUND: [&str; 4] = ["\u{E992}", "\u{E993}", "\u{E994}", "\u{E995}"]; pub const MUTE: &str = "\u{E74F}";

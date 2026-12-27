@@ -1,4 +1,4 @@
-//! A quick note: a small sheet below the bar. What is written there is kept when it closes, the newest first, in one file.
+//! Quick note popup. Notes are prepended to one text file.
 use super::{bar, live};
 use crate::{config, sys, ui::{draw::*, sign, theme, win::{self, DONE, View}}};
 use std::{cell::Cell, path::{Path, PathBuf}};
@@ -6,7 +6,7 @@ use windows::{Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::Library
 
 pub fn file() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("antibloat-notes-{}.txt", std::process::id())) } else { config::home().join("Quick notes.txt") } }
 const LINE: &str = "----------------------------------------";
-/// Puts it above all the others. The old ones are never touched: what was there is written back as it was, next to the file first.
+/// Prepends, using a temp file and rename
 fn put(f: &Path, when: &str, text: &str) -> std::io::Result<()> {
     let old = match std::fs::read(f) { Ok(b) => b, Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![], Err(e) => return Err(e) };
     let mut new = format!("{when}\r\n{}\r\n{LINE}\r\n", text.trim_end().replace("\r\n", "\n").replace('\n', "\r\n")).into_bytes();
@@ -16,7 +16,7 @@ fn put(f: &Path, when: &str, text: &str) -> std::io::Result<()> {
     std::fs::write(&next, new)?;
     std::fs::rename(next, f)
 }
-/// The newest one, without its date.
+/// Without its date
 pub fn newest() -> String { if super::postcard::drawing() { return "Call Sam about Friday\nCoffee, bread, limes".into(); } std::fs::read_to_string(file()).map(|t| t.lines().skip(1).take_while(|l| *l != LINE).take(12).collect::<Vec<_>>().join("\n")).unwrap_or_default() }
 pub fn keep(text: &str) {
     if text.trim().is_empty() { return; }
@@ -26,7 +26,6 @@ pub fn keep(text: &str) {
     }
     super::widgets::tell();
 }
-/// All of them, in Notepad.
 pub fn all() { if !file().exists() { let _ = std::fs::write(file(), ""); } sys::ourselves(&format!("--edit \"{}\"", file().display())); }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
@@ -34,7 +33,6 @@ const W: f32 = 380.0;
 const H: f32 = 236.0;
 const HEAD: f32 = 38.0;
 struct Jot { me: HWND, edit: HWND, scale: f32, surface: Surface, brush: HBRUSH, font: HFONT, hover: Option<bool> }
-/// The key opens it, and closes it again.
 pub fn toggle() {
     let h = HWND(OPEN.get() as _);
     if !h.is_invalid() { return win::post(h, WM_CLOSE, 0, 0); }
@@ -59,7 +57,7 @@ pub fn toggle() {
         let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, 4);
         let line = ink(t.back.mix(t.strong, 0.14));
         let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &line as *const _ as _, 4);
-        // The field of Windows itself: it knows every keyboard, every input method and every screen reader
+        // A native EDIT control, for IME and screen reader support
         let p = (14.0 * k) as i32;
         CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), None, WS_CHILD | WS_VISIBLE | WS_VSCROLL | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32), p, (HEAD * k) as i32, w - p - (4.0 * k) as i32, hh - ((HEAD + 10.0) * k) as i32, Some(h), None, GetModuleHandleW(None).ok().map(|m| m.into()), None).unwrap_or_default()
     };
@@ -84,7 +82,7 @@ pub fn toggle() {
     win::focus(h);
     unsafe { let _ = SetFocus(Some(edit)); }
 }
-/// Esc, and Ctrl with Enter, reach the field first. `true`: it was for the sheet.
+/// Escape and Ctrl + Enter. `true`: handled.
 pub fn key(m: &MSG) -> bool {
     if m.message != WM_KEYDOWN || OPEN.get() == 0 || unsafe { GetParent(m.hwnd) }.unwrap_or_default().0 as isize != OPEN.get() { return false; }
     let done = m.wParam.0 as u16 == VK_ESCAPE.0 || m.wParam.0 as u16 == VK_RETURN.0 && win::held(VK_CONTROL);
@@ -144,7 +142,6 @@ mod tests {
         assert_eq!(newest(), "call the bank");
         let t = std::fs::read_to_string(file()).unwrap();
         assert!(t.contains("1 January, 9:00\r\nbuy milk\r\nand bread\r\n----"), "{t}");
-        // The sheet itself: what is typed there is kept
         toggle();
         let h = HWND(OPEN.get() as _);
         let e = unsafe { GetWindow(h, GW_CHILD) }.unwrap();

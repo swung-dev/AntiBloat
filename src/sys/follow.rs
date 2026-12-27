@@ -1,25 +1,24 @@
-//! Apps that choose light or dark by themselves instead of asking Windows. Some keep that in a file, where it can be changed and put back exactly. Discord only has it in its own settings, so there it is clicked.
+//! Apps with their own theme setting. Terminal and editors: edited in their JSON file, with a backup. Discord: through UI Automation.
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 #[derive(Clone, PartialEq, Debug)]
-pub enum How { /** Editors made from Visual Studio Code. */ Editor(PathBuf), Terminal(PathBuf), /** The program, and what its window belongs to. */ Discord(PathBuf) }
+pub enum How { /** VS Code and forks */ Editor(PathBuf), Terminal(PathBuf), /** Executable and window class */ Discord(PathBuf) }
 #[derive(Clone, PartialEq, Debug)]
-pub struct App { pub name: String, pub how: How, /** `None`: it does not say. */ pub on: Option<bool> }
+pub struct App { pub name: String, pub how: How, /** `None`: not set */ pub on: Option<bool> }
 
-/// What was changed in a file: the new piece, and the old one in its place.
+/// New and previous text of a change
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Notes { files: BTreeMap<String, Vec<(String, String)>> }
 fn note() -> PathBuf { crate::config::home().join("follow.json") }
 fn notes() -> Notes { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 
-/// The apps of this kind on this PC.
 pub fn all() -> Vec<App> {
     let (Some(roaming), Some(local)) = (std::env::var_os("APPDATA").map(PathBuf::from), std::env::var_os("LOCALAPPDATA").map(PathBuf::from)) else { return vec![] };
     let mut l = vec![];
     for (dir, name) in [("Discord", "Discord"), ("DiscordCanary", "Discord Canary"), ("DiscordPTB", "Discord PTB")] {
-        // The newest version stands in the folder with the highest number
+        // Highest version number
         let versions = std::fs::read_dir(local.join(dir)).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("app-"));
         let key = |p: &Path| p.file_name().map(|n| n.to_string_lossy()[4..].split('.').map(|x| x.parse().unwrap_or(0)).collect::<Vec<u32>>());
         if let Some(exe) = versions.map(|e| e.path()).max_by_key(|p| key(p)).map(|p| p.join(format!("{dir}.exe"))).filter(|p| p.exists()) { l.push(App { name: name.into(), how: How::Discord(exe), on: None }); }
@@ -34,13 +33,12 @@ pub fn all() -> Vec<App> {
 }
 
 const KEY: &str = "window.autoDetectColorScheme";
-/// A setting in the text of a file with comments in it: where the whole piece begins and ends, and its value as it stands there. Only simple values and flat groups.
+/// Finds a setting in JSON with comments. Only simple values and flat groups.
 fn piece(t: &str, key: &str) -> Option<(usize, usize, String)> {
     let k = format!("\"{key}\"");
     let mut from = 0;
     while let Some(a) = t[from..].find(&k).map(|a| a + from) {
         from = a + k.len();
-        // In a line that is only a comment
         let line = t[..a].rfind('\n').map_or(0, |n| n + 1);
         if t[line..a].trim_start().starts_with("//") { continue; }
         let rest = &t[from..];
@@ -56,7 +54,7 @@ fn piece(t: &str, key: &str) -> Option<(usize, usize, String)> {
     None
 }
 fn editor_on(t: &str) -> bool { piece(t, KEY).is_some_and(|p| p.2 == "true") }
-/// The changed text, and what has to be noted to change it back. `None`: it is as it should be, or not to be understood.
+/// Edited text and undo information. `None`: already set, or not parseable.
 fn editor(t: &str) -> Option<(String, Vec<(String, String)>)> {
     if editor_on(t) { return None; }
     if t.trim().is_empty() { return Some((format!("{{\n    \"{KEY}\": true\n}}\n"), vec![(format!("{{\n    \"{KEY}\": true\n}}\n"), String::new())])); }
@@ -66,7 +64,7 @@ fn editor(t: &str) -> Option<(String, Vec<(String, String)>)> {
     let new = format!("\n    \"{KEY}\": true{}", if empty { "\n" } else { "," });
     Some((format!("{}{new}{}", &t[..a], &t[a..]), vec![(new, String::new())]))
 }
-/// The terminal keeps its dark look as it is and gets a light one next to it.
+/// The dark scheme stays, a light one is added
 fn terminal(t: &str) -> Option<(String, Vec<(String, String)>)> {
     let (mut t, mut l) = (t.to_string(), vec![]);
     for (key, light) in [("theme", "light"), ("colorScheme", "One Half Light")] {
@@ -79,9 +77,7 @@ fn terminal(t: &str) -> Option<(String, Vec<(String, String)>)> {
     (!l.is_empty()).then_some((t, l))
 }
 
-/// Whether it was us who changed the file.
 pub fn ours(a: &App) -> bool { match &a.how { How::Editor(f) | How::Terminal(f) => notes().files.contains_key(&*f.to_string_lossy()), How::Discord(_) => false } }
-/// Lets an app follow Windows, or puts its file back.
 pub fn set(a: &App, on: bool) -> Result<(), String> {
     if crate::DRY { return Ok(()); }
     let (f, change): (&PathBuf, fn(&str) -> _) = match &a.how { How::Editor(f) => (f, editor), How::Terminal(f) => (f, terminal), How::Discord(e) => return discord(e) };
@@ -93,19 +89,19 @@ pub fn set(a: &App, on: bool) -> Result<(), String> {
         n.files.entry(key).or_default().extend(l);
         new
     } else {
-        // Whatever somebody has changed since then stays
+        // Keep edits the user made since
         let l = n.files.remove(&key).unwrap_or_default();
         l.iter().rev().fold(t, |t, (new, old)| t.replacen(new, old, 1))
     };
-    // The notes first: without them there is no exact way back
+    // Write the undo information first
     std::fs::write(note(), serde_json::to_string_pretty(&n).unwrap_or_default()).map_err(|e| e.to_string())?;
     let part = f.with_extension("antibloat");
     std::fs::write(&part, new).and_then(|_| std::fs::rename(&part, f)).map_err(|e| e.to_string())
 }
 
-/// "Sync with computer", as Discord calls it in some languages.
+/// "Sync with computer" in several languages
 const NAMES: [&str; 9] = ["sync with computer", "mit computer synchronisieren", "synchroniser avec l", "sincronizar con ", "sincronizar com ", "sincronizza con ", "synchroniseren met ", "zsynchronizuj z ", "синхронизир"];
-/// Opens the page in Discord and chooses it there, through the interface that Windows has for screen readers.
+/// Opens Discord's appearance page and selects the option
 fn discord(exe: &Path) -> Result<(), String> {
     use windows::{Win32::{System::Com::*, UI::{Accessibility::*, WindowsAndMessaging::*}}, core::Interface};
     let low = exe.to_string_lossy().to_lowercase();
@@ -120,7 +116,7 @@ fn discord(exe: &Path) -> Result<(), String> {
             while since.elapsed().as_secs() < 25 {
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 let Some(h) = window(&low) else { continue };
-                // A window that is minimised has nothing on its page
+                // Minimised windows have an empty tree
                 if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); continue; }
                 let Ok(l) = u.ElementFromHandle(h).and_then(|e| e.FindAll(TreeScope_Descendants, &kind)) else { continue };
                 for i in 0..l.Length().unwrap_or(0) {
@@ -140,7 +136,6 @@ fn discord(exe: &Path) -> Result<(), String> {
         match r { Ok(true) => Ok(()), Ok(false) => Err("Choose \"Sync with computer\" on the page that has opened".into()), Err(e) => { crate::log(&format!("discord: {e}")); Err("Choose \"Sync with computer\" on the page that has opened".into()) } }
     }
 }
-/// The window of a program that can be seen.
 fn window(exe: &str) -> Option<windows::Win32::Foundation::HWND> {
     use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::BOOL};
     struct Look<'a> { exe: &'a str, found: Option<HWND> }
@@ -164,7 +159,6 @@ mod tests {
             let (new, _) = editor(t).unwrap();
             assert!(editor_on(&new), "{new}");
             assert_eq!(back(t, editor), t);
-            // Still a file that can be read, apart from the comments
             let plain: String = new.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
             serde_json::from_str::<serde_json::Value>(&plain).unwrap_or_else(|e| panic!("{e}: {plain}"));
         }
@@ -180,7 +174,7 @@ mod tests {
         assert!(terminal(&new).is_none());
         assert!(terminal("{ \"theme\": \"system\" }").is_none());
     }
-    /// Only looks.
+    /// Read only
     #[test]
     fn this_pc() { for a in all() { println!("{a:?}"); } }
 }

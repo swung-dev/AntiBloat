@@ -1,4 +1,4 @@
-//! One change at a time: how it stands, making it, taking it back.
+//! Single steps: state, apply, revert.
 use super::{catalog::Step, never, packages::{self, Found}, special};
 use crate::sys::reg::{self, Raw, Root};
 use serde::{Deserialize, Serialize};
@@ -8,13 +8,13 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum How { Done, Open, /** Not on this PC. */ Missing }
+pub enum How { Done, Open, Missing }
 
-/// How something was before. Enough to put it back exactly.
+/// Previous state, enough to restore it
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Was { Reg { value: Option<Raw>, made: Option<String> }, Service { start: u32, delayed: bool, ran: bool }, Task { on: bool }, App { list: Vec<Found> }, Special { on: bool }, /** Several values that belong together. */ Values { list: Vec<Option<Raw>> }, /** Folder of a user, and the file there as text. */ Files { list: Vec<(String, Option<String>)> }, /** Who may open a file. `None`: there was none. */ Rights { sddl: Option<String> }, /** All that was in a key. */ Key { values: Vec<(String, Raw)> } }
+pub enum Was { Reg { value: Option<Raw>, made: Option<String> }, Service { start: u32, delayed: bool, ran: bool }, Task { on: bool }, App { list: Vec<Found> }, Special { on: bool }, Values { list: Vec<Option<Raw>> }, /** User folder and file content */ Files { list: Vec<(String, Option<String>)> }, /** SDDL. `None`: not set. */ Rights { sddl: Option<String> }, Key { values: Vec<(String, Raw)> } }
 
-/// Whose settings are meant. The engine may run under another account than the user it works for.
+/// Target user. The engine may run under another account.
 #[derive(Clone)]
 pub struct Whom(pub Option<String>);
 impl Whom {
@@ -23,7 +23,6 @@ impl Whom {
 
 pub(super) fn text(e: windows::core::Error) -> String { let m = e.message(); if m.is_empty() { format!("error {:#x}", e.code().0) } else { m.trim_end_matches(['.', '\r', '\n']).to_string() } }
 
-// ---- services
 
 struct Service(SC_HANDLE);
 impl Drop for Service { fn drop(&mut self) { unsafe { let _ = CloseServiceHandle(self.0); } } }
@@ -59,7 +58,6 @@ fn service_run(name: &str, run: bool) {
     }
 }
 
-// ---- tasks
 
 fn task(path: &str) -> windows::core::Result<IRegisteredTask> {
     unsafe {
@@ -70,12 +68,12 @@ fn task(path: &str) -> windows::core::Result<IRegisteredTask> {
     }
 }
 
-/// `apps`: what `packages::mine` gave, so that it is asked only once for all entries.
+/// `apps`: result of `packages::mine`, passed in so it's queried only once
 pub fn how(s: &Step, whom: &Whom, apps: &[Found]) -> How {
     let done = |b: bool| if b { How::Done } else { How::Open };
     match s {
         Step::Reg { user, path, name, to } => { let (r, p) = whom.place(*user, path); done(match (reg::read(r, &p, name), to) { (None, None) => true, (Some(a), Some(b)) => a.same(b), _ => false }) }
-        // "Manual" is reached by a service that is disabled, too. AntiBloat never starts more than before
+        // "Manual" also counts as done for a disabled service
         Step::Service { name, start } => service_now(name).map_or(How::Missing, |n| done(n.0 >= *start)),
         Step::Task(p) => match task(p) { Ok(t) => done(unsafe { t.Enabled() }.is_ok_and(|e| e != VARIANT_TRUE)), Err(_) => How::Missing },
         Step::App(p) => if apps.iter().any(|a| packages::fits(p, &a.name)) { How::Open } else { How::Missing },
@@ -84,20 +82,20 @@ pub fn how(s: &Step, whom: &Whom, apps: &[Found]) -> How {
     }
 }
 
-/// How it is now, for the journal. `None`: there is nothing to change.
+/// Current state for the journal. `None`: nothing to do.
 pub fn was(s: &Step, whom: &Whom, apps: &[Found]) -> Option<Was> {
     match s {
         Step::Reg { user, path, name, .. } => { let (r, p) = whom.place(*user, path); Some(Was::Reg { value: reg::read(r, &p, name), made: None }) }
         Step::Service { name, .. } => service_now(name).map(|(start, delayed, ran)| Was::Service { start, delayed, ran }),
         Step::Task(p) => task(p).ok().map(|t| Was::Task { on: unsafe { t.Enabled() }.is_ok_and(|e| e == VARIANT_TRUE) }),
         Step::App(p) => { let list: Vec<Found> = apps.iter().filter(|a| packages::fits(p, &a.name)).cloned().collect(); (!list.is_empty()).then_some(Was::App { list }) }
-        // Only a key without others in it can be put back exactly
+        // Only keys without subkeys can be restored
         Step::Gone(path) => reg::keys(Root::Machine, path).is_empty().then(|| Was::Key { values: reg::values(Root::Machine, path).into_iter().filter_map(|n| reg::read(Root::Machine, path, &n).map(|v| (n, v))).collect() }),
         Step::Special(n) => special::was(n, whom),
     }
 }
 
-/// Makes the change and looks whether it is really there. Gives back the topmost registry key it had to make.
+/// Applies and verifies. Returns the topmost key it created.
 pub fn make(s: &Step, whom: &Whom, was: &Was) -> Result<Option<String>, String> {
     let mut made = None;
     match (s, was) {
@@ -121,7 +119,7 @@ pub fn make(s: &Step, whom: &Whom, was: &Was) -> Result<Option<String>, String> 
 }
 
 #[derive(PartialEq, Debug)]
-pub enum Back { Done, /** Somebody has changed it since, so it stays as it is. */ Changed, /** Only the Store can bring this app back. */ Store(String) }
+pub enum Back { Done, /** Changed by someone else since, left alone */ Changed, /** Has to be reinstalled from the Store */ Store(String) }
 
 pub fn undo(s: &Step, whom: &Whom, was: &Was) -> Result<Back, String> {
     if let Step::Special(n) = s { return special::undo(n, whom, was); }

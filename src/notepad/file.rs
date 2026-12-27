@@ -1,13 +1,13 @@
-//! Reads and writes text files. What was not changed comes back byte for byte: encoding, mark at the beginning and line ends stay as they were.
+//! Text file IO. Unmodified files are written back byte for byte: encoding, BOM and line breaks.
 use super::text::Text;
 use serde::{Deserialize, Serialize};
 use std::{fs::{self, File}, io::{BufWriter, Read, Write}, os::windows::fs::MetadataExt, path::{Path, PathBuf}, time::SystemTime};
 use windows::{Win32::{Globalization::*, Storage::FileSystem::*}, core::{BOOL, HSTRING, PCSTR}};
 
-/// `Ansi`: one of the old code pages of Windows, by its number.
+/// `Ansi`: Windows code page
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Kind { Utf8, Wide, WideBig, Ansi(u32) }
-/// With or without the mark (BOM) that some programs put at the beginning.
+/// With or without BOM
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Enc { pub kind: Kind, pub mark: bool }
 impl Enc {
@@ -15,23 +15,22 @@ impl Enc {
     pub fn name(self) -> String {
         match self.kind { Kind::Utf8 => if self.mark { "UTF-8 with BOM" } else { "UTF-8" }.into(), Kind::Wide => "UTF-16 LE".into(), Kind::WideBig => "UTF-16 BE".into(), Kind::Ansi(n) => format!("ANSI ({n})") }
     }
-    /// All that can be chosen.
     pub fn all() -> [Enc; 5] { let e = |kind, mark| Enc { kind, mark }; [Enc::UTF8, e(Kind::Utf8, true), e(Kind::Wide, true), e(Kind::WideBig, true), e(Kind::Ansi(page()), false)] }
 }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Eol { Crlf, Lf, Cr }
 impl Eol {
-    /// As it stands in our text. A file with the line ends of old Macs is turned round while it is open.
+    /// Old Mac line breaks (CR) are converted while the file is open
     pub fn text(self) -> &'static str { if self == Eol::Crlf { "\r\n" } else { "\n" } }
     pub fn name(self) -> &'static str { match self { Eol::Crlf => "Windows (CRLF)", Eol::Lf => "Unix (LF)", Eol::Cr => "Mac (CR)" } }
 }
-/// By which a file is known to be the same: when it was written, and how long it is.
+/// Modified time and size, to notice outside changes
 pub type Stamp = Option<(SystemTime, u64)>;
 pub fn stamp(p: &Path) -> Stamp { let m = fs::metadata(p).ok()?; Some((m.modified().ok()?, m.len())) }
 
 pub struct Loaded { pub text: Text, pub enc: Enc, pub eol: Eol, pub stamp: Stamp, pub locked: bool }
 
-/// The code page of this PC. If that is UTF-8, the western one, in which every byte has a character.
+/// System code page. 1252 if that is UTF-8.
 fn page() -> u32 { match unsafe { GetACP() } { 65001 => 1252, n => n } }
 fn decode(page: u32, b: &[u8]) -> Option<String> {
     if b.is_empty() { return Some(String::new()); }
@@ -41,7 +40,7 @@ fn decode(page: u32, b: &[u8]) -> Option<String> {
         (n > 0 && MultiByteToWideChar(page, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), b, Some(&mut w)) == n).then(|| String::from_utf16_lossy(&w))
     }
 }
-/// `None`: something in it does not exist in this code page.
+/// `None`: not representable in this code page
 fn encode(page: u32, s: &str) -> Option<Vec<u8>> {
     if s.is_empty() { return Some(vec![]); }
     let w: Vec<u16> = s.encode_utf16().collect();
@@ -53,20 +52,19 @@ fn encode(page: u32, s: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// What the beginning of a file says about its encoding.
 fn guess(b: &[u8]) -> Enc {
     let e = |kind, mark| Enc { kind, mark };
     if b.starts_with(&[0xEF, 0xBB, 0xBF]) { return e(Kind::Utf8, true); }
     if b.starts_with(&[0xFF, 0xFE]) { return e(Kind::Wide, true); }
     if b.starts_with(&[0xFE, 0xFF]) { return e(Kind::WideBig, true); }
-    // Without a mark: every other byte of western text in UTF-16 is zero
+    // UTF-16 without BOM: every second byte is zero
     let zero = |odd: usize| b.iter().skip(odd).step_by(2).filter(|b| **b == 0).count() * 10 > b.len() * 3;
     if b.len() >= 4 && zero(1) && !zero(0) { return e(Kind::Wide, false); }
     if b.len() >= 4 && zero(0) && !zero(1) { return e(Kind::WideBig, false); }
     Enc::UTF8
 }
 
-/// `tell` hears how much is read, in percent, and says whether to go on.
+/// `tell`: progress in percent, returns false to cancel
 pub fn read(p: &Path, want: Option<Enc>, tell: impl Fn(u32) -> bool) -> Result<Loaded, String> {
     let wrong = |e: std::io::Error| match e.kind() { std::io::ErrorKind::PermissionDenied => "Windows does not let you open this file.".to_string(), std::io::ErrorKind::NotFound => "This file is not there any more.".into(), _ => e.to_string() };
     let stamp = stamp(p);
@@ -89,19 +87,19 @@ pub fn read(p: &Path, want: Option<Enc>, tell: impl Fn(u32) -> bool) -> Result<L
         match enc.unwrap().kind {
             Kind::Utf8 => match std::str::from_utf8(&rest) {
                 Ok(s) => { text.push(s); rest.clear(); }
-                // A character that goes on in the next block
+                // Sequence split between two blocks
                 Err(e) if e.error_len().is_none() && !end => { let k = e.valid_up_to(); text.push(std::str::from_utf8(&rest[..k]).unwrap()); rest.drain(..k); }
-                // Not UTF-8, so it is from before that
+                // Not UTF-8, assume the ANSI code page
                 Err(_) => return read(p, Some(Enc { kind: Kind::Ansi(page()), mark: false }), tell),
             },
             k @ (Kind::Wide | Kind::WideBig) => {
                 let mut w: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|c| if k == Kind::Wide { u16::from_le_bytes(*c) } else { u16::from_be_bytes(*c) }).collect();
-                // The first half of an emoji waits for the second one
+                // Surrogate pair split between two blocks
                 if !end && w.last().is_some_and(|c| (0xD800..0xDC00).contains(c)) { w.pop(); }
                 text.push(&String::from_utf16_lossy(&w));
                 rest.drain(..w.len() * 2);
             }
-            // Some of these have characters of two bytes, so it is read as a whole
+            // Multi-byte code pages are decoded in one go
             Kind::Ansi(page) => if end { text.push(&decode(page, &rest).ok_or("This file has no text that Windows can read.")?); rest.clear(); },
         }
         if end { break; }
@@ -121,7 +119,7 @@ fn count_crlf(t: &Text) -> usize {
     let mut last = false;
     t.pieces().map(|p| { let n = p.matches("\r\n").count() + (last && p.starts_with('\n')) as usize; last = p.ends_with('\r'); n }).sum()
 }
-/// How much memory a file may take.
+/// Size limit from the free memory
 fn room() -> Option<u64> {
     use windows::Win32::System::SystemInformation::*;
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
@@ -129,15 +127,15 @@ fn room() -> Option<u64> {
     Some(m.ullAvailPhys / 10 * 8)
 }
 
-/// Writes the new file beside the old one first and then puts it in its place, so a power cut leaves one of the two whole.
+/// Writes to a temp file and replaces the original
 pub fn write(p: &Path, t: &Text, enc: Enc, eol: Eol) -> Result<Stamp, String> {
-    // Through a link the file behind it is meant
+    // Follow symlinks
     let to = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let put = |mut f: File| -> Result<(), String> { fill(&mut f, t, enc, eol)?; f.sync_all().map_err(|e| e.to_string()) };
     let old = fs::metadata(&to).ok();
     if old.as_ref().is_some_and(|m| m.permissions().readonly()) { return Err("This file is read-only. Save it under another name.".into()); }
     let beside = to.with_file_name(format!("{}.{}.tmp", to.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
-    // A file with two names has to stay the same file
+    // Hard links must keep pointing to the same file
     let alone = old.is_none() || links(&to) < 2;
     if alone && let Ok(f) = File::options().write(true).create_new(true).open(&beside) {
         if let Err(e) = put(f) { let _ = fs::remove_file(&beside); return Err(e); }
@@ -145,9 +143,9 @@ pub fn write(p: &Path, t: &Text, enc: Enc, eol: Eol) -> Result<Stamp, String> {
         if done { return Ok(stamp(&to)); }
         let _ = fs::remove_file(&beside);
     }
-    // No new files in this folder, or something holds the old one: straight into it. First whether that is possible at all, as opening it empties it
+    // Can't create files here or the file is locked: write in place. Check access first, because opening truncates it.
     if let Some(e) = lost(t, enc) { return Err(e); }
-    // Hidden files can be written to, but not made anew
+    // CREATE_ALWAYS fails on hidden files
     let f = File::options().write(true).create(old.is_none()).open(&to).map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { "Windows does not let you write here. Save it in another folder.".to_string() } else { e.to_string() })?;
     f.set_len(0).map_err(|e| e.to_string())?;
     put(f)?;
@@ -178,13 +176,12 @@ fn fill(f: &mut File, t: &Text, enc: Enc, eol: Eol) -> Result<(), String> {
     }
     f.flush().map_err(|e| e.to_string())
 }
-/// The whole text with other line ends.
 pub fn turned(t: &Text, eol: Eol) -> Text {
     let mut new = Text::default();
     let mut full = String::new();
     for p in t.pieces() {
         full.push_str(p);
-        // A line end can lie on both sides of the cut
+        // CRLF split between two chunks
         let wait = full.ends_with('\r').then(|| full.pop()).flatten();
         let s = full.replace("\r\n", "\n");
         new.push(&if eol == Eol::Crlf { s.replace('\n', "\r\n") } else { s });
@@ -194,16 +191,14 @@ pub fn turned(t: &Text, eol: Eol) -> Text {
     new.push(&full);
     new
 }
-/// A file that lies only in the cloud. Looking into it would fetch it.
+/// Cloud-only placeholder, reading it would download it
 pub fn away(p: &Path) -> bool { fs::metadata(p).is_ok_and(|m| m.file_attributes() & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_OFFLINE.0) != 0) }
-/// A path as Windows writes it, whatever was typed.
 pub fn full(p: &str) -> PathBuf { let p = PathBuf::from(p.trim().trim_matches('"').replace('/', "\\")); std::path::absolute(&p).unwrap_or(p) }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
     pub fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-{name}-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); d }
-    /// Every file comes back as it was, whatever is in it.
     #[test]
     fn byte_for_byte() {
         let d = folder("bytes");
@@ -226,7 +221,6 @@ pub mod tests {
             assert_eq!(write(&p, &l.text, l.enc, l.eol).unwrap(), stamp(&p));
             assert!(fs::read(&p).unwrap() == *b, "{n}");
         }
-        // Each byte there is, in the western code page
         assert_eq!(encode(1252, &decode(1252, &every).unwrap()).unwrap(), every);
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "nothing is left beside it");
         fs::remove_dir_all(d).unwrap();
@@ -239,7 +233,6 @@ pub mod tests {
         let western = Enc { kind: Kind::Ansi(1252), mark: false };
         assert_eq!(write(&p, &Text::from("中文"), western, Eol::Lf), Err(LOST.into()));
         assert_eq!(fs::read(&p).unwrap(), b"old");
-        // With a second name it stays one file
         fs::hard_link(&p, d.join("second.txt")).unwrap();
         assert_eq!(write(&p, &Text::from("中文"), western, Eol::Lf), Err(LOST.into()));
         write(&p, &Text::from("new"), Enc::UTF8, Eol::Lf).unwrap();

@@ -1,4 +1,4 @@
-//! What was changed and how it was before. Each line is on the disk before the change happens, so even a power cut leaves a way back.
+//! Journal of changes and previous values. Every line is flushed before the change is made.
 use super::{catalog::Step, steps::Was};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
@@ -6,7 +6,7 @@ use std::{io::Write, path::PathBuf};
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Record { pub n: u32, pub run: String, pub entry: String, pub step: Step, pub was: Was }
 #[derive(Serialize, Deserialize)]
-enum Line { Made(Record), /** The topmost registry key that the change had to make. */ Key { n: u32, top: String }, Failed { n: u32 }, Undone { n: u32 } }
+enum Line { Made(Record), /** Topmost registry key that was created */ Key { n: u32, top: String }, Failed { n: u32 }, Undone { n: u32 } }
 
 pub fn folder() -> PathBuf {
     if cfg!(test) { return std::env::temp_dir().join(format!("AntiBloat.Test.{}.{:?}", std::process::id(), std::thread::current().id()).replace('(', "").replace(')', "")); }
@@ -14,7 +14,7 @@ pub fn folder() -> PathBuf {
 }
 fn file() -> PathBuf { folder().join("journal.jsonl") }
 
-/// The changes that still stand, oldest first. A line cut short by a power cut is passed over.
+/// Changes still in effect, oldest first. Ignores a truncated last line.
 pub fn standing() -> Vec<Record> {
     let mut l: Vec<Record> = vec![];
     for x in std::fs::read_to_string(file()).unwrap_or_default().lines() {

@@ -1,4 +1,4 @@
-//! The desktops of Windows. Which one is in use stands in the registry; changing goes through Windows' own keys, the only public way.
+//! Virtual desktops. The current one is read from the registry. Switching sends Windows' own shortcuts, because there is no public API.
 use crate::{config::cfg, ui::win};
 use std::{cell::RefCell, time::{Duration, Instant}};
 use windows::{
@@ -16,7 +16,7 @@ const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDe
 struct State { hub: isize, message: u32, key: Option<super::reg::Key>, event: HANDLE, waiting: HANDLE, count: usize, now: usize, claimed: bool, selecting: bool, held: u16, went: Option<Instant>, asked: Vec<u16>, label: isize, label_at: Option<Instant>, label_box: RECT, sure: bool, closing: bool, home: usize, steps: u32, sent: Option<Instant> }
 thread_local!(static S: RefCell<State> = RefCell::default());
 
-/// `message` comes to `hub` after each change, with 0 in it. Other numbers are answers for `heard`.
+/// `message` with w = 0: something changed. Other values are results for `heard`.
 pub fn begin(hub: HWND, message: u32) {
     S.with(|s| {
         let mut s = s.borrow_mut();
@@ -27,7 +27,7 @@ pub fn begin(hub: HWND, message: u32) {
     read();
 }
 
-// Asks to be told about the next change, and only the next: the waiting costs nothing.
+// RegNotifyChangeKeyValue fires once per call
 fn wait() {
     extern "system" fn rang(c: *mut core::ffi::c_void, _: u8) { let (h, m) = *unsafe { Box::from_raw(c as *mut (isize, u32)) }; win::post(HWND(h as _), m, 0, 0); }
     S.with(|s| {
@@ -35,7 +35,6 @@ fn wait() {
         let old = std::mem::take(&mut s.waiting);
         let Some(k) = &s.key else { return };
         unsafe {
-            // One that has rung still has to be given back
             if !old.is_invalid() { let _ = UnregisterWait(old); }
             if RegNotifyChangeKeyValue(k.0, false, REG_NOTIFY_CHANGE_LAST_SET, Some(s.event), true).is_err() { return; }
             let to = Box::into_raw(Box::new((s.hub, s.message)));
@@ -54,7 +53,7 @@ fn read() {
         let all = all.map(|r| r.data).unwrap_or_default();
         s.count = (all.len() / 16).max(1);
         let at = one.and_then(|o| all.chunks_exact(16).position(|c| c == o.data));
-        // For a moment after one has closed, the closed one is still named as the one in use
+        // Right after closing a desktop the registry still names it as current
         s.sure = at.is_some();
         s.now = at.unwrap_or(s.now.min(s.count - 1));
     });
@@ -62,23 +61,22 @@ fn read() {
 pub fn count() -> usize { S.with(|s| s.borrow().count) }
 pub fn now() -> usize { S.with(|s| s.borrow().now) }
 
-// ---- which desktop a window is on
 
 fn manager() -> windows::core::Result<windows::Win32::UI::Shell::IVirtualDesktopManager> { unsafe { CoCreateInstance(&windows::Win32::UI::Shell::VirtualDesktopManager, None, CLSCTX_ALL) } }
-/// On the desktop in use, or on none, which counts as here.
+/// Windows without a desktop count as here
 pub fn is_here(h: HWND) -> bool { if crate::DRY { return true; } manager().and_then(|m| unsafe { m.IsWindowOnCurrentVirtualDesktop(h) }).map_or(true, |b| b.as_bool()) }
-/// It has a desktop, and that is another one. Apps that Windows keeps asleep are hidden in the same way, but have none.
+/// Suspended Store apps are cloaked too, but have no desktop id
 pub fn is_away(h: HWND) -> bool { manager().is_ok_and(|m| unsafe { m.IsWindowOnCurrentVirtualDesktop(h).is_ok_and(|b| !b.as_bool()) && m.GetWindowDesktopId(h).is_ok_and(|g| g != windows::core::GUID::zeroed()) }) }
-/// Brings a window of this process to the desktop in use. Windows does that for nobody else's.
+/// Moves one of our windows to the current desktop. MoveWindowToDesktop only works for the own process.
 pub fn come(h: HWND) {
     if crate::DRY || is_here(h) { return; }
     let Some(now) = super::reg::read(super::reg::Root::User, KEY, "CurrentVirtualDesktop").and_then(|r| <[u8; 16]>::try_from(r.data).ok()) else { return };
-    // As the registry has it: the bytes of a GUID as they lie in memory
+    // The registry has the GUID in memory layout
     let id: windows::core::GUID = unsafe { std::mem::transmute(now) };
     if let Err(e) = manager().and_then(|m| unsafe { m.MoveWindowToDesktop(h, &id) }) { crate::log(&format!("another desktop: {}", e.message())); }
 }
 
-/// Windows drops sent keys while a program with administrator rights is in front.
+/// UIPI blocks SendInput while an elevated window is in front
 fn admin_in_front() -> bool {
     unsafe {
         let id = super::windows::process_of(GetForegroundWindow());
@@ -89,7 +87,7 @@ fn admin_in_front() -> bool {
 
 fn press(key: VIRTUAL_KEY, times: usize, control: bool) {
     unsafe {
-        // Only while Windows listens for them. Otherwise, as when Explorer starts again, they would reach the program in front.
+        // If the hotkey can be registered, Explorer isn't listening and the keys would reach the active program
         let m = if control { MOD_WIN | MOD_CONTROL } else { MOD_WIN };
         if RegisterHotKey(None, 1, m, key.0 as u32).is_ok() { let _ = UnregisterHotKey(None, 1); return; }
         if win::down(VK_MENU) { return; }
@@ -120,7 +118,6 @@ pub fn go(to: usize) {
 pub fn close() { if count() > 1 { press(VK_F4, 1, true); } }
 pub fn overview() { press(VK_TAB, 1, false); }
 
-// ---- Shift and an arrow
 
 const STEP: usize = 1;
 const SELECT: usize = 2;
@@ -129,9 +126,8 @@ const LABEL: usize = 903;
 const LIMIT: usize = 904;
 const CLEAR: i32 = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
 
-// ---- the name of the desktop, which Windows shows at the bottom for two seconds after a change
 
-/// The same window of Windows shows the volume and flight mode. So it is made clear only for the name, and given back as soon as it closes or takes another size: then something else is in it.
+/// Hides the desktop name overlay. The same window also shows volume and flight mode, so it is only made transparent for that moment.
 fn label_clear(h: HWND, on: bool) {
     unsafe {
         let style = GetWindowLongW(h, GWL_EXSTYLE);
@@ -140,7 +136,7 @@ fn label_clear(h: HWND, on: bool) {
         if on { let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA); }
     }
 }
-/// Explorer makes it with the first change. The others of its class are Alt+Tab and the view of all desktops.
+/// Created on the first switch. Alt + Tab and Task View use the same class.
 fn label_window() -> HWND {
     let mut at = None;
     while let Ok(h) = unsafe { FindWindowExW(None, at, windows::core::w!("XamlExplorerHostIslandWindow"), None) } {
@@ -172,13 +168,12 @@ fn hide_label() {
     unsafe { SetTimer(Some(hub), LABEL, 30, None); }
 }
 
-// ---- not more desktops than wanted
 
 pub fn limit() -> usize { cfg().get("desk_limit").parse().unwrap_or(64) }
-/// Places on the bar: also those that are not a desktop yet, if the user wants a fixed number.
+/// Dots in the bar, including desktops that don't exist yet
 pub fn places() -> usize { let l = limit(); if l > 4 { count() } else { l.max(count()) } }
 
-/// Closes from the last one on, so the first ones stay. Their windows move to the one before.
+/// Closes surplus desktops from the end, their windows move to the previous one
 pub fn keep() {
     let (many, last) = (count() > limit(), now() + 1 == count());
     let (closing, sure, hub) = S.with(|s| { let s = s.borrow(); (s.closing, s.sure, HWND(s.hub as _)) });
@@ -187,7 +182,7 @@ pub fn keep() {
     if !sure { return; }
     let (home, steps, sent) = S.with(|s| { let mut s = s.borrow_mut(); if !many { s.home = s.home.min(s.count - 1); } (s.home, s.steps, s.sent) });
     if (!many && now() == home) || steps > 70 { win::stop(hub, LIMIT); S.with(|s| s.borrow_mut().closing = false); return; }
-    // One that was just opened goes at once. Anything else waits until Windows has finished its slide: keys sent before that wait in line, and come through when nobody expects them
+    // Wait for the slide animation, keys sent before are queued
     let sliding = || unsafe { FindWindowW(windows::core::w!("VirtualDesktopHotkeySwitcher"), None) }.is_ok_and(win::visible);
     if (steps > 0 || !many || !last) && (sent.is_some_and(|t| t.elapsed().as_millis() < 250) || sliding()) { return; }
     S.with(|s| { let mut s = s.borrow_mut(); s.steps += 1; s.sent = Some(Instant::now()); });
@@ -197,7 +192,7 @@ pub fn keep() {
 const HELD: usize = 901;
 const SHIFT: usize = 902;
 
-/// Takes or gives back the two keys. Not while a game or video fills the screen.
+/// Registers the hotkeys, not while something is in full screen
 pub fn claim(wanted: bool) {
     S.with(|s| {
         let mut s = s.borrow_mut();
@@ -216,7 +211,7 @@ fn step(key: u16) {
     if key == VK_RIGHT.0 && at + 1 < n { go(at + 1) } else if key == VK_LEFT.0 && at > 0 { go(at - 1) }
 }
 
-/// Timers of this module. `true`: it was one of them.
+/// `true`: the timer belonged to this module
 pub fn tick(id: usize) -> bool {
     let hub = S.with(|s| HWND(s.borrow().hub as _));
     match id {
@@ -229,7 +224,7 @@ pub fn tick(id: usize) -> bool {
     true
 }
 
-// Hands the keys on to the program in front, and leaves the next ones to it until Shift is let go.
+// Passes the keys on to the text field until Shift is released
 fn select(keys: Vec<u16>) {
     S.with(|s| s.borrow_mut().selecting = true);
     claim(false);
@@ -258,12 +253,12 @@ pub fn hotkey(key: u16) {
     });
 }
 
-/// Whether Shift and an arrow would select something: the keyboard is in a text field, and that is not empty.
+/// Whether Shift + arrow would select text
 fn in_text() -> windows::core::Result<bool> {
     unsafe {
         let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         let _ = GetGUIThreadInfo(GetWindowThreadProcessId(GetForegroundWindow(), None), &mut i);
-        // Asked what is in a field, a browser describes its whole page from then on, which costs memory for good. Its text cursor is free to ask for.
+        // UI Automation turns on Chromium's accessibility tree for good, which costs memory. MSAA for the caret doesn't.
         if win::class_of(i.hwndFocus).starts_with("Chrome_WidgetWin") {
             let mut c: Option<IAccessible> = None;
             AccessibleObjectFromWindow(i.hwndFocus, OBJID_CARET.0 as u32, &IAccessible::IID, &mut c as *mut _ as _)?;
@@ -285,14 +280,14 @@ fn in_text() -> windows::core::Result<bool> {
     }
 }
 
-/// The message given to `begin`. `true`: the desktops have changed.
+/// `true`: the desktops changed
 pub fn heard(what: usize) -> bool {
     if what == 0 {
         let was = (count(), now());
         read();
         let new = (count(), now());
         if was.1 != new.1 { hide_label(); }
-        // One was added: afterwards back to where that was done
+        // Return to the desktop where the new one was added
         let closing = S.with(|s| { let mut s = s.borrow_mut(); if !s.closing { s.home = if new.0 > was.0 { was.1 } else { new.1 }; } s.closing });
         keep();
         return was != new || closing;

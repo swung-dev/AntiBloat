@@ -11,7 +11,7 @@ fn begin(name: &str, paths: &[PathBuf]) -> (HWND, Shared) {
     (h, v)
 }
 fn all(v: &Shared) -> String { let v = v.borrow(); let t = v.sheet().text(); t.slice(0..t.len()) }
-/// Keys as Windows sends them. `with`: those that are held.
+/// `with`: modifiers
 fn press(h: HWND, with: &[VIRTUAL_KEY], k: VIRTUAL_KEY) { unsafe { let mut s = [0u8; 256]; for k in with { s[k.0 as usize] = 0x80; } let _ = SetKeyboardState(&s); SendMessageW(h, WM_KEYDOWN, Some(WPARAM(k.0 as usize)), None); let _ = SetKeyboardState(&[0u8; 256]); } }
 fn write(h: HWND, s: &str) { for c in s.encode_utf16() { unsafe { SendMessageW(h, WM_CHAR, Some(WPARAM(c as usize)), None); } } }
 fn mouse(h: HWND, m: u32, (x, y): (f32, f32)) { unsafe { let mut s = [0u8; 256]; if m != WM_LBUTTONUP { s[VK_LBUTTON.0 as usize] = 0x80; } let _ = SetKeyboardState(&s); SendMessageW(h, m, None, Some(LPARAM((x as i16 as u16 as isize) | (y as i16 as u16 as isize) << 16))); let _ = SetKeyboardState(&[0u8; 256]); } }
@@ -37,12 +37,10 @@ fn writes_saves_and_goes_on_later() {
     press(h, CTRL, VK_S);
     until("saved", || !v.borrow().sheet().doc.dirty());
     assert_eq!(fs::read_to_string(&a).unwrap(), "one\r\ntwo\r\ndrei ü👍\r\n");
-    // Copy, cut and paste, and back
     press(h, CTRL, VK_A); press(h, CTRL, VK_X); assert!(all(&v).is_empty());
     press(h, CTRL, VK_V); press(h, CTRL, VK_V); assert_eq!(all(&v).matches("drei").count(), 2);
     for _ in 0..3 { press(h, CTRL, VK_Z); }
     assert!(all(&v).starts_with("one\r\ntwo") && !v.borrow().sheet().doc.dirty());
-    // A file with something unsaved, and one without a name: both are there again, and nothing was written over
     press(h, CTRL, VK_END); write(h, "x");
     press(h, CTRL, VK_N);
     write(h, "just a thought");
@@ -57,12 +55,10 @@ fn writes_saves_and_goes_on_later() {
     press(h, CTRL, VK_S);
     until("saved", || !v.borrow().sheet().doc.dirty());
     assert!(fs::read_to_string(&a).unwrap().ends_with('x'));
-    // Closing a tab with something unsaved asks. Escape leaves it, N throws it away
     press(h, CTRL, VK_3); press(h, CTRL, VK_W);
     assert!(v.borrow().ask.is_some() && v.borrow().sheets.len() == 3);
     press(h, &[], VK_ESCAPE); assert!(v.borrow().ask.is_none() && v.borrow().sheets.len() == 3);
     press(h, CTRL, VK_W); press(h, &[], VK_N); assert_eq!(v.borrow().sheets.len(), 2);
-    // Without keeping, the window asks as well
     config::set_for_test("notepad_keep", "off");
     until("the other file", || v.borrow().can_write());
     write(h, "y");
@@ -126,7 +122,6 @@ fn points_and_pulls() {
     fs::write(&p, "one two three\nfour\nfive six\n".repeat(200)).unwrap();
     let (h, v) = begin("the file", &[p]);
     let g = v.borrow().geo();
-    // The middle of a character, seen from its left edge
     let at = |line: usize, col: usize| (g.body.x + g.adv * (col as f32 + 0.1), g.body.y + g.high * (line as f32 + 0.5));
     let sel = || { let v = v.borrow(); let s = v.sheet().doc.sel(); (s.from, s.at) };
     mouse(h, WM_LBUTTONDOWN, at(0, 4)); mouse(h, WM_MOUSEMOVE, at(1, 2)); mouse(h, WM_LBUTTONUP, at(1, 2));
@@ -136,19 +131,16 @@ fn points_and_pulls() {
     mouse(h, WM_MOUSEMOVE, at(0, 9)); assert_eq!(sel(), (4, 13)); mouse(h, WM_MOUSEMOVE, at(0, 1)); assert_eq!(sel(), (7, 0)); mouse(h, WM_LBUTTONUP, at(0, 1));
     mouse(h, WM_LBUTTONDOWN, at(0, 5)); mouse(h, WM_LBUTTONUP, at(0, 5)); assert_eq!(sel(), (0, 14), "the line");
     mouse(h, WM_LBUTTONDOWN, (10.0, at(2, 0).1)); mouse(h, WM_LBUTTONUP, (10.0, at(2, 0).1)); assert_eq!(sel(), (19, 28), "beside the text the line as well");
-    // Below the window the text goes along
     mouse(h, WM_LBUTTONDOWN, at(0, 0)); mouse(h, WM_MOUSEMOVE, (100.0, 900.0));
     for _ in 0..20 { v.borrow_mut().pull_on(); }
     mouse(h, WM_LBUTTONUP, (100.0, 900.0));
     assert!(v.borrow().sheet().top > 20 && sel().1 > 500);
-    // The wheel, and the bar at the side down to the end and up again
     unsafe { SendMessageW(h, WM_MOUSEWHEEL, Some(WPARAM((-120i16 as u16 as usize) << 16)), None); }
     let (x, top, low) = { let v = v.borrow(); (v.w - 5.0, g.body.y + 5.0, g.body.bottom() - 5.0) };
     mouse(h, WM_LBUTTONDOWN, (x, top)); mouse(h, WM_MOUSEMOVE, (x, low + 50.0));
     { let v = v.borrow(); assert_eq!((v.sheet().top, v.sheet().off), v.sheet().end(&g)); }
     mouse(h, WM_MOUSEMOVE, (x, 0.0)); mouse(h, WM_LBUTTONUP, (x, 0.0));
     assert_eq!(v.borrow().sheet().top, 0);
-    // Every button there is does something and ends nothing
     for size in [(1200, 800), (480, 300)] {
         unsafe { let _ = SetWindowPos(h, None, 0, 0, size.0, size.1, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
         for s in [Strip::Go, Strip::Replace, Strip::Find] {
@@ -163,7 +155,6 @@ fn points_and_pulls() {
     fs::remove_dir_all(d).unwrap();
 }
 
-/// Another program writes to the file as well.
 #[test]
 fn somebody_else_writes() {
     apart("notepadother");
@@ -202,7 +193,6 @@ fn somebody_else_writes() {
     fs::remove_dir_all(d).unwrap();
 }
 
-/// All colours of code can be read on the ground of every theme.
 #[test]
 fn colours_can_be_read() {
     use code::Ink::*;
@@ -224,13 +214,11 @@ fn knows_whose_files_are_whose() {
     let d = folder("notepad-whose");
     for (n, b) in [("plain", &b"text"[..]), ("binary", b"a\0b"), ("x.exe", b"MZ"), ("x.cmd", b"echo")] { fs::write(d.join(n), b).unwrap(); }
     assert!(mine(&d.join("plain")) && !mine(&d.join("binary")) && !mine(&d.join("x.exe")));
-    // This one runs, as everywhere in Windows
     assert!(!mine(&d.join("x.cmd")) && known(&d.join("x.cmd")));
     fs::remove_dir_all(d).unwrap();
 }
 
-/// Somebody who clicks and types whatever comes to mind.
-/// Many files, a narrow window, the folder at the side, the search and the map: nothing lies over anything else.
+/// 34 files in narrow windows: no overlapping texts or click areas
 #[test]
 fn nothing_overlaps() {
     apart("notepadfull");
@@ -279,11 +267,11 @@ fn notepad_holds() {
         }
         fs::remove_dir_all(d).unwrap();
     };
-    // Each on a desktop of its own, at the same time. The name says where unsaved text is kept
+    // The desktop's name is also used for the session folder
     let l: Vec<_> = [(true, "dark", 900, 600), (false, "light", 480, 300), (true, "light", 1900, 1000), (false, "dark", 700, 420)].into_iter().enumerate().map(|(n, (l, t, w, h))| std::thread::Builder::new().name(format!("hold{n}")).spawn(move || one(n, l, t, w, h)).unwrap()).collect();
     for t in l { t.join().unwrap(); }
 }
-/// How long it takes with a file of AB_MEGABYTES (300) in 16 million lines and more: opening, going to the end, writing in the middle, searching, saving.
+/// Timings with a generated file of AB_MEGABYTES (300)
 #[test]
 #[ignore = "writes a very large file"]
 fn a_very_large_file() {
@@ -317,7 +305,6 @@ fn a_very_large_file() {
     let mut m = windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS::default();
     unsafe { let _ = windows::Win32::System::ProcessStatus::GetProcessMemoryInfo(windows::Win32::System::Threading::GetCurrentProcess(), &mut m, size_of_val(&m) as u32); }
     println!("memory: {} MB", m.PagefileUsage >> 20);
-    // Five megabytes in one line, as programs write them, with and without wrapping
     let p = d.join("one.json");
     fs::write(&p, format!("[{}1]", "{\"name\":\"some text\",\"value\":1.5},".repeat(150_000))).unwrap();
     v.borrow_mut().open(&p);
@@ -333,7 +320,7 @@ fn a_very_large_file() {
     keep::clear();
     fs::remove_dir_all(d).unwrap();
 }
-/// Pictures in AB_PICTURES, for a look and for the readme.
+/// Saves pictures to AB_PICTURES
 #[test]
 #[ignore = "only draws, for a look"]
 fn look() {
@@ -366,7 +353,6 @@ fn look() {
     keep::clear();
     fs::remove_dir_all(d).unwrap();
 }
-/// A page full of emoji, the slowest there is to draw, is not drawn anew each time. The picture kept for it looks the same.
 #[test]
 fn emoji_are_drawn_once() {
     apart("notepademoji");
@@ -390,7 +376,6 @@ fn emoji_are_drawn_once() {
     fs::remove_dir_all(d).unwrap();
 }
 
-/// The command list, the folder at the side, searching in all files, the page for Markdown, the map and comparing. Drawn as well.
 #[test]
 fn more_tools() {
     apart("notepadmore");
@@ -406,13 +391,11 @@ fn more_tools() {
     until("the file", || v.borrow().can_write());
     { let mut n = v.borrow_mut(); (n.w, n.h, n.scale) = (1100.0, 700.0, 1.0); n.surface.size(1100, 700); }
     let shot = |name: &str| { let mut n = v.borrow_mut(); n.paint(); n.surface.save(&format!("note-{name}.bmp")); };
-    // Commands
     { let mut n = v.borrow_mut(); n.ask_for(palette::Kind::Commands); for c in "map".chars() { n.char(c as u32); } assert_eq!(n.palette.as_ref().unwrap().rows[0].name, "Map of the text"); }
     { let mut n = v.borrow_mut(); assert!(n.key(VK_RETURN)); assert!(n.palette.is_none() && cfg().notepad.map && n.typing.is_none()); }
     { let mut n = v.borrow_mut(); n.tree_at(&d); let t = n.tree.as_mut().unwrap(); t.turn(0); assert_eq!(t.list.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["src", "lib.rs", "main.rs", "README.md"]); }
     shot("side");
     { let mut n = v.borrow_mut(); let g = n.geo(); assert!(g.body.x > tree::WIDE && g.body.right() < 1100.0 - 92.0); let to = n.map_part(g.body.bottom()); n.sheet_mut().go_part(to, &g); assert!(n.sheet().top > 0); n.paint(); }
-    // A file by a few letters, and a word in all files
     { let mut n = v.borrow_mut(); n.ask_for(palette::Kind::Files); }
     until("the files", || v.borrow().palette.as_ref().is_some_and(|p| p.files.len() == 3));
     { let mut n = v.borrow_mut(); n.palette_shut(); n.ask_for(palette::Kind::Inside); for c in "needle".chars() { n.char(c as u32); } }
@@ -421,23 +404,19 @@ fn more_tools() {
     { let mut n = v.borrow_mut(); let at = n.palette.as_ref().unwrap().rows.iter().position(|r| r.more.starts_with("src")).unwrap(); n.palette_go(at); }
     until("the place", || { let n = v.borrow(); n.can_write() && n.goes.is_none() && n.sheet().title == "main.rs" });
     { let n = v.borrow(); let d = &n.sheet().doc; assert_eq!((d.text.line_of(d.sel().at), d.sel().at - d.text.start(1)), (1, 14)); }
-    // The page beside Markdown, which other files do not have
     { let mut n = v.borrow_mut(); n.page_turn(); assert!(n.page.is_none()); n.open(&d.join("README.md")); }
     until("the readme", || v.borrow().can_write());
     { let mut n = v.borrow_mut(); n.page_turn(); assert!(n.page.is_some() && n.page_wide() > 300.0); n.write(|d| { d.one(0, 0); d.insert("Words before.\n\n"); }); }
     shot("page");
-    // Compared with the file on the disk, and one place taken back
     { let mut n = v.borrow_mut(); n.write(|d| { let e = d.text.len(); d.one(e, e); d.insert("One more line\n"); }); n.compare_saved(); assert_eq!(n.compare.as_ref().unwrap().hunks.len(), 2); }
     shot("compare");
     { let mut n = v.borrow_mut(); n.compare_take(0); assert_eq!(n.compare.as_ref().unwrap().hunks.len(), 1); n.compare_take(0); assert!(n.compare.is_none(), "nothing is different any more"); }
     { let n = v.borrow(); assert_eq!(n.sheet().text().slice(0..n.sheet().text().len()), fs::read_to_string(d.join("README.md")).unwrap()); }
-    // Whole lines
     { let mut n = v.borrow_mut(); n.blank(); n.write(|d| d.insert("b\nA\nb\nc  \n")); n.lines(|l| l.sort_by_key(|s| s.to_lowercase())); }
     let all = || { let n = v.borrow(); let t = n.sheet().text(); t.slice(0..t.len()).replace("\r\n", "\n") };
     assert_eq!(all(), "A\nb\nb\nc  \n");
     { let mut n = v.borrow_mut(); for name in ["Take out lines that are there twice", "Take away spaces at the ends of lines", "Turn lines round"] { let c = palette::COMMANDS.iter().find(|c| c.0 == name).unwrap(); c.2(&mut n); } }
     assert_eq!(all(), "c\nb\nA\n");
-    // A pattern over two lines
     { let mut n = v.borrow_mut(); n.keep(|c| c.pattern = true); n.strip_open(Strip::Replace); n.what.put(r"^b\nA$"); n.with.put("x"); n.seek(); n.replace(true); }
     assert_eq!(all(), "c\nx\n");
     win::close(h);

@@ -1,8 +1,8 @@
-//! Space shows the chosen file at once, without opening it: a picture, the beginning of a text, or what is in a folder. The arrow keys go on to the next one.
+//! Quick preview on Space: picture, start of a text, or folder contents.
 use super::{paint::Kit, *};
 use crate::{sys::media::Pixels, viewer};
 
-pub(super) enum What { Picture(Image), Text(Vec<String>), Folder(Vec<(String, bool)>, usize), /** Nothing that could be shown here. */ Other }
+pub(super) enum What { Picture(Image), Text(Vec<String>), Folder(Vec<(String, bool)>, usize), Other }
 pub(super) struct Peek { pub path: PathBuf, pub what: Option<What>, pub since: Instant }
 /// w: Box<Arrived>
 pub(super) type Arrived = (PathBuf, Found);
@@ -21,7 +21,7 @@ fn look(p: &Path, w: u32, h: u32) -> Found {
         if k >= 1.0 { return Found::Picture(f); }
         return viewer::picture::smaller((f.w, f.h, &f.data), (f.w as f32 * k) as u32, (f.h as f32 * k) as u32).map_or(Found::Other, Found::Picture);
     }
-    // The beginning is enough, and a file with zeros in it is no text
+    // Files with zero bytes aren't text
     use std::io::Read;
     let mut b = vec![];
     if std::fs::File::open(p).and_then(|f| f.take(48 << 10).read_to_end(&mut b)).is_err() || b.is_empty() { return Found::Other; }
@@ -30,7 +30,6 @@ fn look(p: &Path, w: u32, h: u32) -> Found {
 }
 
 impl Files {
-    /// Opens it for the chosen file, or closes it.
     pub(super) fn peek(&mut self, on: bool) {
         let p = self.tab().items.iter().find(|i| self.tab().chosen.contains(&i.path)).map(|i| i.path.clone());
         let Some(p) = p.filter(|_| on) else { if self.peeks.take().is_some() { self.paint(); } return };

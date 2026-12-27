@@ -1,4 +1,4 @@
-//! The panel of the Linux template. It drops from under the top bar and has pages: Home, System, Music, Quick. The measures are those of the panel it follows.
+//! Panel of the Linux template with pages: Home, System, Music, Mixer, Call, Mullvad, Quick.
 pub(super) mod live;
 mod stage;
 use super::{REDRAW, bar, hang, media, menu, sh};
@@ -8,7 +8,7 @@ use windows::{Win32::{Foundation::*, Storage::FileSystem::GetDiskFreeSpaceExW, S
 
 const W: f32 = 740.0;
 const H: f32 = 404.0;
-/// Room at both sides and below, for the curves into the bar and the shadow.
+/// Margin for the concave corners and the shadow
 const SIDE: f32 = 20.0;
 fn measure(k: f32) -> (i32, i32) { (((W + 2.0 * SIDE) * k) as i32, ((H + SIDE) * k) as i32) }
 const HARD: u32 = win::APP + 60;
@@ -25,14 +25,13 @@ const CALL: usize = 4;
 const VPNS: usize = 5;
 const QUICKS: usize = 6;
 const SETTINGS: usize = 7;
-/// The pages that are there, from the left. Mullvad only if it is on this PC and wanted.
+/// Visible tabs. Mullvad only if it is installed and enabled.
 fn tabs() -> Vec<usize> { let vpn = cfg().on("mullvad") && sys::mullvad::now().is_some(); (0..TABS.len()).filter(|n| *n != VPNS || vpn).collect() }
 fn place(tab: usize) -> f32 { tabs().iter().position(|t| *t == tab).unwrap_or(0) as f32 }
-/// Where the page Mullvad has its search and its list.
 const FIND: Rect = Rect { x: 322.0, y: 68.0, w: 386.0, h: 32.0 };
 const LIST: Rect = Rect { x: 312.0, y: 108.0, w: 406.0, h: 214.0 };
 const LIGHTS: u32 = win::APP + 67; // w: Box<Vec<Light>>
-/// Everything that can lie on the page Quick: id, sign, name, and where it leads if that is an address. The first twelve are there as long as nobody has chosen others.
+/// Tiles of the Quick page: id, icon, name, URI. The first twelve are the default.
 const QUICK: &[(&str, &str, &str, &str)] = &[
     ("downloads", "\u{E896}", "Downloads", "shell:Downloads"), ("documents", "\u{E8A5}", "Documents", "shell:Personal"), ("pictures", "\u{EB9F}", "Pictures", "shell:My Pictures"), ("videos", "\u{E714}", "Videos", "shell:My Video"),
     ("capture", "\u{E7A8}", "Screenshot", ""), ("color", "\u{EF3C}", "Pick a colour", ""), ("overview", "\u{E7C4}", "Overview", ""), ("tasks", "\u{E9D9}", "Task Manager", ""),
@@ -44,13 +43,13 @@ type Tile = &'static (&'static str, &'static str, &'static str, &'static str);
 fn tiles() -> Vec<Tile> { let c = cfg(); (0..TILES).map(|n| c.quick.get(n).and_then(|id| QUICK.iter().find(|q| q.0 == id)).unwrap_or(&QUICK[n])).collect() }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** Mullvad on or off, and another server in the same place. */ Connect, Other, /** The page for the music alone, and back. */ Large, /** Of a monitor. */ Light(usize), Word(usize), Next2(usize), Spice }
+enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Input device */ Device(bool), Sound, /** Window handle of the call */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize), /** Join the call view */ Show(isize), Like, /** 1 lyrics, 2 queue */ Side(u8), Connect, Other, /** Full page view */ Large, /** Monitor index */ Light(usize), Word(usize), Next2(usize), Spice }
 
 struct Pages {
     me: HWND, screen: Screen, surface: Surface, blind: hang::Blind, places: super::vpn::Places, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
     cpu: Glide, gpu: Glide, ram: Glide, history: Vec<f32>, stepped: Instant, hard: Option<Hardware>, watch: Option<Arc<AtomicBool>>, name: String, voices: Vec<Voice>, player: String, level: Option<(f32, bool)>, cover: Option<Rc<Image>>, before: Option<Rc<Image>>, turned: Instant,
-    mixer: Option<live::Mixer>, /** How loud each line of the mixer is, coming down softly. */ loud: Vec<f32>, down: Glide, side_view: u8, /** The line of the words that was sung last, and how far the next one still has to come up. */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** How far the people of each call are down, when there are several. */ rolls: [Glide; live::COLUMNS], /** A button of Discord was pressed at this time. */ pressed: Option<Instant>,
-    /** The monitors whose brightness can be set. */ lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** The piece of the page the bars stand on, without them. */ ground: Surface, large: bool, danced: Instant, /** The window stands where it belongs. */ placed: bool,
+    mixer: Option<live::Mixer>, /** Smoothed peak levels */ loud: Vec<f32>, down: Glide, side_view: u8, /** Current lyric line, and its scroll animation */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** Scroll position per call */ rolls: [Glide; live::COLUMNS], /** Time of the last click on a Discord button */ pressed: Option<Instant>,
+    lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** Background below the visualiser */ ground: Surface, large: bool, danced: Instant, /** Slide animation is done */ placed: bool,
 }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
@@ -61,7 +60,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     v.borrow_mut().me = h;
     Ok(h)
 }
-/// For a picture, without a window: the page Music with a song in the middle of it.
+/// For previews: the Music page without a window
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut p = fresh(screen);
     let long_ago = Instant::now().checked_sub(std::time::Duration::from_secs(5))?;
@@ -80,7 +79,7 @@ fn fresh(screen: Screen) -> Pages {
     Pages { me: HWND::default(), screen, surface: Surface::default(), blind: Default::default(), places: super::vpn::Places::new(LIST.h), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
 }
 fn ms_since(t: Instant) -> f32 { t.elapsed().as_secs_f32() * 1000.0 }
-/// 0 to 1, fast first and soft at the end.
+/// Ease out
 fn part(at: f32, full: f32) -> f32 { let m = crate::ui::ms(full); if m <= 0.0 { 1.0 } else { 1.0 - (1.0 - (at / m).clamp(0.0, 1.0)).powi(3) } }
 fn bx(l: f32, t: f32, r: f32, b: f32) -> Rect { rect(l, t, r - l, b - t) }
 fn semi(s: f32) -> Font { Font(Face::Text, s, 600) }
@@ -88,11 +87,10 @@ fn mono(s: f32) -> Font { Font(Face::Mono, s, 400) }
 fn clock(s: f64) -> String { let a = s as u32; if a >= 3600 { format!("{}:{:02}:{:02}", a / 3600, a / 60 % 60, a % 60) } else { format!("{}:{:02}", a / 60, a % 60) } }
 fn speed(b: f64) -> String { if b >= 1048576.0 { format!("{:.1} MB/s", b / 1048576.0) } else { format!("{:.0} KB/s", b / 1024.0) } }
 
-/// What one painting needs: the canvas, and the places that can be clicked.
 struct Kit<'a> { c: &'a Canvas<'a>, t: Theme, p: &'a Pages, hots: std::cell::RefCell<Vec<(Rect, Hit)>> }
 impl Kit<'_> {
     fn round(&self, k: f32) -> f32 { k * self.t.corner / 14.0 }
-    /// Cards arrive one after another: from below when the panel opens, from the side when the page changes.
+    /// Staggered entrance
     fn arrive(&self, n: usize, f: impl FnOnce()) {
         let p = part(ms_since(self.p.entered) - n as f32 * crate::ui::ms(45.0), 380.0);
         self.c.fade.set(p);
@@ -121,7 +119,6 @@ impl Kit<'_> {
         self.say(&v.map_or("–".into(), |_| bar::percent(shown)), bx(x - 44.0, y - 18.0, x + 44.0, y + 18.0), semi(21.0), self.t.strong, Align::Center);
     }
     fn pill(&self, x: f32, s: &str, name: &str, id: Hit) { let w = width(name, text(13.0)).ceil() + 52.0; self.press(rect(x, 351.0, w, 32.0), id, self.round(16.0), Some(self.t.fold)); self.c.glyph(s, rect(x + 12.0, 351.0, 18.0, 32.0), 13.0, self.t.text); self.say(name, rect(x + 37.0, 351.0, w - 37.0, 32.0), text(13.0), self.t.text, Align::Left); }
-    /// A line that can be dragged. The knob shows while the pointer is on it.
     fn track(&self, r: Rect, v: f32, id: Hit, c: Color, can: bool) {
         let on = can && (self.p.hover == Some(id) || self.p.drag.is_some_and(|d| d.0 == id));
         let (y, k, x) = (r.y + r.h / 2.0, if on { 3.0 } else { 2.0 }, r.w * v.clamp(0.0, 1.0));
@@ -154,7 +151,7 @@ impl Pages {
         win::animate(self.me);
     }
     fn end(&mut self) { if self.open { self.open = false; self.closed = Some(Instant::now()); self.leave(); win::stop(self.me, BEAT); self.placed = false; self.shown.go(0.0, 165.0); win::animate(self.me); } }
-    /// Each page only costs something while it is looked at.
+    /// Starts what the page needs, `leave` stops it
     fn enter(&mut self) {
         self.down.jump(0.0);
         self.rolls = [Glide::at(0.0); live::COLUMNS];
@@ -184,7 +181,7 @@ impl Pages {
         if p != self.player || self.voices.is_empty() { self.voices = audio::voices(&p); self.player = p; }
         self.level = self.loudness();
     }
-    /// The volume of the music: Spotify's own slider if its extension is there, else that of the program.
+    /// Spotify's own volume through the extension, `None` without it
     fn own_volume(&self) -> Option<(f32, bool)> { if self.player == "Spotify" { bridge::now().volume } else { None } }
     fn loudness(&self) -> Option<(f32, bool)> { self.own_volume().or_else(|| audio::player_level(&self.voices)) }
     fn louder(&mut self, to: f32) { let to = to.clamp(0.0, 1.0); if self.own_volume().is_some() { bridge::volume(to); } else { audio::player_set(&self.voices, to); } self.level = Some((to, false)); }
@@ -199,9 +196,8 @@ impl Pages {
         self.paint();
         win::animate(self.me);
     }
-    /// The page beside this one. The settings are another window, so they are left out.
+    /// Skips the settings, which are a separate window
     fn next_to(&mut self, by: isize) { let l = tabs(); let at = l.iter().position(|t| *t == self.tab).unwrap_or(0) as isize + by; if let Some(t) = usize::try_from(at).ok().and_then(|n| l.get(n)).filter(|t| **t != SETTINGS) { self.go(*t); } }
-    /// New numbers, once a second.
     fn step(&mut self) {
         let l = sh(|s| s.load);
         self.cpu.go(l.cpu, 320.0);
@@ -226,7 +222,6 @@ impl Pages {
             c.fill(rect(70.0 + title, 19.0, 1.0, 16.0), t.raised);
             k.say(&bar::date_text(w!("dddd, d MMM")), bx(84.0 + title, 13.0, 420.0, 41.0), text(13.0), t.ash, Align::Left);
             match self.tab { 0 => self.home(&k), SYSTEM => self.system(&k), MUSIC => self.music(&k), MIXER => self.mix(&k), CALL => self.call(&k), VPNS => self.vpn(&k, &mut places), _ => self.quick(&k) }
-            // The pages
             let (step, y) = (44.0, 344.0);
             let tabs = tabs();
             let wide = tabs.len() as f32 * step + 8.0;
@@ -291,7 +286,7 @@ impl Pages {
             k.say("Processor", bx(38.0, 68.0, 200.0, 88.0), semi(13.0), t.text, Align::Left);
             k.say(&self.name, bx(180.0, 68.0, 370.0, 88.0), text(12.0), t.ash, Align::Right);
             k.say(&bar::percent(self.cpu.now() * part(since, 850.0)), bx(36.0, 90.0, 240.0, 142.0), mono(42.0), t.strong, Align::Left);
-            // Moves left with every new value
+            // Scrolls with every new sample
             let r = bx(21.0, 128.0, 387.0, 217.0);
             let n = self.history.len();
             let top = self.history.iter().fold(0.3f32, |a, v| a.max(v * 1.1));
@@ -378,7 +373,6 @@ impl Pages {
         k.arrive(1, || {
             let r = bx(304.0, 56.0, 720.0, 330.0);
             k.card(r);
-            // The cover shines onto the card beside it
             if song.color.is_some() { c.blend(r, k.round(18.0), (r.x, 0.0), (r.right(), 0.0), &[(0.0, color.a(0.24 * turn)), (1.0, color.a(0.02))]); }
             if self.side_view > 0 && bridge::now().on && song.player == "Spotify" {
                 self.extras(k, 706.0, 79.0, &song.player, color);
@@ -389,7 +383,7 @@ impl Pages {
             }
             k.say(&song.player, bx(326.0, 70.0, 460.0, 90.0), semi(12.0), color, Align::Left);
             self.extras(k, 706.0, 80.0, &song.player, color);
-            // The bars need the second line of a long title, which then gets smaller letters
+            // A long title gets one line if the visualiser is on
             let one = matches!(shows, Some(stage::Form::Bars | stage::Form::Wave));
             let f = if one && width(&song.title, semi(24.0)) > 374.0 { semi(19.0) } else { semi(24.0) };
             let h = if one { 32.0 } else { height(&song.title, f, 374.0).min(68.0) };
@@ -402,7 +396,6 @@ impl Pages {
             if song.length > 0.0 {
                 let at = match self.drag { Some((Hit::Seek, v)) => v as f64 * song.length, _ => song.position() };
                 if low > 0.0 {
-                    // With words or the queue above, the times stand beside the line
                     k.track(bx(372.0, 250.0, 652.0, 274.0), (at / song.length) as f32, Hit::Seek, color, song.can_seek);
                     k.say(&clock(at), bx(320.0, 252.0, 364.0, 272.0), mono(12.0), t.ash, Align::Right);
                     k.say(&clock(song.length), bx(660.0, 252.0, 712.0, 272.0), mono(12.0), t.ash, Align::Left);
@@ -423,7 +416,6 @@ impl Pages {
         self.volume(k, color);
     }
 
-    /// How it stands on the left, the places on the right.
     fn vpn(&self, k: &Kit, places: &mut Vec<(Rect, super::vpn::Hit)>) {
         use sys::mullvad::Stand;
         let (c, t) = (k.c, k.t);
@@ -460,7 +452,6 @@ impl Pages {
                 k.say(q.2, rect(r.x + 54.0, r.y, w - 60.0, h), text(13.5), k.t.text, Align::Left);
             });
         }
-        // How bright the monitors are
         let lw = (700.0 - 10.0 * (lights.len().max(1) as f32 - 1.0)) / lights.len().max(1) as f32;
         for (i, l) in lights.iter().enumerate() {
             let r = rect(20.0 + i as f32 * (lw + 10.0), 288.0, lw, 42.0);
@@ -477,7 +468,6 @@ impl Pages {
         }
     }
 
-    /// Another line of the words is sung. Wakes up again for the next one.
     fn verse(&mut self) {
         if self.side_view != 1 { return; }
         let Some((_, l)) = bridge::now().words else { return };
@@ -493,7 +483,6 @@ impl Pages {
         let top = hang::edge(&s).unwrap_or(s.all.top + bar);
         POINT { x: (s.all.left + s.all.right - self.surface.w) / 2, y: top }
     }
-    /// Where the pointer is on the page.
     fn spot(&self, l: LPARAM) -> (f32, f32) { let (x, y) = win::spot(l, self.screen.scale); (x - SIDE, y) }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = self.spot(l); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn pull(&mut self, id: Hit, l: LPARAM) {
@@ -513,7 +502,7 @@ impl Pages {
             Hit::Tasks => { self.end(); return sys::ourselves("--tasks"); }
             Hit::Windows => { self.end(); return sys::start("ms-settings:", ""); }
             Hit::Back => media(Do::Back), Hit::Next => media(Do::Next),
-            // Shown at once, the player answers a moment later
+            // Optimistic update
             Hit::Play => { sh(|s| { s.song.at = s.song.position(); s.song.seen = Some(Instant::now()); s.song.playing ^= true; }); media(Do::Toggle); self.tune(); win::animate(self.me); }
             Hit::Shuffle => if let Some(on) = sh(|s| { let o = s.song.shuffle; s.song.shuffle = o.map(|v| !v); o }) { media(Do::Shuffle(!on)); },
             Hit::Repeat => if let Some(n) = sh(|s| { let o = s.song.repeat; s.song.repeat = o.map(next); o }) { media(Do::Repeat(next(n))); },
@@ -522,7 +511,7 @@ impl Pages {
                 let q = tiles()[n];
                 let hub = sh(|s| s.hub);
                 let flip = |key: &'static str| { let to = if cfg().on(key) { "off" } else { "on" }; crate::config::change(|c| c.set(key, to)); win::post(hub, super::RELOAD, 0, 0); };
-                // These show what they have done, so the panel stays
+                // These tiles keep the panel open
                 match q.0 {
                     "theme" => { let to = if theme().dark { "light" } else { "dark" }; crate::config::change(|c| c.set("theme", to)); win::post(hub, super::RELOAD, 0, 0); return self.paint(); }
                     "awake" => { super::timers::awake(None); return self.paint(); }
@@ -553,8 +542,6 @@ impl Pages {
         self.paint();
     }
 }
-/// Off, all, this song, off.
-/// Another tile for this place.
 fn exchange(n: usize, me: isize) {
     let now = tiles();
     let put = move |id: Option<&'static str>| { crate::config::change(|c| match id { Some(id) => { c.quick = tiles().iter().map(|t| t.0.to_string()).collect(); c.quick[n] = id.into(); } None => c.quick.clear() }); win::post(HWND(me as _), super::REDRAW, 7, 0); };
@@ -568,7 +555,7 @@ impl View for Pages {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         if self.open && self.tab == VPNS {
             let (at, k) = (self.spot(l), self.screen.scale);
-            // The wheel says where it is on the screen, and beside the list it changes the page
+            // Wheel coordinates are screen based. Outside of the list the wheel switches pages.
             let ours = m != WM_MOUSEWHEEL || { let p = win::pointer(); let o = win::rect_of(self.me); LIST.has(((p.x - o.left) as f32 / k - SIDE, (p.y - o.top) as f32 / k)) };
             if ours && self.places.hear(m, w, l, at, k).is_some() { self.paint(); if !matches!(m, WM_MOUSEMOVE | win::LEFT) { return DONE; } }
         }
@@ -595,13 +582,13 @@ impl View for Pages {
                 self.loud.resize(n, 0.0);
                 let mut moves = false;
                 for (i, l) in self.loud.iter_mut().enumerate() { let new = m.peak(i).max(*l * 0.82); let new = if new < 0.0004 { 0.0 } else { new }; moves |= new != *l; *l = new; }
-                // Programs come and go
+                // Refresh the program list
                 if self.looked.elapsed().as_millis() > 2500 && self.drag.is_none() { self.looked = Instant::now(); live::collect(self.me, MIXED); }
                 if moves && ms_since(self.entered) > 700.0 { self.paint(); }
             }
             WM_TIMER if w.0 == VERSE => { win::stop(self.me, VERSE); self.verse(); }
             WM_TIMER => { self.step(); if self.open { if self.tab == SYSTEM { win::animate(self.me); } else { self.paint(); } } }
-            // The load is noted all the time, so the graph has a past when the panel opens
+            // Collected in the background, so the graph isn't empty
             super::LOAD => { self.history.push(sh(|s| s.load.cpu)); if self.history.len() > 62 { self.history.remove(0); } }
             LIGHTS => { let l = *unsafe { Box::from_raw(w.0 as *mut Vec<sys::bright::Light>) }; if l != self.lights && self.drag.is_none() { self.lights = l; self.lights.truncate(3); if self.open && self.tab == QUICKS { self.paint(); } } }
             HARD => { self.hard = Some(*unsafe { Box::from_raw(w.0 as *mut Hardware) }); }
@@ -650,7 +637,6 @@ impl View for Pages {
     }
 }
 
-/// The pages with what is set at the moment.
 #[cfg(test)]
 pub(super) fn for_the_readme(s: Screen) {
     let h = open(s).unwrap();
@@ -668,7 +654,6 @@ mod tests {
     use super::*;
     use crate::{monkey, sys::{bridge::{Link, Track}, discord::{Call, Person, Seen}}};
     fn with<T>(h: HWND, f: impl FnOnce(&mut Pages) -> T) -> T { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Pages) }) }
-    /// Every page can be opened, has something to click, and everything on it lies inside of it.
     #[test]
     fn pages_of_the_panel() {
         monkey::apart("pages");
@@ -680,7 +665,6 @@ mod tests {
             monkey::pump(if tab == MIXER { 400 } else { 30 });
             with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(tab)); let l = monkey::smudges(|| p.paint()); assert!(l.is_empty(), "page {tab}: {l:?}"); assert!(p.hots.len() > 8, "page {tab}"); for (r, id) in &p.hots { assert!(r.x >= -0.1 && r.right() <= W + 0.1 && r.bottom() <= H + 0.1, "{tab}: {id:?} {r:?}"); } });
         }
-        // A button of the call keeps the panel open, although Discord takes the keyboard for a moment. Any other loss closes it
         with(h, |p| {
             p.go(CALL);
             let (was, one) = sh(|s| (s.calls.calls[0].deaf, s.calls.calls[0].window));
@@ -697,7 +681,6 @@ mod tests {
             assert!(!p.open, "a click elsewhere still closes it");
         });
         with(h, |p| p.begin());
-        // The words follow the song, and a click on one goes there
         with(h, |p| {
             p.go(MUSIC);
             p.live(Hit::Side(1));
@@ -714,7 +697,6 @@ mod tests {
         });
         win::close(h);
     }
-    /// Mullvad has its own page if it is here, and none if not. Typing goes to its search, the arrows and the wheel stay with the pages.
     #[test]
     fn mullvad_in_the_panel() {
         use crate::sys::mullvad::{self, Stand, State};

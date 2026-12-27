@@ -1,4 +1,4 @@
-//! A window for pictures, videos and music, opened from Files. The arrow keys go through the folder in the order Files shows it.
+//! Viewer for pictures, video and music. The arrow keys follow the order of the folder in Files.
 mod paint;
 pub mod picture;
 mod play;
@@ -30,7 +30,6 @@ const TOAST: usize = 6;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Picture, Video, Music }
-/// What this window can show. Code and documents are none of its business.
 pub fn kind(p: &Path) -> Option<Kind> {
     Some(match p.extension()?.to_string_lossy().to_lowercase().as_str() {
         "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "dib" | "webp" | "tif" | "tiff" | "heic" | "heif" | "avif" | "jxl" | "ico" | "dds" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" => Kind::Picture,
@@ -42,17 +41,17 @@ pub fn kind(p: &Path) -> Option<Kind> {
 
 struct Shot { film: Vec<(Image, u32)>, real: (u32, u32), clear: bool }
 struct Loaded { path: PathBuf, turn: usize, got: Result<(picture::Read, Option<Pixels>), String> }
-enum Want { /** Now, for a stage this large. */ See(PathBuf, usize, (u32, u32)), /** The next one, before somebody asks for it. */ Ahead(PathBuf, (u32, u32)), About(PathBuf, usize) }
+enum Want { /** Current picture */ See(PathBuf, usize, (u32, u32)), /** Preload */ Ahead(PathBuf, (u32, u32)), About(PathBuf, usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Back, Next, /** The arrows beside what is shown. */ Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Cutting: a shape, a size, and what becomes of it. */ Ratio(usize), Size(usize), Cancel, Save, /** Between two pictures. */ Line }
+enum Hit { Min, Max, Close, Back, Next, Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Crop: ratio, size, result */ Ratio(usize), Size(usize), Cancel, Save, Line }
 #[derive(Clone, Copy, PartialEq)]
-enum Drag { /** Where the pointer was. */ Pan((f32, f32)), Seek, Loud, Line }
+enum Drag { Pan((f32, f32)), Seek, Loud, Line }
 
-/// Only a place for the video. The pointer goes through it to the window behind.
+/// Host window for the video, transparent for the mouse
 struct Stage;
 impl View for Stage { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { match m { WM_NCHITTEST => Some(LRESULT(HTTRANSPARENT as isize)), WM_ERASEBKGND => Some(LRESULT(1)), _ => None } } }
-/// The bar in full screen, floating over whatever is shown.
+/// Floating controls in full screen
 struct Lid { to: isize }
 impl View for Lid {
     fn message(&mut self, m: u32, _: WPARAM, l: LPARAM) -> Option<LRESULT> {
@@ -68,10 +67,10 @@ impl View for Lid {
 
 struct Viewer {
     me: HWND, stage: HWND, lid: HWND, scale: f32, w: f32, h: f32, surface: Surface, float: Surface,
-    hots: Vec<(Rect, Hit)>, lids: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, full: Option<WINDOWPLACEMENT>, /** The bar and the pointer are there, in full screen. */ lit: bool, was: (f32, f32),
+    hots: Vec<(Rect, Hit)>, lids: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, full: Option<WINDOWPLACEMENT>, /** Controls are visible (full screen) */ lit: bool, was: (f32, f32),
     list: Vec<PathBuf>, at: usize, turn: usize, to: Sender<Want>, kept: Vec<(PathBuf, Rc<Shot>)>,
-    shot: Option<Rc<Shot>>, /** The picture with exactly the pixels it takes on the screen. */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
-    /** Real pixels for one of the picture. `None`: as large as fits. */ zoom: Option<f32>, /** What of the picture is in the middle. */ mid: (f32, f32), frame: usize,
+    shot: Option<Rc<Shot>>, /** Scaled exactly to the displayed size */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
+    /** `None`: fit to window */ zoom: Option<f32>, /** Picture point at the centre */ mid: (f32, f32), frame: usize,
     play: Option<Player>, shape: Option<(u32, u32)>, about: Vec<(&'static str, String)>,
     trim: Option<trim::Trim>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
 }
@@ -86,7 +85,7 @@ pub fn run(path: &str) {
     shell::forget_all();
     win::forget();
 }
-/// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
+/// `scale`: only for tests, 0 uses the screen's
 fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Viewer>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
@@ -101,7 +100,7 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, about: vec![],
         trim: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
     };
-    // What the video window covers is not drawn over
+    // WS_CLIPCHILDREN, don't paint over the video
     let style = win::Style { class: "AntiBloat.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(v, style)?;
     let (stage, _) = win::open(Stage, win::Style { class: "AntiBloat.Stage", title: "", style: WS_CHILD | WS_CLIPSIBLINGS, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: Some(h) })?;
@@ -123,14 +122,14 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         let mut v = v.borrow_mut();
         v.resize();
         v.list = files::in_order(p.parent().unwrap_or(p)).into_iter().filter(|f| kind(f).is_some()).collect();
-        // Hidden files are not in the list, but this one was asked for
+        // Hidden files are skipped, unless opened directly
         let n = v.list.iter().position(|f| f == p).unwrap_or_else(|| { v.list.insert(0, p.into()); 0 });
         v.show(n);
     }
     Ok((h, v))
 }
 
-/// The newest wish. What came before it nobody waits for any more.
+/// Newest request. Older ones are dropped.
 static NOW: AtomicUsize = AtomicUsize::new(0);
 fn work(from: Receiver<Want>, me: isize) {
     unsafe { let _ = OleInitialize(None); }
@@ -138,7 +137,7 @@ fn work(from: Receiver<Want>, me: isize) {
     loop {
         if l.is_empty() { match from.recv() { Ok(w) => l.push(w), Err(_) => return } }
         l.extend(from.try_iter());
-        // First what is to be seen, then what is said about it, and what may be wanted next at the end
+        // Order: the shown picture, its details, then preloading
         let old = |t: &usize| *t != NOW.load(SeqCst);
         l.retain(|w| !matches!(w, Want::See(_, t, _) | Want::About(_, t) if old(t)));
         let n = l.iter().position(|w| matches!(w, Want::See(..))).or_else(|| l.iter().position(|w| matches!(w, Want::About(..)))).or_else(|| l.len().checked_sub(2)).unwrap_or(0);
@@ -172,10 +171,8 @@ impl Viewer {
         self.set_stage();
         self.sharpen_soon();
     }
-    /// How many real pixels a picture may take.
     fn space(&self) -> (u32, u32) { let r = self.inner(); ((r.w * self.scale).max(1.0) as u32, (r.h * self.scale).max(1.0) as u32) }
 
-    // ---- going through the folder
     fn show(&mut self, n: usize) {
         if self.list.is_empty() { return win::post(self.me, WM_CLOSE, 0, 0); }
         self.at = n.min(self.list.len() - 1);
@@ -196,7 +193,7 @@ impl Viewer {
             },
         }
         let _ = self.to.send(Want::About(p, self.turn));
-        // The neighbours, so that the next key shows something at once
+        // Preload the neighbours
         for d in [self.list.len() - 1, 1] { let p = &self.list[(self.at + d) % self.list.len()]; if self.list.len() > 1 && kind(p) == Some(Kind::Picture) && !self.kept.iter().any(|k| k.0 == *p) { let _ = self.to.send(Want::Ahead(p.clone(), space)); } }
         self.strip_to();
         self.awake();
@@ -216,7 +213,7 @@ impl Viewer {
         match l.got {
             Ok((r, fit)) => {
                 let s = Rc::new(Shot { film: r.film.into_iter().map(|(p, t)| (Image::new(p.w, p.h, p.data), t)).collect(), real: r.real, clear: r.clear });
-                // This one and its two neighbours are enough. A photo can take ninety megabytes
+                // Keep three pictures at most, a photo can take 90 MB
                 self.kept.retain(|k| k.0 != l.path);
                 self.kept.push((l.path, s.clone()));
                 self.pair_loaded();
@@ -231,7 +228,7 @@ impl Viewer {
     }
     fn delete(&mut self) {
         if self.list.is_empty() { return; }
-        // The player holds its file
+        // The player locks its file
         self.play = None;
         let p = self.list.remove(self.at);
         self.kept.retain(|k| k.0 != p);
@@ -242,11 +239,10 @@ impl Viewer {
     }
     fn say(&mut self, s: &str) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 2200); self.paint(); }
 
-    // ---- pictures
-    /// Real pixels for one of the picture, when all of it is to be seen. Small ones keep their size.
+    /// Scale that fits the window, never above 100 %
     fn whole(&self) -> f32 { let (Some(s), (w, h)) = (&self.shot, self.space()) else { return 1.0 }; (w as f32 / s.real.0 as f32).min(h as f32 / s.real.1 as f32).min(1.0) }
     fn z(&self) -> f32 { self.zoom.unwrap_or_else(|| self.whole()) }
-    /// Where the picture lies. Smaller than its place it is in the middle, larger it never leaves an empty edge.
+    /// Centred if smaller than the window, otherwise clamped to its edges
     fn lies(&self) -> Rect {
         let Some(s) = &self.shot else { return Rect::default() };
         let (r, k) = (self.inner(), self.z() / self.scale);
@@ -255,7 +251,7 @@ impl Viewer {
         let whole = |v: f32| (v * self.scale).round() / self.scale;
         rect(whole(put(r.x, r.w, w, self.mid.0)), whole(put(r.y, r.h, h, self.mid.1)), w, h)
     }
-    /// Larger or smaller, and what is under `at` stays there.
+    /// Zooms around `at`
     fn zoom_to(&mut self, z: f32, at: Option<(f32, f32)>) {
         if self.shot.is_none() { return; }
         let (l, whole, old, r) = (self.lies(), self.whole(), self.z() / self.scale, self.inner());
@@ -270,7 +266,7 @@ impl Viewer {
     }
     fn zoom_by(&mut self, k: f32, at: Option<(f32, f32)>) { self.zoom_to(self.z() * k, at); }
     fn sharpen_soon(&mut self) { if self.shot.is_some() { win::timer(self.me, SHARP, 90); } }
-    /// How many pixels it takes on the screen, when those are fewer than it has.
+    /// Target size, if smaller than the original
     fn wanted(&self) -> Option<(u32, u32)> { let s = self.shot.as_ref()?; let z = self.z(); (z < 0.999 && s.film.len() == 1).then(|| (((s.real.0 as f32 * z).round() as u32).max(1), ((s.real.1 as f32 * z).round() as u32).max(1))) }
     fn sharpen(&mut self) {
         let Some((w, h)) = self.wanted() else { self.sharp = None; return };
@@ -281,7 +277,7 @@ impl Viewer {
         self.sharp = picture::smaller((i.w, i.h, &i.data), w, h).map(|p| Image::new(p.w, p.h, p.data));
         self.paint();
     }
-    /// Turns what is shown, not the file.
+    /// Only the view, not the file
     fn turn(&mut self, how: WICBitmapTransformOptions) {
         let Some(s) = &self.shot else { return };
         let film: Vec<(Image, u32)> = s.film.iter().filter_map(|(i, t)| picture::turned((i.w, i.h, &i.data), how).map(|p| (Image::new(p.w, p.h, p.data), *t))).collect();
@@ -297,7 +293,6 @@ impl Viewer {
         self.paint();
     }
 
-    // ---- videos and music
     fn set_stage(&mut self) {
         let Some(e) = &self.play else { return };
         let Some((vw, vh)) = self.shape else { return win::hide(self.stage) };
@@ -320,7 +315,7 @@ impl Viewer {
         self.awake();
         self.paint();
     }
-    /// The screen stays on while a video runs or pictures follow each other.
+    /// Keeps the display on during video and slideshows
     fn awake(&self) {
         if crate::DRY { return; }
         let on = self.slides || self.shape.is_some() && self.play.as_ref().is_some_and(|e| e.plays());
@@ -330,13 +325,12 @@ impl Viewer {
     fn louder(&mut self, to: f32, mute: bool) { self.loud = (to.clamp(0.0, 1.0), mute); if let Some(e) = &self.play { e.loud(self.loud.0, mute); } self.paint(); }
     fn seek_by(&mut self, s: f64) { if let Some(e) = &self.play { e.seek(e.at() + s); self.paint(); } }
 
-    // ---- the window
     fn whole_screen(&mut self) {
         win::whole(self.me, &mut self.full);
         self.lit = true;
         self.stir();
     }
-    /// The pointer has moved: in full screen the bar comes, and goes again after a moment.
+    /// Shows the full screen controls for a moment
     fn stir(&mut self) { if self.full.is_some() { if !self.lit { self.lit = true; self.paint(); } win::timer(self.me, HIDE, 2200); } }
     fn slideshow(&mut self) { self.slides ^= true; if self.slides { win::timer(self.me, SLIDE, 4000); if self.full.is_none() { self.whole_screen(); } } else { win::stop(self.me, SLIDE); } self.awake(); let on = self.slides; self.say(if on { "Slideshow. F5 ends it" } else { "Slideshow ended" }); }
     fn strip_to(&mut self) { let (all, room) = (self.list.len() as f32 * paint::THUMB, self.w - 20.0); self.strip.go(((self.at as f32 + 0.5) * paint::THUMB - room / 2.0).clamp(0.0, (all - room).max(0.0)), 220.0); win::animate(self.me); }
@@ -377,7 +371,6 @@ impl Viewer {
             Hit::Seek | Hit::Loud | Hit::Line => {}
         }
     }
-    /// The stage has another size.
     fn changed(&mut self) { self.set_stage(); self.sharpen_soon(); self.strip_to(); self.paint(); }
     fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let (ctrl, shift, media) = (win::held(VK_CONTROL), win::held(VK_SHIFT), self.play.is_some());
@@ -403,10 +396,9 @@ impl Viewer {
         true
     }
 
-    // ---- pointer
     fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
     fn over(&self, at: (f32, f32)) -> Option<Hit> { self.lids.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
-    /// How far along the line of `h` the pointer is. `lid`: on the bar that floats.
+    /// Position on a slider, 0 to 1. `lid`: on the floating controls.
     fn along(&self, h: Hit, x: f32, lid: bool) -> f32 { let l = if lid { &self.lids } else { &self.hots }; l.iter().find(|x| x.1 == h).map_or(0.0, |r| ((x - r.0.x) / r.0.w).clamp(0.0, 1.0)) }
     fn pull(&mut self, at: (f32, f32), lid: bool) {
         match self.drag {
@@ -422,7 +414,7 @@ impl Viewer {
         if self.trim.is_some() && !lid && (h.is_none() || self.trim.as_ref().is_some_and(|t| t.held.is_some())) && self.trim_point(m, at) { return; }
         match m {
             WM_MOUSEMOVE => {
-                // Windows tells about the pointer also when it only thinks that it could have moved
+                // WM_MOUSEMOVE also arrives without movement
                 if at != self.was { self.was = at; self.stir(); }
                 if self.drag.is_some() { return self.pull(at, lid); }
                 if h != self.hover { self.hover = h; self.paint(); }
@@ -468,7 +460,6 @@ impl View for Viewer {
                 if self.full.is_some() { return Some(LRESULT(HTCLIENT as isize)); }
                 if at.1 < 5.0 && !IsZoomed(self.me).as_bool() { return Some(LRESULT(HTTOP as isize)); }
                 let h = self.hit(at);
-                // Over this one Windows shows its choice of places
                 return Some(LRESULT(if h == Some(Hit::Max) { HTMAXBUTTON } else if at.1 < paint::TOP && h.is_none() { HTCAPTION } else { HTCLIENT } as isize));
             },
             WM_NCMOUSEMOVE => { let h = (w.0 as u32 == HTMAXBUTTON).then_some(Hit::Max); if h != self.hover { self.hover = h; self.paint(); }
@@ -492,7 +483,7 @@ impl View for Viewer {
                 CLOCK => if self.play.as_ref().is_some_and(|e| e.plays()) && (self.full.is_none() || self.lit) { self.paint(); },
                 SHARP => { win::stop(self.me, SHARP); self.sharpen(); }
                 FILM => { let Some(s) = self.shot.clone().filter(|s| s.film.len() > 1) else { win::stop(self.me, FILM); return DONE }; self.frame = (self.frame + 1) % s.film.len(); win::timer(self.me, FILM, s.film[self.frame].1); self.paint(); }
-                // A video in between plays to its end
+                // Let a video finish during a slideshow
                 SLIDE => if self.slides && self.play.is_none() { self.go(1); },
                 TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); }
                 _ => {}
@@ -518,7 +509,7 @@ impl View for Viewer {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR {
         if self.full.is_some() && !self.lit { return PCWSTR::null(); }
-        // The arrows say which way an edge goes
+        // Resize cursors
         if self.hit(win::spot(l, self.scale)).is_none() && let Some(e) = self.trim_edges(win::spot(l, self.scale)) { return match e { [1, 1, 1, 1] => IDC_SIZEALL, [1, 1, 0, 0] | [0, 0, 1, 1] => IDC_SIZENWSE, [0, 1, 1, 0] | [1, 0, 0, 1] => IDC_SIZENESW, [_, 0, _, 0] => IDC_SIZEWE, _ => IDC_SIZENS }; }
         match self.hit(win::spot(l, self.scale)) { Some(Hit::Line) => IDC_SIZEWE, Some(_) => IDC_HAND, None => if self.shot.is_some() && self.zoom.is_some_and(|z| z > self.whole()) { IDC_SIZEALL } else { IDC_ARROW } }
     }
@@ -529,9 +520,7 @@ impl View for Viewer {
 mod tests {
     use super::*;
     fn pump(ms: u64) { crate::monkey::pump(ms); }
-    /// Until `f` is true, for ten seconds at most.
     fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 10, "never: {what}"); pump(15); } }
-    /// A picture of one colour, as simple as a file can be.
     fn bmp(p: &Path, w: i32, h: i32) {
         let row = (w * 3 + 3) / 4 * 4;
         let mut b = b"BM".to_vec();
@@ -543,7 +532,6 @@ mod tests {
     fn knows_what_it_can_show() {
         for (f, k) in [("a.JPG", Some(Kind::Picture)), ("b.mp4", Some(Kind::Video)), ("c.mp3", Some(Kind::Music)), ("d.rs", None), ("e.pdf", None), ("f", None), ("g.txt", None)] { assert_eq!(kind(Path::new(f)), k, "{f}"); }
     }
-    /// Through a folder with the keys, closer to a picture with the wheel, and into full screen and back.
     #[test]
     fn through_a_folder() {
         crate::monkey::apart("viewer");
@@ -560,7 +548,6 @@ mod tests {
         until("the first picture", ready);
         assert_eq!((name(), v.borrow().list.len()), ("pic 2.bmp".into(), 4), "text is not in the list");
         assert!(v.borrow().z() == 1.0 && v.borrow().lies().w == 100.0, "a small picture is not blown up");
-        // In the order of Files, 2 before 10, and from the last to the first
         for want in ["pic 3.png", "pic 10.bmp", "pic 1.bmp", "pic 2.bmp"] { key(VK_RIGHT); assert_eq!(name(), want); until(want, ready); assert_eq!(v.borrow().wrong.is_some(), want == "pic 3.png"); }
         key(VK_LEFT); key(VK_END); assert_eq!(name(), "pic 10.bmp"); key(VK_HOME); assert_eq!(name(), "pic 1.bmp");
         until("a large picture", ready);
@@ -569,12 +556,10 @@ mod tests {
             let mut v = v.borrow_mut();
             let (l, r) = (v.lies(), v.inner());
             assert!(v.zoom.is_none() && l.w <= r.w + 1.0 && l.h <= r.h + 1.0 && (l.w > r.w - 2.0 || l.h > r.h - 2.0), "fills its place: {l:?} {r:?}");
-            // What is under the pointer stays under the pointer
             let at = (l.x + l.w * 0.5, l.y + l.h * 0.5);
             let on = |v: &Viewer| { let l = v.lies(); ((at.0 - l.x) / l.w, (at.1 - l.y) / l.h) };
             let was = on(&v);
             for _ in 0..6 { v.zoom_by(1.3, Some(at)); let now = on(&v); assert!((now.0 - was.0).abs() < 0.01 && (now.1 - was.1).abs() < 0.01, "{was:?} {now:?}"); }
-            // Pulled as far as it goes, no empty edge shows
             for by in [4000.0, -4000.0] { v.drag = Some(Drag::Pan(at)); v.pull((at.0 + by, at.1 + by), false); let l = v.lies(); assert!(l.x <= r.x + 0.6 && l.y <= r.y + 0.6 && l.right() >= r.right() - 0.6 && l.bottom() >= r.bottom() - 0.6, "{l:?} {r:?}"); }
             v.drag = None;
         }
@@ -588,7 +573,6 @@ mod tests {
         { let mut v = v.borrow_mut(); v.message(WM_TIMER, WPARAM(HIDE), LPARAM(0)); assert!(!v.lit && v.lids.is_empty(), "and goes"); v.point(WM_MOUSEMOVE, (300.0, 300.0), false); assert!(v.lit && !v.lids.is_empty(), "and comes with the pointer"); }
         key(VK_ESCAPE); pump(60);
         assert!(v.borrow().full.is_none() && win::rect_of(h) == old);
-        // Every button does something, and none of them ends anything
         for size in [(1400, 900), (520, 340)] {
             unsafe { let _ = SetWindowPos(h, None, 0, 0, size.0, size.1, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
             pump(150);
@@ -599,8 +583,6 @@ mod tests {
         win::close(h);
         std::fs::remove_dir_all(&d).unwrap();
     }
-    /// Real files from AB_FOLDER, played without a sound: the time goes on, stops, and jumps.
-    /// Cuts a picture, saves it as a copy, and compares two. The file itself stays as it was.
     #[test]
     fn cuts_and_compares() {
         crate::monkey::apart("viewercut");
@@ -649,7 +631,6 @@ mod tests {
         }
         assert!(n > 0);
     }
-    /// Somebody who clicks and types whatever comes to mind.
     #[test]
     #[ignore = "clicks and types at random, only when asked for"]
     fn viewer_holds() {
@@ -669,7 +650,7 @@ mod tests {
         }
         std::fs::remove_dir_all(&d).unwrap();
     }
-    /// The picture for the readme.
+    /// Readme picture
     #[test]
     #[ignore = "only draws, for the readme"]
     fn for_the_readme() {
@@ -684,7 +665,7 @@ mod tests {
         { let mut v = v.borrow_mut(); v.hover = None; v.paint(); v.surface.save("readme-viewer.bmp"); }
         win::close(h);
     }
-    /// A folder prepared outside, for a look at every file in it: AB_FOLDER.
+    /// Renders every file in AB_FOLDER
     #[test]
     #[ignore = "only draws, for a look"]
     fn look() {

@@ -1,4 +1,4 @@
-//! The quick panel under the clock: sound, music, load, calendar.
+//! Quick panel: shortcuts, volume, Mullvad, music, calls, load, calendar.
 use super::{REDRAW, bar, media, menu, pages::{MIXED, live::{self, Mixer}}, sh};
 use crate::{config::cfg, sys::{self, audio, discord, media::Do}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use std::time::Instant;
@@ -8,10 +8,10 @@ const W: f32 = 372.0;
 const EDGE: f32 = 26.0;
 const AGAIN: usize = 4; // the keyboard back from Discord
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Quick(usize), Mute, Volume, Back, Play, Next, Seek, Month(i32), Today, Load, /** The programs below the volume. */ Unfold, Level(usize), Hush(usize), /** For the call in this window. */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize), /** Mullvad: the list of places, and on or off. */ Vpn, Connect }
+enum Hit { Quick(usize), Mute, Volume, Back, Play, Next, Seek, Month(i32), Today, Load, /** Per-app volume */ Unfold, Level(usize), Hush(usize), /** Window handle of the call */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize), /** Location list, and the switch */ Vpn, Connect }
 const QUICK: [(&str, &str, &str); 6] = [(sign::WIFI, "Network", "ms-availablenetworks:"), (sign::BLUETOOTH, "Bluetooth", "ms-settings:bluetooth"), (sign::SCREEN, "Display", "ms-settings:display"), (sign::SNIP, "Screenshot", "ms-screenclip:"), (sign::GEAR, "Settings", ""), (sign::POWER, "Power", "")];
 
-struct Panel { me: HWND, screen: Screen, blind: super::hang::Blind, surface: Surface, shown: Glide, open: bool, hover: Option<Hit>, drag: Option<Hit>, part: f32, hots: Vec<(Rect, Hit)>, month: i32, high: f32, closed: Option<Instant>, history: Vec<f32>, unfolded: bool, mixer: Option<Mixer>, /** A button of Discord was pressed at this time. */ pressed: Option<Instant> }
+struct Panel { me: HWND, screen: Screen, blind: super::hang::Blind, surface: Surface, shown: Glide, open: bool, hover: Option<Hit>, drag: Option<Hit>, part: f32, hots: Vec<(Rect, Hit)>, month: i32, high: f32, closed: Option<Instant>, history: Vec<f32>, unfolded: bool, mixer: Option<Mixer>, /** Time of the last click on a Discord button */ pressed: Option<Instant> }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     if cfg().linux() { return super::pages::open(screen); }
@@ -22,7 +22,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     v.borrow_mut().me = h;
     Ok(h)
 }
-/// For a picture, without a window.
+/// For previews, without a window
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut p = fresh(screen);
     p.shown = Glide::at(1.0);
@@ -39,14 +39,13 @@ fn fresh(screen: Screen) -> Panel {
 pub fn toggle() { win::post(sh(|s| s.panel), super::PANEL, 0, 0); }
 
 pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/// Weekday of the first of a month, 0 is Sunday, and how many days it has.
+/// Weekday of the 1st (0 Sunday) and number of days
 pub fn month(year: i32, m: i32) -> (i32, i32) {
     let y = if m < 3 { year - 1 } else { year };
     let first = (y + y / 4 - y / 100 + y / 400 + [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m as usize - 1] + 1) % 7;
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     (first, [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m as usize - 1])
 }
-/// Mullvad, if it is here and wanted.
 fn vpn() -> Option<sys::mullvad::State> { sys::mullvad::now().filter(|_| cfg().on("mullvad")) }
 fn clock(s: f64) -> String { format!("{}:{:02}", s as u32 / 60, s as u32 % 60) }
 
@@ -72,9 +71,8 @@ impl Panel {
         self.high = 86.0 + 84.0 + 58.0 + self.apps() + if song { 118.0 } else { 0.0 } + if vpn().is_some() { 58.0 } else { 0.0 } + sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0 + 104.0 + 262.0;
         self.surface.size(((W + 2.0 * EDGE) * self.screen.scale) as i32, ((self.high + 2.0 * EDGE) * self.screen.scale) as i32);
     }
-    /// The height of the programs below the volume.
     fn apps(&self) -> f32 { self.rows() as f32 * 34.0 }
-    /// Eight programs, or as many as the screen has room for below everything else.
+    /// At most eight, fewer on small screens
     fn rows(&self) -> usize {
         let s = &self.screen;
         let room = (s.all.bottom - s.all.top) as f32 / s.scale - if vpn().is_some() { 858.0 } else { 800.0 } - sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0;
@@ -96,7 +94,6 @@ impl Panel {
             c.text(&bar::time_text(false), rect(x + 4.0, 10.0, w, 44.0), Font(Face::Text, 34.0, 600), t.strong, Align::Left);
             c.text(&bar::date_text(w!("dddd, d MMMM yyyy")), rect(x + 5.0, 52.0, w, 22.0), text(13.5), t.ash, Align::Left);
             let mut y = 86.0;
-            // Shortcuts
             let k = w / 6.0;
             for (n, q) in QUICK.iter().enumerate() {
                 let r = rect(x + n as f32 * k + (k - 44.0) / 2.0, y, 44.0, 44.0);
@@ -106,7 +103,6 @@ impl Panel {
                 hots.push((r, Hit::Quick(n)));
             }
             y += 84.0;
-            // Sound
             let r = rect(x, y, w, 46.0 + self.apps());
             c.round(r, soft, t.card);
             let (v, mute) = volume.unwrap_or((0.0, true));
@@ -153,7 +149,6 @@ impl Panel {
                 hots.push((b.inset(-6.0), Hit::Connect));
                 y += 58.0;
             }
-            // Music
             if !song.title.is_empty() {
                 c.round(rect(x, y, w, 106.0), soft, t.card);
                 let a = rect(x + 12.0, y + 12.0, 60.0, 60.0);
@@ -174,7 +169,6 @@ impl Panel {
                 }
                 y += 118.0;
             }
-            // The calls, one for each Discord
             let calls = sh(|s| s.calls.calls.clone());
             for call in calls.iter().take(live::COLUMNS) {
                 let id = call.window;
@@ -182,7 +176,6 @@ impl Panel {
                 c.glyph("\u{E717}", rect(x + 8.0, y, 38.0, 62.0), 17.0, t.good);
                 c.text(&call.name, rect(x + 48.0, y + 11.0, 106.0, 20.0), medium(13.5), t.strong, Align::Left);
                 c.text(if call.place.is_empty() || calls.len() > 1 { &call.client } else { &call.place }, rect(x + 48.0, y + 31.0, 106.0, 18.0), text(12.0), t.ash, Align::Left);
-                // Those who fit, each a little over the next one
                 for (i, p) in call.people.iter().take(4).enumerate().collect::<Vec<_>>().into_iter().rev() {
                     let a = rect(x + 160.0 + i as f32 * 18.0, y + 18.0, 26.0, 26.0);
                     c.round(a.inset(-2.0), 16.0, if hover == Some(Hit::Person(id, i)) { t.accent } else { t.card });
@@ -197,7 +190,6 @@ impl Panel {
                 }
                 y += 74.0;
             }
-            // Load
             let r = rect(x, y, w, 92.0);
             c.round(r, soft, if hover == Some(Hit::Load) { t.over() } else { t.card });
             hots.push((r, Hit::Load));
@@ -209,11 +201,9 @@ impl Panel {
                 c.text(&bar::percent(v), rect(cx + 25.0, y + 19.0, k - 50.0, 20.0), medium(14.0), t.strong, Align::Left);
                 c.text(name, rect(cx + 25.0, y + 38.0, k - 50.0, 18.0), text(11.5), t.ash, Align::Left);
             }
-            // The last minutes of the processor
             let p: Vec<(f32, f32)> = self.history.iter().enumerate().map(|(i, v)| (x + 14.0 + i as f32 * (w - 28.0) / 59.0, y + 84.0 - v * 14.0)).collect();
             c.path(&p, t.ash.a(0.7), 1.2);
             y += 104.0;
-            // Calendar
             let now = unsafe { GetLocalTime() };
             let n = now.wYear as i32 * 12 + now.wMonth as i32 - 1 + self.month;
             let (year, m) = (n.div_euclid(12), n.rem_euclid(12) + 1);
@@ -239,7 +229,6 @@ impl Panel {
         self.hots = hots;
         self.put();
     }
-    /// A line that can be dragged.
     fn line(&self, c: &Canvas, r: Rect, v: f32, id: Hit, color: Color, hots: &mut Vec<(Rect, Hit)>) {
         let t = theme();
         let on = self.hover == Some(id) || self.drag == Some(id);
@@ -296,7 +285,7 @@ impl Panel {
     }
 }
 
-/// 0 for Monday to 6 for Sunday, as Windows is set.
+/// From the locale, 0 is Monday
 pub fn first_day() -> u32 {
     use windows::Win32::Globalization::*;
     let mut b = [0u16; 4];
@@ -307,7 +296,7 @@ pub fn first_day() -> u32 {
 impl View for Panel {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            // A click on the clock first takes the keyboard away, which closes the panel. It should not open again at once
+            // Clicking the clock already closed the panel through the focus loss, so don't reopen it
             super::PANEL => if self.open { self.end() } else if self.closed.is_none_or(|t| t.elapsed().as_millis() > 200) { self.begin() },
             REDRAW => {
                 self.history.push(sh(|s| s.load.cpu));
@@ -348,7 +337,6 @@ impl View for Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// The panel of the clean template with the mixer unfolded and a call.
     #[test]
     fn unfolds_the_mixer() {
         let (_one, _s) = sys::mullvad::tests::stand_in(true);

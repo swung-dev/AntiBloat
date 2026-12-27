@@ -1,13 +1,13 @@
-//! Reads the built-in catalogue. It is part of the program, so nobody can put another one in its place.
+//! Parser of the catalogue, which is compiled into the exe.
 use crate::sys::reg::Raw;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Level { Light, Recommended, Strong, /** Whatever can go without breaking something. */ Max, Hand }
+pub enum Level { Light, Recommended, Strong, /** Everything that can go without breaking something */ Max, Hand }
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** A key of the PC that is taken away. */ Gone(String) }
+pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** Deletes a key below HKLM */ Gone(String) }
 #[derive(Debug)]
-pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** What can break for people who do not expect it. Shown in red. */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Of the entries with the same name here only one can be chosen. */ pub one: String, pub restart: Restart, pub steps: Vec<Step> }
+pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, pub restart: Restart, pub steps: Vec<Step> }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Restart { No, Explorer, Pc }
 pub struct Group { pub id: String, pub title: String, pub about: String }
@@ -15,7 +15,7 @@ pub struct Catalog { pub groups: Vec<Group>, pub entries: Vec<Entry> }
 
 impl Catalog { pub fn get(&self, id: &str) -> Option<&Entry> { self.entries.iter().find(|e| e.id == id) } }
 impl Entry {
-    /// "What: Choice" in its two parts.
+    /// "What: Choice" split in two
     pub fn choice(&self) -> (&str, &str) { if self.one.is_empty() { (&self.title, "") } else { self.title.split_once(": ").unwrap_or((&self.title, "")) } }
     pub fn against(&self, o: &Entry) -> bool { !self.one.is_empty() && self.one == o.one && self.id != o.id }
 }
@@ -105,11 +105,11 @@ mod tests {
             assert!(c.entries[..i].iter().all(|o| o.id != e.id), "{} twice", e.id);
             assert!(!e.steps.is_empty() && e.about.ends_with('.') && (e.loss.is_empty() || e.loss.ends_with('.')), "{}", e.id);
             for f in e.needs.iter().chain(&e.keep) { assert!(facts::KNOWN.iter().any(|k| k.0 == f), "{}: {f}", e.id); }
-            // Whoever loses something has to be told. "light" means that nothing worth a warning gets lost
+            // Every entry with a cost must say so, "light" ones have none
             if matches!(e.level, Level::Strong | Level::Max) { assert!(!e.loss.is_empty() || e.steps.iter().all(|s| matches!(s, Step::Service { start: 3, .. } | Step::Task(_))), "{} says nothing of a loss", e.id); }
         }
     }
-    /// What can break something is red, says what, and is in no level. And whatever is known to break something has to be red.
+    /// Dangerous entries are marked, explained and never part of a level
     #[test]
     fn red_is_never_chosen_for_you() {
         for e in &CATALOG.entries {
@@ -117,7 +117,6 @@ mod tests {
             for s in &e.steps { let careful = match s { Step::Reg { path, name, .. } => never::careful(&format!("{path}|{name}")), Step::Service { name, start: 4 } => never::careful(&format!("service|{name}")), Step::App(a) => never::last(a), Step::Special(n) => ["edge", "onedrive"].contains(&n.as_str()), _ => false }; assert!(!careful || !e.danger.is_empty(), "{} has to be red: {s:?}", e.id); }
         }
     }
-    /// They stand next to each other, share what they are about, and no choice is there twice.
     #[test]
     fn choices_belong_together() {
         let c = &*CATALOG;
@@ -128,7 +127,6 @@ mod tests {
             let l: Vec<&Entry> = c.entries.iter().filter(|e| e.one == **n).collect();
             assert!(l.len() > 1 && l.iter().all(|e| !e.choice().1.is_empty() && e.choice().0 == l[0].choice().0 && e.group == l[0].group && e.about == l[0].about), "{n}");
         }
-        // Whoever changes the same thing in another way has to be one of several
         let regs: Vec<(&Entry, &String, &String, bool)> = c.entries.iter().flat_map(|e| e.steps.iter().filter_map(move |s| if let Step::Reg { user, path, name, .. } = s { Some((e, path, name, *user)) } else { None })).collect();
         for (i, a) in regs.iter().enumerate() { for b in &regs[..i] { assert!(!(a.1.eq_ignore_ascii_case(b.1) && a.2.eq_ignore_ascii_case(b.2) && a.3 == b.3) || a.0.against(b.0), "{} and {}: {}", a.0.id, b.0.id, a.2); } }
     }
@@ -149,7 +147,7 @@ mod tests {
         let all: Vec<_> = CATALOG.entries.iter().flat_map(|e| e.steps.iter().map(move |s| (&e.id, s))).collect();
         for (i, (id, s)) in all.iter().enumerate() { if let Some((o, _)) = all[..i].iter().find(|(_, o)| o == s) { panic!("{id} and {o}: {s:?}"); } }
     }
-    /// Everything in words, for people who want to read it before they start the program.
+    /// Generates docs/DEBLOAT.md
     fn page() -> String {
         let c = &*CATALOG;
         let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" };

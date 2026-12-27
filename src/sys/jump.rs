@@ -1,4 +1,4 @@
-//! What a program offers in the menu of its icon by itself, like "New private window". Programs leave this list with Windows, which keeps a file for each app id.
+//! Jump list tasks of a program, such as "New private window", read from Windows' .customDestinations-ms files.
 use super::{apps, media::Pixels};
 use windows::{
     Win32::{Storage::EnhancedStorage::*, System::Com::*, UI::{Shell::{PropertiesSystem::IPropertyStore, *}, WindowsAndMessaging::DestroyIcon}},
@@ -6,7 +6,7 @@ use windows::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Task { pub name: String, pub program: String, pub args: String, folder: String, icon: (String, i32), /** "Run as administrator". */ admin: bool }
+pub struct Task { pub name: String, pub program: String, pub args: String, folder: String, icon: (String, i32), admin: bool }
 impl Task {
     pub fn start(&self) { super::start_as(&self.program, &self.args, (!self.folder.is_empty()).then(|| self.folder.as_ref()), self.admin); }
     pub fn picture(&self, size: i32) -> Option<Pixels> {
@@ -21,16 +21,15 @@ impl Task {
     }
 }
 
-/// The name of the file: CRC-64 of the id in capitals.
+/// File name: CRC-64 of the upper case AppUserModelID
 fn number(id: &str) -> u64 { id.to_uppercase().encode_utf16().flat_map(u16::to_le_bytes).fold(!0, |c, b| (0..8).fold(c ^ b as u64, |c, _| if c & 1 == 1 { c >> 1 ^ 0x92C6_4265_D321_39A4 } else { c >> 1 })) }
 
-/// Nothing for an app without a list, or without a program behind its lines.
 pub fn tasks(id: &str) -> Vec<Task> {
     let Some(home) = std::env::var_os("APPDATA") else { return vec![] };
     std::fs::read(std::path::Path::new(&home).join(format!(r"Microsoft\Windows\Recent\CustomDestinations\{:x}.customDestinations-ms", number(id)))).map(|b| read(&b)).unwrap_or_default()
 }
 
-/// Three numbers, the second of them how many groups. A group begins with its kind and ends with a mark. Only the kind 2 is tasks. The others are what was opened lately, and nobody asked for that.
+/// Header: version, number of categories. Type 2 holds the tasks, the others are recent files and are skipped.
 fn read(b: &[u8]) -> Vec<Task> {
     const END: [u8; 4] = [0xAB, 0xFB, 0xBF, 0xBA];
     let four = |at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
@@ -49,9 +48,9 @@ fn read(b: &[u8]) -> Vec<Task> {
     }
     out
 }
-/// One line, and how many bytes it takes. A separator has no task, nor has a line of an app from the Store: that names the app and no program.
+/// A serialised shell link and its size. Separators and Store entries have no target.
 fn link(b: &[u8]) -> Option<(Option<Task>, usize)> {
-    // Nothing but shortcuts: the file must not choose which code runs
+    // Check the CLSID before loading: the file must not decide which COM class runs
     let kind: [u8; 16] = unsafe { std::mem::transmute(ShellLink) };
     let rest = b.strip_prefix(&kind)?;
     unsafe {
@@ -67,7 +66,7 @@ fn link(b: &[u8]) -> Option<(Option<Task>, usize)> {
         let (args, folder) = (said(&|b| l.GetArguments(b)), said(&|b| l.GetWorkingDirectory(b)));
         let icon = said(&|b| l.GetIconLocation(b, n.as_ptr()));
         let name = l.cast::<IPropertyStore>().and_then(|p| p.GetValue(&PKEY_Title)).map(|v| v.to_string()).unwrap_or_default();
-        // "@file,-number": the words are in a program, in the language of Windows
+        // Indirect string "@file,-number"
         let name = if name.starts_with('@') { said(&|b| SHLoadIndirectString(&HSTRING::from(&name), b, None)) } else { name };
         let admin = l.cast::<IShellLinkDataList>().and_then(|d| d.GetFlags()).is_ok_and(|f| f & SLDF_RUNAS_USER.0 as u32 != 0);
         Some(((!name.is_empty() && program.contains('\\')).then_some(Task { name, program, args, folder, icon: (icon, n.get()), admin }), 16 + long as usize))
@@ -79,11 +78,9 @@ mod tests {
     use super::*;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     fn com() { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } }
-    /// The numbers that Windows gives the files of these programs, everywhere the same.
     #[test]
     fn names_of_files() { for (id, n) in [("Chrome", 0x5d69_6d52_1de2_38c3), ("Microsoft.VisualStudioCode", 0x1ced_32d7_4a95_c7bc)] { assert_eq!(number(id), n, "{id}"); } }
 
-    /// A line as a program would leave it.
     fn line(name: &str, args: &str) -> Vec<u8> {
         unsafe {
             let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -114,12 +111,11 @@ mod tests {
         let l = read(&all);
         assert_eq!(l.iter().map(|t| (t.name.as_str(), t.args.as_str())).collect::<Vec<_>>(), [("New private window", "--incognito"), ("Neu – öffnen", "")]);
         assert!(l[0].program.eq_ignore_ascii_case(r"C:\Windows\System32\cmd.exe") && l[0].picture(16).is_some_and(|p| (p.w, p.h) == (16, 16)));
-        // Cut off anywhere, or with a byte that is wrong
         for end in 0..all.len() { assert!(read(&all[..end]).len() <= 2); }
         let mut dice = crate::monkey::Dice(7);
         for _ in 0..2000 { let mut b = all.clone(); for _ in 0..3 { let at = dice.roll(b.len()); b[at] = dice.roll(256) as u8; } read(&b); }
     }
-    /// Only looks: what the programs on this PC offer.
+    /// Read only: tasks of the programs on this PC
     #[test]
     fn what_the_apps_here_offer() {
         com();

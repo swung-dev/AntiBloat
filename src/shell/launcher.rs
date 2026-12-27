@@ -1,4 +1,4 @@
-//! The start menu: pinned apps, all apps, and a search over apps, settings and files.
+//! Start menu: pinned apps, all apps, search.
 use super::{FOUND, REDRAW, answers, bar, dock, forget_icons, icon, menu, search, sh};
 use crate::{config::cfg, sys::{self, apps, kinds}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, System::{DataExchange::COPYDATASTRUCT, WindowsProgramming::GetUserNameW}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
@@ -12,13 +12,13 @@ const COLS: usize = 6;
 const ICON: f32 = 34.0;
 
 #[derive(Clone, PartialEq)]
-pub(super) enum What { App(String), Setting(String), File(String), /** With its sign. */ Do(&'static str, answers::Deed) }
+pub(super) enum What { App(String), Setting(String), File(String), Do(&'static str, answers::Deed) }
 #[derive(Clone)]
 pub(super) struct Row { pub what: What, pub name: String, pub more: String }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Item(usize), Field, Gear, Lock, Power, Clear }
 
-struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** The Linux template, and in it: apps and files side by side. */ linux: bool, find: bool, /** Where the letters stand. */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** How many of the rows are in the left list. */ split: usize, side: Glide, /** Files that fit, also those not in the list. */ found: usize, /** What stands in the place of the files, and that only the clipboard is wanted. */ aside: Option<&'static str>, clips: bool, /** A line that ends something was chosen once. */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
+struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** Linux template: apps and files side by side */ linux: bool, find: bool, /** Category titles */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** Number of rows in the left column */ split: usize, side: Glide, /** Total number of matches */ found: usize, /** Replacement for the files column */ aside: Option<&'static str>, clips: bool, /** Destructive command was confirmed once */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Launcher");
@@ -33,7 +33,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     v.borrow_mut().me = h;
     Ok(h)
 }
-/// Opens it or closes it again. `files`: looks only for files.
+/// `files`: file search only
 pub fn toggle(files: bool) { win::post(sh(|s| s.launcher), super::LAUNCHER, files as usize, 0); }
 
 impl Launcher {
@@ -75,7 +75,7 @@ impl Launcher {
         win::post(sh(|s| s.dock), REDRAW, 0, 0);
     }
     fn measure(&self) -> (f32, f32) { if self.linux { (646.0, 478.0) } else { (W, H) } }
-    /// Apps, the best first, with pages of the Windows settings between them.
+    /// Ranked apps, mixed with pages of Windows' settings
     fn hits(&self, q: &str) -> Vec<Row> {
         let list = sh(|s| s.apps.clone());
         let mut hits = found(&list, q);
@@ -87,14 +87,14 @@ impl Launcher {
             hits.extend(search::tools(q).into_iter().map(|(s, name, path)| (s, Row { what: What::File(path), name: name.into(), more: "Windows tool".into() })));
         }
         hits.extend(answers::lines(&self.query, q));
-        // What was chosen for the same letters before
+        // Learned choice for this query
         if cfg().on("find_learn") && let Some(k) = cfg().picks.get(q) && let Some(h) = hits.iter_mut().find(|h| key(&h.1.what).as_deref() == Some(k)) { h.0 += 2000; }
         hits.retain(|h| h.0 > 0);
         hits.sort_by_key(|h| std::cmp::Reverse(h.0));
         hits.truncate(if self.linux { 30 } else { 12 });
         hits.into_iter().map(|h| h.1).collect()
     }
-    /// What was started last, then the dock, then what is open.
+    /// Recently started, then pins, then open windows
     fn suggested(&self) -> Vec<Row> {
         let (list, open) = sh(|s| (s.apps.clone(), s.windows.clone()));
         let c = cfg();
@@ -123,7 +123,7 @@ impl Launcher {
         self.at = self.at.min(self.rows.len().saturating_sub(1));
         self.dirty = true;
     }
-    /// The view without a search: what the user keeps at the top, then all apps in groups.
+    /// Without a query: pins, then all apps by category
     fn shelves(&mut self, top: Option<&Vec<String>>) {
         let (list, c) = (sh(|s| s.apps.clone()), cfg());
         let pins: Vec<Row> = top.into_iter().flatten().filter_map(|p| list.iter().find(|a| a.id == *p)).map(app).collect();
@@ -149,7 +149,7 @@ impl Launcher {
             self.rows.extend(rows);
         }
     }
-    /// The item above or below: groups end in the middle of a row, so counting does not help.
+    /// Arrow up and down across groups with partial rows
     fn beside(&self, down: bool) -> isize {
         if !self.grid() { return self.at as isize + if down { 1 } else { -1 }; }
         let Some(me) = self.cells.get(self.at) else { return 0 };
@@ -157,13 +157,11 @@ impl Launcher {
         let Some(y) = next else { return self.at as isize };
         self.cells.iter().enumerate().filter(|c| c.1.y == y).min_by(|a, b| (a.1.x - me.x).abs().total_cmp(&(b.1.x - me.x).abs())).map_or(0, |c| c.0 as isize)
     }
-    /// Where the rows can be seen, for the item `n`.
     fn body(&self, n: usize) -> Rect {
         if !self.linux { return rect(0.0, HEAD, W, H - HEAD - FOOT); }
         if self.grid() { rect(1.0, 62.0, 644.0, 415.0) } else if n < self.split { rect(16.0, 108.0, 240.0, 330.0) } else { rect(268.0, 108.0, 364.0, 330.0) }
     }
     fn roll(&self, n: usize) -> Glide { if self.linux && !self.grid() && n >= self.split { self.side } else { self.scroll } }
-    /// Height of everything in the list that `n` is in.
     fn long(&self, n: usize) -> f32 {
         if !self.linux { return self.tall; }
         let last = if self.grid() { self.cells.len() } else if n < self.split { self.split } else { self.cells.len() };
@@ -171,7 +169,6 @@ impl Launcher {
         if last > first { self.cells[last - 1].bottom() + if self.grid() { 16.0 } else { 6.0 } } else { 0.0 }
     }
 
-    /// Puts together what is to be seen.
     fn look(&mut self) {
         if self.linux { return self.look_linux(); }
         let q = self.query.trim().to_lowercase();
@@ -183,7 +180,6 @@ impl Launcher {
         self.at = self.at.min(self.rows.len().saturating_sub(1));
         self.dirty = true;
     }
-    /// Emoji, snippets or copied things instead of files.
     fn other(&mut self) -> Option<Vec<Row>> { let a = answers::aside(&self.query, self.clips); self.aside = a.as_ref().map(|a| a.0); a.map(|a| a.1) }
     fn typed(&mut self) {
         self.sure = false;
@@ -194,13 +190,11 @@ impl Launcher {
         self.found = 0;
         if self.files_only || self.find || cfg().on("find_files") { search::files(self.me, self.query.trim()); }
         self.look();
-        // There the first of the other list is what somebody means
         if self.linux && self.aside.is_some() && self.split < self.rows.len() { self.at = self.split; }
         self.paint();
     }
     fn edited(&mut self, d: Did) { match d { Did::Changed => self.typed(), Did::Moved => self.paint(), Did::No => {} } }
     fn grid(&self) -> bool { self.query.trim().is_empty() && !self.files_only && !self.find && !self.clips }
-    /// Place of an item, before scrolling.
     fn place(&self, n: usize) -> Rect {
         if self.linux || self.grid() { return self.cells.get(n).copied().unwrap_or_default(); }
         rect(12.0, 6.0 + n as f32 * 50.0, W - 24.0, 48.0)
@@ -220,7 +214,6 @@ impl Launcher {
             c.shadow(all, k(22.0), 18.0, t.shade(0.35));
             t.ground(c, all, k(22.0));
             c.lit(all, k(22.0), &t.light());
-            // The field
             let f = Font(Face::Mono, 14.0, 400);
             let r = rect(15.0, 15.0, w - 31.0, 40.0);
             c.round(r, k(12.0), t.fold);
@@ -256,7 +249,6 @@ impl Launcher {
                 bar(Rect { h: b.h - 20.0, ..b }, self.long(0), scroll);
                 return;
             }
-            // Apps and files next to each other
             let (left, right) = (self.split, self.rows.len() - self.split);
             let typed = !self.query.trim().is_empty();
             c.fill(rect(263.0, 76.0, 1.0, 355.0), t.fold);
@@ -314,7 +306,6 @@ impl Launcher {
             c.shadow(all, t.corner, 22.0, t.shade(0.5));
             t.stand(c, all, t.corner, t.back, false);
             c.edge(all, t.corner, t.line, 1.0);
-            // Search
             c.glyph(sign::SEARCH, rect(20.0, 0.0, 26.0, HEAD), 16.0, t.ash);
             let f = text(17.0);
             let x = 58.0;
@@ -322,7 +313,6 @@ impl Launcher {
             hots.push((rect(0.0, 0.0, W - 60.0, HEAD), Hit::Field));
             if !self.query.is_empty() { let r = rect(W - 48.0, HEAD / 2.0 - 15.0, 30.0, 30.0); if hover == Some(Hit::Clear) { c.round(r, 8.0, t.fold); } c.glyph(sign::CLOSE, r, 10.0, t.ash); hots.push((r, Hit::Clear)); }
             c.fill(rect(1.0, HEAD - 1.0, W - 2.0, 1.0), t.line);
-            // Items
             c.clipped(body, || {
                 if self.rows.is_empty() { c.text(if self.query.trim().chars().count() < 2 { "Type at least two letters" } else { "Nothing found" }, rect(0.0, body.y, W, 120.0), text(14.0), t.ash, Align::Center); }
                 if self.grid() {
@@ -349,7 +339,6 @@ impl Launcher {
                 }
                 if self.tall > body.h { let k = body.h / self.tall; let h = (body.h * k).max(30.0); let y = scroll / (self.tall - body.h) * (body.h - h - 8.0); c.round(rect(W - 7.0, body.y + 4.0 + y, 3.0, h), 1.5, t.faint); }
             });
-            // Foot
             c.fill(rect(1.0, H - FOOT, W - 2.0, 1.0), t.line);
             c.text(&self.user, rect(26.0, H - FOOT, 300.0, FOOT), medium(13.0), t.text, Align::Left);
             for (n, (s, h)) in [(sign::POWER, Hit::Power), (sign::LOCK, Hit::Lock), (sign::GEAR, Hit::Gear)].into_iter().enumerate() {
@@ -383,7 +372,6 @@ impl Launcher {
         if r.y - above < s { self.scroll_to(self.at, r.y - above) } else if r.bottom() + 8.0 > s + h { self.scroll_to(self.at, r.bottom() + 8.0 - h) }
         self.paint();
     }
-    /// Scrolls the list that the item `n` is in.
     fn scroll_to(&mut self, n: usize, y: f32) {
         let to = y.clamp(0.0, (self.long(n) - self.body(n).h).max(0.0));
         if self.linux && !self.grid() && n >= self.split { self.side.go(to, 180.0) } else { self.scroll.go(to, 180.0) }
@@ -391,11 +379,10 @@ impl Launcher {
         win::animate(self.me);
     }
     fn run(&mut self, n: usize, admin: bool) { if let Some(r) = self.rows.get(n).cloned() { self.start(r, admin); } }
-    /// Opens something, and Start is gone.
     fn start(&mut self, r: Row, admin: bool) {
         let q = self.query.trim().to_lowercase();
         if let What::Do(_, d) = &r.what {
-            // What ends the work of somebody wants a second Enter
+            // Needs a second Enter
             if answers::grave(d) && !std::mem::replace(&mut self.sure, true) { if let Some(x) = self.rows.get_mut(self.at) { x.more = "Press Enter again to do it".into(); } return self.paint(); }
             self.sure = false;
             let d = d.clone();
@@ -417,7 +404,6 @@ impl Launcher {
     fn options(&mut self, n: usize) {
         use menu::item;
         let Some(r) = self.rows.get(n).cloned() else { return };
-        // Whatever opens something closes Start, as a click on the app itself does
         let me = self.me.0 as isize;
         let gone = move || win::post(HWND(me as _), super::CLOSE, 0, 0);
         let mut l = vec![item(sign::OPEN, "Open", { let r = r.clone(); move || with(HWND(me as _), |l| l.start(r, false)) })];
@@ -445,7 +431,7 @@ impl Launcher {
     }
 }
 
-/// Up to two lines under an icon, in the middle. Longer names end in dots.
+/// Two centred lines with an ellipsis
 fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
     let f = text(12.0);
     if width(s, f) <= r.w { return c.text(s, Rect { h: 16.0, ..r }, f, color, Align::Center); }
@@ -454,16 +440,13 @@ fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
     match n { Some(n) => { c.text(&words[..n].join(" "), Rect { h: 16.0, ..r }, f, color, Align::Center); c.text(&words[n..].join(" "), rect(r.x, r.y + 16.0, r.w, 16.0), f, color, Align::Center); } None => c.text(s, Rect { h: 16.0, ..r }, f, color, Align::Center) }
 }
 
-/// By what a choice is remembered.
+/// Key for learned choices
 fn key(w: &What) -> Option<String> { match w { What::App(s) | What::Setting(s) | What::File(s) => Some(s.clone()), What::Do(..) => None } }
 fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
 
-/// The view of the window, when nobody else holds it.
 fn with(h: HWND, f: impl FnOnce(&mut Launcher)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }); } }
-/// In our own file manager, or in the one of Windows.
 fn show_in_folder(p: &str) { if cfg().on("files_dock") { sys::ourselves(&format!("--files \"{p}\"")); } else { sys::start("explorer.exe", &format!("/select,\"{p}\"")); } }
 
-/// Where an app stands in Start.
 fn move_menu(id: String, me: HWND) {
     let me = me.0 as isize;
     let put = move |id: String, k: Option<&'static str>| move || { crate::config::change(|c| match k { Some(k) => { c.kinds.insert(id, k.into()); } None => { c.kinds.remove(&id); } }); win::post(HWND(me as _), REDRAW, 0, 0); };
@@ -476,7 +459,6 @@ fn move_menu(id: String, me: HWND) {
     menu::show(l, win::pointer(), false);
 }
 
-/// The menu behind the power sign.
 pub fn power_menu(at: POINT, up: bool) {
     use menu::item;
     if cfg().on("power_page") { return super::goodbye::open(); }
@@ -511,9 +493,8 @@ impl View for Launcher {
                     VK_ESCAPE => if self.query.is_empty() || self.clips { self.end() } else { self.query.clear(); self.typed(); },
                     VK_DOWN => self.move_to(self.beside(true)), VK_UP => self.move_to(self.beside(false)), VK_TAB => self.move_to(at + if win::held(VK_SHIFT) { -1 } else { 1 }),
                     VK_RIGHT if self.grid() => self.move_to(at + 1), VK_LEFT if self.grid() => self.move_to(at - 1),
-                    // From one list into the other
                     VK_RIGHT if self.linux && !self.grid() && self.query.at_end() && !win::held(VK_SHIFT) && self.at < self.split && self.rows.len() > self.split => self.move_to(self.split as isize), VK_LEFT if self.linux && !self.grid() && !win::held(VK_SHIFT) && self.at >= self.split && self.split > 0 => self.move_to(0),
-                    // Everything else that a text field knows. Without text the arrows belong to the icons
+                    // Without text the arrow keys move the selection
                     k if !(self.query.is_empty() && matches!(k, VK_LEFT | VK_RIGHT | VK_HOME | VK_END)) && { let d = self.query.key(k, self.me); self.edited(d); d != Did::No } => {}
                     VK_HOME => self.move_to(0), VK_END => self.move_to(isize::MAX / 2),
                     VK_NEXT => self.move_to(at + 4 * cols), VK_PRIOR => self.move_to(at - 4 * cols),
@@ -536,7 +517,7 @@ impl View for Launcher {
                 Some(Hit::Field) | None => {}
             },
             WM_RBUTTONUP => match self.hit(l) { Some(Hit::Item(n)) => self.options(n), Some(Hit::Field) => self.query.menu(self.me, win::pointer()), None => bar::settings_menu(win::pointer(), false), _ => {} },
-            // Another window has the keyboard now. Its own menus do not count
+            // Closes on focus loss, except to its own menus
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.end(); } return None; }
             _ => return None,
         }
@@ -550,7 +531,7 @@ impl View for Launcher {
         self.shown.moving() || self.scroll.moving() || self.side.moving()
     }
 }
-/// Every app with how well it fits. Where a shortcut leads only counts when no app is that program itself: else each console would come up for "cmd".
+/// Scores all apps. The target path only counts if no app matches by name.
 fn found(list: &[apps::App], q: &str) -> Vec<(u32, Row)> {
     let itself = list.iter().any(|a| search::stem(&a.id) == q);
     list.iter().map(|a| (search::app(&a.name, &a.id, if itself { "" } else { &a.target }, q), app(a))).collect()
@@ -559,7 +540,7 @@ fn found(list: &[apps::App], q: &str) -> Vec<(u32, Row)> {
 pub fn best_names(list: &[apps::App], q: &str) -> Vec<String> { let mut l = found(list, q); l.extend(search::tools(q).into_iter().map(|t| (t.0, Row { what: What::File(t.2), name: t.1.into(), more: String::new() }))); l.retain(|h| h.0 > 0); l.sort_by_key(|h| std::cmp::Reverse(h.0)); l.into_iter().take(4).map(|h| format!("{} {}", h.1.name, h.0)).collect() }
 fn file((name, path, _): (String, String, bool)) -> Row { let more = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); Row { name, more, what: What::File(path) } }
 
-/// For tests: opens it and says where the first app is.
+/// For tests
 #[cfg(test)]
 pub fn first_item(h: HWND, open: impl FnOnce()) -> LPARAM_ { open(); let mut at = 0; with(h, |l| { l.paint(); let r = l.hots.iter().find(|x| matches!(x.1, Hit::Item(0))).expect("nothing there").0; at = ((r.x + r.w / 2.0 + EDGE) as isize) | ((r.y + r.h / 2.0 + EDGE) as isize) << 16; }); at }
 #[cfg(test)]
@@ -569,7 +550,6 @@ type LPARAM_ = isize;
 mod tests {
     use super::*;
     fn at(x: f32, y: f32) -> LPARAM { LPARAM(((x + EDGE) as isize) | ((y + EDGE) as isize) << 16) }
-    /// Ninety apps with odd names, and answers for a few words: no text over another, in both kinds of Start.
     #[test]
     fn no_text_over_another() {
         crate::monkey::apart("launchertexts");
@@ -593,7 +573,6 @@ mod tests {
             win::close(h);
         }
     }
-    /// Works in the search field with the mouse, as somebody would. Nothing is shown.
     #[test]
     fn marking_with_the_mouse() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
@@ -612,7 +591,6 @@ mod tests {
         l.paint();
         let f = Font(Face::Mono, 14.0, 400);
         let x = |n: usize| 33.0 + width(&"hello big world"[..n], f);
-        // From behind "big" back to its beginning
         l.message(WM_LBUTTONDOWN, WPARAM(0), at(x(9), 35.0));
         l.message(WM_MOUSEMOVE, WPARAM(0), at(x(6), 35.0));
         l.message(WM_LBUTTONUP, WPARAM(0), at(x(6), 35.0));
@@ -639,7 +617,6 @@ mod answers_tests {
         h
     }
     fn view<T>(h: HWND, f: impl FnOnce(&mut Launcher) -> T) -> T { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }) }
-    /// What is typed is answered: sums first, a switch stays in the list, what ends something is asked twice, and choices are learned.
     #[test]
     fn answers_are_there() {
         monkey::apart("answers");
@@ -651,7 +628,6 @@ mod answers_tests {
             view(h, |l| assert_eq!((l.rows[0].name.as_str(), l.at), ("144", 0)));
             view(h, |l| l.run(0, false));
             assert_eq!(crate::ui::field::pasted(HWND::default()).as_deref(), Some("144"));
-            // A switch is turned and stays where it is
             win::close(h);
             let h = open_with(s, 0, "desktop dots");
             view(h, |l| { assert!(l.rows[0].name.ends_with(": on"), "{}", l.rows[0].name); l.run(0, false); assert!(l.open && l.rows[0].name.ends_with(": off")); l.run(0, false); assert!(cfg().on("bar_desks")); });
@@ -659,7 +635,6 @@ mod answers_tests {
             let h = open_with(s, 0, "shut down");
             view(h, |l| { l.run(0, false); assert!(l.open && l.rows[0].more.contains("again")); l.run(0, false); assert!(!l.open); });
             win::close(h);
-            // Learned: Notebook comes first after it was chosen once
             let h = open_with(s, 0, "note");
             let first = view(h, |l| l.rows[0].name.clone());
             let n = view(h, |l| l.rows.iter().position(|r| matches!(&r.what, What::App(_)) && r.name != first).unwrap());
@@ -668,11 +643,9 @@ mod answers_tests {
             let h = open_with(s, 0, "note");
             view(h, |l| assert_eq!(l.rows[0].name, other));
             win::close(h);
-            // Emoji in the place of the files
             let h = open_with(s, 0, ":rocket");
             view(h, |l| { assert_eq!(l.aside, Some("Emoji and signs")); let r = &l.rows[l.at]; assert!(r.name.starts_with('\u{1F680}'), "{}", r.name); });
             win::close(h);
-            // The clipboard, switched off and on
             let h = open_with(s, 2, "");
             view(h, |l| { assert!(l.rows.last().unwrap().name.contains("Remember")); });
             win::close(h);

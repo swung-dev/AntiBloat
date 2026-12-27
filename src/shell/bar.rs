@@ -1,4 +1,4 @@
-//! The bar at the top of each screen. Painted only when something on it has changed.
+//! Top bar. Only repainted when its state changes.
 use super::{PANEL, REDRAW, RELOAD, SOUND, live, media, menu, sh, tray};
 use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
@@ -8,11 +8,11 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, Weather, /** The text of the user's own command. */ Own, /** An app in the bar, and which of its windows. */ App(usize, usize), /** The apps that found no place. */ More }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, Uses, Awake, Shelf, Weather, Own, /** App and window index */ App(usize, usize), /** Overflow menu */ More }
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
-struct Bar { me: HWND, screen: Screen, /** Where it stands, below other bars. */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, /** The bars that move with the sound. */ level: [f32; 6], top: f32, bars: Rect, /** The heights that are on the screen. */ steps: [i32; 6], /** What is below the bars, when that is not one colour. */ under: Surface, /** Every height once, to copy from, and how they were drawn. */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Our place is kept free by Windows. */ kept: bool, /** The line at the edge of the screen that brings a hidden bar. */ edge: HWND, /** Somebody is at it, so a bar that hides stays. */ near: bool, slide: Glide, /** Start, pinned apps and open windows, when they are in the bar. */ apps: Option<Box<super::dock::Dock>> }
+struct Bar { me: HWND, screen: Screen, /** May be below other app bars */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, level: [f32; 6], top: f32, bars: Rect, /** Heights currently on the screen */ steps: [i32; 6], /** Background below the bars, if it isn't a solid colour */ under: Surface, /** Pre-rendered bars and their colours */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Registered as an app bar */ kept: bool, /** Trigger window for auto-hide */ edge: HWND, /** Revealed by the pointer */ near: bool, slide: Glide, /** Apps in the bar */ apps: Option<Box<super::dock::Dock>> }
 
 pub fn time_text(seconds: bool) -> String {
     let c = cfg();
@@ -26,15 +26,14 @@ pub fn date_text(form: windows::core::PCWSTR) -> String {
     let n = unsafe { GetDateFormatEx(None, ENUM_DATE_FORMATS_FLAGS(0), None, form, Some(&mut b), None) };
     String::from_utf16_lossy(&b[..(n - 1).max(0) as usize])
 }
-/// The line of the song that is sung right now, if the user wants it in the bar and Spotify tells it.
+/// Current lyric line
 fn sung() -> Option<String> { if !cfg().on("bar_lyrics") { return None; } super::words_now().map(|w| w.0) }
-/// The sky in one sign. The font has no rain and no snow, so these fall from its cloud.
+/// Weather icon. The font has no rain or snow, so they are drawn below the cloud.
 pub fn sky(c: &Canvas, r: Rect, s: Sky, night: bool, size: f32, ink: Color) {
     let (x, y, k) = (r.x + r.w / 2.0, r.y + r.h / 2.0, size / 14.0);
     match s {
         Sky::Clear => c.glyph(if night { sign::MOON } else { "\u{E706}" }, r, size, ink),
         Sky::Cloud => c.glyph("\u{E753}", r, size, ink),
-        // The sun looks out from behind the cloud
         Sky::Some => { let up = Rect { x: r.x + 4.0 * k, y: r.y - 3.5 * k, ..r }; c.glyph(if night { sign::MOON } else { "\u{E706}" }, up, size * 0.72, ink.a(0.75 * ink.1)); c.glyph("\u{E753}", Rect { x: r.x - 2.0 * k, y: r.y + 2.0 * k, ..r }, size * 0.92, ink); }
         Sky::Fog => for n in 0..3 { let w = [9.0, 13.0, 9.0][n] * k; c.round(rect(x - w / 2.0, y + (n as f32 * 4.0 - 4.6) * k, w, 1.3 * k), 0.6 * k, ink); },
         Sky::Storm => { c.glyph("\u{E753}", Rect { y: r.y - 2.5 * k, ..r }, size * 0.95, ink); c.line((x + 1.2 * k, y + 1.6 * k), (x - 1.2 * k, y + 4.8 * k), ink, 1.3 * k); c.line((x - 1.2 * k, y + 4.8 * k), (x + 1.4 * k, y + 4.8 * k), ink, 1.2 * k); c.line((x + 1.4 * k, y + 4.8 * k), (x - 0.8 * k, y + 8.0 * k), ink, 1.3 * k); }
@@ -65,13 +64,12 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     b.me = h;
     b.settle();
     b.paint();
-    // A game that changes the size of the screen gets a new bar, and is still there
     b.covered = b.away();
     if !b.covered { unsafe { let _ = ShowWindow(h, SW_SHOWNA); } }
     Ok(h)
 }
 
-/// For a picture, without a window.
+/// For previews, without a window
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut b = fresh(screen);
     let h = (b.high() * screen.scale).round() as i32;
@@ -89,15 +87,15 @@ impl Bar {
     fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, ..Default::default() } }
     fn high(&self) -> f32 { cfg().num("bar_height") }
     fn low(&self) -> bool { cfg().get("bar_edge") == "bottom" }
-    /// It has no business on the screen now: a game or a film has it to itself, or the bar hides and nobody is at it.
+    /// Hidden by a full screen app or by auto-hide
     fn away(&self) -> bool { super::taken(&self.screen) || cfg().get("bar_hide") == "auto" && !self.near }
-    /// The pointer is on it, or something that hangs from it is open.
+    /// Pointer over it, or a popup is open
     fn busy(&self) -> bool {
         let (p, r) = (win::pointer(), self.place);
         let on = p.x >= r.left && p.x < r.right && if self.low() { p.y >= r.top - 6 } else { p.y <= r.bottom + 6 } && p.y >= self.screen.all.top && p.y < self.screen.all.bottom;
         on || menu::is_open() || win::visible(sh(|s| s.panel)) || super::vpn::is_open() || self.seek.is_some()
     }
-    /// Reserves the space, so that maximised windows stop below.
+    /// Registers as an app bar, so maximised windows leave room
     fn settle(&mut self) {
         let h = (self.high() * self.screen.scale).round() as i32;
         let low = self.low();
@@ -108,7 +106,6 @@ impl Bar {
             if hides { tray::ask(ABM_REMOVE, &mut d); } else { d.uCallbackMessage = DOCKED; tray::ask(ABM_NEW, &mut d); }
             self.kept = !hides;
         }
-        // A new line for a new place
         win::close(std::mem::take(&mut self.edge));
         if hides { self.edge = super::dock::strip(&self.screen, !low, Some(self.me)).unwrap_or_default(); }
         let rc = if hides { at(self.screen.all) } else {
@@ -117,7 +114,7 @@ impl Bar {
             d.rc = at(self.screen.all);
             tray::ask(ABM_QUERYPOS, &mut d);
             d.rc = at(d.rc);
-            // Asking for the same place again would only wake up everybody else
+            // Setting the same position again would relayout all windows
             if d.rc == self.place && self.surface.h == h { return; }
             tray::ask(ABM_SETPOS, &mut d);
             d.rc
@@ -126,11 +123,11 @@ impl Bar {
         self.surface.size(rc.right - rc.left, h);
         win::place(self.me, rc, HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0));
     }
-    /// Out of sight while a game or a film has the screen to itself. The space stays reserved, so no other window moves.
+    /// Hides during full screen. The reserved space stays, so no window moves.
     fn cover(&mut self, now: bool) {
         if now == self.covered { return; }
         (self.covered, self.hover) = (now, None);
-        // One that hides glides away. For a film it is gone at once
+        // Auto-hide slides, full screen hides at once
         let glides = cfg().get("bar_hide") == "auto" && !super::taken(&self.screen);
         if now { if glides { self.slide.go(0.0, 170.0); win::animate(self.me); } else { win::hide(self.me); } return; }
         if glides { self.slide.jump(0.0); self.slide.go(1.0, 200.0); } else { self.slide.jump(1.0); }
@@ -139,12 +136,11 @@ impl Bar {
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
         if glides { win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); win::animate(self.me); }
     }
-    /// Brings the picture to where it is on its way to.
     fn put(&self) {
         let off = ((1.0 - self.slide.now()) * (self.surface.h + 1) as f32) as i32;
         self.surface.show(self.me, self.place.left, self.place.top + if self.low() { off } else { -off }, 1.0);
     }
-    /// Everything that is on the bar, as one text. Same text, same picture.
+    /// Everything visible as one string, repaint only if it differs
     fn state(&self) -> String {
         let c = cfg();
         let song = sh(|s| s.song.clone());
@@ -177,7 +173,7 @@ impl Bar {
         let spot = if c.on("live") { live::now() } else { None };
         let mut found: Vec<Rect> = vec![];
         let mut seats: Vec<POINT> = vec![];
-        // In pieces it is drawn twice: how wide each is shows only when everything is on it
+        // Pieces: the first pass measures, the second draws
         for _ in 0..1 + pieces as usize {
         hots.clear();
         seats.clear();
@@ -195,10 +191,8 @@ impl Bar {
             let cells: Vec<(usize, usize, Option<isize>)> = self.apps.as_ref().map_or(vec![], |d| d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect());
             let n = desktops::places();
             let dots = if c.on("bar_desks") && n > 1 { n as f32 * 17.0 + 36.0 } else { 14.0 };
-            // The right may come this far. Eight apps are always to be seen, the others give way on a small screen
             let floor = dots + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
 
-            // Right, from the edge inwards. What finds no place is left out
             let mut x = wide - if t.linux { 19.0 } else { 16.0 };
             for part in c.bar_order() { match part {
                 "clock" => {
@@ -317,7 +311,6 @@ impl Bar {
             found.push(piece(x - 8.0, wide - 8.0));
             let edge = x - 14.0;
 
-            // Left: the desktops, and the window in front
             let begin = if t.linux { 18.0 } else { 14.0 };
             let mut x = begin;
             if c.on("bar_desks") && n > 1 {
@@ -331,12 +324,11 @@ impl Bar {
                 }
                 x += 10.0;
             }
-            // Apps in the bar. With names each window has its own place, and all get narrower when there are many
             if let Some(d) = &self.apps {
                 if x > begin { x += 2.0; } else { x = 6.0; }
                 let open = cells.iter().filter(|c| names && c.2.is_some()).count();
                 let most = edge - x;
-                // First the names get shorter, then everything moves together, and what still has no place goes behind an arrow
+                // Shrink the names first, then the icons, then move the rest into a menu
                 let one = ((most - open as f32 * 60.0) / (cells.len() - open).max(1) as f32).clamp(TIGHT, (h - 4.0).min(44.0));
                 let song = if names { 430.0 } else { 0.0 };
                 let long = ((most - song - (cells.len() - open) as f32 * one).max(0.0) / open.max(1) as f32).clamp(TIGHT, 184.0);
@@ -375,18 +367,17 @@ impl Bar {
             }
             if x > begin { found.push(piece(8.0, (x + 4.0).min(edge - 4.0))); }
             let end = if x > begin { x + 10.0 } else { 8.0 };
-            // Where the middle begins
             let mut middle = edge;
 
-            // Middle: the song. Line and buttons keep their place, the title grows to the left
+            // Middle: the song. Controls stay fixed, the title grows to the left.
             bars = Rect::default();
             let song = sh(|s| s.song.clone());
             if let Some(n) = &spot {
-                // One thing that is going on takes the place of the song
+                // A live activity replaces the song
                 let line = if n.part.is_some() && edge - end > 200.0 { 74.0 } else { 0.0 };
                 let tw = width(&n.text, m).min(320.0).min(edge - end - line - 50.0).max(0.0);
                 let w = 34.0 + tw + line + 16.0;
-                // In the middle of the screen, or of the room there is
+                // Centred on the screen if there is room
                 let r = rect(((wide - w) / 2.0).min(edge - w).max(end), 4.0, w, h - 9.0);
                 middle = r.x;
                 let ink = match n.ink { live::Ink::Plain => t.strong, live::Ink::Good => t.good, live::Ink::Warn => t.warn, live::Ink::Bad => t.bad };
@@ -436,7 +427,7 @@ impl Bar {
         self.put();
     }
     fn around(&self, r: Rect) -> RECT { let k = self.screen.scale; RECT { left: (r.x * k) as i32, top: (r.y * k) as i32, right: (r.right() * k).ceil() as i32, bottom: (r.bottom() * k).ceil() as i32 } }
-    /// The bars of the sound on the ground that was noted. Gives back the piece that has changed.
+    /// Redraws the bars over the saved background. Returns the changed area.
     fn sticks(&self) -> RECT {
         let (t, p) = (theme(), self.around(self.bars));
         self.surface.piece(&self.under, POINT::default(), POINT { x: p.left, y: p.top }, p.right - p.left, p.bottom - p.top);
@@ -444,7 +435,7 @@ impl Bar {
         self.surface.touch(self.screen.scale, self.bars, |g| sound(g, self.bars, &self.level, ink));
         p
     }
-    /// One step of the bars. Measured against the loudest moment of the last seconds, so quiet listening moves them as well.
+    /// One animation step, normalised to the loudest moment of the last seconds
     fn hum(&mut self) {
         let playing = sh(|s| s.song.playing);
         let peak = if playing { audio::loudness() } else { 0.0 };
@@ -456,15 +447,14 @@ impl Bar {
             let l = &mut self.level[i];
             *l += (to - *l) * if to > *l { 0.72 } else { 0.46 };
         }
-        // Steps of half a pixel: less would not be seen
+        // Half pixel steps
         let now = self.level.map(|l| (l.clamp(0.0, 1.0) * (STEPS - 1) as f32).round() as i32);
         if self.bars.w == 0.0 || self.covered || now == self.steps { return; }
         let (r, k, t) = (self.bars, self.screen.scale, theme());
         let ink = t.sound.a(if playing { 1.0 } else { 0.5 });
         let (cell, high) = ((4.0 * k).round() as i32, (r.h * k).ceil() as i32);
-        // Over glass each place has another ground. That was noted when the bar was painted, and the sticks are drawn on it anew
+        // On glass the background differs per position, so draw over the saved copy
         if ground::material() != ground::Material::Solid { self.steps = now; let p = self.sticks(); return self.surface.present(self.me, p); }
-        // Every height is drawn once. From then on pieces are copied, fifteen times a second
         let look = (cell, ink.0, ink.1.to_bits(), t.back.0, t.back.1.to_bits());
         if look != self.look {
             self.strip.size(cell * STEPS, high);
@@ -476,7 +466,6 @@ impl Bar {
         self.steps = now;
         self.surface.present(self.me, RECT { left: x, top: y, right: x + 6 * cell, bottom: y + high });
     }
-    /// The apps in the bar, or none.
     fn seat(&mut self) {
         if cfg().get("bar_windows") == "off" { self.apps = None; return; }
         let d = self.apps.get_or_insert_with(|| Box::new(super::dock::fresh(self.screen)));
@@ -487,7 +476,6 @@ impl Bar {
     fn part_of(&self, l: LPARAM) -> f32 { let x = win::spot(l, self.screen.scale).0; self.hots.iter().find(|h| h.1 == Hit::Seek).map_or(0.0, |(r, _)| ((x - r.x) / r.w).clamp(0.0, 1.0)) }
     fn act(&mut self, h: Hit, button: u32) {
         let at = win::pointer();
-        // Below the middle of the part that was pressed
         if let Hit::App(n, i) = h {
             let Some(d) = &mut self.apps else { return };
             let w = d.list.get(n).and_then(|e| e.windows.get(i)).copied();
@@ -522,7 +510,7 @@ impl Bar {
             Hit::Shield => sys::ourselves("--settings history"),
             Hit::Track | Hit::Stats | Hit::Clock | Hit::Sound => win::post(sh(|s| s.hub), PANEL, 0, 0),
             Hit::Live => if let Some(n) = live::now() {
-                // A timer that runs asks first, everything else does what belongs to it
+                // Timers open a menu first
                 if n.rank == 4 { menu::show(vec![menu::item(sign::CLOSE, "Stop the timer", super::timers::end), menu::item("\u{E710}", "One minute more", || super::timers::more(60)), menu::item("\u{E710}", "Five minutes more", || super::timers::more(300))], at, self.low()); } else if let Some(a) = n.act { a(); } else { live::dismiss(n.sign); }
             },
             Hit::Uses => {
@@ -547,13 +535,13 @@ impl Bar {
     }
 }
 
-/// The narrowest an app in the bar can get.
+/// Minimum width of an app
 const TIGHT: f32 = 26.0;
 const STEPS: i32 = 24; // heights a bar can have
 fn stick(g: &Canvas, x: f32, y: f32, level: f32, c: Color) { let h = 2.5 + level * 11.5; g.round(rect(x, y + 15.0 - h, 2.5, h), 1.2, c); }
 fn sound(g: &Canvas, r: Rect, level: &[f32; 6], c: Color) { for (i, l) in level.iter().enumerate() { stick(g, r.x + i as f32 * 4.0, r.y, *l, c); } }
 
-/// The menu on a free place of the bar and the dock.
+/// Context menu of the bar and the dock
 pub fn settings_menu(at: POINT, up: bool) {
     use menu::{item, line};
     menu::show(vec![
@@ -584,12 +572,10 @@ impl View for Bar {
                 self.cover(self.away());
                 self.update();
             }
-            // Only for one that hides: somebody has come to the edge, and a look now and then whether they are still there
             super::SHOW => { self.near = true; self.cover(self.away()); win::timer(self.me, HIDE, 300); }
             WM_TIMER if w.0 == HIDE => if !self.busy() { self.near = false; win::stop(self.me, HIDE); self.cover(self.away()); },
             DOCKED => match w.0 as u32 {
                 ABN_POSCHANGED => { let was = self.place; self.settle(); if was != self.place { self.paint(); } }
-                // Explorer does not tell this each time, so it is only one more reason to look
                 ABN_FULLSCREENAPP => win::post(sh(|s| s.hub), WM_TIMER, super::SCAN, 0),
                 _ => {}
             },
@@ -650,8 +636,7 @@ impl View for Bar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// What one second of standing still costs, part by part.
-    /// The bars that move with the sound are copied, not drawn. They have to look the same.
+    /// The copied bars must match the drawn ones
     #[test]
     fn copied_bars_look_like_drawn_ones() {
         crate::monkey::apart("hum");
@@ -702,7 +687,6 @@ mod tests {
             time(&format!("sound, {m}"), &mut || { n += 0.13; b.level = [n % 1.0; 6]; b.steps = [-1; 6]; b.hum(); });
         }
     }
-    /// Moves the pointer over the buttons without a pointer: every one of them answers.
     #[test]
     fn buttons_answer() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
@@ -724,7 +708,7 @@ mod tests {
             if id == Hit::Next { b.surface.save("bar.bmp"); }
         }
     }
-    /// Everything at once, on small and large screens and in every template: nothing lies over anything else, and nothing leaves the bar.
+    /// Everything enabled, all templates, narrow to wide: no overlaps
     #[test]
     fn a_full_bar_has_room_for_everything() {
         use crate::{config::{self, TEMPLATES}, monkey};
@@ -752,7 +736,6 @@ mod tests {
                     b.place = RECT { bottom: (b.high() * scale) as i32, ..screen.all };
                     b.surface.size(wide, b.place.bottom);
                     b.seat();
-                    // In pieces it is painted twice
                     let s = if *design == "islands" { b.paint(); vec![] } else { monkey::smudges(|| b.paint()) };
                     let w = wide as f32 / scale;
                     for c in s { wrong.push(format!("{design} {apps} busy {busy} {w}: {c}")); }

@@ -1,4 +1,4 @@
-//! What can be taken out of Windows, and the way back.
+//! Debloater: catalogue, engine and undo.
 pub mod catalog;
 pub mod cleanup;
 pub mod engine;

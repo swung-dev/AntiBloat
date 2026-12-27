@@ -1,4 +1,4 @@
-//! A guest in File Explorer and in the panels of Windows, as long as AntiBloat runs and the user wants it. It waits for one of two things: a word of AntiBloat, or its end. At its end everything is put back.
+//! DLL that themes Explorer and the shell flyouts from inside. Restores everything when AntiBloat exits.
 mod files;
 mod hot;
 mod rules;
@@ -14,14 +14,13 @@ use windows::{
 pub const CLASS: GUID = GUID::from_u128(0x3c1ce5a5_6f0b_4d55_9a0f_a17b10a7d00c);
 pub static LOOK: RwLock<Look> = RwLock::new(Look { on: false, dark: true, log: false, corner: 14.0, colors: vec![] });
 static ME: AtomicIsize = AtomicIsize::new(0);
-/// Set when Explorer has loaded another library.
+/// Set when Explorer loaded another DLL
 static LOADED: AtomicIsize = AtomicIsize::new(0);
 static BUSY: Mutex<bool> = Mutex::new(false);
 
 pub fn me() -> HMODULE { HMODULE(ME.load(SeqCst) as _) }
 fn file_of(m: Option<HMODULE>) -> String { let mut b = [0u16; 1024]; let n = unsafe { GetModuleFileNameW(m, &mut b) } as usize; String::from_utf16_lossy(&b[..n]) }
 pub fn path() -> String { file_of(Some(me())) }
-/// The program that this is a guest in.
 pub fn host() -> String { file_of(None).rsplit('\\').next().unwrap_or("").to_lowercase() }
 pub fn log(s: &str) {
     if !LOOK.read().is_ok_and(|l| l.log) { return; }
@@ -30,7 +29,7 @@ pub fn log(s: &str) {
 }
 fn read() { let t = path(); let t = t.rsplit_once('\\').and_then(|(d, _)| std::fs::read_to_string(format!("{d}\\look.txt")).ok()).unwrap_or_default(); if let Ok(mut l) = LOOK.write() { let log = l.log; *l = Look::parse(&t); l.log |= log; } }
 
-/// Stays until AntiBloat ends or says that it is enough. `owner`: AntiBloat itself, `news`: set when look.txt has changed. Both are ours to close.
+/// Runs until AntiBloat exits or signals the end. `owner`: process handle, `news`: event for a changed look.txt. We close both.
 pub fn begin(owner: isize, news: isize) {
     if std::mem::replace(&mut *BUSY.lock().unwrap_or_else(|e| e.into_inner()), true) { return; }
     let (owner, news) = (HANDLE(owner as _), HANDLE(news as _));
@@ -57,7 +56,7 @@ pub fn begin(owner: isize, news: isize) {
     *BUSY.lock().unwrap_or_else(|e| e.into_inner()) = false;
 }
 
-/// XAML comes into Explorer with the first folder window. Windows tells about every library that is loaded.
+/// XAML is loaded with the first folder window
 fn hear_libraries() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     extern "system" fn heard(_: u32, _: *const c_void, _: *const c_void) { let h = LOADED.load(SeqCst); if h != 0 { unsafe { let _ = SetEvent(HANDLE(h as _)); } } }
@@ -69,7 +68,7 @@ fn hear_libraries() {
     });
 }
 
-/// How AntiBloat comes into Explorer: Windows loads the library for this, which is meant for looking at messages. The message "AntiBloat.Look" carries the two handles.
+/// Hook procedure used for loading the DLL. The message "AntiBloat.Look" carries the two handles.
 #[unsafe(no_mangle)]
 pub extern "system" fn door(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 && l.0 != 0 {
@@ -79,7 +78,7 @@ pub extern "system" fn door(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if m.message as isize == WORD.load(SeqCst) && m.wParam.0 != 0 {
             let (owner, news) = (m.wParam.0 as isize, m.lParam.0);
             unsafe {
-                // From here on the library stays: threads of Explorer can be inside of it at any time
+                // Stay loaded, Explorer's threads may be inside our code
                 let mut h = HMODULE::default();
                 let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, windows::core::PCWSTR(door as *const u16), &mut h);
             }

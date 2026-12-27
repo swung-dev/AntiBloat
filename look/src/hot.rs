@@ -1,10 +1,10 @@
-//! Puts a function of ours in front of one of Windows, the way Windows' own hot patches do: a jump of two bytes at its first instruction, and the way on in the gap that is left free before every function. The two bytes are written at once, so no thread can meet half a jump, and the same two bytes bring the original back.
+//! Hooks a function like Windows' hot patching: a two byte jump at its start, and a long jump in the padding before it.
 use std::{ffi::c_void, sync::atomic::{AtomicU16, AtomicUsize, Ordering::SeqCst}};
 use windows::Win32::System::Memory::*;
 
 pub struct Hook { at: usize, was: u16 }
 
-/// Length of the first instruction, if it is one of the few that functions begin with and that work at another place as well.
+/// Length of the first instruction, for the known relocatable prologues
 fn first(b: &[u8]) -> Option<usize> {
     Some(match *b {
         [0x40 | 0x41, 0x50..=0x57, ..] => 2,                                   // push
@@ -18,7 +18,7 @@ fn first(b: &[u8]) -> Option<usize> {
     })
 }
 
-/// Memory for the way there and back, near enough for a jump.
+/// Memory within reach of a relative jump
 unsafe fn near(at: usize) -> Option<*mut u8> {
     let step = 0x1_0000;
     let base = at & !(step - 1);
@@ -26,17 +26,17 @@ unsafe fn near(at: usize) -> Option<*mut u8> {
         .map(|p| unsafe { VirtualAlloc(Some(p as *const c_void), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) } as *mut u8).find(|p| !p.is_null())
 }
 
-/// `None`: this function cannot be patched safely, or somebody else already has. Then nothing is changed. `real` gets the original function before the first thread can reach ours.
+/// `None`: can't be patched, or already hooked by someone else. `real` is set before the hook becomes active.
 pub unsafe fn put(at: usize, ours: usize, real: &AtomicUsize) -> Option<Hook> {
     unsafe {
         let head = std::slice::from_raw_parts(at as *const u8, 16);
         let gap = std::slice::from_raw_parts((at - 5) as *const u8, 5);
-        // The gap is free, or holds the jump of an older version of this library that has gone to sleep
+        // Unused padding, or a jump left by an earlier version of this DLL
         if !at.is_multiple_of(2) || !(gap.iter().all(|b| *b == 0xCC || *b == 0x90) || (gap[0] == 0xE9 && head[..2] != [0xEB, 0xF9])) { return None; }
         let n = first(head)?;
         let page = near(at)?;
         let far = |p: *mut u8, to: usize| { std::ptr::copy_nonoverlapping([0xFFu8, 0x25, 0, 0, 0, 0].as_ptr(), p, 6); (p.add(6) as *mut usize).write_unaligned(to); };
-        // To ours, and behind it the original: its first instruction, then on with the second
+        // Trampoline: the first instruction, then a jump to the second
         far(page, ours);
         std::ptr::copy_nonoverlapping(head.as_ptr(), page.add(16), n);
         far(page.add(16 + n), at + n);
@@ -55,7 +55,7 @@ pub unsafe fn put(at: usize, ours: usize, real: &AtomicUsize) -> Option<Hook> {
     }
 }
 impl Hook {
-    /// The original comes back. The way there stays in memory for threads that are still on it.
+    /// Unhooks. The trampoline stays allocated for threads that are still in it.
     pub fn off(&self) {
         unsafe {
             let mut old = PAGE_PROTECTION_FLAGS(0);
@@ -80,7 +80,6 @@ mod tests {
     use windows::{Win32::{Foundation::COLORREF, Graphics::Gdi::*, System::LibraryLoader::*}, core::{s, w}};
     static REAL: AtomicUsize = AtomicUsize::new(0);
     extern "system" fn ours(c: u32) -> isize { let f: extern "system" fn(u32) -> isize = unsafe { std::mem::transmute(REAL.load(SeqCst)) }; f(c ^ 0xFFFFFF) }
-    /// On a real function of Windows: ours is asked, the original still works through it, and comes back.
     #[test]
     fn there_and_back() {
         unsafe {

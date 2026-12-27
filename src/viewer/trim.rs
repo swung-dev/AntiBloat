@@ -1,14 +1,14 @@
-//! Cutting a picture, and two of them compared. The file itself is never changed: what comes out is a copy beside it.
+//! Cropping and comparing. Always writes a copy.
 use super::{paint::Kit, *};
 
-/// `area`: what stays, as parts of the picture. `ratio`: width to height, 0 is free. `size`: the longer side in the end, 0 as it is.
-pub struct Trim { pub area: [f32; 4], pub ratio: usize, pub size: usize, /** What is held: which edges, or all of it, and where the pointer was. */ pub held: Option<([i8; 4], (f32, f32), [f32; 4])>, pub saves: bool }
+/// `area`: crop in relative units. `ratio`: 0 is free. `size`: longest side of the output, 0 keeps it.
+pub struct Trim { pub area: [f32; 4], pub ratio: usize, pub size: usize, /** Edges being dragged, and the last position */ pub held: Option<([i8; 4], (f32, f32), [f32; 4])>, pub saves: bool }
 pub const RATIOS: [(&str, f32); 6] = [("Free", 0.0), ("1:1", 1.0), ("4:3", 4.0 / 3.0), ("3:2", 1.5), ("16:9", 16.0 / 9.0), ("9:16", 9.0 / 16.0)];
 pub const SIZES: [(&str, u32); 4] = [("Full size", 0), ("2560", 2560), ("1920", 1920), ("1080", 1080)];
-/// The other picture. `line`: how far the first one reaches, in parts.
+/// `line`: position of the divider, 0 to 1
 pub struct Pair { pub path: PathBuf, pub shot: Option<Rc<Shot>>, pub beside: bool, pub line: f32 }
 
-/// Moves edges by a distance and keeps the shape. `how`: which of left, top, right and bottom go along. `wide`: width of the picture divided by its height.
+/// Moves edges and keeps the aspect ratio. `how`: which edges move. `wide`: aspect ratio of the picture.
 fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f32) -> [f32; 4] {
     const LEAST: f32 = 0.02;
     let [mut l, mut t, mut r, mut b] = was;
@@ -18,11 +18,10 @@ fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f
     if how[1] == 1 { t = (t + dy).clamp(0.0, b - LEAST); }
     if how[3] == 1 { b = (b + dy).clamp(t + LEAST, 1.0); }
     if ratio > 0.0 {
-        // Height that belongs to this width, in parts of the picture
         let k = wide / ratio;
         let (mut w, mut h) = (r - l, b - t);
         if how[0] + how[2] == 0 { w = h / k; } else { h = w * k; }
-        // As large as there is room on the side that moves
+        // Limited by the space on the moving side
         let (rw, rh) = (if how[0] == 1 { r } else { 1.0 - l }, if how[1] == 1 { b } else { 1.0 - t });
         let z = (rw / w).min(rh / h).min(1.0);
         (w, h) = (w * z, h * z);
@@ -31,7 +30,7 @@ fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f
     }
     [l, t, r, b]
 }
-/// The largest area of a shape in the middle of what was chosen.
+/// Largest centred area with this ratio
 fn shaped(a: [f32; 4], ratio: f32, wide: f32) -> [f32; 4] {
     if ratio <= 0.0 { return a; }
     let (w, h) = (a[2] - a[0], a[3] - a[1]);
@@ -54,7 +53,7 @@ impl Viewer {
     pub(super) fn trim_begin(&mut self) { if self.shot.as_ref().is_some_and(|s| s.film.len() == 1) && self.pair.is_none() { self.trim = Some(Trim { area: [0.0, 0.0, 1.0, 1.0], ratio: 0, size: 0, held: None, saves: false }); (self.zoom, self.slides) = (None, false); self.sharpen_soon(); self.paint(); } else { self.say("Only a single picture can be cut"); } }
     fn wide(&self) -> f32 { self.shot.as_ref().map_or(1.0, |s| s.real.0 as f32 / s.real.1.max(1) as f32) }
     fn trim_rect(&self, t: &Trim) -> Rect { let l = self.lies(); rect(l.x + l.w * t.area[0], l.y + l.h * t.area[1], l.w * (t.area[2] - t.area[0]), l.h * (t.area[3] - t.area[1])) }
-    /// Which edges the pointer is on. All four: inside, so all of it moves.
+    /// Edges under the pointer. All four: move the area.
     pub(super) fn trim_edges(&self, at: (f32, f32)) -> Option<[i8; 4]> {
         let r = self.trim_rect(self.trim.as_ref()?);
         let near = |a: f32, b: f32| (a - b).abs() < 11.0;
@@ -63,7 +62,7 @@ impl Viewer {
         let e = [l, t, !l && near(at.0, r.right()), !t && near(at.1, r.bottom())].map(|b| b as i8);
         Some(if e == [0; 4] { [1; 4] } else { e })
     }
-    /// `true`: the pointer belongs to the cutting.
+    /// `true`: handled
     pub(super) fn trim_point(&mut self, m: u32, at: (f32, f32)) -> bool {
         let (edges, wide, l) = (self.trim_edges(at), self.wide(), self.lies());
         let Some(t) = &mut self.trim else { return false };
@@ -93,7 +92,7 @@ impl Viewer {
                 let r = cut((i.w, i.h, &i.data), a, most).ok_or(()).and_then(|c| picture::save((c.w, c.h, &c.data), &to).map_err(|e| crate::log(&format!("cut: {}", e.message()))));
                 self.trim = None;
                 match r {
-                    // It stands beside its picture in the strip and is shown at once
+                    // Insert the copy next to the original and show it
                     Ok(()) => { let n = self.at + 1; self.list.insert(n.min(self.list.len()), to); self.show(n); self.say("Saved as a copy, without place and camera"); }
                     Err(()) => self.say(if p.parent().is_some_and(ops::guarded) { "Windows Security blocked this. Allow AntiBloat under Ransomware protection." } else { "The copy could not be saved" }),
                 }
@@ -114,7 +113,6 @@ impl Viewer {
         for (x, y, a, b) in [(r.x, r.y, 1.0, 1.0), (r.right(), r.y, -1.0, 1.0), (r.x, r.bottom(), 1.0, -1.0), (r.right(), r.bottom(), -1.0, -1.0)] { c.line((x, y), (x + a * 18.0, y), white, 3.4); c.line((x, y), (x, y + b * 18.0), white, 3.4); }
         if let Some(s) = &self.shot { let (w, h) = ((tr.area[2] - tr.area[0]) * s.real.0 as f32, (tr.area[3] - tr.area[1]) * s.real.1 as f32); let m = SIZES[tr.size].1 as f32; let z = if m > 0.0 { (m / w.max(h)).min(1.0) } else { 1.0 }; let t = format!("{:.0} \u{00D7} {:.0}", w * z, h * z); let tw = width(&t, medium(12.0)) + 16.0; let b = rect(r.x + (r.w - tw) / 2.0, (r.y + 10.0).min(r.bottom() - 26.0), tw, 22.0); c.round(b, 6.0, Color(0, 0.7)); c.text(&t, b, medium(12.0), white, Align::Center); }
     }
-    /// Shapes, sizes and what to do with it, in place of the usual buttons.
     pub(super) fn paint_trim_bar(&self, k: &Kit, r: Rect) {
         let Some(tr) = &self.trim else { return };
         let (c, t) = (k.c, k.t);
@@ -129,8 +127,6 @@ impl Viewer {
         chip("Save a copy", r.right() - 106.0, true, Hit::Save);
     }
 
-    // ---- two pictures
-    /// With the next picture of the folder.
     pub(super) fn pair_begin(&mut self) {
         if self.pair.take().is_some() { return self.paint(); }
         let n = self.list.len();
@@ -141,7 +137,6 @@ impl Viewer {
         self.pair = Some(Pair { path: p, shot, beside: false, line: 0.5 });
         self.say("Drag the line. B puts them side by side, Esc ends");
     }
-    /// Another picture in place of the second one.
     pub(super) fn pair_go(&mut self, by: isize) {
         let n = self.list.len() as isize;
         let Some(p) = &self.pair else { return };
@@ -162,7 +157,6 @@ impl Viewer {
         let img = |s: &Shot, r: Rect| c.image(&s.film[0].0, r, 0.0, 1.0);
         let bg = k.t.back.a(1.0);
         if p.beside {
-            // Each in its half, both moved and enlarged alike
             c.fill(r, bg);
             let half = (r.w - 6.0) / 2.0;
             for (n, s) in [Some(a), p.shot.as_ref()].into_iter().enumerate() {
@@ -179,7 +173,7 @@ impl Viewer {
             tag(name(&p.path), r.x + half + 14.0, false);
             return;
         }
-        // The second one lies over the first, in the same place, up to the line
+        // The second picture is clipped at the divider
         let x = r.x + r.w * p.line;
         if let Some(s) = &p.shot { c.clipped(rect(x, r.y, r.right() - x, r.h), || { c.fill(rect(x, r.y, r.right() - x, r.h), bg); let z = (l.w / s.real.0 as f32).min(l.h / s.real.1 as f32); let (w, h) = (s.real.0 as f32 * z, s.real.1 as f32 * z); img(s, rect(l.x + (l.w - w) / 2.0, l.y + (l.h - h) / 2.0, w, h)); }); }
         c.fill(rect(x - 1.0, r.y, 2.0, r.h), white);
@@ -201,7 +195,6 @@ mod tests {
         assert!(near(pulled(all, [1, 0, 0, 0], (0.25, 0.9), 0.0, 1.5), [0.25, 0.0, 1.0, 1.0]));
         assert!(near(pulled(all, [0, 0, 1, 1], (-2.0, -2.0), 0.0, 1.5), [0.0, 0.0, 0.02, 0.02]), "never nothing");
         assert!(near(pulled([0.2, 0.2, 0.6, 0.6], [1; 4], (0.9, -0.9), 0.0, 1.5), [0.6, 0.0, 1.0, 0.4]), "it stays inside");
-        // Square on a picture of 3 to 2, whichever edge is pulled
         for (how, by) in [([0, 0, 1, 0], (-0.4, 0.0)), ([0, 0, 0, 1], (0.0, -0.3)), ([1, 1, 0, 0], (0.3, 0.1)), ([0, 1, 1, 0], (0.5, 0.0))] { let a = pulled(shaped(all, 1.0, 1.5), how, by, 1.0, 1.5); assert!((((a[2] - a[0]) * 1.5) / (a[3] - a[1]) - 1.0).abs() < 0.01, "{how:?} {a:?}"); assert!(a.iter().all(|v| (-0.001..=1.001).contains(v))); }
         assert!(near(shaped(all, 1.0, 2.0), [0.25, 0.0, 0.75, 1.0]) && near(shaped(all, 16.0 / 9.0, 16.0 / 9.0), all));
     }

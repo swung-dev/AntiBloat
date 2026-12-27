@@ -1,4 +1,4 @@
-//! What Spotify tells beyond what Windows passes on: whether a song is liked, what comes next, and the words. An extension for Spicetify inside of Spotify connects to this PC only, with a key that stands in the extension.
+//! WebSocket server for the Spicetify extension: likes, queue, lyrics, volume. Localhost only, with a key that is written into the extension.
 use super::web;
 use crate::ui::win;
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Track { pub uri: String, pub uid: String, pub title: String, pub by: String }
 #[derive(Clone, Default, Debug)]
-pub struct Link { pub on: bool, /** Spotify has drawn its window: the changes have not broken it. */ pub shown: bool, pub uri: String, pub liked: Option<bool>, /** Of Spotify's own slider, and whether it is muted. */ pub volume: Option<(f32, bool)>, pub next: Vec<Track>, /** For which song, and its lines with the second in which each begins. Without seconds they are all below nothing. */ pub words: Option<(String, Vec<(f64, String)>)> }
+pub struct Link { pub on: bool, /** Main view was rendered, so the patch didn't break Spotify */ pub shown: bool, pub uri: String, pub liked: Option<bool>, /** Spotify's own volume, muted */ pub volume: Option<(f32, bool)>, pub next: Vec<Track>, /** Track, and lines with their start in seconds */ pub words: Option<(String, Vec<(f64, String)>)> }
 static NOW: Mutex<Option<Link>> = Mutex::new(None);
 static OUT: Mutex<Option<TcpStream>> = Mutex::new(None);
 static RUNS: AtomicBool = AtomicBool::new(false);
@@ -19,7 +19,7 @@ static ALWAYS: AtomicBool = AtomicBool::new(false);
 pub fn now() -> Link { NOW.lock().ok().and_then(|n| n.clone()).unwrap_or_default() }
 type Place = Mutex<Option<Link>>;
 fn change(at: &Place, f: impl FnOnce(&mut Link)) { if let Ok(mut n) = at.lock() { f(n.get_or_insert_with(Link::default)); } }
-/// Port and key, made once. The key keeps other pages and programs from taking the place of Spotify.
+/// Port and key, created once
 pub fn door() -> (u16, String) {
     let c = crate::config::cfg();
     if let Some(d) = &c.spotify { return d.clone(); }
@@ -28,7 +28,7 @@ pub fn door() -> (u16, String) {
     crate::config::change(|c| c.spotify = Some(d.clone()));
     d
 }
-/// Waits for Spotify. Sleeps until it comes. `message` whenever something is different.
+/// Accept loop on its own thread. Posts `message` on every change.
 pub fn begin(hub: HWND, message: u32, (port, key): (u16, String)) {
     if RUNS.swap(true, SeqCst) { return; }
     let h = hub.0 as isize;
@@ -51,7 +51,7 @@ fn talk(mut s: TcpStream, key: &str, at: &Place, tell: &dyn Fn()) {
     change(at, |l| *l = Link::default());
     tell();
 }
-/// The first words of a web socket. `None`: it is not Spotify.
+/// HTTP upgrade. `None`: rejected.
 fn greet(s: &mut TcpStream, key: &str) -> Option<()> {
     let (mut b, mut one) = (vec![], [0u8; 512]);
     while !b.windows(4).any(|w| w == b"\r\n\r\n") { let n = s.read(&mut one).ok()?; if n == 0 || b.len() > 16 << 10 { return None; } b.extend_from_slice(&one[..n]); }
@@ -62,20 +62,20 @@ fn answer(t: &str, key: &str) -> Option<String> {
     let mut l = t.split("\r\n");
     if l.next()? != format!("GET /{key} HTTP/1.1") { return None; }
     let head = |k: &str| t.split("\r\n").skip(1).filter_map(|l| l.split_once(':')).find(|l| l.0.eq_ignore_ascii_case(k)).map(|l| l.1.trim().to_string());
-    // A browser cannot lie about which page a connection comes from
+    // Browsers don't let pages fake the Origin header
     let from = head("Origin")?;
     if !from.strip_prefix("https://").is_some_and(|h| h == "spotify.com" || h.ends_with(".spotify.com")) { return None; }
     let k = head("Sec-WebSocket-Key")?;
     Some(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", web::base64(&web::sha1(format!("{k}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))))
 }
-/// One whole message, whatever number of pieces it came in. `None`: it is over.
+/// One message, reassembled from fragments. `None`: closed.
 fn hear(s: &mut impl Read) -> Option<String> {
     let mut all: Vec<u8> = vec![];
     loop {
         let mut h = [0u8; 2];
         s.read_exact(&mut h).ok()?;
         let long = match h[1] & 127 { 126 => { let mut b = [0u8; 2]; s.read_exact(&mut b).ok()?; u16::from_be_bytes(b) as usize } 127 => { let mut b = [0u8; 8]; s.read_exact(&mut b).ok()?; u64::from_be_bytes(b) as usize } n => n as usize };
-        // Whoever comes from a browser has to mask what it sends
+        // Client frames must be masked
         if long + all.len() > 2 << 20 || h[1] & 128 == 0 { return None; }
         let (mut mask, mut b) = ([0u8; 4], vec![0u8; long]);
         s.read_exact(&mut mask).ok()?;
@@ -103,20 +103,17 @@ fn take(l: &mut Link, v: &Value) {
 fn say(v: Value) { if let Ok(mut o) = OUT.lock() && let Some(s) = o.as_mut() && s.write_all(&frame(&v.to_string())).is_err() { *o = None; } }
 
 pub fn like() { change(&NOW, |l| l.liked = l.liked.map(|v| !v)); say(json!({ "do": "like" })); }
-/// Noted at once: the answer of Spotify comes a moment later.
+/// Updated right away, Spotify confirms later
 pub fn volume(to: f32) { let to = to.clamp(0.0, 1.0); change(&NOW, |l| l.volume = Some((to, false))); say(json!({ "do": "volume", "at": to })); }
 pub fn mute(on: bool) { change(&NOW, |l| l.volume = l.volume.map(|v| (v.0, on))); say(json!({ "do": "mute", "on": on })); }
-/// Goes on where it was.
 pub fn play() { say(json!({ "do": "play" })); }
-/// A song from further down the list. `n`: how many stand before it.
+/// `n`: position in the queue
 pub fn jump(t: &Track, n: usize) { say(json!({ "do": "jump", "uri": t.uri, "uid": t.uid, "n": n })); }
-/// The words are only fetched while somebody reads them.
+/// Lyrics are only requested while they are shown
 pub fn words(on: bool) { ASKED.store(on, SeqCst); let on = on || ALWAYS.load(SeqCst); if WORDS.swap(on, SeqCst) != on { say(json!({ "do": "words", "on": on })); } }
-/// The bar or the wallpaper shows them, whatever the panel does.
+/// Bar or wallpaper need the lyrics, independent of the panel
 pub fn always(on: bool) { ALWAYS.store(on, SeqCst); words(ASKED.load(SeqCst)); }
-/// The line that is being sung.
 pub fn line_at(l: &[(f64, String)], at: f64) -> Option<usize> { if l.iter().all(|x| x.0 <= 0.0) { None } else { l.iter().rposition(|x| x.0 <= at + 0.15) } }
-/// The extension with the port and the key of this PC in it.
 pub fn extension() -> String { let (port, key) = door(); include_str!("../../assets/antibloat.js").replace("__PORT__", &port.to_string()).replace("__KEY__", &key) }
 
 #[cfg(test)]
@@ -136,7 +133,6 @@ mod tests {
     fn a_whole_talk() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let to = l.local_addr().unwrap();
-        // Not where the others look, because their tests run at the same time
         static HERE: Place = Mutex::new(None);
         let now = || HERE.lock().unwrap().clone().unwrap_or_default();
         let t = std::thread::spawn(move || talk(l.accept().unwrap().0, "k", &HERE, &|| {}));
@@ -145,7 +141,6 @@ mod tests {
         let mut b = [0u8; 400];
         assert!(c.read(&mut b).unwrap() > 0 && b.starts_with(b"HTTP/1.1 101"));
         let song = json!({ "t": "song", "uri": "spotify:track:1", "liked": true, "next": [{ "uri": "u", "uid": "i", "title": "Next — 👍", "by": "Somebody" }] }).to_string();
-        // In two pieces, with a question in between whether anybody is there
         let (a, z) = song.as_bytes().split_at(30);
         for f in [masked(br#"{"t":"hello","shown":true}"#, 0x81), masked(a, 0x01), masked(b"", 0x89), masked(z, 0x80), masked(br#"{"t":"volume","at":0.4,"mute":false}"#, 0x81), masked(br#"{"t":"words","uri":"spotify:track:1","lines":[[0,"One"],[4200,"Two"]]}"#, 0x81)] { c.write_all(&f).unwrap(); }
         for _ in 0..100 { if now().words.is_some() { break; } std::thread::sleep(Duration::from_millis(10)); }

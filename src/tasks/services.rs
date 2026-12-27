@@ -1,9 +1,9 @@
-//! The services of Windows: what they are, and starting and stopping them.
+//! Service list, start and stop.
 use std::collections::HashMap;
 use windows::{Win32::System::Services::*, core::{HSTRING, PCWSTR}};
 
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Service { pub name: String, pub title: String, pub id: u32, pub runs: bool, /** On its way from one to the other. */ pub moving: bool, pub start: &'static str, pub group: String, pub about: String }
+pub struct Service { pub name: String, pub title: String, pub id: u32, pub runs: bool, /** Starting or stopping */ pub moving: bool, pub start: &'static str, pub group: String, pub about: String }
 
 struct Handle(SC_HANDLE);
 impl Drop for Handle { fn drop(&mut self) { unsafe { let _ = CloseServiceHandle(self.0); } } }
@@ -25,13 +25,13 @@ fn list(state: ENUM_SERVICE_STATE) -> Vec<Service> {
         if r.is_ok() || n == 0 { return l; }
     }
 }
-/// The running services by the process they are in.
+/// PID to running services
 pub fn hosted() -> HashMap<u32, Vec<(String, String)>> {
     let mut m: HashMap<u32, Vec<(String, String)>> = HashMap::new();
     for s in list(SERVICE_ACTIVE) { if s.id != 0 { m.entry(s.id).or_default().push((s.name, s.title)); } }
     m
 }
-/// All of them. How each one starts and what it is for does not change, so it is taken from the last list.
+/// Start type and description are reused from the previous list
 pub fn all(last: &[Service]) -> Vec<Service> {
     let Some(m) = manager() else { return vec![] };
     let mut l = list(SERVICE_STATE_ALL);
@@ -44,7 +44,7 @@ pub fn all(last: &[Service]) -> Vec<Service> {
             if QueryServiceConfigW(h.0, Some(b.as_mut_ptr() as _), 8192, &mut n).is_ok() {
                 let c = &*(b.as_ptr() as *const QUERY_SERVICE_CONFIGW);
                 s.start = match c.dwStartType { SERVICE_AUTO_START => "Automatic", SERVICE_DEMAND_START => "Manual", SERVICE_DISABLED => "Disabled", _ => "" };
-                // "svchost.exe -k netsvcs -p" is one of the group netsvcs
+                // Service group from the svchost command line
                 let path = c.lpBinaryPathName.to_string().unwrap_or_default();
                 s.group = path.split_whitespace().skip_while(|w| *w != "-k").nth(1).unwrap_or("").into();
             }
@@ -58,7 +58,7 @@ pub fn all(last: &[Service]) -> Vec<Service> {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Do { Start, Stop, Restart }
-/// `Err(true)`: it needs administrator rights.
+/// `Err(true)`: needs elevation
 pub fn act(name: &str, what: Do) -> Result<(), bool> {
     if crate::DRY { return Ok(()); }
     let no = |e: windows::core::Error| e.code() == windows::Win32::Foundation::E_ACCESSDENIED;
@@ -72,7 +72,7 @@ pub fn act(name: &str, what: Do) -> Result<(), bool> {
     }
     Ok(())
 }
-/// The same through the tool of Windows, after its question for administrator rights.
+/// Elevated through sc.exe
 pub fn ask(name: &str, what: Do) {
     let (net, stop, start) = ("%SystemRoot%\\System32\\net.exe", format!("stop \"{name}\" /y"), format!("start \"{name}\""));
     let all = match what { Do::Start => format!("{net} {start}"), Do::Stop => format!("{net} {stop}"), Do::Restart => format!("{net} {stop} & {net} {start}") };
@@ -87,7 +87,6 @@ mod tests {
         let s = l.iter().find(|s| s.name.eq_ignore_ascii_case("RpcSs")).expect("RpcSs");
         assert!(s.runs && s.id > 0 && s.start == "Automatic" && !s.group.is_empty() && !s.about.is_empty() && !s.title.is_empty(), "{s:?}");
         assert!(l.len() > 80 && super::hosted().contains_key(&s.id));
-        // The second time nothing is asked twice, and the answer is the same
         let again = super::all(&l);
         assert_eq!(again.iter().filter(|s| s.start.is_empty()).count(), l.iter().filter(|s| s.start.is_empty()).count());
     }

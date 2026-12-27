@@ -1,4 +1,4 @@
-//! Files: a file manager in the look of everything else. Reading folders, copying and searching happen on other threads, so the window never waits.
+//! File manager. Reading, copying and searching run on worker threads.
 mod lay;
 mod many;
 mod over;
@@ -33,11 +33,11 @@ const CHANGED: u32 = win::APP + 101; // something in the folder, w: turn
 const FINISHED: u32 = win::APP + 102; // w: Box<Done>
 const SIDE: u32 = win::APP + 103; // w: Box<Vec<Drive>>
 const WEIGHED: u32 = win::APP + 105; // w: Box<(PathBuf, u64)>
-/// These two stay in Windows until they are over, so they run without the view being held.
+/// Handled outside of the view, because these calls block until the drag or menu ends
 const DRAG: u32 = win::APP + 106;
 const NATIVE: u32 = win::APP + 107;
 const OPEN: usize = 0x4642; // WM_COPYDATA: a path from a second start
-/// A new version is about to be put in place: note the tabs and go.
+/// An update is about to replace the exe: save the tabs and close
 pub const RENEW: u32 = win::APP + 108;
 const PEEKED: u32 = win::APP + 109; // w: Box<peek::Arrived>
 const TWICE: u32 = win::APP + 110; // w: Box<twice::News>
@@ -47,21 +47,21 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, /** Something in what stands in place of the list. */ Over(usize), /** The other folder, and one of its files. */ Beside(Option<usize>), /** Between two columns: the width of this one. */ Edge(usize) }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
-struct Tab { place: Place, all: Vec<Rc<Item>>, items: Vec<Rc<Item>>, chosen: HashSet<PathBuf>, at: usize, anchor: usize, scroll: Glide, /** Names of the groups, and how many are in each. */ groups: Vec<(String, usize)>, back: Vec<Place>, forward: Vec<Place>, /** The number of the last question. An older answer is thrown away. */ turn: u64, waits: Option<Instant>, error: Option<String>, find: String, /** What to choose, and whether to name it, once it is there. */ then: Option<(Vec<PathBuf>, bool)>, watch: Option<Watch> }
-/// Tells about changes in a folder until it is dropped.
+struct Tab { place: Place, all: Vec<Rc<Item>>, items: Vec<Rc<Item>>, chosen: HashSet<PathBuf>, at: usize, anchor: usize, scroll: Glide, /** Title and count */ groups: Vec<(String, usize)>, back: Vec<Place>, forward: Vec<Place>, /** Request id, older answers are dropped */ turn: u64, waits: Option<Instant>, error: Option<String>, find: String, /** Select these after loading, and start renaming */ then: Option<(Vec<PathBuf>, bool)>, watch: Option<Watch> }
+/// Directory watcher, stops on drop
 struct Watch(isize);
 impl Drop for Watch { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self.0 as _)); } } }
 
 struct Files {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, tabs: Vec<Tab>, tab: usize, hots: Vec<(Rect, Hit)>, hover: Option<Hit>,
-    /** Path, name, sign, and the group it stands in. */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
-    view: See, by: By, down: bool, /** In groups. */ apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** The ending of a name that is being changed, when it is not shown. */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
-    /** Where the left button went down, and on what. */ press: Option<((f32, f32), Option<usize>)>, /** The frame that chooses files, in the list. */ frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
-    drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** In place of the list. */ over: Option<over::Over>, /** A second folder beside this one: its tab, and whether it is the left one. */ beside: Option<usize>, right: bool, /** A column that is being made wider, and where that began. */ edge: Option<(usize, f32, f32)>, /** What Space shows. */ peeks: Option<peek::Peek>, /** The list comes in with a small step. */ come: Glide,
+    /** Path, name, icon, group */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
+    view: See, by: By, down: bool, apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** Hidden extension while renaming */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
+    /** Position and item of the mouse down */ press: Option<((f32, f32), Option<usize>)>, frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
+    drop: Option<PathBuf>, /** Drop target and which files existed before */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Placement before full screen */ full: Option<WINDOWPLACEMENT>, over: Option<over::Over>, /** Second pane: tab index, on the left */ beside: Option<usize>, right: bool, /** Column being resized and its start */ edge: Option<(usize, f32, f32)>, peeks: Option<peek::Peek>, /** Entrance animation */ come: Glide,
 }
 
 static TURN: AtomicU64 = AtomicU64::new(0);
@@ -69,9 +69,9 @@ static TURN: AtomicU64 = AtomicU64::new(0);
 pub fn run(path: &str) {
     unsafe { let _ = OleInitialize(None); }
     let path = path.trim_matches('"');
-    // One window with tabs. A second start opens one more of them
+    // Single window. A second start opens a tab in it.
     let (first, (here, any)) = (crate::first("AntiBloat.Files"), crate::sys::windows::own("AntiBloat.Files"));
-    // On another desktop it gets a window of its own. The first one may also be on its way still
+    // On another virtual desktop a new window opens. `!first && !any`: the first instance is still starting.
     if here.is_some() || !first && !any {
         if let Some(h) = here {
             let b: Vec<u16> = path.encode_utf16().collect();
@@ -89,7 +89,7 @@ pub fn run(path: &str) {
             let l = with(m.hwnd, |f| { f.fell = None; f.chosen() }).unwrap_or_default();
             if !l.is_empty() {
                 ops::drag(m.hwnd, &l);
-                // Dropped in our own window: that can be taken back like everything else. It is done a moment after the button was let go
+                // Dropped inside our own window: make it undoable. The files arrive shortly after the button is released.
                 if let Some(Some((to, before))) = with(m.hwnd, |f| f.fell.take().inspect(|_| f.busy += 1)) { let h = m.hwnd.0 as isize; std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(700)); let undo = ops::dragged(&l, &to, &before); win::post(HWND(h as _), FINISHED, Box::into_raw(Box::new(Done { undo, ..Default::default() })) as usize, 0); }); }
             }
             true
@@ -101,7 +101,7 @@ pub fn run(path: &str) {
     shell::forget_all();
     win::forget();
 }
-/// The window, not shown yet. `scale`: for tests, 0 takes that of the screen.
+/// `scale`: only for tests, 0 uses the screen's
 fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
@@ -118,7 +118,7 @@ fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::
         sh(|s| s.hub = h); // icons come to this window
         v.colors();
         unsafe {
-            // Our own top row instead of the title of Windows. One line of the frame stays, and with it the shadow
+            // Custom title bar. One pixel of the frame stays for the shadow.
             let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cyTopHeight: 1, ..Default::default() });
             let t: IDropTarget = ops::Land { me: h.0 as isize, over }.into();
             let _ = RegisterDragDrop(h, &t);
@@ -133,21 +133,21 @@ fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::
     { let mut v = v.borrow_mut(); v.resize(); v.paint(); }
     Ok((h, v))
 }
-/// The view of a window, when nobody else holds it.
+/// `None` while the view is borrowed
 fn with<T>(h: HWND, f: impl FnOnce(&mut Files) -> T) -> Option<T> { let v = win::find(h)?; let mut v = v.try_borrow_mut().ok()?; Some(f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Files) })) }
-/// Something is dragged over the window: the folder it would fall into.
+/// Drop target feedback
 fn over(h: isize, at: Option<POINTL>) -> Option<PathBuf> {
     let h = HWND(h as _);
     with(h, |f| {
         let to = at.and_then(|p| { let mut p = POINT { x: p.x, y: p.y }; unsafe { let _ = ScreenToClient(h, &mut p); } f.fall((p.x as f32 / f.scale, p.y as f32 / f.scale)) });
-        // The last folder before the end is the one it fell into. Noted now: what was there already
+        // The last target before the drop. Remember what was in it already.
         if at.is_none() && let Some(d) = f.drop.take() { let before = f.chosen().iter().map(|p| p.file_name().is_some_and(|n| d.join(n).exists())).collect(); f.fell = Some((d, before)); }
         if to != f.drop { f.drop = to.clone(); f.paint(); }
         to
     })?
 }
 
-/// What somebody has typed or passed on: a path with variables, a file (then its folder), or nothing. `at` is the folder one is in.
+/// Parses typed or passed paths: environment variables, files (opens their folder), relative to `at`
 fn place_of(s: &str, at: &Path) -> Place {
     let s = s.trim().trim_matches('"');
     if s.is_empty() || s.eq_ignore_ascii_case("home") { return Place::Home; }
@@ -158,20 +158,20 @@ fn place_of(s: &str, at: &Path) -> Place {
 fn path_of(s: &str, at: &Path) -> PathBuf {
     let mut t = s.trim().trim_matches('"').to_string();
     while let Some(a) = t.find('%') { let Some(b) = t[a + 1..].find('%').map(|b| a + 1 + b) else { break }; let v = std::env::var(&t[a + 1..b]).unwrap_or_default(); if v.is_empty() { break; } t.replace_range(a..=b, &v); }
-    // Windows finds a folder with either stroke, but its icons only with this one
+    // Icons only resolve with backslashes
     let mut t = t.replace('/', "\\");
     if t.len() == 2 && t.ends_with(':') { t.push('\\'); }
     let p = at.join(t);
     std::path::absolute(&p).unwrap_or(p)
 }
-/// A program as somebody types it, `cmd` or `code .`: its file, and what comes after the name. Looked for where Windows keeps programs and
-/// never in the folder that is open: a cmd.exe among the downloads is not the one that is meant.
+/// Splits `code .` into executable and arguments, searched in PATH and App Paths,
+/// never in the current folder: a cmd.exe in Downloads must not run
 fn program(s: &str) -> Option<(PathBuf, String)> {
     let (name, rest) = s.trim().split_once(' ').unwrap_or((s.trim(), ""));
     if name.is_empty() || name.contains(['\\', '/', ':', '"']) { return None; }
     let ends = [".com", ".exe", ".bat", ".cmd", ".msc"];
     let names: Vec<String> = if ends.iter().any(|e| name.to_lowercase().ends_with(e)) { vec![name.into()] } else { ends.iter().map(|e| format!("{name}{e}")).collect() };
-    // `wt` and others from the Store are links that only `symlink_metadata` can look at
+    // App execution aliases (`wt`) are reparse points that only `symlink_metadata` can read
     let there = |p: &PathBuf| std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir());
     let path = std::env::var_os("PATH").unwrap_or_default();
     let listed = |n: &String| [Root::User, Root::Machine].into_iter().find_map(|r| reg::string(r, &format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{n}"), "")).map(|p| PathBuf::from(p.trim_matches('"')));
@@ -191,7 +191,6 @@ impl Files {
     fn tab(&self) -> &Tab { &self.tabs[self.tab] }
     fn tab_mut(&mut self) -> &mut Tab { &mut self.tabs[self.tab] }
     fn grid(&self) -> bool { !matches!(self.view, See::Details | See::List) && self.tab().place != Place::Home }
-    /// What is chosen, in the order it stands there.
     fn chosen(&self) -> Vec<PathBuf> { let t = self.tab(); t.items.iter().filter(|i| t.chosen.contains(&i.path)).map(|i| i.path.clone()).collect() }
     fn chosen_items(&self) -> Vec<Rc<Item>> { let t = self.tab(); t.items.iter().filter(|i| t.chosen.contains(&i.path)).cloned().collect() }
 
@@ -209,7 +208,6 @@ impl Files {
         self.surface.size(r.right, r.bottom);
         self.space_lay();
     }
-    /// The usual folders, what the user has pinned, and the drives, which can take a moment.
     fn sidebar(&mut self) {
         self.side = vec![(PathBuf::from("home"), "Home".into(), sign::HOME, 0)];
         self.side.extend(list::usual().into_iter().map(|(p, s, g)| { let n = Place::Dir(p.clone()).title(); (p, n, s, g) }));
@@ -218,13 +216,11 @@ impl Files {
         std::thread::spawn(move || win::post(HWND(me as _), SIDE, Box::into_raw(Box::new(list::drives())) as usize, 0));
     }
 
-    /// The next window is as large as this one was.
     fn remember(&self) { let now = win::size_to_keep(self.me, &self.full, self.scale); if now.is_some() && cfg().window != now { config::change(|c| c.window = now); } }
 
-    // ---- tabs and places
-    /// A path in a new tab. If it is a file, that one is chosen in its folder.
+    /// Opens a path in a new tab. For a file: its folder with the file selected.
     fn visit(&mut self, s: &str) {
-        // From the settings: the map of a folder at once
+        // "space:" opens the disk usage map
         if let Some(p) = s.strip_prefix("space:").map(PathBuf::from) && p.is_dir() { self.open_tab(Place::Dir(p.clone())); return self.space_begin(p); }
         self.open_tab(place_of(s, Path::new("")));
         let f = path_of(s, Path::new(""));
@@ -253,26 +249,24 @@ impl Files {
     }
     fn show_tab(&mut self, n: usize) { if n < self.tabs.len() && n != self.tab { self.over = None; self.leave(); if self.beside == Some(n) { self.beside = Some(self.tab); self.right ^= true; } self.tab = n; self.arrive(); self.reload(); self.paint(); } }
     fn usual(&self) -> list::Shown { list::usually(&self.tab().place, See::of(cfg().get("files_view")).unwrap_or(See::Details)) }
-    /// Another view or order. The folder keeps it, as in File Explorer.
     fn show_as(&mut self, now: list::Shown) {
         let turned = now.0 != self.view;
         (self.view, self.by, self.down, self.apart) = now;
         if let Some(k) = known_as(&self.tab().place) {
             let usual = now == self.usual();
-            // Nobody has that many of their own. The file is read often, so it stays small
+            // Limited, because the settings file is read often
             config::change(|c| { if usual { c.folders.remove(&k); } else { if c.folders.len() >= 500 { c.folders.pop_first(); } c.folders.insert(k, list::told(now)); } });
         }
         self.arrange();
         if turned { self.tab_mut().scroll.jump(0.0); self.paint(); self.see(); }
         self.paint();
     }
-    /// One step larger or smaller, as the wheel does with Ctrl.
     fn zoom(&mut self, by: isize) {
         if self.tab().place == Place::Home { return; }
         let n = list::VIEWS.iter().position(|v| v.0 == self.view).unwrap_or(0) as isize;
         self.show_as((list::VIEWS[(n + by).clamp(0, list::VIEWS.len() as isize - 1) as usize].0, self.by, self.down, self.apart));
     }
-    /// The search text belongs to the tab.
+    /// The search text belongs to the tab
     fn leave(&mut self) { self.stop_typing(); if let Some(t) = self.tabs.get_mut(self.tab) { t.find = self.find.to_string(); } }
     fn arrive(&mut self) {
         let p = &self.tab().place;
@@ -296,7 +290,7 @@ impl Files {
         let t = self.tab_mut();
         let Some(p) = (if back { t.back.pop() } else { t.forward.pop() }) else { return };
         let was = std::mem::replace(&mut t.place, p);
-        // Coming back, the folder one was in is chosen
+        // Select the folder we came from
         if let Place::Dir(w) = &was { t.then = Some((vec![w.clone()], false)); }
         if back { t.forward.push(was) } else { t.back.push(was) }
         self.fresh();
@@ -307,7 +301,6 @@ impl Files {
         self.go(p);
         if let Place::Dir(w) = was { self.tab_mut().then = Some((vec![w], false)); }
     }
-    /// Another place in this tab: nothing of the old one stays.
     fn fresh(&mut self) {
         self.stop_typing();
         let t = self.tab_mut();
@@ -320,7 +313,6 @@ impl Files {
         self.paint();
     }
     fn reload(&mut self) { self.load(); }
-    /// Reads the place of this tab, on another thread.
     fn load(&mut self) {
         let turn = TURN.fetch_add(1, SeqCst) + 1;
         let me = self.me.0 as isize;
@@ -330,7 +322,6 @@ impl Files {
         let place = t.place.clone();
         let (by, down) = (self.by, self.down);
         if let Place::Find(d, q) = &place {
-            // Everything knows all names already
             let text = format!("\"{}\" {q}", d.to_string_lossy().trim_end_matches('\\').to_string() + "\\");
             if search::ask(self.me, &text, 1000) { return; }
         }
@@ -344,15 +335,14 @@ impl Files {
                 Place::Find(d, q) => Ok(find(d, q, turn)),
             };
             let r: Result<Vec<Item>, String> = r;
-            // In order already when it arrives: with thousands of files that takes a while
             let r = r.map(|mut l| { list::sort(&mut l, by, down); l });
             post(READ, Box::into_raw(Box::new((turn, r) as Answer)) as usize);
         });
     }
-    /// Sorts and filters what was read.
+    /// Sorts and filters
     fn arrange(&mut self) {
         self.laid = None;
-        // The list that runs sideways has no room for titles
+        // List view has no room for group titles
         let (hidden, by, down, apart) = (cfg().on("files_hidden"), self.by, self.down, self.apart && self.view != See::List);
         let q = self.find.trim().to_lowercase();
         let t = self.tab_mut();
@@ -373,13 +363,12 @@ impl Files {
         t.waits = None;
         match r { Ok(l) => (t.all, t.error) = (l.into_iter().map(Rc::new).collect(), None), Err(e) => (t.all, t.error) = (vec![], Some(e)) }
         if n != self.tab {
-            // The folder beside this one: by name, as nobody has asked for anything else there
             if self.beside == Some(n) { let hidden = cfg().on("files_hidden"); let t = &mut self.tabs[n]; t.items = t.all.iter().filter(|i| hidden || !i.hidden).cloned().collect(); list::sort(&mut t.items, By::Name, false); self.paint(); }
             return;
         }
         if self.tabs[n].items.is_empty() { self.come = Glide::at(0.0); self.come.go(1.0, 190.0); win::animate(self.me); }
         self.arrange();
-        // Files that were just made are chosen, and named at once if they are new
+        // Select new files, and start renaming a new folder
         if let Some((l, name)) = self.tab_mut().then.take() {
             let t = self.tab_mut();
             if let Some(at) = t.items.iter().position(|i| l.contains(&i.path)) {
@@ -394,7 +383,6 @@ impl Files {
         self.pill();
     }
 
-    // ---- choosing
     fn choose(&mut self, n: usize, ctrl: bool, shift: bool) {
         let t = self.tab_mut();
         let Some(i) = t.items.get(n).map(|i| i.path.clone()) else { return };
@@ -409,7 +397,6 @@ impl Files {
     fn none(&mut self) { self.tab_mut().chosen.clear(); self.weight = None; self.pill(); }
     fn all(&mut self) { let t = self.tab_mut(); t.chosen = t.items.iter().map(|i| i.path.clone()).collect(); self.weigh(); self.pill(); self.paint(); }
     fn pill(&mut self) { let on = !self.tab().chosen.is_empty() && !matches!(self.tab().place, Place::Home); self.pill.go(on as i32 as f32, 170.0); win::animate(self.me); }
-    /// The size of a folder, if one is chosen and somebody wants to see it.
     fn weigh(&mut self) {
         let l = self.chosen_items();
         let [i] = &l[..] else { return };
@@ -420,7 +407,6 @@ impl Files {
         std::thread::spawn(move || { let w = list::weigh(&p, &|| NOW.load(SeqCst) == n); if NOW.load(SeqCst) == n { win::post(HWND(me as _), WEIGHED, Box::into_raw(Box::new((p, w))) as usize, 0); } });
     }
 
-    // ---- doing
     fn open(&mut self, p: &Path, new_tab: bool) {
         let to = if p.is_dir() { Some(p.to_path_buf()) } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { list::target(p).filter(|t| t.is_dir()) } else { None };
         match to { Some(d) if new_tab => self.open_tab(Place::Dir(d)), Some(d) => self.go(Place::Dir(d)), None => start(p) }
@@ -429,7 +415,7 @@ impl Files {
         if self.tab().place == Place::Bin { return; }
         let l = self.chosen();
         if let [p] = &l[..] { let p = p.clone(); return self.open(&p, new_tab); }
-        // Many at once are more likely a mistake than a wish
+        // Refuse to open too many at once
         for p in l.iter().take(15) { if p.is_dir() { self.open_tab(Place::Dir(p.clone())) } else { start(p) } }
     }
     fn job(&mut self, j: Job) {
@@ -463,16 +449,15 @@ impl Files {
         let r = if folder { std::fs::create_dir(&p) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map(|_| ()) };
         match r { Ok(()) => { self.undo.push(Undo::Made(vec![p.clone()])); self.tab_mut().then = Some((vec![p], true)); self.reload(); } Err(e) => self.say(if e.kind() == std::io::ErrorKind::PermissionDenied { "Windows does not let you write into this folder".into() } else { e.to_string() }) }
     }
-    /// The name in the list becomes a field.
     fn rename(&mut self) {
         if self.tab().place == Place::Bin { return; }
         let l = self.chosen_items();
         let [i] = &l[..] else { return };
-        // The ending of a shortcut is not shown, and stays
+        // The hidden shortcut extension stays
         let shown = i.shown(true).to_string();
         self.tail = i.name[shown.len()..].to_string();
         self.name.put(&shown);
-        // Marked without the ending, as that rarely changes
+        // Select the name without its extension
         self.name.mark(0, if i.dir || i.link() { shown.len() } else { shown.rfind('.').filter(|n| *n > 0).unwrap_or(shown.len()) });
         self.naming = Some(i.path.clone());
         self.write_in("name");
@@ -499,9 +484,8 @@ impl Files {
         self.write_in("address");
         self.paint();
     }
-    /// The folder one is in. Home and the bin are none, there it is the one of the user.
+    /// Home and the bin aren't real folders, use the profile folder
     fn here(&self) -> PathBuf { match &self.tab().place { Place::Dir(p) | Place::Find(p, _) => p.clone(), _ => list::known(&windows::Win32::UI::Shell::FOLDERID_Profile).unwrap_or_default() } }
-    /// Enter in a field.
     fn entered(&mut self) {
         match self.typing {
             "address" => {
@@ -511,7 +495,7 @@ impl Files {
                     let Some((exe, args)) = program(&self.address) else { return self.say("There is no such folder or program") };
                     self.write_in("");
                     self.paint();
-                    // Alone it would begin in the folder of its own settings
+                    // Without a path it would start in its own default folder
                     return if args.is_empty() && exe.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("wt")) { terminal(&at) } else { sys::start_in(&exe.to_string_lossy(), &args, Some(&at)) };
                 }
                 let file = path_of(&self.address, &at);
@@ -533,7 +517,6 @@ impl Files {
     fn set(&mut self, key: &'static str, v: &str) { config::change(|c| c.set(key, v)); self.arrange(); self.paint(); }
     fn sort_by(&mut self, by: By) { let down = if self.by == by { !self.down } else { matches!(by, By::Time | By::Size) }; self.show_as((self.view, by, down, self.apart)); }
 
-    /// The whole screen, over everything, and back to where it was.
     fn whole_screen(&mut self) { win::whole(self.me, &mut self.full); }
     fn act(&mut self, h: Hit, new_tab: bool) {
         match h {
@@ -567,13 +550,11 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if n < k { Some(Place::Dir(self.side[n].0.clone())) } else if n < k + self.drives.len() { Some(Place::Dir(self.drives[n - k].path.clone())) } else { Some(Place::Bin) }
     }
 
-    // ---- menus
-    /// An entry that does something with the window. It is not held while the menu is open.
+    /// Menu entry that runs on the view after the menu has closed
     fn entry(&self, s: &'static str, text: &str, f: impl FnOnce(&mut Files) + 'static) -> Entry { let h = self.me.0 as isize; item(s, text, move || { with(HWND(h as _), f); }) }
-    /// A new file gets its ending with its name, so it can be of any kind.
+    /// New files get their extension while being named
     fn entries_new(&self) -> [Entry; 2] { [self.entry("\u{E8F4}", "New folder", |f| f.make("New folder", true)), self.entry("\u{E8A5}", "New file", |f| f.make("New file.txt", false))] }
     fn menu_view(&self) {
-        // The largest on top, as in File Explorer
         let mut l: Vec<Entry> = list::VIEWS.iter().rev().map(|(v, _, n)| { let v = *v; self.entry(if self.view == v { sign::CHECK } else { "" }, n, move |f| f.show_as((v, f.by, f.down, f.apart))) }).collect();
         l.push(line());
         l.extend(self.switches());
@@ -592,7 +573,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         l.push(self.entry(if on { sign::CHECK } else { "" }, "Show in groups", move |f| f.show_as((f.view, f.by, f.down, !on))));
         menu::show(l, win::pointer(), false);
     }
-    /// On a free place of the folder.
     fn menu_place(&self) {
         let place = self.tab().place.clone();
         if place == Place::Bin { return menu::show(vec![self.entry(sign::BIN, "Empty the bin", |f| f.job(Job::Empty))], win::pointer(), false); }
@@ -622,7 +602,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         let (s, on) = (d.to_string_lossy().to_string(), cfg().places.iter().any(|p| Path::new(p) == d));
         self.entry(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from sidebar" } else { "Pin to sidebar" }, move |f| { config::change(|c| { c.places.retain(|p| *p != s); if !on { c.places.push(s); } }); f.sidebar(); f.paint(); })
     }
-    /// For what is chosen.
     fn menu_items(&self) {
         let l = self.chosen_items();
         let Some(first) = l.first().cloned() else { return };
@@ -642,7 +621,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if self.beside_dir().is_some() { m.push(self.entry("\u{E8C8}", "Copy to the other side", |f| f.across(false))); m.push(self.entry("\u{E8C6}", "Move to the other side", |f| f.across(true))); }
         m.push(self.entry(sign::BIN, "Delete", |f| f.delete(false)));
         m.push(line());
-        // A long list leaves no free place to click on
+        // The menu also covers the case where a long list leaves no empty space
         if matches!(self.tab().place, Place::Dir(_)) { m.extend(self.entries_new()); m.push(line()); }
         if one && first.dir && cfg().on("dock") { let id = format!("dir:{}", first.path.display()); let on = cfg().pins.iter().flatten().any(|p| *p == id); m.push(self.entry("\u{E90E}", if on { "Take it out of the dock" } else { "Put it in the dock" }, move |_| { config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(win::hub(), crate::shell::RELOAD, 0, 0); })); }
         if one && first.dir { let p = first.path.clone(); m.push(self.entry("\u{E9F9}", "What takes space", move |f| f.space_begin(p))); if cfg().on("files_colors") { let p = first.path.clone(); m.push(self.entry("\u{E790}", "Colour", move |f| f.menu_colors(p))); } }
@@ -657,9 +636,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         menu::show(m, win::pointer(), false);
     }
 
-    // ---- mouse
     fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1.clone()) }
-    /// The folder that something falls into here.
     fn fall(&self, at: (f32, f32)) -> Option<PathBuf> {
         let here = if let Place::Dir(p) = &self.tab().place { Some(p.clone()) } else { None };
         if self.over.is_some() { return None; }
@@ -683,7 +660,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         let mut c = self.before.clone();
         c.extend(l);
         self.tab_mut().chosen = c;
-        // Beyond the edge the list goes along
+        // Auto-scroll at the edges
         let (p, from, end) = if self.lay.side { (at.0, self.body.x, self.body.right()) } else { (at.1, self.body.y, self.body.bottom()) };
         if p < from { self.scroll_to(self.tab().scroll.to - 40.0, 90.0) } else if p > end { self.scroll_to(self.tab().scroll.to + 40.0, 90.0) }
         self.pill();
@@ -700,7 +677,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             Some(Hit::Item(n)) => {
                 if double { return self.open_chosen(false); }
                 let inside = self.tab().items.get(n).is_some_and(|i| self.tab().chosen.contains(&i.path));
-                // One of several that are chosen: they stay, maybe they are going to be dragged. The rest is let go with the button
+                // Click on one of several selected: keep the selection until the button is released, it may be a drag
                 if !inside || ctrl || shift { self.choose(n, ctrl, shift); }
                 self.press = Some((at, Some(n)));
                 unsafe { SetCapture(self.me); }
@@ -747,13 +724,10 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         }
     }
 
-    // ---- two folders side by side
-    /// The folder on the other side, if it is one.
     fn beside_dir(&self) -> Option<PathBuf> { match &self.tabs.get(self.beside?)?.place { Place::Dir(p) => Some(p.clone()), _ => None } }
     fn load_beside(&mut self) { if let Some(b) = self.beside { let was = std::mem::replace(&mut self.tab, b); self.load(); self.tab = was; } }
     fn side_by_side(&mut self) {
         if self.beside.take().is_none() {
-            // The tab beside this one, or the same folder once more
             let n = if self.tabs.len() > 1 { if self.tab + 1 < self.tabs.len() { self.tab + 1 } else { self.tab - 1 } } else { let (p, was) = (self.tab().place.clone(), self.tab); self.open_tab(p); self.show_tab(was); was + 1 };
             (self.beside, self.right) = (Some(n), n < self.tab);
             self.load_beside();
@@ -761,7 +735,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         self.arrange();
         self.paint();
     }
-    /// What is chosen goes to the other side.
     fn across(&mut self, moves: bool) {
         let (l, Some(to)) = (self.chosen(), self.beside_dir()) else { return };
         if l.is_empty() || self.tab().place == Place::Bin { return self.say("Choose something first"); }
@@ -770,7 +743,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
     }
     fn beside_scroll(&mut self, by: f32) { let Some(r) = self.beside_room() else { return }; if let Some(t) = self.beside.and_then(|b| self.tabs.get_mut(b)) { let most = (t.items.len() as f32 * paint::row() - r.h + 40.0).max(0.0); let to = (t.scroll.to - by * 3.0 * paint::row()).clamp(0.0, most); t.scroll.jump(to); } self.paint(); }
     fn pointer(&self) -> (f32, f32) { let mut p = win::pointer(); unsafe { let _ = ScreenToClient(self.me, &mut p); } (p.x as f32 / self.scale, p.y as f32 / self.scale) }
-    /// Widths of size, type and date.
     fn columns(&self) -> [f32; 3] { cfg().columns.map_or([70.0, 122.0, 124.0], |l| l.map(|v| v as f32)) }
     fn menu_colors(&mut self, p: PathBuf) {
         let now = tint::of(&p);
@@ -780,7 +752,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
     }
     fn tint(&mut self, p: &Path, n: Option<usize>) { match tint::set(p, n) { Ok(()) => self.reload(), Err(e) => self.say(e) } }
 
-    // ---- keys
     fn key(&mut self, k: VIRTUAL_KEY, alt: bool) -> bool {
         let (ctrl, shift) = (win::held(VK_CONTROL) && !alt, win::held(VK_SHIFT));
         if self.over.is_some() && !alt && !ctrl && self.over_key(k) { return true; }
@@ -813,7 +784,6 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             VK_T if ctrl => { self.open_tab(Place::Home); self.paint(); }
             VK_W if ctrl => self.close_tab(self.tab),
             VK_TAB if ctrl => { let m = self.tabs.len(); self.show_tab((self.tab + if shift { m - 1 } else { 1 }) % m); }
-            // The keys File Explorer has for its views
             VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 if ctrl && shift && self.tab().place != Place::Home => { let v = [See::Huge, See::Large, See::Medium, See::Small, See::List, See::Details, See::Tiles][(k.0 - VK_1.0) as usize]; self.show_as((v, self.by, self.down, self.apart)); }
             VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 | VK_8 | VK_9 if ctrl => self.show_tab((k.0 - VK_1.0) as usize),
             VK_L if ctrl => self.write_address(), VK_F4 => self.write_address(),
@@ -838,14 +808,14 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         }
         true
     }
-    /// Typing a name goes to the file that begins like that.
+    /// Type to select
     fn jump(&mut self, c: char) {
         if self.quick.1.elapsed().as_millis() > 900 { self.quick.0.clear(); }
         self.quick.1 = Instant::now();
         self.quick.0.extend(c.to_lowercase());
         let q = self.quick.0.clone();
         let t = self.tab();
-        // The same letter again goes on to the next one
+        // Same letter again: next match
         let again = q.chars().all(|x| q.starts_with(x));
         let from = if again { t.at + 1 } else { t.at };
         let q = if again { q.chars().take(1).collect() } else { q };
@@ -860,7 +830,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             return Some(LRESULT(1));
         }
         if c.dwData != search::ANSWER { return None; }
-        // The answer of Everything has no number of its own, so it belongs to the question that is open
+        // Everything's reply carries no query id, so match it to the current one
         let hits = search::answer(c);
         let (turn, me) = (self.tab().turn, self.me.0 as isize);
         std::thread::spawn(move || { let l: Vec<Item> = hits.iter().filter_map(|h| list::one(Path::new(&h.1))).collect(); win::post(HWND(me as _), READ, Box::into_raw(Box::new((turn, Ok(l)) as Answer)) as usize, 0); });
@@ -869,9 +839,9 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
 }
 
 
-/// Pictures, videos and music open in our own viewer, text in our Notepad, everything else in the app Windows uses for it.
+/// Opens files with our viewer or Notepad, the rest with their default app
 fn start(p: &Path) { if cfg().on("files_viewer") && crate::viewer::kind(p).is_some() { sys::ourselves(&format!("--view \"{}\"", p.display())) } else if cfg().on("notepad") && crate::notepad::mine(p) { crate::notepad::start(p) } else { sys::start(&p.to_string_lossy(), "") } }
-/// The files of a folder, in the order in which it is shown here.
+/// Files of a folder in the order it is displayed, for the viewer
 pub fn in_order(d: &Path) -> Vec<PathBuf> {
     let p = Place::Dir(d.into());
     let (_, by, down, apart) = known_as(&p).and_then(|k| cfg().folders.get(&k).and_then(|s| list::heard(s))).unwrap_or_else(|| list::usually(&p, See::Details));
@@ -880,17 +850,17 @@ pub fn in_order(d: &Path) -> Vec<PathBuf> {
     if apart { list::group(&mut l, by, down); }
     l.iter().map(|i| i.path.clone()).collect()
 }
-/// Under which name the way a place is shown is kept. Home has only one.
+/// Key for per-folder view settings
 fn known_as(p: &Place) -> Option<String> { match p { Place::Home => None, Place::Bin => Some("bin".into()), Place::Find(..) => Some("search".into()), Place::Dir(d) => Some(d.to_string_lossy().trim_end_matches('\\').to_lowercase()) } }
 fn many(n: usize) -> String { if n == 1 { "1 item".into() } else { format!("{n} items") } }
-/// The terminal of Windows 11, or the old window if it is not there.
+/// Windows Terminal, or conhost if it is missing
 fn terminal(d: &Path) {
     let wt = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"Microsoft\WindowsApps\wt.exe"));
-    // A path that ends with \ would swallow the mark after it
+    // A trailing backslash would escape the quote
     let p = format!("\"{}\"", d.display().to_string().trim_end_matches('\\').to_string() + if d.parent().is_none() { "\\." } else { "" });
     match wt.filter(|w| std::fs::symlink_metadata(w).is_ok()) { Some(w) => sys::start(&w.to_string_lossy(), &format!("-d {p}")), None => sys::start("cmd.exe", &format!("/k cd /d {p}")) }
 }
-/// Everything below a folder whose name has all the words. For a PC without Everything.
+/// Fallback search when Everything isn't installed
 fn find(d: &Path, q: &str, turn: u64) -> Vec<Item> {
     let words: Vec<String> = q.to_lowercase().split(' ').filter(|w| !w.is_empty()).map(String::from).collect();
     let (mut l, mut todo) = (vec![], std::collections::VecDeque::from([d.to_path_buf()]));
@@ -905,7 +875,7 @@ fn find(d: &Path, q: &str, turn: u64) -> Vec<Item> {
     }
     l
 }
-/// Windows tells when something in the folder changes. Several changes in a row count as one.
+/// ReadDirectoryChangesW, debounced
 fn watch(d: PathBuf, me: isize, turn: u64) -> Option<Watch> {
     unsafe {
         let end = CreateEventW(None, true, false, None).ok()?.0 as isize;
@@ -940,7 +910,7 @@ impl View for Files {
                 if self.full.is_some() { return Some(LRESULT(HTCLIENT as isize)); }
                 if at.1 < 5.0 && !IsZoomed(self.me).as_bool() { return Some(LRESULT(HTTOP as isize)); }
                 let h = self.hit(at);
-                // Windows 11 shows its layouts over a button that says it is the one for the largest size
+                // HTMAXBUTTON makes Windows 11 show snap layouts
                 return Some(LRESULT(if h == Some(Hit::Max) { HTMAXBUTTON } else if at.1 < paint::TOP && h.is_none() { HTCAPTION } else { HTCLIENT } as isize));
             },
             WM_NCMOUSEMOVE => { let h = (w.0 as u32 == HTMAXBUTTON).then_some(Hit::Max); if h != self.hover { self.hover = h; self.paint(); }
@@ -997,11 +967,10 @@ impl View for Files {
                 _ if self.body.has(at) => { self.none(); self.paint(); self.menu_place(); }
                 _ => return None,
             },
-            // Over the tabs it goes from one to the next
             WM_MOUSEWHEEL if self.pointer().1 < paint::TOP => { let to = self.tab as isize - win::wheel(w).signum() as isize; if to >= 0 { self.show_tab(to as usize); self.paint(); } }
             WM_MOUSEWHEEL if self.over.is_some() => self.over_wheel(win::wheel(w)),
             WM_MOUSEWHEEL if self.beside_room().is_some_and(|r| r.has(self.pointer())) => self.beside_scroll(win::wheel(w)),
-            // The two buttons at the thumb
+            // Back and forward buttons of the mouse
             WM_XBUTTONUP => { self.step((w.0 >> 16) as u16 == 1); return Some(LRESULT(1)); }
             WM_MOUSEWHEEL => {
                 let by = win::wheel(w);
@@ -1055,14 +1024,12 @@ mod tests {
         assert!(program("powershell").is_some() && program("notepad notes.txt").is_some_and(|p| p.1 == "notes.txt"));
         for s in ["", "no such program", r"C:\No such folder", "..\\cmd", "https://example.com"] { assert_eq!(program(s), None, "{s}"); }
     }
-    /// Typed into the window: a program starts and one stays where one is, a folder is gone into, and for the rest there is a word.
     #[test]
     fn address_with_a_program() {
         crate::monkey::apart("address");
         crate::monkey::furnish(true, "dark");
         let d = std::env::temp_dir().join(format!("antibloat-address-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Inner folder")).unwrap();
-        // Not the one that is meant
         std::fs::write(d.join("cmd.bat"), "").unwrap();
         let (h, v) = window("", 1.0).unwrap();
         v.borrow_mut().go(Place::Dir(d.clone()));
@@ -1076,7 +1043,6 @@ mod tests {
         win::close(h);
         let _ = std::fs::remove_dir_all(&d);
     }
-    /// What is started that way is in the folder. With a program that has no window.
     #[test]
     #[ignore = "starts a program"]
     fn starts_in_the_folder() {
@@ -1087,13 +1053,10 @@ mod tests {
         sys::start_now(&exe.to_string_lossy(), &args, Some(&d), false);
         for _ in 0..100 { if std::fs::read(d.join("where.txt")).is_ok_and(|t| !t.is_empty()) { break; } std::thread::sleep(std::time::Duration::from_millis(50)); }
         assert_eq!(PathBuf::from(std::fs::read_to_string(d.join("where.txt")).unwrap()), std::path::absolute(&d).unwrap());
-        // It holds the folder until it is over
         for _ in 0..100 { if std::fs::remove_dir_all(&d).is_ok() { return; } std::thread::sleep(std::time::Duration::from_millis(50)); }
         panic!("{} is still there", d.display());
     }
-    /// Waits for the answers of the other threads.
     fn pump(ms: u64) { let t = Instant::now(); while t.elapsed().as_millis() < ms as u128 { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } } std::thread::sleep(std::time::Duration::from_millis(5)); } }
-    /// The tools of Files on files that were made for this: many names at once, two folders, doubles, the map, colours, columns.
     #[test]
     fn tools_at_work() {
         unsafe { let _ = OleInitialize(None); }
@@ -1111,7 +1074,6 @@ mod tests {
         let shot = |n: &str| { let mut f = v.borrow_mut(); f.paint(); f.surface.save(&format!("files-{n}.bmp")); };
         let names = |p: &Path| { let mut l: Vec<String> = std::fs::read_dir(p).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect(); l.sort(); l };
         until("the folder", &|f| f.tab().items.len() == 7);
-        // Many at once, also into each other's names
         { let mut f = v.borrow_mut(); let l: Vec<PathBuf> = ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg"].map(|n| a.join(n)).to_vec(); f.tab_mut().chosen = l.into_iter().collect(); }
         key(VK_F2);
         { let mut f = v.borrow_mut(); assert!(matches!(f.over, Some(over::Over::Many(_))) && f.typing == "many0"); f.line().put("Trip {nn}"); f.many_typed(); }
@@ -1126,7 +1088,6 @@ mod tests {
         { let mut f = v.borrow_mut(); f.undo(); }
         until("the way back", &|f| f.busy == 0);
         assert_eq!(std::fs::metadata(a.join("Photo 1.jpg")).unwrap().len(), 900_000, "one undo for both");
-        // The other folder beside this one, and something goes across
         { let mut f = v.borrow_mut(); f.open_tab(Place::Dir(b.clone())); f.show_tab(0); }
         key(VK_F8);
         until("both folders", &|f| f.beside == Some(1) && f.tabs[1].items.len() == 1 && f.tab().items.len() == 7);
@@ -1138,13 +1099,11 @@ mod tests {
         key(VK_TAB);
         assert_eq!({ let f = v.borrow(); (f.tab, f.beside, f.right) }, (1, Some(0), true), "the pane stays where it is, only the hand goes over");
         key(VK_F8);
-        // What is there twice, and the bin takes only what was marked
         { let mut f = v.borrow_mut(); f.twice_begin(d.clone()); }
         until("the doubles", &|f| matches!(&f.over, Some(over::Over::Twice(w)) if w.done));
         { let mut f = v.borrow_mut(); if let Some(over::Over::Twice(w)) = &f.over { assert_eq!(w.list.len(), 2, "the photo and the note"); } f.over_act(1); }
         shot("twice");
         key(VK_ESCAPE);
-        // The map
         { let mut f = v.borrow_mut(); assert!(f.over.is_none()); f.space_begin(d.clone()); }
         until("the map", &|f| matches!(&f.over, Some(over::Over::Space(s)) if s.root.is_some()));
         { let mut f = v.borrow_mut(); f.paint(); let (r, _) = f.hots.iter().filter(|h| matches!(h.1, Hit::Over(n) if n >= 1000)).min_by(|a, b| (a.0.w * a.0.h).total_cmp(&(b.0.w * b.0.h))).unwrap().clone(); let at = (r.x + r.w / 2.0, r.y + r.h / 2.0); f.hover = f.hit(at); }
@@ -1152,7 +1111,6 @@ mod tests {
         { let mut f = v.borrow_mut(); f.over_act(1000); if let Some(over::Over::Space(s)) = &f.over { assert_eq!(s.path(), a, "into the largest one"); } }
         key(VK_BACK); key(VK_ESCAPE);
         assert!(v.borrow().over.is_none());
-        // A colour for a folder shows at once
         { let mut f = v.borrow_mut(); f.go(Place::Dir(d.clone())); }
         until("both folders again", &|f| f.tab().items.len() == 2);
         { let mut f = v.borrow_mut(); f.tint(&a, Some(5)); }
@@ -1164,7 +1122,6 @@ mod tests {
         let _ = std::process::Command::new("cmd").args(["/c", "rmdir", "/s", "/q"]).arg(&d).status();
         assert!(!d.exists());
     }
-    /// Goes through a folder of its own as somebody would, with keys and mouse. The window is never shown.
     #[test]
     fn a_walk() {
         unsafe { let _ = OleInitialize(None); }
@@ -1182,7 +1139,6 @@ mod tests {
         let send = |m: u32, w: usize, l: (f32, f32)| { v.borrow_mut().message(m, WPARAM(w), LPARAM((l.0 as isize) | (l.1 as isize) << 16)); };
         let spot = |f: &Files, h: &Hit| { let r = f.hots.iter().rev().find(|x| x.1 == *h).unwrap().0; (r.x + 60.0, r.y + r.h / 2.0) };
         { let mut f = v.borrow_mut(); f.paint(); let l: Vec<&str> = f.tab().items.iter().map(|i| i.name.as_str()).collect(); assert_eq!(l, ["Holiday pictures", "a very long name of a document that does not fit.pdf", "budget 2026.xlsx", "notes.txt", "setup.exe", "song 2.mp3", "song 10.mp3"]); }
-        // A click chooses one, the button at the bottom comes up
         let at = spot(&v.borrow(), &Hit::Item(3));
         send(WM_LBUTTONDOWN, 1, at); send(WM_LBUTTONUP, 0, at);
         assert_eq!(v.borrow().chosen(), [d.join("notes.txt")]);
@@ -1195,7 +1151,6 @@ mod tests {
         { let mut f = v.borrow_mut(); f.choose(2, false, false); f.choose(4, false, true); f.pill.jump(1.0); f.hover = Some(Hit::Item(0)); }
         pump(700);
         { let mut f = v.borrow_mut(); f.paint(); f.surface.save("files-list.bmp"); }
-        // Search, then a new folder that is named at once
         { let mut f = v.borrow_mut(); f.write_in("find"); }
         for c in "song".chars() { send(WM_CHAR, c as usize, (0.0, 0.0)); }
         assert_eq!(v.borrow().tab().items.len(), 2);
@@ -1211,13 +1166,11 @@ mod tests {
         { let mut f = v.borrow_mut(); f.undo(); }
         pump(1500);
         assert!(!d.join("Work").exists() && d.join("New folder").is_dir());
-        // In and back out: the folder one was in is chosen
         { let mut f = v.borrow_mut(); let p = d.join("Holiday pictures"); f.open(&p, false); }
         pump(500);
         { let mut f = v.borrow_mut(); assert!(f.tab().items.is_empty() && f.tab().error.is_none()); f.step(true); }
         pump(500);
         assert_eq!(v.borrow().chosen(), [d.join("Holiday pictures")]);
-        // Every view of File Explorer. A folder keeps its own, and its order
         for view in list::VIEWS { { let mut f = v.borrow_mut(); f.show_as((view.0, By::Time, true, view.0 != See::Huge)); f.pill.jump(0.0); } pump(500); let mut f = v.borrow_mut(); f.paint(); f.surface.save(&format!("view-{}.bmp", view.1)); let p = &f.lay.spots; assert!(p.len() == f.tab().items.len() && f.lay.heads.is_empty() == matches!(view.0, See::List | See::Huge), "{view:?}"); assert!((0..p.len()).all(|a| (0..a).all(|b| p[a].x >= p[b].right() - 0.1 || p[a].y >= p[b].bottom() - 0.1 || p[b].x >= p[a].right() - 0.1 || p[b].y >= p[a].bottom() - 0.1)), "one over the other: {view:?}"); }
         v.borrow_mut().go(Place::Dir(r"C:\Windows".into()));
         pump(400);
@@ -1226,10 +1179,8 @@ mod tests {
         pump(400);
         assert!((v.borrow().view, v.borrow().by, v.borrow().down) == (See::Huge, By::Time, true), "this one remembers");
         { let mut f = v.borrow_mut(); f.zoom(-1); assert_eq!(f.view, See::Large); f.zoom(-9); assert_eq!(f.view, See::Details); }
-        // Out of a folder with groups: drawn at once, before the next one has been read
         { let mut f = v.borrow_mut(); f.show_as((See::Large, By::Time, true, true)); f.paint(); assert!(!f.lay.heads.is_empty()); f.go(Place::Dir(r"C:\Windows".into())); assert!(f.lay.spots.len() == f.tab().items.len()); f.step(true); f.paint(); }
         pump(700);
-        // A shortcut is named without its ending, and keeps it
         std::fs::write(d.join("Link.lnk"), "x").unwrap();
         v.borrow_mut().reload();
         pump(700);
@@ -1243,8 +1194,7 @@ mod tests {
         { let mut f = v.borrow_mut(); f.paint(); f.surface.save("files-grid.bmp"); f.tabs.clear(); }
         std::fs::remove_dir_all(&d).unwrap();
     }
-    /// Somebody who clicks and types whatever comes to mind, in a folder that was made for it.
-    /// Thirty tabs with long names in a small window, two folders, the search, a menu of the list: nothing lies over anything else.
+    /// 30 tabs, long names, small windows: no overlapping texts or click areas
     #[test]
     fn nothing_overlaps() {
         crate::monkey::apart("filesfull");
@@ -1309,7 +1259,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         for i in list::bin().iter().filter(|i| i.from.contains("antibloat-wild-")) { let _ = if i.dir { std::fs::remove_dir_all(&i.path) } else { std::fs::remove_file(&i.path) }; let _ = std::fs::remove_file(i.path.with_file_name(i.path.file_name().unwrap().to_string_lossy().replacen("$R", "$I", 1))); }
     }
-    /// With the buttons of the window, as somebody clicks them: the frame of Windows stays away, and the picture always fills the window.
     #[test]
     fn largest_and_back() {
         crate::monkey::apart("largest");
@@ -1323,7 +1272,6 @@ mod tests {
             unsafe { let _ = GetClientRect(h, &mut c); let _ = ClientToScreen(h, &mut p); }
             let (r, f) = (win::rect_of(h), v.borrow());
             assert_eq!((f.surface.w, f.surface.h), (c.right, c.bottom), "{what}: the picture has another size than the window");
-            // Only as far below the edge as Windows pushes a largest window over it
             let edge = if unsafe { IsZoomed(h) }.as_bool() { p.x - r.left } else { 0 };
             assert_eq!(p.y - r.top, edge, "{what}: the title of Windows is there");
             assert!((f.w * f.scale - c.right as f32).abs() < 1.0);
@@ -1339,7 +1287,6 @@ mod tests {
             whole("back");
             assert!(!unsafe { IsZoomed(h) }.as_bool());
         }
-        // Minimised from the largest size, and back to it
         button();
         pump(80);
         v.borrow_mut().act(Hit::Min, false);
@@ -1348,7 +1295,6 @@ mod tests {
         unsafe { let _ = ShowWindow(h, SW_RESTORE); }
         whole("largest again");
         button();
-        // The whole screen, by key, and back from it
         for _ in 0..2 {
             unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(VK_F11.0 as usize)), Some(LPARAM(0))); }
             whole("whole screen");
@@ -1358,7 +1304,6 @@ mod tests {
             whole("back from the whole screen");
             assert!(win::rect_of(h).right - win::rect_of(h).left < 1300);
         }
-        // Another screen with other pixels
         let r = RECT { left: 40, top: 40, right: 1540, bottom: 940 };
         button();
         pump(80);
@@ -1366,7 +1311,6 @@ mod tests {
         whole("other pixels");
         win::close(h);
     }
-    /// Home, the folders for work, those for media, the drives and the bin each stand by themselves. In the smallest window they move closer together.
     #[test]
     fn places_in_groups() {
         crate::monkey::apart("places");
@@ -1384,7 +1328,6 @@ mod tests {
         drop(f);
         win::close(h);
     }
-    /// Every view on a large screen, for a look at it.
     #[test]
     fn on_a_large_screen() {
         crate::monkey::apart("large");
@@ -1393,10 +1336,8 @@ mod tests {
         let (h, v) = window("", 1.0).unwrap();
         unsafe { let _ = SetWindowPos(h, None, 0, 0, 1936, 1060, SWP_NOZORDER | SWP_NOACTIVATE); }
         pump(900);
-        // The same window with half as many pixels again
         { let mut f = v.borrow_mut(); f.scale = 1.5; (f.w, f.h) = (f.w / 1.5, f.h / 1.5); f.paint(); f.surface.save("large-150.bmp"); f.resize(); f.scale = 1.0; f.paint(); }
         v.borrow().surface.save("large-home.bmp");
-        // The smallest it can be made
         { let mut f = v.borrow_mut(); (f.w, f.h) = (600.0, 340.0); f.surface.size(600, 340); f.paint(); f.surface.save("small-home.bmp"); f.resize(); f.paint(); }
         for (name, view, place) in [("list", "list", r"C:\Windows"), ("grid", "grid", r"C:\Windows")] {
             config::set_for_test("files_view", view);
@@ -1410,7 +1351,6 @@ mod tests {
         win::close(h);
         assert_eq!(cfg().window, Some((1936, 1060, false)), "the next window is as large");
     }
-    /// Every menu of Files.
     #[test]
     #[ignore = "only draws, for a look"]
     fn menus() {
@@ -1433,7 +1373,7 @@ mod tests {
         }
         std::fs::remove_dir_all(&d).unwrap();
     }
-    /// The picture for the readme: painted wallpapers, and drives this PC does not have.
+    /// Readme picture with generated files and made-up drives
     #[test]
     #[ignore = "only draws, for the readme"]
     fn for_the_readme() {
@@ -1458,7 +1398,6 @@ mod tests {
             f.go(Place::Home);
             f.paint();
             f.surface.save(&format!("readme-home-{theme}.bmp"));
-            // The map of a drive that nobody has
             let gb = |n: f64| (n * 1e9) as u64;
             let one = |n: &str, s: f64| space::Node { name: n.into(), size: gb(s), files: 1, ..Default::default() };
             let dir = |n: &str, k: Vec<space::Node>| { let mut k = k; k.sort_by_key(|x| std::cmp::Reverse(x.size)); space::Node { name: n.into(), size: k.iter().map(|x| x.size).sum(), files: k.iter().map(|x| x.files).sum::<u32>() * 37, kids: k, dir: true, shut: false } };
@@ -1481,7 +1420,7 @@ mod tests {
             pump(100);
         }
     }
-    /// A folder that was prepared outside, in every view, for a look at it: AB_FOLDER.
+    /// Renders the folder in AB_FOLDER in every view
     #[test]
     #[ignore = "only draws, for a look"]
     fn pictures() {
@@ -1503,7 +1442,7 @@ mod tests {
         }
         win::close(h);
     }
-    /// How long one picture takes, and a folder with very many files. Only looks. Worth something with `--release` only.
+    /// Timings, only meaningful with `--release`
     #[test]
     #[ignore = "a measurement"]
     fn how_fast() {

@@ -1,4 +1,4 @@
-//! What the door for Spotify needs: a checksum, chance and two ways to write bytes. All of it by Windows itself.
+//! SHA-1, random bytes, hex and Base64, using Windows' crypto.
 use windows::Win32::Security::Cryptography::*;
 
 pub fn sha1(b: &[u8]) -> [u8; 20] { let mut o = [0; 20]; unsafe { let _ = BCryptHash(BCRYPT_SHA1_ALG_HANDLE, None, b, &mut o); } o }
@@ -14,7 +14,7 @@ pub fn base64(b: &[u8]) -> String {
     s
 }
 
-/// The way back. `None`: there is something in it that does not belong there.
+/// `None`: invalid characters
 pub fn from_base64(s: &str) -> Option<Vec<u8>> {
     let (mut n, mut bits, mut out) = (0u32, 0, vec![]);
     for c in s.trim_end_matches('=').bytes() {
@@ -30,7 +30,7 @@ mod tests {
     use super::*;
     #[test]
     fn known_answers() {
-        // From RFC 6455
+        // Test vector from RFC 6455
         assert_eq!(base64(&sha1(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11")), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
         for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] { assert_eq!(base64(a.as_bytes()), b); assert_eq!(from_base64(b).unwrap(), a.as_bytes()); }
         assert_ne!(chance::<16>(), chance::<16>());

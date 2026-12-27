@@ -1,4 +1,4 @@
-//! Pictures of the screen. The screen stands still, an area or a window is chosen, something is drawn on it, and it goes into the clipboard, into a file, or stays on top of everything. A program of its own, gone when it is done.
+//! Screenshots: the screen is frozen, an area or window is picked, annotated, and copied, saved or pinned. Runs as its own process.
 use crate::{
     config::cfg, files::ops, shell::postcard,
     sys::{self, media::Pixels, windows as open},
@@ -7,7 +7,7 @@ use crate::{
 use std::path::PathBuf;
 use windows::Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::Ole::OleInitialize, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
-/// Everything is counted in real dots from the upper left corner of all screens together.
+/// Physical pixels, relative to the top left of the virtual screen
 type At = (f32, f32);
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tool { Arrow, Box, Line, Pen, Marker, Text, Number, Hide }
@@ -17,14 +17,13 @@ const INKS: [u32; 6] = [0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0xFFFF
 struct Mark { tool: Tool, ink: Color, thick: f32, p: Vec<At>, text: String }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Tool(usize), Ink(usize), Undo, Copy, Save, Pin, Words, Frame, Close }
-/// What it was opened for.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum For { Area, Words, Color, /** Distances between edges. */ Ruler, /** The area is filmed. */ Film }
+enum For { Area, Words, Color, Ruler, Film }
 
-thread_local!(/** What is to be filmed once this window is gone, and the scale there. */ static FILM: std::cell::Cell<Option<(RECT, f32)>> = const { std::cell::Cell::new(None) });
+thread_local!(/** Area and scale for the recorder, started after this window closed */ static FILM: std::cell::Cell<Option<(RECT, f32)>> = const { std::cell::Cell::new(None) });
 struct Capture {
-    me: HWND, origin: POINT, scale: f32, what: For, /** The screen as it was. */ shot: Surface, /** The same, darker. */ dim: Surface, out: Surface, dots: Vec<u8>,
-    /** Windows from above, for those that are pointed at. */ windows: Vec<RECT>, area: Option<RECT>, /** Where the button went down. */ from: Option<At>, at: At, edit: bool,
+    me: HWND, origin: POINT, scale: f32, what: For, shot: Surface, /** Dimmed copy */ dim: Surface, out: Surface, dots: Vec<u8>,
+    windows: Vec<RECT>, area: Option<RECT>, from: Option<At>, at: At, edit: bool,
     tool: Option<Tool>, ink: usize, marks: Vec<Mark>, draws: bool, text: Field, writing: Option<At>, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, busy: Option<&'static str>,
 }
 
@@ -36,7 +35,6 @@ pub fn run(what: &str) {
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
     win::focus(h);
     win::run(|_| false);
-    // The area was chosen, and the picture of the screen is gone
     if let Some((r, k)) = FILM.take() { win::hide(h); crate::film::run(r, k); }
     win::forget();
 }
@@ -46,7 +44,6 @@ fn window(what: For) -> windows::core::Result<HWND> {
     let mut shot = Surface::default();
     shot.size(r.right - r.left, r.bottom - r.top);
     shot.take_screen(r.left, r.top);
-    // Before our own window covers them
     let windows = open::Watcher::default().list().iter().map(|w| { let h = HWND(w.h as _); let mut e = RECT::default(); let ok = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut e as *mut _ as _, size_of::<RECT>() as u32) }.is_ok(); let e = if ok { e } else { win::rect_of(h) }; RECT { left: (e.left - r.left).max(0), top: (e.top - r.top).max(0), right: (e.right - r.left).min(shot.w), bottom: (e.bottom - r.top).min(shot.h) } }).filter(|r| r.right - r.left > 20 && r.bottom - r.top > 20).collect();
     let (h, v) = win::open(made(shot, windows, what, win::screen_at(win::pointer()).scale, POINT { x: r.left, y: r.top }), win::Style { class: "AntiBloat.Capture", title: "Picture of the screen", style: WS_POPUP, ex: WS_EX_TOPMOST | WS_EX_TOOLWINDOW, rect: r, owner: None })?;
     let mut c = v.borrow_mut();
@@ -70,7 +67,6 @@ fn made(shot: Surface, windows: Vec<RECT>, what: For, scale: f32, origin: POINT)
 fn between(a: At, b: At) -> RECT { RECT { left: a.0.min(b.0) as i32, top: a.1.min(b.1) as i32, right: a.0.max(b.0) as i32 + 1, bottom: a.1.max(b.1) as i32 + 1 } }
 fn of(r: RECT) -> Rect { rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32) }
 
-/// One thing that was drawn. `k`: the scale of the screen.
 fn draw(c: &Canvas, m: &Mark, k: f32) {
     let (a, b) = (m.p[0], m.p[m.p.len() - 1]);
     let r = of(between(a, b));
@@ -81,7 +77,6 @@ fn draw(c: &Canvas, m: &Mark, k: f32) {
             if long < 2.0 { return; }
             let (ux, uy) = (dx / long, dy / long);
             let head = (m.thick * 4.6).min(long * 0.6);
-            // A shaft that gets thicker towards its head
             for n in 0..14 { let (p, q) = (n as f32 / 14.0, (n + 1) as f32 / 14.0); let at = |p: f32| (a.0 + ux * (long - head * 0.75) * p, a.1 + uy * (long - head * 0.75) * p); c.line(at(p), at(q), m.ink, m.thick * (0.45 + 0.75 * q)); }
             c.triangle(b, (b.0 - ux * head - uy * head * 0.52, b.1 - uy * head + ux * head * 0.52), (b.0 - ux * head + uy * head * 0.52, b.1 - uy * head - ux * head * 0.52), m.ink);
         }
@@ -89,13 +84,13 @@ fn draw(c: &Canvas, m: &Mark, k: f32) {
         Tool::Line => c.line(a, b, m.ink, m.thick),
         Tool::Pen => c.path(&m.p, m.ink, m.thick),
         Tool::Marker => c.round(r, 2.0 * k, m.ink.a(0.38)),
-        // A solid block: what is only blurred can be brought back
+        // Solid, because a blur can be reversed
         Tool::Hide => c.round(r, 3.0 * k, Color(0x101010, 1.0)),
         Tool::Text => { let f = bold(m.thick * 6.4); let w = width(&m.text, f); c.round(rect(a.0 - 6.0 * k, a.1 - 2.0 * k, w + 12.0 * k, f.1 * 1.5 + 4.0 * k), 6.0 * k, Color(0, 0.80)); c.text(&m.text, rect(a.0, a.1, w + 4.0, f.1 * 1.5), f, m.ink, Align::Left); }
         Tool::Number => { let d = m.thick * 8.5; let b = rect(a.0 - d / 2.0, a.1 - d / 2.0, d, d); c.shadow(b, d / 2.0, 5.0 * k, 0.4); c.round(b, d / 2.0, m.ink); c.edge(b, d / 2.0, Color(0xFFFFFF, 0.9), 1.6 * k); c.text(&m.text, b, bold(d * 0.52), crate::ui::themes::ink_on(m.ink), Align::Center); }
     }
 }
-/// `0xRRGGBB` as people write it: HEX, RGB and HSL.
+/// A colour as HEX, RGB and HSL
 fn named(c: u32) -> [String; 3] {
     let (r, g, b) = ((c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0);
     let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
@@ -107,7 +102,6 @@ fn named(c: u32) -> [String; 3] {
 
 impl Capture {
     fn color(&self, x: i32, y: i32) -> u32 { let (x, y) = (x.clamp(0, self.shot.w - 1), y.clamp(0, self.shot.h - 1)); let i = ((y * self.shot.w + x) * 4) as usize; (self.dots[i + 2] as u32) << 16 | (self.dots[i + 1] as u32) << 8 | self.dots[i] as u32 }
-    /// The window under the pointer, or the whole screen it is on.
     fn pointed(&self) -> RECT {
         let (x, y) = (self.at.0 as i32, self.at.1 as i32);
         self.windows.iter().find(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom).copied().unwrap_or_else(|| {
@@ -116,7 +110,6 @@ impl Capture {
             RECT { left: s.left - self.origin.x, top: s.top - self.origin.y, right: s.right - self.origin.x, bottom: s.bottom - self.origin.y }
         })
     }
-    /// What would be taken now.
     fn wanted(&self) -> RECT { self.area.unwrap_or_else(|| match self.from { Some(f) if (f.0 - self.at.0).abs() + (f.1 - self.at.1).abs() > 6.0 => between(f, self.at), _ => self.pointed() }) }
     fn paint(&mut self) {
         let (t, k) = (theme(), self.scale);
@@ -132,7 +125,6 @@ impl Capture {
                 c.clipped(a, || for m in &self.marks { draw(c, m, k); });
                 if let Some(at) = self.writing { let f = bold(self.thick() * 6.4); let w = width(&self.text, f).max(20.0); c.round(rect(at.0 - 6.0 * k, at.1 - 2.0 * k, w + 18.0 * k, f.1 * 1.5 + 4.0 * k), 6.0 * k, Color(0, 0.6)); self.text.draw(c, &crate::ui::Theme { strong: self.ink(), ..t }, rect(at.0, at.1, w + 8.0 * k, f.1 * 1.5), f, "", true); }
                 c.edge(a.inset(-1.5 * k), 0.0, Color(0xFFFFFF, 0.95), 1.5 * k);
-                // Its size, above it or inside of it
                 let s = format!("{} \u{D7} {}", r.right - r.left, r.bottom - r.top);
                 let f = medium(12.5 * k);
                 let w = width(&s, f) + 16.0 * k;
@@ -146,7 +138,7 @@ impl Capture {
         self.hots = hots;
         if !self.me.is_invalid() { unsafe { let dc = GetDC(Some(self.me)); self.out.copy_to(dc); ReleaseDC(Some(self.me), dc); } }
     }
-    /// From the pointer to the next edge in each direction. An edge is where the colour becomes clearly another one. While the button is held: what was pulled.
+    /// Distance from the pointer to the next edge in each direction, or the dragged box
     fn measured(&self) -> RECT {
         if let Some(f) = self.from.filter(|f| (f.0 - self.at.0).abs() + (f.1 - self.at.1).abs() > 4.0) { return between(f, self.at); }
         let (x, y) = (self.at.0 as i32, self.at.1 as i32);
@@ -174,7 +166,6 @@ impl Capture {
     }
     fn thick(&self) -> f32 { 3.4 * self.scale }
     fn ink(&self) -> Color { Color(INKS[self.ink], 1.0) }
-    /// The magnifier beside the pointer, with the colour in its middle.
     fn glass(&self, c: &Canvas, k: f32) {
         const N: i32 = 15;
         let cell = (8.0 * k).round();
@@ -196,7 +187,6 @@ impl Capture {
             for (i, s) in n.iter().enumerate() { let first = i == 0; c.text(s, rect(x + if first { 34.0 } else { 10.0 } * k, y + h + (8.0 + i as f32 * 21.0) * k, w, 20.0 * k), if first { bold(13.0 * k) } else { text(11.5 * k) }, Color(0xFFFFFF, if first { 1.0 } else { 0.72 }), Align::Left); }
         } else { c.text(&format!("{px}, {py}   {}", n[0]), rect(x, y + h, w, low), text(11.0 * k), Color(0xFFFFFF, 0.9), Align::Center); }
     }
-    /// The bar with everything that can be done, below the picture or where there is room.
     fn tools(&self, c: &Canvas, a: Rect, k: f32, hots: &mut Vec<(Rect, Hit)>) {
         let t = theme();
         let one = 34.0 * k;
@@ -226,7 +216,6 @@ impl Capture {
         if let Some(s) = says { let f = medium(12.0 * k); let w = width(s, f) + 18.0 * k; let r = rect((b.x + b.w / 2.0 - w / 2.0).max(4.0), if y > a.y + a.h { b.bottom() + 6.0 * k } else { b.y - 32.0 * k }, w, 25.0 * k); c.round(r, 7.0 * k, Color(0, 0.8)); c.text(s, r, f, Color(0xFFFFFF, 1.0), Align::Center); }
     }
 
-    /// The chosen piece with everything that was drawn on it.
     fn picture(&self) -> Pixels {
         let r = self.wanted();
         let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
@@ -257,7 +246,7 @@ impl Capture {
         }
         self.paint();
     }
-    /// Reads what is written in the picture, on this PC, with what Windows has for it.
+    /// OCR with Windows.Media.Ocr, offline
     fn words(&mut self) {
         let p = self.picture();
         match read(&p) {
@@ -273,7 +262,6 @@ impl Capture {
         self.text.clear();
         if !text.is_empty() { self.marks.push(Mark { tool: Tool::Text, ink: self.ink(), thick: self.thick(), p: vec![at], text }); }
     }
-    /// An area was chosen.
     fn choose(&mut self) {
         let r = self.wanted();
         self.from = None;
@@ -285,7 +273,7 @@ impl Capture {
         self.paint();
     }
 }
-/// On a soft picture in the colours of the theme, with round corners and a shadow: ready to be shown around.
+/// Puts the picture on a gradient with round corners and a shadow
 fn framed(p: &Pixels, k: f32) -> Pixels {
     let m = ((p.w.min(p.h) as f32 * 0.11).clamp(28.0, 120.0) * k.min(1.5)) as u32;
     let (w, h) = (p.w + 2 * m, p.h + 2 * m);
@@ -302,7 +290,7 @@ fn framed(p: &Pixels, k: f32) -> Pixels {
     });
     Pixels { w, h, data: s.pixels() }
 }
-/// Into Pictures\Screenshots. An error says whether Windows guards that folder.
+/// Saves to Pictures\Screenshots. The error says if controlled folder access blocked it.
 fn save(p: &Pixels) -> Result<PathBuf, bool> {
     let d = if crate::DRY { std::env::temp_dir().join("antibloat-shots") } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
     let to = ops::free(&d.join(format!("Screenshot {}.png", crate::stamp().replace(':', "-"))));
@@ -313,7 +301,7 @@ fn read(p: &Pixels) -> windows::core::Result<String> {
     use windows::{Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap}, Media::Ocr::OcrEngine, Storage::Streams::DataWriter};
     let e = OcrEngine::TryCreateFromUserProfileLanguages()?;
     let most = OcrEngine::MaxImageDimension()?.min(8000);
-    // Small letters are read better when they are larger
+    // OCR works better on enlarged small text
     let k = if p.w.max(p.h) < 1400 { 2.0 } else { 1.0f32 }.min(most as f32 / p.w.max(p.h) as f32);
     let big = if k != 1.0 { crate::viewer::picture::smaller((p.w, p.h, &p.data), (p.w as f32 * k) as u32, (p.h as f32 * k) as u32) } else { None };
     let p = big.as_ref().unwrap_or(p);
@@ -348,7 +336,6 @@ impl View for Capture {
                     Some(Tool::Text) => { self.writing = Some(at); self.text.clear(); Field::beat(self.me, true); }
                     Some(Tool::Number) => { let n = self.marks.iter().filter(|m| m.tool == Tool::Number).count() + 1; self.marks.push(Mark { tool: Tool::Number, ink: self.ink(), thick: self.thick(), p: vec![at], text: n.to_string() }); }
                     Some(tool) => { self.marks.push(Mark { tool, ink: self.ink(), thick: self.thick(), p: vec![at], text: String::new() }); self.draws = true; unsafe { SetCapture(self.me); } }
-                    // Without a tool another area can be chosen, as long as nothing is drawn yet
                     None => if self.marks.is_empty() { (self.area, self.edit, self.from) = (None, false, Some(at)); },
                 }
                 self.paint();
@@ -386,7 +373,7 @@ impl View for Capture {
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { let at = (l.0 as u16 as i16 as f32, (l.0 >> 16) as u16 as i16 as f32); if self.edit && self.hots.iter().any(|h| h.0.has(at)) { IDC_HAND } else { IDC_CROSS } }
 }
 
-/// A picture that stays on top of everything. Wheel: size. Right click: away, and more.
+/// Always-on-top picture. Wheel resizes, right click closes.
 struct Pinned { me: HWND, own: Image, all: Pixels, surface: Surface, x: i32, y: i32, size: f32, solid: f32, held: Option<(POINT, POINT)> }
 fn pin(p: Pixels, at: POINT) {
     let mut s = win::floating("AntiBloat.Pin");
@@ -422,7 +409,7 @@ impl View for Pinned {
     }
     fn cursor(&self, _: LPARAM) -> windows::core::PCWSTR { IDC_SIZEALL }
 }
-/// From the desktop: opens it as a program of its own.
+/// Starts this as its own process
 pub fn begin(what: &str) { sys::ourselves(&format!("--capture {what}")); }
 
 #[cfg(test)]
@@ -437,7 +424,7 @@ mod tests {
         s
     }
     fn send(c: &mut Capture, m: u32, x: i32, y: i32) { c.message(m, WPARAM(0), LPARAM((x as u16 as isize) | (y as u16 as isize) << 16)); }
-    /// What is chosen is what comes out, dot for dot, and what is drawn on it stays inside.
+    /// The result matches the screen pixel for pixel, annotations stay inside
     #[test]
     fn every_dot_as_it_was() {
         crate::monkey::apart("capture");
@@ -446,7 +433,6 @@ mod tests {
             let s = scene(1280, 800);
             let all = s.pixels();
             let mut c = made(s, vec![RECT { left: 200, top: 150, right: 820, bottom: 530 }], For::Area, k, POINT::default());
-            // The window under the pointer with one click
             send(&mut c, WM_MOUSEMOVE, 400, 300);
             assert_eq!(c.wanted(), RECT { left: 200, top: 150, right: 820, bottom: 530 });
             c.out.save(&format!("capture-pick-{k}.bmp"));
@@ -455,7 +441,6 @@ mod tests {
             let p = c.picture();
             assert_eq!((p.w, p.h), (620, 380));
             for y in 0..380 { let a = ((y + 150) * 1280 + 200) * 4; assert!(p.data[y * 620 * 4..(y + 1) * 620 * 4] == all[a..a + 620 * 4], "line {y}"); }
-            // Drawn on: each tool changes something, undo takes it back
             for (n, _) in TOOLS.iter().enumerate().filter(|t| t.1.0 != Tool::Text) {
                 c.tool = None;
                 c.act(Hit::Tool(n));
@@ -465,7 +450,6 @@ mod tests {
                 c.act(Hit::Undo);
                 assert!(c.picture().data == p.data);
             }
-            // Text is written where somebody clicks
             c.tool = Some(Tool::Text);
             send(&mut c, WM_LBUTTONDOWN, 300, 300);
             for x in "Look".encode_utf16() { c.message(WM_CHAR, WPARAM(x as usize), LPARAM(0)); }
@@ -474,7 +458,6 @@ mod tests {
             for (tool, a, b) in [(Tool::Arrow, (560, 470), (430, 290)), (Tool::Box, (225, 245), (400, 290)), (Tool::Hide, (600, 190), (760, 230))] { c.tool = Some(tool); send(&mut c, WM_LBUTTONDOWN, a.0, a.1); send(&mut c, WM_MOUSEMOVE, b.0, b.1); send(&mut c, WM_LBUTTONUP, b.0, b.1); }
             c.tool = Some(Tool::Number); send(&mut c, WM_LBUTTONDOWN, 700, 430); send(&mut c, WM_LBUTTONDOWN, 750, 430);
             c.out.save(&format!("capture-edit-{k}.bmp"));
-            // Every button of the bar can be reached
             assert_eq!(c.hots.len(), TOOLS.len() + INKS.len() + 7);
             for (r, h) in &c.hots { assert!(r.x >= 0.0 && r.right() <= 1280.0 && r.y >= 0.0 && r.bottom() <= 800.0, "{h:?} {r:?}"); }
             let f = framed(&c.picture(), k);
@@ -482,7 +465,6 @@ mod tests {
             if let Some(d) = std::env::var_os("AB_PICTURES") { crate::viewer::picture::save((f.w, f.h, &f.data), &PathBuf::from(d).join(format!("capture-framed-{k}.png"))).unwrap(); }
         }
     }
-    /// A button of 120 by 40 on a plain ground: from its middle to each edge, wherever in it the pointer is.
     #[test]
     fn measures_between_edges() {
         let mut s = Surface::default();
@@ -493,7 +475,6 @@ mod tests {
         c.at = (10.0, 100.0);
         assert_eq!(c.measured().right, 100);
         c.paint();
-        // Pulled by hand
         (c.from, c.at) = (Some((30.0, 40.0)), (79.0, 69.0));
         let r = c.measured();
         assert_eq!((r.right - r.left, r.bottom - r.top), (50, 30));
@@ -511,7 +492,7 @@ mod tests {
         for (x, y) in [(0, 0), (639, 479), (320, 200)] { send(&mut c, WM_MOUSEMOVE, x, y); }
         c.out.save("capture-color.bmp");
     }
-    /// Needs a language with text recognition on this PC, as English and German have it.
+    /// Needs an OCR language on this PC (English or German)
     #[test]
     fn reads_text() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }

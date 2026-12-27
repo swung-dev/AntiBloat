@@ -1,9 +1,9 @@
-//! Colours for folders, by the way Windows has for a folder with its own picture. So File Explorer shows them as well.
+//! Folder colours through desktop.ini, so Explorer shows them too.
 use crate::{sys::media::Pixels, ui::draw::*};
 use std::path::{Path, PathBuf};
 use windows::{Win32::UI::Shell::*, core::{HSTRING, PWSTR}};
 
-/// Name, front, and the darker back.
+/// Name, front, back
 pub const COLORS: [(&str, u32, u32); 8] = [("Red", 0xF0625F, 0xB93B3B), ("Orange", 0xF59B45, 0xC26F1E), ("Yellow", 0xF2CB4B, 0xC49A1C), ("Green", 0x57B96F, 0x33864A), ("Teal", 0x3FB6B2, 0x22807D), ("Blue", 0x4C8DFF, 0x2A5FC2), ("Violet", 0xA47BF0, 0x7349C4), ("Pink", 0xF07FB4, 0xBF4C84)];
 fn home() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("antibloat-tints-{}", std::process::id())) } else { crate::config::home().join("folders") } }
 fn file(n: usize) -> PathBuf { home().join(format!("{}.ico", COLORS[n].0.to_lowercase())) }
@@ -22,7 +22,7 @@ pub fn picture(n: usize, size: u32) -> Pixels {
     });
     Pixels { w: size, h: size, data: s.pixels() }
 }
-/// All sizes in one file, each as a plain picture with 32 bits: every program that knows icons can read that.
+/// ICO with uncompressed 32 bit images, which every program can read
 fn icon(n: usize) -> Vec<u8> {
     const SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
     let mut head = vec![0, 0, 1, 0, SIZES.len() as u8, 0];
@@ -39,14 +39,14 @@ fn icon(n: usize) -> Vec<u8> {
         body.extend((s as i32 * 2).to_le_bytes()); // the picture and its mask
         body.extend([1, 0, 32, 0]);
         body.extend([0u8; 24]);
-        // From the lowest line up, with the colours as they are and not multiplied
+        // Bottom-up, straight alpha
         for row in p.data.chunks_exact(s as usize * 4).rev() { for x in row.chunks_exact(4) { let a = x[3] as u32; let f = |v: u8| (v as u32 * 255).checked_div(a).unwrap_or(0).min(255) as u8; body.extend([f(x[0]), f(x[1]), f(x[2]), x[3]]); } }
         body.extend(std::iter::repeat_n(0u8, mask));
     }
     head.extend(body);
     head
 }
-/// Which colour a folder has. Asked only for folders that say they are something special.
+/// Only read for folders with the system or read-only attribute
 pub fn of(p: &Path) -> Option<u8> {
     let b = std::fs::read(p.join("desktop.ini")).ok()?;
     let t = if b.starts_with(&[0xFF, 0xFE]) { String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8_lossy(&b).to_string() };
@@ -54,10 +54,10 @@ pub fn of(p: &Path) -> Option<u8> {
     if !l.contains("antibloat") { return None; }
     COLORS.iter().position(|c| l.contains(&format!("\\{}.ico", c.0.to_lowercase()))).map(|n| n as u8)
 }
-/// `None`: as every other folder again.
+/// `None`: remove the colour
 pub fn set(p: &Path, n: Option<usize>) -> Result<(), String> {
     if crate::DRY && !(p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("antibloat-")) { return Err("not in a test".into()); }
-    // A picture that somebody else has given it is not ours to change
+    // Leave folders alone that have someone else's icon
     if of(p).is_none() && let Ok(b) = std::fs::read(p.join("desktop.ini")) && String::from_utf8_lossy(&b).replace('\0', "").to_lowercase().contains("iconresource") { return Err("This folder has a picture of its own already".into()); }
     let path = match n { Some(n) => { let f = file(n); if !f.exists() { std::fs::create_dir_all(home()).and_then(|_| std::fs::write(&f, icon(n))).map_err(|e| e.to_string())?; } f.to_string_lossy().to_string() } None => String::new() };
     let mut w: Vec<u16> = path.encode_utf16().chain([0]).collect();
@@ -78,7 +78,6 @@ mod tests {
         assert_eq!(of(&d), Some(3), "{:?}", std::fs::read_to_string(d.join("desktop.ini")));
         set(&d, Some(5)).unwrap();
         assert_eq!(of(&d), Some(5));
-        // Windows itself can read the picture
         let i = crate::sys::apps::picture_of(&file(5).to_string_lossy(), 48).unwrap();
         assert!(i.w >= 40 && i.data.chunks_exact(4).any(|p| p[3] == 255 && p[0] > 200 && p[2] < 120), "blue");
         set(&d, None).unwrap();

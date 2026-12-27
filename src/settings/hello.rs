@@ -1,18 +1,18 @@
-//! The first minute: how it should look, what it should do, and how to get back. And the page for scenes.
+//! First run and the Scenes page.
 use super::{Act, Settings, kit::Kit};
 use crate::{config::{self, cfg}, shell::{self, scenes::{PARTS, Scene}}, ui::{draw::*, field::Field, sign, win}};
 
-/// What somebody may like at once: key, and why in one line.
+/// Suggested options: key and reason
 const GOOD: &[(&str, &str)] = &[
     ("live_volume", "The volume keys show it in the bar and not in the box of Windows"), ("clips", "Type clip in Start. In memory only, and never what a password manager copies"), ("key_print", "The key Print: choose, draw, copy, read text out of a picture"),
     ("alt_tab", "Large live pictures of all windows"), ("live_privacy", "A dot in the bar while something uses your microphone or camera"), ("shelf", "Drop files on the bar, take them from there later"), ("dock_bin", "The Recycle Bin at the end of the dock"), ("watch_start", "Says so when a program enters itself into autostart"),
 ];
 pub const STEPS: usize = 3;
-/// Seven spots for the colours that differ most.
+/// Accent dots for the most distinct themes
 const COLORS: [&str; 7] = ["plain", "graphite", "midnight", "forest", "ember", "rose", "nord"];
 
 impl Settings {
-    /// Without the pages at the side. Everything that is pressed shows on the desktop behind at once.
+    /// Full window, changes apply immediately
     pub(super) fn hello(&self, k: &Kit) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         let w = (self.w - 96.0).min(860.0);
@@ -77,7 +77,7 @@ impl Settings {
                 y += 110.0;
             }
         });
-        // What leads on stays where it is while the page moves
+        // The buttons keep their position between the steps
         let fy = self.h - foot;
         k.view.set(rect(0.0, fy, self.w, foot));
         c.fill(rect(0.0, fy, self.w, 1.0), t.line);
@@ -133,7 +133,7 @@ impl Settings {
         k.field(rect(l - 268.0, y + 17.0, 260.0, 32.0), "scene", if self.typing == "scene" || !self.words.is_empty() && self.typing.is_empty() { &self.words } else { &empty }, "Work, Evening, Game");
         y + 96.0
     }
-    /// What always counts for the windows of a program, below the options for windows.
+    /// Per-program window rules
     pub(super) fn rules(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         k.say("Rules for apps", x, y, w, bold(15.0), t.strong);
@@ -151,7 +151,7 @@ impl Settings {
     }
     pub(super) fn act_scene(&mut self, what: usize, n: usize) {
         match what {
-            // The desktop does it: it knows what is open, and how loud it is
+            // The shell applies scenes, it knows the open windows and the volume
             0..=6 => { if !crate::DRY { win::post(win::hub(), shell::SCENE, what, n as isize); } }
             7 | 8 => config::change(|c| if let Some(s) = c.scenes.get_mut(n) { let m = s.at.unwrap_or(if what == 8 { 17 * 60 + 30 } else { 18 * 60 + 30 }) as i32; s.at = Some((m + if what == 8 { 30 } else { -30 }).rem_euclid(24 * 60) as u32); }),
             9 => config::change(|c| if n < c.scenes.len() { c.scenes.remove(n); }),
@@ -162,7 +162,6 @@ impl Settings {
                 config::change(|c| c.scenes.push(Scene { name, ..Default::default() }));
                 self.words.clear();
                 self.write_in("");
-                // Its look at once. The rest is one press each
                 if !crate::DRY { win::post(win::hub(), shell::SCENE, 2, cfg().scenes.len() as isize - 1); }
             }
         }

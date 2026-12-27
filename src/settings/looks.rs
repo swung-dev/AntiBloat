@@ -1,9 +1,8 @@
-//! The page Wallpaper, and handing a look to somebody else.
+//! Wallpaper page and sharing of looks.
 use super::{Act, Settings, kit::Kit, pages::small_desktop};
 use crate::{config::{self, cfg}, sys, ui::{draw::*, field, themes, wall}};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
-/// A look somebody has sent, shown but not taken yet.
 pub type Offered = Vec<(&'static str, String)>;
 
 fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
@@ -15,7 +14,7 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
     })
 }
 
-/// What came with the last versions: sign, name, what it does, and the switch or the page for it.
+/// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E8B7}", "Files can do more", "Rename many at once with F2. In the menu of a folder: what takes space, what is there twice, two folders side by side, and colours for folders.", "files_colors"),
     ("\u{E70F}", "Notepad can do more", "Ctrl + Shift + P finds every command. A folder at the side, search in all files, a page for Markdown, comparing, a map, printing.", ""),
@@ -70,7 +69,6 @@ impl Settings {
         }
         y + 30.0
     }
-    /// Reads the wallpaper of the first screen, small.
     pub(super) fn look_at_wall(&mut self) {
         let own = sys::walls::on().then(|| sys::walls::files(crate::ui::dark()).into_iter().next()).flatten().map(|f| f.to_string_lossy().to_string());
         let Some(f) = own.or_else(|| (!crate::DRY).then(sys::look::path_of_main).flatten()) else { return self.shown = None };
@@ -78,9 +76,7 @@ impl Settings {
         let small = crate::viewer::picture::read(std::path::Path::new(&f)).ok().and_then(|r| r.film.into_iter().next()).and_then(|p| { let p = p.0; let k = 640.0 / p.w.max(1) as f32; crate::viewer::picture::smaller((p.w, p.h, &p.data), 640, ((p.h as f32 * k) as u32).max(1)) });
         self.shown = small.map(|p| (f, std::rc::Rc::new(Image::new(p.w, p.h, p.data))));
     }
-    /// What AntiBloat has chosen for the first screen.
     fn chosen(&self) -> Option<sys::walls::Pick> { sys::walls::on().then(|| sys::walls::state().of(crate::ui::dark()).first().cloned()).flatten() }
-    /// The switch, the picture of now, and what may be shown.
     fn chooser(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         use sys::walls;
         let (c, t, cf) = (k.c, k.t, cfg());
@@ -154,7 +150,6 @@ impl Settings {
             c.text(name, rect(r.x, r.bottom() + 6.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(r, a);
         }
-        // The last place holds the way to more of them
         let i = wall::KINDS.len() + 1;
         let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
         let a = Act::NextWall;
@@ -166,7 +161,6 @@ impl Settings {
         self.table(k, x, y, w, "wall") + 40.0
     }
 
-    /// The last part of the page Look.
     pub(super) fn sharing(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         k.say("Share your look", x, y, w, bold(15.0), t.strong);
@@ -230,13 +224,12 @@ impl Settings {
         self.frame_colors();
     }
 }
-/// Our folder in the pictures of the user.
 fn pictures() -> Option<std::path::PathBuf> {
     if crate::DRY { return None; }
     use windows::Win32::UI::Shell::*;
     unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); Some(std::path::PathBuf::from(s?).join("AntiBloat")) }
 }
-/// Into the folder Downloads, under a name that is still free.
+/// Unused file name in Downloads
 fn keep(p: &crate::sys::media::Pixels) -> Option<std::path::PathBuf> {
     if crate::DRY { return None; }
     use windows::Win32::UI::Shell::*;

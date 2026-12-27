@@ -1,4 +1,4 @@
-//! Videos and music, played by the media engine of Windows. The graphics card reads the video and brings it to a window by itself.
+//! Playback with IMFMediaEngine, rendering straight into a window.
 use crate::ui::win;
 use std::path::Path;
 use windows::{
@@ -13,7 +13,7 @@ impl IMFMediaEngineNotify_Impl for Told_Impl { fn EventNotify(&self, event: u32,
 
 pub struct Player { engine: IMFMediaEngineEx }
 impl Player {
-    /// `stage`: the window the video goes to. `message` comes to `tell` with what happens and `turn`.
+    /// `stage`: video window. `message` is sent to `tell` with the event and `turn`.
     pub fn open(p: &Path, stage: HWND, tell: HWND, message: u32, turn: usize) -> windows::core::Result<Player> {
         unsafe {
             static ONCE: std::sync::Once = std::sync::Once::new();
@@ -25,11 +25,11 @@ impl Player {
             a.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &n)?;
             a.SetUINT64(&MF_MEDIA_ENGINE_PLAYBACK_HWND, stage.0 as u64)?;
             a.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
-            // Without a card that helps it plays as well, only with more work
+            // Falls back to software decoding
             if let Ok(m) = card() { a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &m.cast::<IUnknown>()?)?; }
             let f: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_ALL)?;
             let engine: IMFMediaEngineEx = f.CreateInstance(0, &a)?.cast()?;
-            // Opened as a file, not as an address: # and % in a name mean nothing then
+            // As a byte stream, because # and % would break a URL
             let b = MFCreateFile(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST, MF_FILEFLAGS_NONE, &HSTRING::from(p))?;
             engine.SetSourceFromByteStream(&b, &BSTR::from(p.to_string_lossy().as_ref()))?;
             Ok(Player { engine })
@@ -42,7 +42,7 @@ impl Player {
     pub fn seek(&self, to: f64) { unsafe { let _ = self.engine.SetCurrentTime(to.clamp(0.0, self.long())); } }
     pub fn loud(&self, v: f32, mute: bool) { unsafe { let _ = self.engine.SetVolume(v.clamp(0.0, 1.0) as f64); let _ = self.engine.SetMuted(mute); } }
     pub fn again(&self, on: bool) { unsafe { let _ = self.engine.SetLoop(on); } }
-    /// Width to height, as it is meant to be seen. `None`: only sound.
+    /// Aspect ratio. `None`: audio only.
     pub fn shape(&self) -> Option<(u32, u32)> {
         unsafe {
             if !self.engine.HasVideo().as_bool() { return None; }
@@ -51,7 +51,7 @@ impl Player {
             (w > 0 && h > 0).then_some((w, h))
         }
     }
-    /// The window has another size now, in real pixels.
+    /// In physical pixels
     pub fn fit(&self, w: i32, h: i32) { unsafe { let _ = self.engine.UpdateVideoStream(None, Some(&RECT { left: 0, top: 0, right: w, bottom: h }), Some(&MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 })); } }
 }
 impl Drop for Player { fn drop(&mut self) { unsafe { let _ = self.engine.Shutdown(); } } }

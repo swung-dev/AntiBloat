@@ -1,4 +1,4 @@
-//! Light and dark for all of Windows: apps, menus, and the wallpaper with its brightness turned round. What was there before is noted, and comes back when AntiBloat closes.
+//! Applies light or dark mode to Windows and inverts the wallpaper to match. Previous values are saved and restored on exit.
 use super::{reg::{self, Raw, Root}};
 use crate::config::{self, cfg};
 use serde::{Deserialize, Serialize};
@@ -11,10 +11,9 @@ use windows::{
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const VALUES: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
 
-/// How Windows looked before AntiBloat changed something, and what stands there now because of it.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
-struct Before { values: Option<[Option<Raw>; 2]>, /** Screen: the user's own picture. */ pictures: BTreeMap<String, String> }
+struct Before { values: Option<[Option<Raw>; 2]>, /** Monitor -> original picture */ pictures: BTreeMap<String, String> }
 
 fn note() -> PathBuf { config::home().join("before.json") }
 fn load() -> Before { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
@@ -27,7 +26,7 @@ fn ours(p: &str) -> bool { Path::new(p).parent().is_some_and(|d| d == config::ho
 
 static ONE: Mutex<()> = Mutex::new(()); // changes one after another, however fast somebody clicks
 
-/// Brings Windows in line with the theme. On a thread of its own: a large wallpaper takes a moment.
+/// On a thread, large wallpapers take a moment
 pub fn apply() {
     let c = cfg();
     let (theme, apps, picture) = (c.get("theme").to_string(), c.on("look_apps"), c.on("look_wallpaper"));
@@ -41,12 +40,12 @@ pub fn apply() {
     std::thread::spawn(move || {
         let _one = ONE.lock();
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-        // "As in Windows": then Windows leads, and nothing is changed
+        // Theme "system": don't change anything
         let light = match theme.as_str() { "light" | "dark" | "time" => Some(!dark), _ => None };
         let mut b = load();
         match light.filter(|_| apps) { Some(l) => colours(&mut b, l), None => colours_back(&mut b) }
         let r = if let Some(files) = auto.filter(|f| !f.is_empty()) { put(&mut b, &mut |n, _, _| Ok(files[n % files.len()].clone())) } else if let Some((kind, seed, inks)) = paint { painted(&mut b, &kind, seed, inks) } else {
-            // A painted one gives the place back first, then the user's own can be turned
+            // Restore the user's picture before inverting it
             let first = if painted_now() { pictures_back(&mut b) } else { Ok(()) };
             first.and_then(|_| if light == Some(true) && picture { flip(&mut b) } else { pictures_back(&mut b) })
         };
@@ -54,7 +53,7 @@ pub fn apply() {
         unsafe { CoUninitialize(); }
     });
 }
-/// Everything as it was before. Waits until it is done.
+/// Blocks until done
 pub fn restore() {
     if !note().exists() { return; }
     let _ = std::thread::spawn(|| {
@@ -81,7 +80,7 @@ fn colours_back(b: &mut Before) {
     save(b);
     tell();
 }
-/// Programs that are open change their colours at this word.
+/// WM_SETTINGCHANGE "ImmersiveColorSet"
 fn tell() { unsafe { let mut r = 0; SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 300, Some(&mut r)); } }
 
 fn take(p: windows::core::Result<PWSTR>) -> String { p.map(|p| unsafe { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); s }).unwrap_or_default() }
@@ -89,7 +88,7 @@ fn screens(d: &IDesktopWallpaper) -> Vec<(String, String)> {
     unsafe {
         (0..d.GetMonitorDevicePathCount().unwrap_or(0)).filter_map(|i| {
             let id = take(d.GetMonitorDevicePathAt(i));
-            // A screen that is not connected any more gives an error here
+            // Fails for disconnected monitors
             if id.is_empty() || d.GetMonitorRECT(&HSTRING::from(&id)).is_err() { return None; }
             let p = take(d.GetWallpaper(&HSTRING::from(&id)));
             Some((id, p))
@@ -97,9 +96,9 @@ fn screens(d: &IDesktopWallpaper) -> Vec<(String, String)> {
     }
 }
 
-/// Windows' own copy of the wallpaper. It is written over with every new one, so it is no way back.
+/// TranscodedWallpaper is overwritten on every change
 fn copied(p: &str) -> bool { p.to_lowercase().contains(r"\microsoft\windows\themes\transcoded") }
-/// The user's own file behind the picture on a screen. If only Windows' copy is left, that is kept in our folder.
+/// Original file of the current wallpaper. If only the transcoded copy exists, it is saved first.
 fn source(now: &str, id: &str, one: bool) -> std::io::Result<String> {
     if !copied(now) { return Ok(now.into()); }
     if one && let Some(s) = reg::string(Root::User, r"Control Panel\Desktop", "WallPaper") && !copied(&s) && !ours(&s) && Path::new(&s).is_file() { return Ok(s); }
@@ -112,12 +111,12 @@ fn source(now: &str, id: &str, one: bool) -> std::io::Result<String> {
     Ok(to.display().to_string())
 }
 
-/// A slide show or Windows Spotlight: a picture of ours would end them for good.
+/// Setting a picture would end a slideshow or Spotlight
 pub fn moving_pictures() -> bool { matches!(reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType"), Some(2 | 3)) }
 const PAINTED: &str = "painted-";
 fn is_painted(p: &str) -> bool { ours(p) && Path::new(p).file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with(PAINTED) || n.starts_with(super::walls::PICKED) }) }
 fn painted_now() -> bool { unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) }.is_ok_and(|d| screens(&d).iter().any(|s| is_painted(&s.1))) }
-/// A picture we have worked out ourselves, for each screen in its own size.
+/// One picture per screen in its native size
 fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -> windows::core::Result<()> {
     let mut keep = vec![];
     put(b, &mut |_, w, h| {
@@ -130,7 +129,7 @@ fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -
     crate::trim();
     Ok(())
 }
-/// Puts a file of ours on each screen: `file` gets the number of the screen and its size. What the user has chosen is noted before it goes.
+/// `file`: screen index and size -> path. The user's picture is saved first.
 fn put(b: &mut Before, file: &mut dyn FnMut(usize, u32, u32) -> windows::core::Result<PathBuf>) -> windows::core::Result<()> {
     if moving_pictures() { return Ok(()); }
     unsafe {
@@ -141,16 +140,14 @@ fn put(b: &mut Before, file: &mut dyn FnMut(usize, u32, u32) -> windows::core::R
             let r = d.GetMonitorRECT(&HSTRING::from(id))?;
             let to = file(n, (r.right - r.left).clamp(1, 7680) as u32, (r.bottom - r.top).clamp(1, 4320) as u32)?;
             if Path::new(now) == to { continue; }
-            // One that was turned for the light theme is noted already
             if !ours(now) { let own = if now.is_empty() || !Path::new(now).exists() { String::new() } else { source(now, id, one)? }; b.pictures.insert(id.clone(), own); if !save(b) { return Err(E_FAIL.into()); } }
             d.SetWallpaper(&HSTRING::from(id), &HSTRING::from(to.as_os_str()))?;
         }
     }
     Ok(())
 }
-/// The file on the first screen.
 pub fn path_of_main() -> Option<String> { let d: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.ok()?; screens(&d).into_iter().find(|s| unsafe { d.GetMonitorRECT(&HSTRING::from(&s.0)) }.is_ok_and(|r| r.left == 0 && r.top == 0)).map(|s| s.1).filter(|p| !p.is_empty()) }
-/// The wallpaper of each screen as frosted glass, and its strongest colour. Takes a moment, so on a thread of its own.
+/// Blurred wallpapers and the accent colour. Slow, call it on a thread.
 pub fn glass() -> (Vec<(RECT, crate::sys::media::Pixels)>, Option<u32>) {
     use crate::{sys::media::Pixels, ui::{draw::{Image, tint}, ground::blur}, viewer::picture};
     let (mut l, mut color) = (vec![], None);
@@ -164,7 +161,7 @@ pub fn glass() -> (Vec<(RECT, crate::sys::media::Pixels)>, Option<u32>) {
             let file = picture::read(Path::new(&path)).ok().and_then(|p| p.film.into_iter().next()).map(|f| f.0);
             let mut p = match file {
                 Some(p) => {
-                    // Filled as Windows does it: large enough for the screen, and what is too much is cut off on both sides
+                    // Same crop as DWPOS_FILL
                     let k = if stretch { (w as f32 / p.w as f32, h as f32 / p.h as f32) } else { let k = (w as f32 / p.w as f32).max(h as f32 / p.h as f32); (k, k) };
                     let (zw, zh) = (((p.w as f32 * k.0).round() as u32).max(w), ((p.h as f32 * k.1).round() as u32).max(h));
                     let Some(z) = picture::smaller((p.w, p.h, &p.data), zw, zh) else { continue };
@@ -187,7 +184,7 @@ fn flip(b: &mut Before) -> windows::core::Result<()> {
     unsafe {
         let d: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
         let all = screens(&d);
-        // One picture for all screens is set as one, so Windows keeps knowing it as such
+        // Keep it one setting if all screens have the same picture
         let one = all.iter().all(|s| s.1 == all[0].1);
         for (id, now) in all {
             if ours(&now) || now.is_empty() || !Path::new(&now).exists() { continue; }
@@ -207,14 +204,14 @@ fn pictures_back(b: &mut Before) -> windows::core::Result<()> {
         let mut olds = b.pictures.values();
         let first = olds.next();
         if olds.all(|o| Some(o) == first) && let Some(old) = first && screens(&d).iter().all(|s| ours(&s.1)) {
-            // Without a file it was a plain colour, and an empty name brings that back
+            // No file: solid colour, restored with an empty path
             d.SetWallpaper(None, &HSTRING::from(old))?;
             b.pictures.clear();
             save(b);
             return Ok(());
         }
         for (id, now) in screens(&d) {
-            // Somebody has chosen another picture since: that one stays
+            // The user picked another wallpaper since
             let Some(old) = b.pictures.get(&id).or(b.pictures.values().next()).filter(|_| ours(&now)) else { continue };
             d.SetWallpaper(&HSTRING::from(&id), &HSTRING::from(old))?;
         }
@@ -224,7 +221,7 @@ fn pictures_back(b: &mut Before) -> windows::core::Result<()> {
     Ok(())
 }
 
-/// Turns bright into dark and the other way round. The hue stays: blue remains blue, and a black and white picture is its own negative.
+/// Inverts lightness and keeps the hue
 pub fn turn(p: &mut [u8]) {
     for c in p.chunks_exact_mut(4) {
         let (hi, lo) = (c[0].max(c[1]).max(c[2]) as i32, c[0].min(c[1]).min(c[2]) as i32);
@@ -232,7 +229,7 @@ pub fn turn(p: &mut [u8]) {
     }
 }
 
-/// The turned picture as a file. Made once for each wallpaper.
+/// Cached per source file
 fn turned(path: &str) -> windows::core::Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let m = std::fs::metadata(path)?;

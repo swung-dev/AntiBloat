@@ -1,4 +1,4 @@
-//! Makes the changes, with administrator rights. It is told only names out of the catalogue. A command cannot be passed to it.
+//! Applies changes with administrator rights. It only accepts ids from the catalogue, never commands.
 use super::{catalog::{CATALOG, Restart}, cleanup, facts, journal, packages, startup, steps::{self, Back, How, Whom}};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
@@ -15,9 +15,8 @@ pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said
 
 fn progress() -> PathBuf { journal::folder().join("progress.jsonl") }
 
-// ---- the side that asks
 
-/// The account this program runs under.
+/// SID of the current user
 pub fn sid() -> String {
     unsafe {
         let mut t = HANDLE::default();
@@ -36,7 +35,7 @@ pub fn sid() -> String {
 
 pub struct Running { process: HANDLE, sign: String, job: PathBuf, read: usize }
 impl Running {
-    /// Asks for the rights and starts. `Err`: the user has said no, or Windows has.
+    /// Elevates. `Err`: declined, or failed.
     pub fn start(mut job: Job) -> Result<Running, String> {
         job.sid = sid();
         job.sign = format!("{}-{:?}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
@@ -48,12 +47,12 @@ impl Running {
         if let Err(e) = unsafe { ShellExecuteExW(&mut i) } { let _ = std::fs::remove_file(&path); return Err(if e.code() == ERROR_CANCELLED.to_hresult() { "Permission was declined in the Windows prompt. Nothing was changed.".into() } else { e.message() }); }
         Ok(Running { process: i.hProcess, sign: job.sign, job: path, read: 0 })
     }
-    /// What has happened since the last time. The second value: it has ended.
+    /// New progress lines. `true`: finished.
     pub fn news(&mut self) -> (Vec<News>, bool) {
         let over = unsafe { WaitForSingleObject(self.process, 0) } == WAIT_OBJECT_0;
         let t = std::fs::read_to_string(progress()).unwrap_or_default();
         let l: Vec<News> = t.split_inclusive('\n').filter(|x| x.ends_with('\n')).filter_map(|x| serde_json::from_str(x).ok()).collect();
-        // Until the new run has begun, the file still tells of the one before
+        // The file still belongs to the previous run
         if !matches!(l.first(), Some(News::Begin { sign, .. }) if *sign == self.sign) { return (vec![], over); }
         let new = l[self.read.min(l.len())..].to_vec();
         self.read = l.len();
@@ -62,14 +61,13 @@ impl Running {
 }
 impl Drop for Running { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.process); } let _ = std::fs::remove_file(&self.job); } }
 
-// ---- the side that works
 
 fn say(n: News) { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(progress()) { let _ = f.write_all((serde_json::to_string(&n).unwrap_or_default() + "\n").as_bytes()); } }
 fn told(good: bool, text: impl Into<String>) { say(News::Said { good, text: text.into() }); }
 
 pub fn is_admin() -> bool { unsafe { IsUserAnAdmin().as_bool() } }
 
-/// The folder with the journal, writable for administrators and Windows only. One that somebody else has put there is moved aside.
+/// Journal folder, writable by administrators only. A folder planted by someone else is moved away.
 fn folder() -> windows::core::Result<()> {
     let dir = journal::folder();
     let name = HSTRING::from(dir.as_os_str());
@@ -110,7 +108,6 @@ pub fn run(path: &str) {
     work(&job);
 }
 
-/// Also used by the tests, on a journal of their own.
 pub fn work(job: &Job) {
     let sid_ok = job.sid.starts_with("S-1-") && job.sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     let whom = Whom((sid_ok && job.sid != sid()).then(|| job.sid.clone()));
@@ -121,7 +118,7 @@ pub fn work(job: &Job) {
     if job.restore_point && !entries.is_empty() { match restore_point() { Ok(()) => told(true, "Restore point made"), Err(e) => told(false, format!("No restore point: {e}. The journal can undo everything by itself")) } }
     let run = crate::stamp();
     let (mut made, mut undone, mut failed, mut restart) = (0, 0, 0, Restart::No);
-    // First back, then on: of several choices the new one begins with what was there before any of them
+    // Undo first, so a new choice starts from the original state
     let mut last = String::new();
     for r in back {
         let title = CATALOG.get(&r.entry).map_or(r.entry.as_str(), |e| &e.title);
@@ -142,7 +139,7 @@ pub fn work(job: &Job) {
         for s in &e.steps {
             if steps::how(s, &whom, &apps) == How::Open && let Some(was) = steps::was(s, &whom, &apps) {
                 match journal::note(&run, &e.id, s, &was) {
-                    // Without a note there is no way back, so nothing is changed
+                    // No journal entry, no change
                     Err(x) => { failed += 1; told(false, format!("{}: the journal cannot be written ({x})", e.title)); }
                     Ok(n) => match steps::make(s, &whom, &was) {
                         Ok(top) => { made += 1; changed = true; if let Some(t) = top { journal::key(n, t); } }
@@ -165,7 +162,7 @@ mod tests {
     use crate::{debloat::{catalog::Step, steps::{Was, how, make, undo, was}}, sys::reg::{self, Raw, Root}};
     const P: &str = r"Software\AntiBloat.Test\engine";
     fn step(name: &str, to: Option<Raw>) -> Step { Step::Reg { user: true, path: P.into(), name: name.into(), to } }
-    /// The promise of the whole program: change, note, undo, and the registry is byte for byte what it was.
+    /// Apply, journal, undo: the registry must be byte-identical afterwards
     #[test]
     fn undo_puts_back_exactly_what_was_there() {
         let _ = std::fs::remove_dir_all(journal::folder());
@@ -184,7 +181,6 @@ mod tests {
             assert_eq!(how(s, &me, &[]), How::Done);
         }
         assert_eq!(journal::standing().len(), 4);
-        // Somebody else changes one of them afterwards
         reg::write(Root::User, P, "fresh", &Raw::text("somebody else")).unwrap();
         for r in journal::standing().into_iter().rev() {
             let b = undo(&r.step, &me, &r.was).unwrap();
@@ -196,7 +192,6 @@ mod tests {
         assert_eq!(reg::string(Root::User, P, "fresh").as_deref(), Some("somebody else"));
         assert!(!reg::exists(Root::User, &format!(r"{P}\new")), "keys made for it are gone");
         assert!(journal::standing().is_empty());
-        // A torn last line, as after a power cut
         use std::io::Write;
         std::fs::OpenOptions::new().append(true).open(journal::folder().join("journal.jsonl")).unwrap().write_all(b"{\"Made\":{\"n\":9,").unwrap();
         assert!(journal::standing().is_empty());
@@ -216,12 +211,11 @@ mod tests {
         let j: Job = serde_json::from_str(r#"{"make":["../../evil","rm -rf"],"undo":["x"],"extra":1}"#).unwrap();
         assert!(j.make.iter().all(|i| CATALOG.get(i).is_none()));
     }
-    /// Everything in the hive, so that "as before" can be compared word for word.
     fn all_of(root: Root, path: &str, out: &mut Vec<String>) {
         for n in reg::values(root, path) { out.push(format!("{path} | {n} = {:?}", reg::read(root, path, &n))); }
         for k in reg::keys(root, path) { let p = if path.is_empty() { k } else { format!("{path}\\{k}") }; out.push(p.clone()); all_of(root, &p, out); }
     }
-    /// Every registry change of the catalogue, made and taken back by the engine itself, once on an empty registry and once on one with odd values. Both halves of the registry are play ones here.
+    /// Every registry change of the catalogue, applied and undone on an empty hive and on one with odd values
     #[test]
     #[ignore]
     fn whole_catalogue() {
@@ -234,17 +228,14 @@ mod tests {
             RegOverridePredefKey(HKEY_LOCAL_MACHINE, Some(m)).ok().unwrap();
             RegOverridePredefKey(HKEY_CURRENT_USER, Some(u)).ok().unwrap();
         }
-        // Not one step further unless both really lead to the play registry
         for (root, n) in [(Root::User, "user"), (Root::Machine, "machine")] {
             reg::write(root, "check", "x", &Raw::text(n)).unwrap();
             assert_eq!(reg::string(Root::Users, &format!(r"{}\{PLAY}\{n}\check", sid()), "x").as_deref(), Some(n));
         }
-        // Some entries ask for the version of Windows, and this is a registry without one
         reg::write(Root::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", &Raw::text("99999")).unwrap();
         std::fs::create_dir_all(journal::folder()).unwrap();
         let me = Whom(None);
-        let now = || { let mut l = vec![]; all_of(Root::User, "", &mut l); all_of(Root::Machine, "", &mut l); /* one that was put back stands behind the others, which means nothing */ l.sort(); l };
-        // Of several choices one after the other, so that each has its turn
+        let now = || { let mut l = vec![]; all_of(Root::User, "", &mut l); all_of(Root::Machine, "", &mut l); /* the order of these doesn't matter */ l.sort(); l };
         let turn = |e: &crate::debloat::catalog::Entry| { let l: Vec<&str> = CATALOG.entries.iter().filter(|o| o.one == e.one).map(|o| o.id.as_str()).collect(); (l.iter().position(|i| *i == e.id).unwrap(), l.len()) };
         for (odd, round) in [false, true].into_iter().flat_map(|o| (0..4).map(move |r| (o, r))) {
             let here: Vec<_> = CATALOG.entries.iter().filter(|e| if e.one.is_empty() { round == 0 } else { let (at, of) = turn(e); at == round % of }).collect();
@@ -253,7 +244,6 @@ mod tests {
             let pure: Vec<String> = here.iter().filter(|e| e.steps.iter().all(reg)).map(|e| e.id.clone()).collect();
             if odd { for (i, (_, s)) in steps.iter().enumerate() { if let Step::Reg { user, path, name, .. } = s { reg::write(if *user { Root::User } else { Root::Machine }, path, name, &[Raw::text("old"), Raw { kind: 3, data: vec![1, 2, 3] }, Raw::dword(77), Raw::text("")][i % 4]).unwrap(); } else if let Step::Gone(p) = s { reg::write(Root::Machine, p, "", &Raw::text("Removable Drives")).unwrap(); } } }
             let before = now();
-            // Entries with nothing but registry go through a whole run, the others step by step
             work(&Job { sign: "a".into(), sid: sid(), make: pure.clone(), ..Default::default() });
             let mixed: Vec<_> = steps.iter().filter(|(id, _)| !pure.iter().any(|p| p == id)).collect();
             for (id, s) in &mixed { let w = was(s, &me, &[]).unwrap(); let n = journal::note("a", id, s, &w).unwrap(); match make(s, &me, &w) { Ok(t) => if let Some(t) = t { journal::key(n, t); }, Err(e) => panic!("{id}: {e} {s:?}") } }
@@ -266,7 +256,6 @@ mod tests {
             assert_eq!(before, after, "odd values: {odd}");
             println!("{} changes there and back, odd values: {odd}", steps.len());
         }
-        // From one choice to another in one run, and then all the way back
         let s = |i: &str| CATALOG.get(i).unwrap().steps[0].clone();
         let Step::Reg { path, name, .. } = s("start.combine.full") else { unreachable!() };
         let now = || reg::dword(Root::User, &path, &name);
@@ -283,14 +272,13 @@ mod tests {
         assert!(o.status.success() && t.contains("1 passed"), "{t}");
         println!("{t}");
     }
-    /// A whole run on real entries of this account, there and back. Asked for by name only: `cargo test real_run -- --ignored`.
+    /// Runs real entries of this account. Only by name: `cargo test real_run -- --ignored`.
     #[test]
     #[ignore]
     fn real_run_there_and_back() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         let _ = std::fs::remove_dir_all(journal::folder());
         std::fs::create_dir_all(journal::folder()).unwrap();
-        // Only entries that change nothing but this account's registry
         let l: Vec<String> = CATALOG.entries.iter().filter(|e| e.steps.iter().all(|s| matches!(s, Step::Reg { user: true, .. })) && e.steps.iter().any(|s| how(s, &Whom(None), &[]) == How::Open)).map(|e| e.id.clone()).collect();
         let all = || -> Vec<_> { l.iter().flat_map(|i| &CATALOG.get(i).unwrap().steps).map(|s| was(s, &Whom(None), &[])).collect() };
         let before = all();
@@ -304,7 +292,7 @@ mod tests {
         assert!(stood > 0 && journal::standing().is_empty());
         let _ = std::fs::remove_dir_all(journal::folder());
     }
-    /// Only looks: how every entry stands on this PC.
+    /// Read only: state of every entry on this PC
     #[test]
     fn state_of_this_pc() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }

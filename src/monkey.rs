@@ -1,4 +1,4 @@
-//! Somebody who clicks and types whatever comes to mind. Everything happens on a desktop of Windows that nobody sees, and nothing outside of the program is touched (`DRY`).
+//! Random input for tests, on a separate invisible desktop (`DRY`).
 use crate::{config, shell::sh, ui::{draw::Image, win::{self, Screen}}};
 use std::rc::Rc;
 use windows::{
@@ -6,16 +6,15 @@ use windows::{
     core::HSTRING,
 };
 
-/// The rest of this thread lives on a desktop of its own.
 pub fn apart(name: &str) {
     unsafe {
         let d = CreateDesktopW(&HSTRING::from(format!("AntiBloat test {name} {}", std::process::id())), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).expect("no desktop");
-        // First of all: a thread that has a window already cannot move any more, and COM makes one
+        // Must come first: SetThreadDesktop fails once the thread owns a window, and COM creates one
         SetThreadDesktop(d).expect("no way to it");
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
 }
-/// Numbers that look like chance and are the same each time.
+/// Seeded random numbers
 pub struct Dice(pub u64);
 impl Dice {
     pub fn roll(&mut self, n: usize) -> usize { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 % n.max(1) as u64) as usize }
@@ -29,7 +28,7 @@ pub fn pump(ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(3));
     }
 }
-/// Writes down the open menu as a picture and closes it. For a look only, see `AB_SHOW`.
+/// Saves the open menu as a picture and closes it, see `AB_SHOW`
 pub fn menu(name: &str) {
     let m = unsafe { FindWindowW(windows::core::w!("AntiBloat.Menu"), None) }.unwrap_or_else(|_| panic!("no menu: {name}"));
     unsafe { std::env::set_var("AB_SHOW", format!("menus/{name}-")); }
@@ -37,13 +36,12 @@ pub fn menu(name: &str) {
     unsafe { std::env::remove_var("AB_SHOW"); }
     win::close(m);
 }
-/// Names that programs and songs really can have.
+/// Awkward names
 pub const ODD: [&str; 12] = ["", " ", "a", "Ünïcödé Ñame — ™", "👩‍💻🏽 emoji 👨‍👩‍👧‍👦", "שלום עולם", "العربية", "中文字体测试程序名称很长很长很长很长很长", "Averyveryveryverylongnamewithoutanyspaceinitthatgoesonandonandonandonforever", "A very long name with many many words in it that has to be cut somewhere in the middle", "tab\tand\nline", "\u{202E}reversed"];
 
 const KEYS: [VIRTUAL_KEY; 41] = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_TAB, VK_RETURN, VK_SPACE, VK_BACK, VK_DELETE, VK_INSERT, VK_F2, VK_F3, VK_F4, VK_F5, VK_A, VK_C, VK_X, VK_V, VK_Z, VK_Y, VK_T, VK_W, VK_L, VK_F, VK_H, VK_N, VK_R, VK_1, VK_2, VK_9, VK_D, VK_APPS, VK_F10, VK_E, VK_ESCAPE, VK_F6, VK_F11];
 
 thread_local!(static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
-/// `steps` times something at random, sent to the window the way Windows sends it.
 pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
     let mut d = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut at = (0i32, 0i32);
@@ -53,11 +51,11 @@ pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
         let mut k = [0u8; 256];
         if d.roll(5) == 0 { k[VK_CONTROL.0 as usize] = 0x80; }
         if d.roll(6) == 0 { k[VK_SHIFT.0 as usize] = 0x80; }
-        // Mostly near the last place, sometimes far away, sometimes outside
+        // Mostly near the last position, sometimes outside
         at = match d.roll(6) { 0..=3 => (d.roll(w as usize) as i32, d.roll(hh as usize) as i32), 4 => (at.0 + d.roll(30) as i32 - 15, at.1 + d.roll(30) as i32 - 15), _ => (d.roll(4000) as i32 - 1000, d.roll(3000) as i32 - 1000) };
         let l = (at.0 as u16 as isize) | (at.1 as u16 as isize) << 16;
         let what = d.roll(24);
-        // If it ever stands still or falls over, this says where
+        // Printed when it hangs or panics
         LAST.with(|l| *l.borrow_mut() = format!("{} seed {seed} step {n}: {what} at {at:?}", win::class_of(h)));
         if (6..=9).contains(&what) { k[VK_LBUTTON.0 as usize] = 0x80; }
         unsafe { let _ = SetKeyboardState(&k); }
@@ -66,7 +64,6 @@ pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
             6 => { send(WM_LBUTTONDOWN, 1, l); send(WM_LBUTTONUP, 0, l); }
             7 => { send(WM_LBUTTONDOWN, 1, l); for _ in 0..4 { let (x, y) = (at.0 + d.roll(200) as i32 - 100, at.1 + d.roll(200) as i32 - 100); send(WM_MOUSEMOVE, 1, (x as u16 as isize) | (y as u16 as isize) << 16); } send(WM_LBUTTONUP, 0, l); }
             8 => { send(WM_LBUTTONDOWN, 1, l); send(WM_LBUTTONUP, 0, l); send(WM_LBUTTONDBLCLK, 1, l); send(WM_LBUTTONUP, 0, l); }
-            // Released without having been pressed here
             9 => send(WM_LBUTTONUP, 0, l),
             10 => send(WM_MBUTTONUP, 0, l),
             11 => send(WM_RBUTTONUP, 0, l),
@@ -75,13 +72,13 @@ pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
             15 => send(WM_SETCURSOR, h.0 as usize, HTCLIENT as isize),
             16..=18 => send(if d.roll(9) == 0 { WM_SYSKEYDOWN } else { WM_KEYDOWN }, d.one(&KEYS).0 as usize, 0),
             19 | 20 => for c in d.one(&["song", "x", "👍🏽", "e\u{301}", "\u{7}", "שלום", "C:\\Windows", "....", "\"", "%TEMP%", "   "]).encode_utf16() { send(WM_CHAR, c as usize, 0); },
-            // Half of an emoji
+            // Lone surrogate
             21 => send(WM_CHAR, d.one(&[0xD83Dusize, 0xDC4D, 0, 0xFFFF]), 0),
             22 => { let t = d.one(&[1usize, 2, 31, 973]); send(WM_TIMER, t, 0); }
             _ => pump(0),
         }
         if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { v.frame(); }
-        // Menus and small windows that have come up get their share, and go again
+        // Popups get input too, then close
         if n % 7 == 0 { menus(&mut d); }
         if n % 40 == 0 { pump(2); }
     }
@@ -97,7 +94,7 @@ fn menus(d: &mut Dice) {
     }
 }
 
-/// A folder with pictures that nobody has taken: for the readme, where nothing may be seen that belongs to somebody. In a place whose path names nobody either.
+/// Folder of generated pictures for the readme, under a neutral path
 pub struct Album(pub std::path::PathBuf);
 impl Album {
     pub fn new(name: &str) -> Album {
@@ -108,7 +105,6 @@ impl Album {
         for (n, (kind, file)) in [("hills", "Morning hills"), ("waves", "Blue dunes"), ("aurora", "North"), ("rings", "Sundial"), ("mist", "Quiet"), ("hills", "Last light"), ("waves", "Rose sand"), ("folds", "Paper boat")].into_iter().enumerate() {
             let p = wall::paint(kind, 1280, 800, n as u32 * 7 + 3, wall::EXAMPLES[[1, 4, 2, 5, 3, 0, 3, 1][n]]);
             crate::viewer::picture::save((p.w, p.h, &p.data), &d.join(format!("{file}.jpg"))).unwrap();
-            // Each from another day
             let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_796_000_000 - n as u64 * 93_700);
             std::fs::File::options().write(true).open(d.join(format!("{file}.jpg"))).unwrap().set_modified(t).unwrap();
         }
@@ -116,7 +112,7 @@ impl Album {
     }
 }
 impl Drop for Album { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
-/// Paints, and says which texts were drawn over each other. A sign made of two signs is fine.
+/// Paints and returns overlapping texts
 pub fn smudges(paint: impl FnOnce()) -> Vec<String> {
     use crate::ui::draw::TEXTS;
     TEXTS.with_borrow_mut(|t| *t = Some(vec![]));
@@ -129,7 +125,7 @@ pub fn smudges(paint: impl FnOnce()) -> Vec<String> {
     } }
     out
 }
-/// Which clickable places lie over each other, where they should not. `may`: pairs where one belongs into the other.
+/// Returns overlapping click areas. `may`: pairs that are allowed to nest.
 pub fn collisions<T: std::fmt::Debug + PartialEq>(l: &[(crate::ui::draw::Rect, T)], may: impl Fn(&T, &T) -> bool) -> Vec<String> {
     let mut out = vec![];
     for (n, a) in l.iter().enumerate() { for b in &l[n + 1..] {
@@ -138,10 +134,9 @@ pub fn collisions<T: std::fmt::Debug + PartialEq>(l: &[(crate::ui::draw::Rect, T
     } }
     out
 }
-/// What a floating window shows right now.
 pub fn seen(h: HWND) -> Image { crate::ui::draw::SHOWN.with_borrow(|s| s.as_ref().and_then(|s| s.get(&(h.0 as isize))).map(|(w, h, p)| Image::new(*w as u32, *h as u32, p.clone()))).expect("nothing shown") }
 
-/// Apps, songs and icons with all the odd names.
+/// Fills the shell state with odd names
 pub fn furnish(linux: bool, theme: &str) -> Screen {
     crate::ui::draw::SHOWN.with_borrow_mut(|s| { s.get_or_insert_default(); });
     config::set_for_test("design", if linux { "linux" } else { "clean" });
@@ -154,7 +149,6 @@ pub fn furnish(linux: bool, theme: &str) -> Screen {
         s.battery = Some((3, false)); s.volume = Some((7.5, false)); s.returned = 99;
         s.load.cpu = f32::NAN; s.load.ram = 3.0; s.load.gpu = Some(-1.0);
     });
-    // A full call, and Spotify with the piece inside of it
     use crate::sys::{bridge::{self, Link, Track}, discord::{Call, Person, Seen}};
     sh(|s| {
         s.song.player = "Spotify".into();

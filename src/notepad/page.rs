@@ -1,15 +1,15 @@
-//! Markdown as a page beside the text. Both scroll together.
+//! Markdown preview, scrolls with the text.
 use super::{paint::Kit, *};
 use crate::ui::draw::{BOLD, CODE, ITALIC, LINK, STRIKE};
 use std::collections::HashMap;
 
 #[derive(Clone, PartialEq, Debug)]
-pub enum Block { Head(u8, String), Para(String), /** How deep, what stands before it, and whether it is done. */ Item(usize, String, Option<bool>, String), Quote(String), Code(String), Rule, Table(Vec<Vec<String>>), Image(String, String) }
-/// The blocks of a text, each with the line it begins in.
+pub enum Block { Head(u8, String), Para(String), /** Depth, marker, checkbox */ Item(usize, String, Option<bool>, String), Quote(String), Code(String), Rule, Table(Vec<Vec<String>>), Image(String, String) }
+/// Blocks with their first line
 pub fn blocks(t: &str) -> Vec<(usize, Block)> {
     let l: Vec<&str> = t.lines().collect();
     let (mut out, mut i): (Vec<(usize, Block)>, usize) = (vec![], 0);
-    // A head with facts about the page is for programs
+    // Skip front matter
     if l.first() == Some(&"---") && let Some(e) = l.iter().skip(1).position(|x| *x == "---") { i = e + 2; }
     let item = |s: &str| -> Option<(usize, String, Option<bool>, String)> {
         let deep = s.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum::<usize>() / 2;
@@ -34,18 +34,18 @@ pub fn blocks(t: &str) -> Vec<(usize, Block)> {
         if let Some(q) = r.strip_prefix('>') { let mut x = vec![q.trim()]; while i < l.len() && let Some(q) = l[i].trim().strip_prefix('>') { x.push(q.trim()); i += 1; } out.push((from, Block::Quote(x.join("\n")))); continue; }
         if i < l.len() && r.contains('|') && bar(l[i]) { let mut rows = vec![cells(r)]; i += 1; while i < l.len() && l[i].contains('|') { rows.push(cells(l[i])); i += 1; } out.push((from, Block::Table(rows))); continue; }
         if let Some(x) = r.strip_prefix("![").and_then(|x| x.strip_suffix(')')) && let Some((alt, src)) = x.split_once("](") { out.push((from, Block::Image(src.split(' ').next().unwrap_or("").into(), alt.into()))); continue; }
-        // Lines that follow each other are one paragraph. Two spaces at the end begin a new line
+        // Join lines of a paragraph. Two trailing spaces break the line.
         let mut x = r.to_string();
         let mut last = s;
         while i < l.len() && !l[i].trim().is_empty() && !l[i].trim_start().starts_with(['#', '>']) && !l[i].trim_start().starts_with("```") && item(l[i]).is_none() && !rule(l[i]) { x += if last.ends_with("  ") || last.ends_with('\\') { "\n" } else { " " }; last = l[i]; x += l[i].trim(); i += 1; }
-        // Tags of HTML say nothing on a page like this one
+        // Drop HTML tags
         let plain = untagged(&x);
         if !plain.trim().is_empty() { out.push((from, Block::Para(plain.trim().into()))); }
     }
     out
 }
 fn untagged(s: &str) -> String { let (mut out, mut rest) = (String::new(), s); while let Some(a) = rest.find('<') { out.push_str(&rest[..a]); let next = rest[a + 1..].chars().next(); match rest[a..].find('>').filter(|_| next.is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!') && !rest[a + 1..].starts_with("http")) { Some(b) => rest = &rest[a + b + 1..], None => { out.push('<'); rest = &rest[a + 1..]; } } } out + rest }
-/// Text without its signs, and which parts of it are bold and so on. Counted in halves of UTF-16.
+/// Inline styles, in UTF-16 units
 pub fn spans(s: &str) -> (String, Vec<(u32, u32, u8)>) {
     fn put(x: &str, style: u8, o: &mut (String, u32, Vec<(u32, u32, u8)>)) { let n = view::units(x); if n > 0 { if style != 0 { o.2.push((o.1, n, style)); } o.0.push_str(x); o.1 += n; } }
     fn go(s: &str, style: u8, o: &mut (String, u32, Vec<(u32, u32, u8)>)) {
@@ -91,9 +91,9 @@ pub struct Page { of: (u64, u64, u32, bool), list: Vec<Laid>, tall: f32, kept: H
 impl Notepad {
     pub(super) fn page_turn(&mut self) { if self.page.take().is_none() { if !self.marks() { return self.say("The page is for Markdown"); } self.page = Some(Page { of: (0, 0, 0, false), list: vec![], tall: 0.0, kept: HashMap::new(), pictures: HashMap::new() }); } self.see(false); }
     fn marks(&self) -> bool { code::LANGS[self.sheet().doc.lang].name == "Markdown" }
-    /// How wide the page is. 0: there is none.
+    /// 0: hidden
     pub(super) fn page_wide(&self) -> f32 { if self.page.is_some() && self.compare.is_none() && self.w > 520.0 && self.sheets.get(self.at).is_some_and(|_| self.marks()) { let left = if self.tree.is_some() { tree::WIDE } else { 0.0 }; ((self.w - left) / 2.0).floor() } else { 0.0 } }
-    /// Sets the page again if the text, the width or the light is another one.
+    /// Rebuilds the layout if text, width or theme changed
     pub(super) fn page_lay(&mut self) {
         let w = self.page_wide();
         if w <= 0.0 { return; }
@@ -112,7 +112,7 @@ impl Notepad {
             let mut h = DefaultHasher::new();
             (s, f.1.to_bits(), f.2, w.to_bits(), t.dark, f.0 == Face::Mono).hash(&mut h);
             let k = h.finish();
-            // Only what has changed is set anew
+            // Only changed blocks
             let r = old.get(&k).cloned().unwrap_or_else(|| { let (x, l) = if f.0 == Face::Mono { (s.to_string(), vec![]) } else { spans(s) }; Rc::new(Rich::new(&x, f, w, &l, t.ring.seen(t.back, 4.5))) });
             kept.insert(k, r.clone());
             r
@@ -131,7 +131,7 @@ impl Notepad {
                 Block::Rule => { h = 14.0; look = vec![Look::Rule]; }
                 Block::Table(rows) => {
                     let n = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-                    // Each column as wide as it wants to be, and all smaller if that is too much
+                    // Column widths by content, scaled down if they don't fit
                     let mut ws: Vec<f32> = (0..n).map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| width(&spans(s).0, medium(13.5))).fold(30.0, f32::max).min(420.0) + 20.0).collect();
                     let sum: f32 = ws.iter().sum();
                     if sum > room { for w in &mut ws { *w *= room / sum; } }
@@ -151,11 +151,10 @@ impl Notepad {
         }
         (p.of, p.list, p.tall, p.kept) = (of, list, y + 40.0, kept);
     }
-    /// How far down the page is, for the line at the top of the text.
+    /// Preview position for the first visible line
     fn page_off(&self, p: &Page, g: &Geo, room: f32) -> f32 {
         let s = self.sheet();
         let line = s.top as f32 + s.off / g.high.max(1.0);
-        // At its end the page is at its end as well
         let (at, part) = s.part(g);
         if part >= 1.0 { return 0.0; }
         let n = p.list.partition_point(|l| l.line as f32 <= line);

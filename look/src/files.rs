@@ -1,4 +1,4 @@
-//! The parts of File Explorer that Windows still draws the old way: background of the file list, window border, classic right click menus.
+//! Classic parts of File Explorer: list background, window border, context menus.
 use crate::{LOOK, hot::{self, Hook}};
 use std::sync::{Mutex, atomic::{AtomicUsize, Ordering::SeqCst}};
 use windows::{
@@ -10,11 +10,11 @@ static HOOKS: Mutex<Vec<Hook>> = Mutex::new(vec![]);
 static REAL: [AtomicUsize; 6] = [const { AtomicUsize::new(0) }; 6];
 macro_rules! real { ($n:expr, $($t:tt)*) => { unsafe { std::mem::transmute::<usize, $($t)*>(REAL[$n].load(SeqCst)) } } }
 
-/// Windows paints its backgrounds in neutral greys. Text and marks have colours outside of these ranges, and stay.
+/// Replaces neutral greys in FillRect. Text and icons use other colours.
 fn flat(c: u32, dark: bool, sheet: u32) -> u32 {
     let (r, g, b) = (c & 255, c >> 8 & 255, c >> 16 & 255);
     if c > 0xFF_FFFF || r != g || g != b { return c; }
-    // 218 is the strip under the tabs. 217 next to it is the chosen row
+    // 218: strip below the tabs. 217 is the selected row.
     if if dark { (16..=70).contains(&r) } else { r == 218 || (243..255).contains(&r) } { sheet } else { c }
 }
 fn flatten(c: u32) -> u32 { match LOOK.read() { Ok(l) if l.on => flat(c, l.dark, l.gdi("back")), _ => c } }
@@ -30,20 +30,19 @@ extern "system" fn back_color(dc: HDC, c: u32) -> u32 { real!(2, extern "system"
 extern "system" fn window_attribute(h: HWND, what: u32, value: *const core::ffi::c_void, size: u32) -> HRESULT {
     let f = real!(3, extern "system" fn(HWND, u32, *const core::ffi::c_void, u32) -> HRESULT);
     let r = f(h, what, value, size);
-    // Explorer sets these on every new folder window. That is the moment for ours
     if [DWMWA_USE_IMMERSIVE_DARK_MODE.0, DWMWA_BORDER_COLOR.0, DWMWA_CAPTION_COLOR.0].contains(&(what as i32)) && folder(h) { frame(h, |w, v| { let _ = f(h, w, v as *const u32 as _, 4); }); }
     r
 }
 fn folder(h: HWND) -> bool { let mut b = [0u16; 32]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) == "CabinetWClass" }
 fn frame(_: HWND, set: impl Fn(u32, &u32)) {
     let Ok(l) = LOOK.read() else { return };
-    // 0xFFFFFFFF: whatever Windows takes
+    // 0xFFFFFFFF: DWMWA_COLOR_DEFAULT
     let (edge, sheet) = if l.on { (l.gdi("frame"), l.gdi("back")) } else { (0xFFFF_FFFF, 0xFFFF_FFFF) };
     set(DWMWA_BORDER_COLOR.0 as u32, &edge);
     set(DWMWA_CAPTION_COLOR.0 as u32, &sheet);
 }
 
-/// Draws a part of a classic menu. `false`: Windows shall do it, as with ticks and arrows.
+/// `false`: let Windows draw it (check marks, arrows)
 fn menu(dc: HDC, part: i32, state: i32, r: &RECT) -> bool {
     let (sheet, line, over) = match LOOK.read() { Ok(l) if l.on => (l.gdi("back"), l.gdi("line"), l.gdi("raised")), _ => return false };
     unsafe {
@@ -52,7 +51,7 @@ fn menu(dc: HDC, part: i32, state: i32, r: &RECT) -> bool {
         match part {
             9 | 10 | 13 => fill(*r, sheet), // ground, border, the strip for the signs
             15 => { let m = (r.top + r.bottom) / 2; fill(*r, sheet); fill(RECT { left: r.left + 8, top: m, right: r.right - 8, bottom: m + 1 }, line); }
-            // A row, also in the two forms that Windows 11 has for the keyboard
+            // Including the keyboard variants of Windows 11
             14 | 26 | 27 => {
                 fill(*r, sheet); // rows are painted over the last picture
                 if part != 26 && state != MPI_HOT.0 && state != MPI_DISABLEDHOT.0 { return true; }
@@ -69,7 +68,7 @@ fn menu(dc: HDC, part: i32, state: i32, r: &RECT) -> bool {
     }
     true
 }
-/// Entry 74 of uxtheme tells the class a theme was opened for. Without a name, but the same since Vista.
+/// uxtheme ordinal 74, GetThemeClass
 fn is_menu(t: Theme) -> bool {
     static CLASS: AtomicUsize = AtomicUsize::new(0);
     let mut f = CLASS.load(SeqCst);
@@ -109,7 +108,7 @@ pub fn on() {
 }
 pub fn off() { for h in HOOKS.lock().unwrap_or_else(|e| e.into_inner()).iter() { h.off(); } repaint(); }
 
-/// Folder trees that are open already keep the background they were made with. Theirs from before stands here.
+/// Tree views and their original background
 static TREES: Mutex<Vec<(isize, isize)>> = Mutex::new(vec![]);
 fn tree(h: HWND) {
     extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
@@ -122,14 +121,13 @@ fn tree(h: HWND) {
         if known.is_none() { l.push((h.0 as isize, ask(TVM_GETBKCOLOR, 0))); }
         let was = known.unwrap_or_else(|| l.last().map_or(-1, |t| t.1));
         drop(l);
-        // -1: whatever Windows takes
+        // -1: CLR_DEFAULT
         ask(TVM_SETBKCOLOR, if was < 0 { was } else { flatten(was as u32) as isize });
         true.into()
     }
     unsafe { let _ = EnumChildWindows(Some(h), Some(each), LPARAM(0)); }
 }
 
-/// Folder windows that are open already.
 pub fn repaint() {
     extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
         unsafe {
@@ -137,7 +135,7 @@ pub fn repaint() {
             GetWindowThreadProcessId(h, Some(&mut p));
             if p == std::process::id() && folder(h) {
                 frame(h, |w, v| { let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(w as i32), v as *const u32 as _, 4); });
-                // The file list keeps its colours until it is told that they have changed
+                // The list view caches its colours
                 let _ = SendMessageTimeoutW(h, WM_THEMECHANGED, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None);
                 tree(h);
                 let _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);

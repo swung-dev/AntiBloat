@@ -1,4 +1,4 @@
-//! The sound of the music along the lower edge of the wallpaper, below all windows. Works only while the desktop can be seen and something plays.
+//! Audio visualiser on the wallpaper. Only runs while the desktop is visible and music plays.
 use super::{sh, widgets};
 use crate::{config::cfg, sys::hear::{Ear, Show}, ui::{draw::*, theme, win::{self, DONE, Screen, View}}};
 use std::cell::Cell;
@@ -7,10 +7,9 @@ use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 const HIGH: f32 = 84.0;
 const STEP: usize = 1;
-/// Milliseconds between two steps. Enough for something that nobody looks straight at.
+/// Milliseconds per frame
 const PACE: u32 = 40;
 struct Hum { me: HWND, screen: Screen, surface: Surface, ear: Option<Ear>, show: Show, empty: bool }
-/// How many bars, and how far apart.
 fn bars(wide: f32) -> (usize, f32) { let n = (wide / 14.0).clamp(20.0, 220.0) as usize; (n, wide / n as f32) }
 pub fn build(main: Screen) {
     let h = HWND(OPEN.get() as _);
@@ -26,7 +25,6 @@ pub fn build(main: Screen) {
     tell();
 }
 pub fn end() { let h = HWND(OPEN.replace(0) as _); if !h.is_invalid() { win::close(h); } }
-/// The song, the window in front or the screen is another one.
 pub fn tell() { let h = HWND(OPEN.get() as _); if !h.is_invalid() { win::post(h, super::REDRAW, 0, 0); } }
 impl Hum {
     fn wanted(&self) -> bool { sh(|s| s.song.playing && !s.song.player.is_empty()) && !widgets::covered(&self.screen) }
@@ -36,12 +34,12 @@ impl Hum {
         if !on { self.ear = None; } else if self.ear.as_ref().is_none_or(|e| e.player != player) { self.ear = Some(Ear::new(&player)); }
         if on || !self.empty { win::timer(self.me, STEP, PACE); } else { win::stop(self.me, STEP); }
     }
-    /// One step. The same picture is used again, and only the bars are written into it.
+    /// Reuses the bitmap and only rewrites the bars
     fn step(&mut self) {
         let k = self.screen.scale;
         let a = self.screen.all;
         let wide = (a.right - a.left) as f32 / k;
-        // The soft kind covers the whole width, so it is lower to cost no more
+        // "soft" is as wide as the screen, so make it lower
         let soft = cfg().get("wall_sound") == "soft";
         let high = if soft { HIGH * 0.62 } else { HIGH };
         let (n, gap) = bars(wide);
@@ -91,11 +89,10 @@ mod tests {
         let t = std::time::Instant::now();
         for _ in 0..60 { h.show.bars.fill(0.6); h.step(); }
         println!("one step: {:?}", t.elapsed() / 60);
-        // Without anything to hear it sinks and stops
         for _ in 0..200 { h.step(); std::thread::sleep(std::time::Duration::from_millis(4)); if h.empty { break; } }
         assert!(h.empty);
     }
-    /// What a second of it costs with a real window, in parts of one core: the bars as music moves them, not at their highest.
+    /// CPU usage with a real window
     #[test]
     #[ignore = "a measurement"]
     fn what_a_second_costs() {

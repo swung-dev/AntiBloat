@@ -1,18 +1,18 @@
-//! What is slow right now, in plain sentences. Says only what the numbers show, and says so when they show nothing.
+//! Explains in sentences why the PC is slow, based only on measured values.
 use super::{data::Snap, table::{self, Group, megabytes, percent, speed}};
 use crate::files::list::Drive;
 
 #[derive(Clone, Copy, PartialEq, Debug, PartialOrd, Eq, Ord)]
 pub enum How { Bad, Warn, Fine }
 #[derive(Clone, PartialEq, Debug)]
-pub enum Then { /** The group of processes it is about. */ Show(String), Clean, Place(String), None }
+pub enum Then { /** Process group */ Show(String), Clean, Place(String), None }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Said { pub how: How, pub sign: &'static str, pub title: String, pub text: String, pub then: Then }
-/// Middle values of the last seconds, so that a moment is not taken for a state.
-pub struct Past<'a> { pub cpu: f32, pub disk: f32, pub gpu: f32, /** Of one process. */ pub each: &'a dyn Fn(u32, i64) -> f32 }
+/// Averages over the last seconds
+pub struct Past<'a> { pub cpu: f32, pub disk: f32, pub gpu: f32, pub each: &'a dyn Fn(u32, i64) -> f32 }
 pub fn mean(l: &[f32], many: usize) -> f32 { let l = &l[l.len().saturating_sub(many)..]; if l.is_empty() { 0.0 } else { l.iter().sum::<f32>() / l.len() as f32 } }
 
-/// What some programs of Windows are doing when they are busy. Everybody else says it by their name.
+/// What busy system processes are doing
 fn meaning(g: &Group, s: &Snap) -> Option<&'static str> {
     let is = |n: &str| g.members.iter().any(|m| s.procs[*m].raw.name.eq_ignore_ascii_case(n));
     let serves = |n: &str| g.members.iter().any(|m| s.procs[*m].facts.services.iter().any(|x| x.0.eq_ignore_ascii_case(n)));
@@ -30,7 +30,7 @@ pub fn look(s: &Snap, p: &Past, drives: &[Drive], base: f32) -> Vec<Said> {
     let cpu = |g: &Group| g.members.iter().map(|m| { let r = &s.procs[*m].raw; (p.each)(r.id, r.born) }).sum::<f32>();
     let most = |f: &dyn Fn(&Group) -> f64| groups.iter().map(|g| (f(g), g)).max_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 > 0.0);
     let tell = |g: &Group, rest: String| meaning(g, s).map_or(rest.clone(), |m| format!("{rest}. {m}"));
-    // Programs that have stopped answering come before every number
+    // Hung windows first
     for g in &groups { if g.members.iter().any(|m| s.procs[*m].hung) { out.push(Said { how: How::Bad, sign: "\u{E7BA}", title: format!("{} does not answer", g.title), text: "It may come back by itself. If not, end it. What is not saved in it is lost then".into(), then: Then::Show(g.key.clone()) }); } }
     let pc = &s.pc;
     if let Some((v, g)) = most(&|g| cpu(g) as f64) {
@@ -84,13 +84,11 @@ mod tests {
         s.procs[0].raw.memory = 5 * GB;
         assert_eq!(all(&s, 0.1, 0.0, 0.0, 0.0)[0].title, "Chrome uses 5.00 GB of 16.00 GB");
         s.procs[0].raw.memory = GB;
-        // A disk with nobody at it, and one with an update
         assert!(all(&s, 0.1, 0.95, 0.0, 0.0)[0].text.starts_with("Nobody reads"));
         let mut u = proc(1, "TiWorker.exe", GB); u.disk = 40e6;
         s.procs[0] = u;
         let l = all(&s, 0.1, 0.95, 0.0, 0.0);
         assert!(l[0].title.contains("C:") && l[0].text.contains("TiWorker reads and writes 38.1 MB/s. Windows is installing"), "{}", l[0].text);
-        // Who does not answer comes first
         s.procs[1].hung = true;
         assert_eq!(all(&s, 0.95, 0.95, 0.0, 0.6)[0].title, "Other does not answer");
         s.pc.mhz = 1200.0;

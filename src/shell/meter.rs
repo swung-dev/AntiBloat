@@ -1,4 +1,4 @@
-//! A small meter that stays on top while somebody plays or renders: processor, graphics card, memory, temperature.
+//! Small always-on-top overlay: CPU, GPU, memory, temperature.
 use super::{bar::percent, menu::{self, item, line}, sh, widgets::Spot};
 use crate::{config::{self, cfg}, ui::{draw::*, sign, theme, win::{self, DONE, View}}};
 use std::cell::Cell;
@@ -6,7 +6,6 @@ use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndM
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 struct Meter { me: HWND, scale: f32, surface: Surface, at: POINT, held: Option<(POINT, POINT)>, shown: String, heat: u32, looks: u32 }
-/// In line with the settings.
 pub fn build(main: win::Screen) {
     let h = HWND(OPEN.get() as _);
     if !cfg().on("meter") { if !h.is_invalid() { OPEN.set(0); win::close(h); } return; }
@@ -25,7 +24,6 @@ pub fn build(main: win::Screen) {
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
 }
 pub fn end() { let h = HWND(OPEN.replace(0) as _); if !h.is_invalid() { win::close(h); } }
-/// New numbers are there.
 pub fn tell() { let h = HWND(OPEN.get() as _); if !h.is_invalid() { win::post(h, super::REDRAW, 0, 0); } }
 impl Meter {
     fn parts(&self) -> Vec<(&'static str, String, f32)> {
@@ -41,7 +39,7 @@ impl Meter {
         let t = theme();
         let (w, h) = (p.len() as f32 * 62.0 + 10.0, 42.0);
         self.surface.size((w * self.scale) as i32, (h * self.scale) as i32);
-        // With one number more it must not grow out of the screen
+        // Keep it on the screen when it gets wider
         if self.held.is_none() { let a = win::screen_at(POINT { x: self.at.x + 4, y: self.at.y + 4 }).all; self.at.x = self.at.x.min(a.right - self.surface.w - 4).max(a.left); }
         self.surface.draw(self.scale, |c| {
             let r = rect(0.5, 0.5, w - 1.0, h - 1.0);
@@ -63,7 +61,7 @@ impl View for Meter {
         match m {
             super::RELOAD => { self.shown.clear(); self.paint(); }
             super::REDRAW => {
-                // The temperature moves slowly, and asking for it costs more than the rest
+                // The temperature is expensive to read and changes slowly
                 if self.looks.is_multiple_of(3) && !crate::DRY { self.heat = crate::sys::stats::heat(); }
                 self.looks = self.looks.wrapping_add(1);
                 let s = format!("{:?}", self.parts().iter().map(|p| &p.1).collect::<Vec<_>>());
@@ -100,7 +98,6 @@ mod tests {
         build(s);
         let h = HWND(OPEN.get() as _);
         assert!(!h.is_invalid());
-        // Its place is worked out for the screen it stands on, and that is the real one here
         let s = win::screens()[0];
         { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); let m = unsafe { &mut *(&mut *v as *mut dyn View as *mut Meter) }; m.heat = 71; m.paint(); m.surface.save("meter.bmp"); assert!(m.at.x + m.surface.w <= s.all.right && m.parts().len() == 4); }
         config::set_for_test("meter", "off");

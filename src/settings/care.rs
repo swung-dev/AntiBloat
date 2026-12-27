@@ -1,11 +1,9 @@
-//! What a program left behind, who may use what, what the last update did, and a setup that goes along to another PC.
+//! Pages: leftovers, app permissions, last Windows update, and setup files for another PC.
 use super::{Act, Settings, kit::Kit, more};
 use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, facts, gone::{self, Known, Left, What}, rights::{self, KINDS}}, files::list::{size_text, time_text}, ui::{draw::*, sign, win}};
 use windows::{Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}}, core::{HSTRING, w}};
 
-/// A program whose uninstaller was started, and what was found after it.
 pub struct Leaving { pub who: Known, pub left: Option<Vec<(Left, bool)>>, pub said: Option<String>, pub looks: bool }
-/// What comes from another PC, looked over before anything happens.
 #[derive(Default, Clone, PartialEq, Debug)]
 pub struct Setup { pub entries: Vec<String>, pub apps: Vec<String>, pub look: Option<String> }
 /// w: Box<News>
@@ -14,7 +12,7 @@ pub enum News { Left(Vec<Left>), Taken(Vec<String>), Opened(Result<Setup, String
 impl Setup {
     fn mine(ticked: Vec<String>) -> Setup { let here = gone::all(); let has = |n: &str| { let n = n.to_lowercase(); here.iter().any(|k| { let t = k.title.to_lowercase(); t == n || t.starts_with(&format!("{n} ")) || t.ends_with(&format!(" {n}")) }) }; Setup { entries: ticked, apps: more::apps().iter().filter(|a| has(a.name)).map(|a| a.id.to_string()).collect(), look: Some(cfg().look_code()) } }
     fn text(&self) -> String { serde_json::to_string_pretty(&serde_json::json!({ "antibloat": 1, "debloat": self.entries, "apps": self.apps, "look": self.look })).unwrap_or_default() }
-    /// Everything is held against our own lists. What is not in them is not even shown.
+    /// Ids and names that aren't in our own lists are dropped
     fn read(t: &str) -> Result<Setup, String> {
         if t.len() > 200_000 { return Err("This file is too large for that".into()); }
         let v: serde_json::Value = serde_json::from_str(t.trim_start_matches('\u{FEFF}')).map_err(|_| "This is no setup of AntiBloat")?;
@@ -25,7 +23,7 @@ impl Setup {
         Ok(s)
     }
 }
-/// The window of Windows for a file. On a thread of its own, so that ours goes on drawing.
+/// File dialog on its own thread, so the window keeps drawing
 fn file(me: isize, save: Option<String>) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -48,7 +46,6 @@ fn file(me: isize, save: Option<String>) {
 }
 
 impl Settings {
-    // ---- what is left of a program
     pub(super) fn leaving_card(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let Some(l) = &self.leaving else { return y };
         let (c, t) = (k.c, k.t);
@@ -104,7 +101,6 @@ impl Settings {
         self.paint();
     }
 
-    // ---- who may what
     pub(super) fn rights_page(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Who may what", "Which app may use your microphone, your camera, your place and more, and when it last did. These are the switches of Windows itself.");
@@ -140,7 +136,6 @@ impl Settings {
         self.rights = rights::list();
     }
 
-    // ---- what the last update did
     pub(super) fn story(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         let Some(u) = cf.updates_seen.last() else { return y };
@@ -161,7 +156,6 @@ impl Settings {
         y
     }
 
-    // ---- a setup for another PC
     pub(super) fn along(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         if let Some(s) = &self.setup {
@@ -195,9 +189,9 @@ impl Settings {
                 self.wish = more::apps().iter().enumerate().filter(|(_, a)| s.apps.iter().any(|x| x == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect();
                 if n == 3 { return; }
                 if let Some(l) = s.look.as_ref().and_then(|l| config::read_look(l).ok()) { self.offered = Some(l); self.act_look(Act::TakeLook); }
-                // The programs first, because they take long. The debloater asks for its rights meanwhile
+                // Install programs first, that takes the longest
                 if !self.wish.is_empty() { self.act_more(Act::GetGo); }
-                // A file from somebody else never starts the debloater by itself. First the usual list with everything that would go
+                // A setup file only preselects. The user still has to go through the review page.
                 if !self.to_make().is_empty() { self.page = "debloat"; self.act(Act::Review); }
             },
             _ => self.setup = None,
@@ -212,7 +206,6 @@ mod tests {
         let ids: Vec<String> = CATALOG.entries.iter().take(5).map(|e| e.id.clone()).collect();
         let s = Setup { entries: ids.clone(), apps: vec!["Mozilla.Firefox".into()], look: Some(cfg().look_code()) };
         assert_eq!(Setup::read(&s.text()).unwrap(), s);
-        // Somebody has written other things into it
         let evil = format!(r#"{{"antibloat":1,"debloat":["{}","rm -rf","calc.exe"],"apps":["Evil.App","Git.Git","Git.Git & calc"],"look":"AB1-xx-000000","run":"calc.exe"}}"#, ids[0]);
         assert_eq!(Setup::read(&evil).unwrap(), Setup { entries: vec![ids[0].clone()], apps: vec!["Git.Git".into()], look: None });
         for bad in ["", "{}", "[]", r#"{"antibloat":2}"#, r#"{"antibloat":1,"apps":["Evil.App"]}"#, &"x".repeat(300_000)] { assert!(Setup::read(bad).is_err()); }

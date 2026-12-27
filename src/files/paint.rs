@@ -1,9 +1,8 @@
-//! How the file manager looks.
+//! Drawing of the file manager.
 use super::*;
 use crate::ui::Theme;
 use std::cell::RefCell;
 
-// Tight on purpose, and without frames and lines: what belongs together stands together
 pub const TOP: f32 = 31.0; // the tabs
 const TOOLS: f32 = 32.0;
 const WIDE: f32 = 144.0; // the sidebar
@@ -21,7 +20,7 @@ impl Kit<'_> {
     pub(super) fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
     pub(super) fn over(&self, h: &Hit) -> bool { self.hover.as_ref() == Some(h) }
     pub(super) fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
-    /// A sign that can be clicked. `on`: it does something right now.
+    /// `on`: enabled
     fn button(&self, s: &str, r: Rect, size: f32, on: bool, lit: bool, h: Hit) {
         let over = on && self.over(&h);
         if over { self.c.round(r, self.round(9.0), self.t.over()); } else if lit { self.c.round(r, self.round(9.0), self.t.fold); }
@@ -32,18 +31,17 @@ impl Kit<'_> {
 
 impl Files {
     fn pane(&self) -> f32 { if cfg().on("files_details") && self.over.is_none() && self.w > 760.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
-    /// Everything beside the sidebar and below the buttons.
+    /// Everything right of the sidebar
     pub(super) fn whole(&self) -> Rect { rect(WIDE + 2.0, TOP + TOOLS, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - FOOT) }
-    /// One half of it. `other`: the one with the other folder.
+    /// `other`: the pane with the second folder
     fn half(&self, other: bool) -> Rect { let a = self.whole(); let w = (a.w - 9.0) / 2.0; Rect { x: if self.right != other { a.x + w + 9.0 } else { a.x }, w, ..a } }
     pub(super) fn beside_room(&self) -> Option<Rect> { self.beside.filter(|_| self.over.is_none()).map(|_| self.half(true)) }
-    /// Where the files are.
     pub(super) fn room(&self) -> Rect {
         let head = if self.view == See::Details && self.tab().place != Place::Home { HEAD } else { 0.0 };
         let a = if self.beside.is_some() { self.half(false) } else { self.whole() };
         rect(a.x, a.y + head, a.w, a.h - head)
     }
-    /// The other folder: names, sizes, and nothing that anybody could change by mistake.
+    /// The inactive pane, read only
     fn paint_beside(&self, k: &Kit) {
         let (Some(b), Some(tab)) = (self.beside_room(), self.beside.and_then(|b| self.tabs.get(b))) else { return };
         let (c, t) = (k.c, k.t);
@@ -100,7 +98,6 @@ impl Files {
     fn paint_tabs(&self, k: &Kit) {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
-        // The three buttons of every window
         let big = self.full.is_some() || unsafe { IsZoomed(self.me).as_bool() };
         for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
             let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
@@ -125,7 +122,6 @@ impl Files {
             x += wide;
         }
         k.button("\u{E710}", rect(x, 4.0, 25.0, 25.0), 10.0, true, false, Hit::NewTab);
-        // The others are in a menu
         if many < self.tabs.len() { k.button(sign::DOWN, rect(x + 25.0, 4.0, 25.0, 25.0), 9.0, true, false, Hit::AllTabs); }
     }
 
@@ -135,10 +131,8 @@ impl Files {
         let y = TOP + 2.0;
         let mut x = 5.0;
         for (s, on, h) in [("\u{E72B}", !tab.back.is_empty(), Hit::Back), ("\u{E72A}", !tab.forward.is_empty(), Hit::Forward), ("\u{E72C}", true, Hit::Again)] { k.button(s, rect(x, y, B, B), 11.0, on, false, h); x += B; }
-        // From the right
         let mut r = w - 5.0;
         for (s, lit, h) in [("\u{E712}", false, Hit::More), ("\u{E946}", cfg().on("files_details") && tab.place != Place::Home, Hit::Details), (if self.grid() { "\u{F0E2}" } else { "\u{E8FD}" }, false, Hit::View), ("\u{E8CB}", false, Hit::Sort)] { r -= B; k.button(s, rect(r, y, B, B), 12.0, tab.place != Place::Home || h == Hit::More, lit, h); }
-        // The search
         let fw = (w * 0.2).clamp(130.0, 220.0);
         r -= fw + 4.0;
         let f = rect(r, y, fw, B);
@@ -150,21 +144,19 @@ impl Files {
         let full = !self.find.is_empty() || matches!(tab.place, Place::Find(..));
         self.find.draw(c, &t, rect(f.x + 26.0, f.y, f.w - if full { 50.0 } else { 32.0 }, f.h), text(12.0), &format!("Search {}", match &tab.place { Place::Find(p, _) => Place::Dir(p.clone()).title(), p => p.title() }), typing);
         if full { let x = rect(f.right() - 23.0, f.y + 3.0, 20.0, 20.0); if k.over(&Hit::FindClear) { c.round(x, k.round(6.0), t.over()); } c.glyph(sign::CLOSE, x, 7.5, t.ash); k.hot(x, Hit::FindClear); }
-        // The way here
-        // Plain words. It becomes a field when somebody goes there to write
+        // Breadcrumbs, become a text field on click
         let a = rect(x + 2.0, y, f.x - x - 6.0, B);
         if self.typing == "address" || k.over(&Hit::Address) { c.round(a, k.round(8.0), t.fold); }
         k.hot(a, Hit::Address);
         if self.typing == "address" { c.edge(a, k.round(8.0), t.faint, 1.0); return self.address.draw(c, &t, rect(a.x + 8.0, a.y, a.w - 14.0, a.h), text(12.0), "Path of a folder", true); }
         let mut parts: Vec<(String, Option<PathBuf>)> = match &tab.place {
             Place::Home => vec![("Home".into(), None)], Place::Bin => vec![("Recycle Bin".into(), None)],
-            // Without the drive, which the sidebar and the tab have
+            // The drive is already visible in the sidebar and the tab
             Place::Dir(p) | Place::Find(p, _) => p.ancestors().filter(|a| a.parent().is_some()).map(|a| (Place::Dir(a.into()).title(), Some(a.to_path_buf()))).collect::<Vec<_>>().into_iter().rev().collect(),
         };
         if let Place::Find(_, q) = &tab.place { parts.push((format!("\u{201C}{q}\u{201D}"), None)); }
         let f = medium(12.0);
         let ws: Vec<f32> = parts.iter().map(|p| (width(&p.0, f) + 10.0).min(200.0)).collect();
-        // If there is no room for all of it, the end counts
         let (mut from, mut all) = (0, ws.iter().sum::<f32>() + 11.0 * parts.len() as f32);
         while all > a.w - 24.0 && from + 1 < parts.len() { all -= ws[from] + 11.0; from += 1; }
         c.clipped(a, || {
@@ -195,7 +187,6 @@ impl Files {
             k.say(name, rect(r.x + 28.0, r.y, r.w - 32.0, side()), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text });
             k.hot(r, id);
         };
-        // A little air is enough to set the groups apart. Less of it where there is little room
         let parts = self.side.windows(2).filter(|w| w[0].3 != w[1].3).count() + 2;
         let rows = (self.side.len() + 1) as f32 * side() + self.drives.len() as f32 * 31.0;
         let air = ((self.h - FOOT - y - rows) / parts as f32).clamp(1.0, 10.0).floor();
@@ -218,16 +209,16 @@ impl Files {
         row(self.side.len() + self.drives.len(), y, sign::BIN, "Recycle Bin", *place == Place::Bin, side());
     }
 
-    /// The picture of a file: of what is in it where there is room for that, otherwise of its kind.
+    /// Thumbnail if there is room for one, otherwise the icon of its type
     fn icon_of(&self, i: &Item, size: f32, view: bool) -> Option<Rc<Image>> {
         let px = (size * self.scale).round() as i32;
         let e = i.ext();
         let p = i.path.to_string_lossy();
         let inside = view && matches!(e.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "heif" | "avif" | "jfif" | "jpe" | "jxl" | "svg" | "ico" | "psd" | "tga" | "dds" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" | "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" | "mpg" | "mpeg" | "3gp" | "flv" | "ts" | "m2ts" | "pdf" | "epub" | "ttf" | "otf" | "mp3" | "flac" | "m4a" | "wma" | "pptx" | "docx" | "xlsx");
-        // With the time of the last change, so that a picture that was worked on is fetched again
+        // The timestamp invalidates the cache after an edit
         if inside { let a = format!("view:{:x}:{p}", i.time); if !crate::shell::bare(&a, px) { return icon(&a, px); } }
         if i.dir { return if i.tint > 0 { icon(&format!("own:folder-{}", i.tint - 1), px) } else { icon("own:folder", px) }; }
-        // Programs and links have pictures of their own. Everything else shares one for each ending
+        // Programs and shortcuts have their own icon, everything else one per extension
         if e.is_empty() || matches!(e.as_str(), "exe" | "lnk" | "ico" | "url" | "msi" | "scr" | "cur" | "appref-ms") { return icon(&p, px); }
         thread_local!(static ONE: RefCell<std::collections::HashMap<String, String>> = RefCell::default());
         let a = ONE.with_borrow_mut(|o| o.entry(e).or_insert_with(|| p.to_string()).clone());
@@ -237,7 +228,7 @@ impl Files {
         let dim = if i.hidden || self.cut.contains(&i.path) { 0.45 } else { 1.0 };
         match self.icon_of(i, r.w, view) {
             Some(p) => {
-                // A small picture keeps its size, as blown up nobody could make it out
+                // Don't upscale small pictures
                 let s = (r.w / p.w as f32).min(r.h / p.h as f32).min(if i.dir { f32::MAX } else { 1.0 / self.scale });
                 let (w, h) = (p.w as f32 * s, p.h as f32 * s);
                 k.c.image(&p, rect(r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0, w, h), if view && p.w as f32 > 40.0 && !i.dir { k.round(4.0) } else { 0.0 }, dim);
@@ -245,7 +236,7 @@ impl Files {
             None => k.c.glyph(if i.dir { sign::FOLDER } else { "\u{E8A5}" }, r, r.w * 0.7, k.t.faint),
         }
         if i.link() {
-            // The arrow of a shortcut, now that its ending is not shown
+            // Shortcut arrow
             let z = (r.w * 0.36).clamp(8.0, 22.0);
             let b = rect(r.x, r.bottom() - z, z, z);
             k.c.round(b, z * 0.24, Color(0xFFFFFF, dim));
@@ -259,7 +250,7 @@ impl Files {
     fn paint_list(&self, k: &Kit) {
         let (c, t, b, tab) = (k.c, k.t, self.body, self.tab());
         let (bin, found) = (tab.place == Place::Bin, matches!(tab.place, Place::Find(..)));
-        // Columns from the right: name of the column, width, by what it sorts
+        // Columns from the right: title, width, sort key
         let mut cols: Vec<(&str, f32, Option<By>)> = vec![("Size", self.columns()[0], Some(By::Size))];
         if (bin || found) && b.w > 480.0 { cols.push((if bin { "Was in" } else { "Folder" }, (b.w * 0.3).min(260.0), None)); } else if b.w > 540.0 { cols.push(("Type", self.columns()[1], Some(By::Kind))); }
         if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, self.columns()[2], Some(By::Time))); }
@@ -318,7 +309,6 @@ impl Files {
         });
         self.paint_bar(k);
     }
-    /// Small icons, and tiles with type and size: the name stands beside the picture.
     fn paint_tiles(&self, k: &Kit) {
         let (t, b, tab) = (k.t, self.body, self.tab());
         let (ext, z, tiles) = (cfg().on("files_ext"), self.view.icon(), self.view == See::Tiles);
@@ -341,7 +331,6 @@ impl Files {
         });
         self.paint_bar(k);
     }
-    /// What is behind a file: chosen, under the pointer, or a place to drop something.
     fn ground(&self, k: &Kit, n: usize, i: &Item, x: f32, y: f32, w: f32, h: f32, radius: f32) {
         let (r, t, radius) = (rect(x, y, w, h), k.t, k.round(radius));
         let on = self.tab().chosen.contains(&i.path);
@@ -351,7 +340,6 @@ impl Files {
     fn hot_item(&self, k: &Kit, n: usize, r: Rect) { let b = self.body; let (y, e) = (r.y.max(b.y), r.bottom().min(b.bottom())); if e > y { let naming = self.naming.is_some() && self.naming.as_ref() == self.tab().items.get(n).map(|i| &i.path); let h = (rect(r.x, y, r.w, e - y), Hit::Item(n)); if naming { let last = k.hots.borrow_mut().pop(); k.hots.borrow_mut().push(h); k.hots.borrow_mut().extend(last); } else { k.hots.borrow_mut().push(h); } } }
     fn draw_name(&self, k: &Kit, r: Rect) { k.c.round(r, k.round(6.0), k.t.back.a(1.0)); k.c.edge(r, k.round(6.0), k.t.accent, 1.5); self.name.draw(k.c, &k.t, rect(r.x + 6.0, r.y, r.w - 12.0, r.h), text(12.5), "", true); k.hot(r, Hit::Name); }
     fn paint_frame(&self, k: &Kit) { if let Some((a, b)) = self.frame { let (ox, oy) = self.off(); let r = rect(a.0.min(b.0) - ox, a.1.min(b.1) - oy, (a.0 - b.0).abs(), (a.1 - b.1).abs()); k.c.round(r, 3.0, k.t.accent.a(0.12)); k.c.edge(r, 3.0, k.t.accent.a(0.6), 1.0); } }
-    /// The titles of the groups: name, and how many.
     fn paint_heads(&self, k: &Kit) {
         let (b, t, (_, oy)) = (self.body, k.t, self.off());
         for (name, count, y) in &self.lay.heads {
@@ -385,7 +373,6 @@ impl Files {
         y += 22.0;
         let all = &self.side[1.min(self.side.len())..];
         let mut n = ((w + 4.0) / 112.0).floor().clamp(2.0, 6.0);
-        // Rather full rows than one card alone in the last
         while n > 3.0 && all.len() as f32 % n != 0.0 && all.len() as f32 > n { n -= 1.0; }
         let cw = (w + 4.0) / n - 4.0;
         for (i, (p, name, s, _)) in all.iter().enumerate() {
@@ -413,7 +400,6 @@ impl Files {
         }
     }
 
-    /// Something to read where no files are.
     fn paint_empty(&self, k: &Kit) {
         let tab = self.tab();
         if tab.place == Place::Home || !tab.items.is_empty() { return; }
@@ -445,7 +431,7 @@ impl Files {
         if let Some(d) = d { k.c.text(&format!("{} free", list::size_text(d.free)), rect(right - 210.0, y, 200.0, FOOT - 2.0), text(11.0), t.ash, Align::Right); }
     }
 
-    /// What can be done with the chosen files comes up as an island, where the files are.
+    /// Action bar for the selected files
     fn paint_pill(&self, k: &Kit) {
         let (c, t, b) = (k.c, k.t, self.body);
         let up = self.pill.now();
@@ -509,7 +495,7 @@ impl Files {
     }
 }
 
-/// A name under a picture: up to two lines, cut in the middle of a word if it has to be.
+/// Up to two lines under a thumbnail
 fn two_lines(c: &Canvas, s: &str, r: Rect, color: Color) {
     let f = text(12.0);
     let one = Rect { h: 16.0, ..r };
@@ -517,7 +503,7 @@ fn two_lines(c: &Canvas, s: &str, r: Rect, color: Color) {
     let ends: Vec<usize> = s.char_indices().map(|x| x.0).skip(1).chain([s.len()]).collect();
     let fit = ends.partition_point(|e| width(&s[..*e], f) <= r.w).max(1);
     let cut = ends[fit - 1];
-    // Rather after a space, a line or a dot, if that is not too far back
+    // Prefer to break after a space, dash or dot
     let cut = s[..cut].rfind([' ', '-', '_', '.']).map(|n| n + 1).filter(|n| *n * 3 > cut).unwrap_or(cut);
     c.text(s[..cut].trim_end(), one, f, color, Align::Center);
     c.text(s[cut..].trim_start(), Rect { y: r.y + 15.0, h: 16.0, ..r }, f, color, Align::Center);

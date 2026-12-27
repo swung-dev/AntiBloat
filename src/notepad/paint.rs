@@ -1,4 +1,4 @@
-//! How Notepad looks.
+//! Drawing of Notepad.
 use super::{*, code::{Ink, LANGS}, view::{PALE, Rows, shown, units}};
 use crate::ui::Theme;
 use std::cell::RefCell;
@@ -23,11 +23,9 @@ impl Kit<'_> {
         self.c.text(s, r, f, if lit || self.over(h) { self.t.strong } else { self.t.ash }, Align::Center);
         self.hot(r, h);
     }
-    /// Words that can be pressed, as wide as they are.
     fn word(&self, s: &str, x: f32, y: f32, h: f32, f: Font, hit: Hit) -> f32 { let w = width(s, f) + 16.0; self.button(s, rect(x, y, w, h), f, false, hit); w }
 }
 
-/// Colours of code, bright on black and dark on white. A test sees to it that all of them can be read.
 pub fn ink(t: &Theme, i: Ink) -> Color {
     if let Some([word, kind, call, string, number, tag]) = crate::ui::themes::code(t) {
         return match i {
@@ -42,25 +40,22 @@ pub fn ink(t: &Theme, i: Ink) -> Color {
     }
 }
 
-/// A line that can be seen.
 struct Seen { n: usize, b: Range<usize>, rows: Rc<Rows>, y: f32, inks: Rc<Vec<(u32, Ink)>> }
 
 impl Notepad {
     fn below_tabs(&self) -> f32 { TOP + if self.sheet().news.is_some() { NEWS } else { 0.0 } }
     fn strip_high(&self) -> f32 { match self.strip { None => 0.0, Some(Strip::Replace) => 2.0 * BAR - 4.0, _ => BAR } }
     fn map_wide(&self) -> f32 { if cfg().notepad.map && self.w > 480.0 { MAP } else { 0.0 } }
-    /// Where the part with the text ends: at the map, at the page, or at the window.
+    /// Right edge of the text area
     pub fn text_end(&self) -> f32 { self.w - self.page_wide() - self.map_wide() }
-    /// The first line on the map, how many there are, and the place of the map.
+    /// First line on the minimap, line count, and its rectangle
     fn map_from(&self, g: &Geo) -> (usize, usize, Rect) {
         let r = rect(self.text_end(), g.body.y, MAP, g.body.h);
         let (all, fit) = (self.sheet().text().lines(), (r.h / STEP) as usize);
         let (at, part) = self.sheet().part(g);
         (if all > fit && part < 1.0 { ((all - fit) as f64 * at) as usize } else { 0 }, fit.min(all), r)
     }
-    /// A press on the map: which part of the text comes to the middle.
     pub fn map_part(&self, y: f32) -> f64 { let g = self.geo(); let (from, _, r) = self.map_from(&g); let all = self.sheet().text().lines() as f64; let rows = (g.body.h / g.high) as f64; ((from as f64 + ((y - r.y) / STEP) as f64 - rows / 2.0) / (all - rows).max(1.0)).clamp(0.0, 1.0) }
-    /// Where the text stands, and how large.
     pub fn geo(&self) -> Geo {
         let font = Font(Face::Mono, self.letters() as f32, 400);
         let (adv, high) = cell(font);
@@ -84,19 +79,18 @@ impl Notepad {
             at = s.text().after_line(at);
             y += high; n += 1;
         }
-        // Further down than anybody has read
+        // Highlighting past this point runs on a thread
         if s.last_mark().0 + 1 < s.top / 256 { self.ink_rest(); }
         l
     }
 
     pub fn paint(&mut self) {
         if self.surface.w == 0 || self.sheets.is_empty() { return; }
-        // The text became another one while it was compared
         if self.compare.as_ref().is_some_and(|c| c.of != (self.sheet().id, self.sheet().doc.version)) && let Some(c) = self.compare.take() { return self.compare_with(c.name, c.other); }
         let (t, g) = (theme(), self.geo());
         let ready = self.can_write();
         let seen = if ready { self.seen(&g) } else { vec![] };
-        // The lines of the map with their colours. Of a line only the beginning is on it
+        // Minimap: only the start of each line
         let map: Vec<Vec<(f32, f32, Ink)>> = if ready && self.map_wide() > 0.0 {
             let (from, many, _) = self.map_from(&g);
             let tab = g.tab.max(1) as f32;
@@ -139,12 +133,11 @@ impl Notepad {
         self.hots = hots.into_inner();
         self.carets = carets.into_inner();
         let s = self.sheet_mut();
-        // Grows with what comes into view, and begins again at the top of another place
         s.wide = if s.left > 0.0 { s.wide.max(wide.get()) } else { wide.get() };
         if self.typing.is_some() { self.carets.clear(); }
         unsafe { let dc = GetDC(Some(self.me)); self.surface.copy_to(dc); self.show_carets(dc); ReleaseDC(Some(self.me), dc); }
     }
-    /// The carets are no part of the picture, so that blinking draws nothing but them.
+    /// Carets are drawn on top, so blinking doesn't repaint the text
     pub fn show_carets(&self, dc: HDC) {
         if self.carets.is_empty() { return; }
         let on = self.lit && self.active && self.ask.is_none();
@@ -160,7 +153,6 @@ impl Notepad {
         let (c, t, s) = (k.c, k.t, self.sheet());
         let d = &s.doc;
         let finder = if self.searches() && self.wrong.is_none() { Finder::new(&self.query()).ok() } else {
-            // The same word elsewhere shows as well
             let m = d.sel();
             (d.sels.len() == 1 && m.any() && m.r().len() < 100 && d.text.word_at(m.a()) == m.r()).then(|| Finder::new(&Query { what: d.text.slice(m.r()), case: true, whole: true, pattern: false }).ok()).flatten().filter(|_| d.text.char(m.a()).is_some_and(|c| c.is_alphanumeric()))
         };
@@ -168,7 +160,6 @@ impl Notepad {
         let main = d.text.line_of(d.sel().at);
         let one = d.sels.len() == 1 && !d.sel().any();
         let low = g.body.bottom();
-        // Numbers
         if self.numbers() {
             let f = Font(Face::Mono, (g.font.1 * 0.86 * 4.0).round() / 4.0, 400);
             let side = if self.tree.is_some() { super::tree::WIDE } else { 0.0 };
@@ -179,7 +170,7 @@ impl Notepad {
             let hits: Vec<Range<usize>> = match &finder { Some(f) if f.lines => { let a = self.hits.partition_point(|h| h.end <= l.b.start); self.hits[a..].iter().take_while(|h| h.start < l.b.end).cloned().collect() } Some(f) if l.b.len() < PALE => { let mut h = vec![]; f.each(&d.text.slice(l.b.clone()), |x| { h.push(x.0.start + l.b.start..x.0.end + l.b.start); h.len() < 2000 }); h } _ => vec![] };
             for (n, from) in l.rows.starts.iter().enumerate() {
                 let (x, y) = if g.wrap.is_some() { (g.body.x, l.y + n as f32 * g.high) } else { (g.body.x - s.left + l.rows.xs[n], l.y) };
-                // Only what can be seen is set
+                // Only visible lines are laid out
                 if y >= low { break; }
                 if y + g.high <= g.body.y { continue; }
                 if x > self.text_end() { break; }
@@ -199,7 +190,7 @@ impl Notepad {
                 for m in &d.sels[d.sels.partition_point(|m| m.b() < span.start)..] {
                     if m.a() > span.end { break; }
                     boxes(&m.r(), mark, false);
-                    // The line end is marked too
+                    // Selected line break
                     if last && m.a() <= span.end && m.b() > span.end { c.fill(rect(x + row.wide, y, g.adv * 0.6, g.high), mark); }
                     if m.at >= span.start && (m.at < span.end || last && m.at == span.end) {
                         let (cx, k) = (x + row.x(unit(m.at)), self.scale);
@@ -207,7 +198,7 @@ impl Notepad {
                     }
                 }
                 for p in pair.iter().flat_map(|p| [p.0, p.1]).filter(|p| span.contains(p)) { for (a, w) in row.boxes(unit(p), unit(p + 1)) { c.round(rect(x + a, y + 1.0, w, g.high - 2.0), k.round(4.0), t.strong.a(0.2)); } }
-                // On whole pixels the letters are sharp
+                // Whole pixels keep the text sharp
                 c.row(&row, (x * self.scale).round() / self.scale, (y * self.scale).round() / self.scale, t.text);
             }
         });
@@ -216,7 +207,6 @@ impl Notepad {
     fn paint_map(&self, k: &Kit, g: &Geo, map: &[Vec<(f32, f32, Ink)>]) {
         let (from, _, r) = self.map_from(g);
         let (c, t) = (k.c, k.t);
-        // The part that the window shows
         let s = self.sheet();
         let y = r.y + (s.top as f32 - from as f32) * STEP;
         let rows = (g.body.h / g.high).min(s.text().lines() as f32);
@@ -226,21 +216,18 @@ impl Notepad {
         });
         k.hot(r, Hit::Map);
     }
-    // ---- bars
     fn rail(&self, g: &Geo) -> Rect { rect(self.text_end() - SCROLL, g.body.y - 2.0, SCROLL, g.body.h + 2.0) }
-    /// The thumb: where it begins and how long it is.
+    /// Position and length
     fn thumb(&self, g: &Geo) -> Option<(f32, f32)> { let (at, part) = self.sheet().part(g); if part >= 1.0 { return None; } let r = self.rail(g); let long = (r.h * part as f32).max(28.0).min(r.h); Some((r.y + (r.h - long) * at as f32, long)) }
-    /// Where in the thumb it was taken. Beside it: in its middle, so that it jumps there.
+    /// Grab offset. Beside the thumb: its middle, so it jumps there.
     pub fn bar_grab(&self, at: (f32, f32)) -> f32 { self.thumb(&self.geo()).map_or(0.0, |(y, long)| if at.1 >= y && at.1 < y + long { at.1 - y } else { long / 2.0 }) }
     pub fn bar_part(&self, at: (f32, f32), grab: f32) -> f64 { let g = self.geo(); let r = self.rail(&g); self.thumb(&g).map_or(0.0, |(_, long)| ((at.1 - grab - r.y) / (r.h - long).max(1.0)) as f64) }
-    /// How far the text goes for one step of the bar at the bottom.
     pub fn flat_scale(&self) -> f32 { let g = self.geo(); (self.sheet().wide + 3.0 * g.adv) / g.body.w }
     fn paint_bars(&self, k: &Kit, g: &Geo) {
         let (c, t) = (k.c, k.t);
         let held = |u: fn(&Unit) -> bool| self.grip.as_ref().is_some_and(|x| u(&x.unit));
         if let Some((y, long)) = self.thumb(g) {
             let r = self.rail(g);
-            // Where the hits are in the whole text
             if self.searches() && !self.hits.is_empty() { let all = self.sheet().text().len().max(1) as f32; let mut last = -9.0; for h in self.hits.iter().step_by((self.hits.len() / 2000).max(1)) { let y = r.y + (h.start as f32 / all * r.h).floor(); if y > last + 1.5 { c.fill(rect(r.right() - 11.0, y, 3.0, 2.0), t.ring); last = y; } } }
             let on = k.over(Hit::Bar) || held(|u| matches!(u, Unit::Bar(_)));
             let w = if on { 7.0 } else { 4.0 };
@@ -260,7 +247,7 @@ impl Notepad {
         let s = self.sheet();
         let r = rect(0.0, g.body.y + g.body.h / 2.0 - 40.0, self.w, 24.0);
         if let Some(e) = &s.error { k.c.glyph(sign::WARNING, Rect { y: r.y - 34.0, h: 30.0, ..r }, 24.0, k.t.ash); return k.c.text(e, r, medium(13.0), k.t.strong, Align::Center); }
-        // A short file is there before anybody could read this
+        // Don't flash "Loading" for small files
         if let Some(n) = s.load.filter(|n| *n > 0) { k.c.text(&format!("Opening, {n} %"), r, medium(13.0), k.t.ash, Align::Center); let w = 180.0; let b = rect((self.w - w) / 2.0, r.bottom() + 8.0, w, 3.0); k.c.round(b, 1.5, k.t.faint); k.c.round(Rect { w: w * n as f32 / 100.0, ..b }, 1.5, k.t.ring); }
     }
     fn paint_news(&self, k: &Kit) {
@@ -299,12 +286,10 @@ impl Notepad {
             k.say(&s.title, rect(r.x + 9.0, r.y, r.w - if close || dirty { 31.0 } else { 14.0 }, r.h), medium(12.0), if on { ink } else { t.ash });
             let b = rect(r.right() - 21.0, r.y + 3.5, 18.0, 18.0);
             if close { if k.over(Hit::TabClose(n)) { c.round(b, k.round(6.0), t.faint); } c.glyph(sign::CLOSE, b, 7.5, t.text); k.hot(b, Hit::TabClose(n)); }
-            // Not saved yet
             else if dirty { c.round(b.inset(5.5), 4.0, if s.saving { t.faint } else { t.ring }); }
             x += wide;
         }
         k.button("\u{E710}", rect(x, 4.0, 25.0, 25.0), icon(10.0), false, Hit::NewTab);
-        // The others are in a menu
         if many < self.sheets.len() { k.button(sign::DOWN, rect(x + 25.0, 4.0, 25.0, 25.0), icon(9.0), false, Hit::AllTabs); }
     }
     fn paint_strip(&self, k: &Kit) {
@@ -352,7 +337,7 @@ impl Notepad {
         let at = d.sel().at;
         let line = d.text.line_of(at);
         let start = d.text.start(line);
-        // Counting the characters of a line of many megabytes is not worth it
+        // The column isn't counted in lines of several MB
         let col = if at - start < 200_000 { d.text.slice(start..at).chars().count() } else { at - start };
         let mut m = format!("Ln {}, Col {}", line + 1, col + 1);
         if d.sels.len() > 1 { m += &format!("   {} carets", d.sels.len()); }

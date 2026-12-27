@@ -1,36 +1,35 @@
-//! Menus of our own. They take the keyboard, and close when they lose it.
+//! Popup menus. They take the focus and close when they lose it.
 use super::REDRAW;
 use crate::ui::{Glide, draw::*, theme, win::{self, DONE, View}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
-/// A line that shows how something stands, and stays when it is pressed: a tick, or a volume from nothing to the most.
+/// Item that stays open when used: checkbox or slider
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Live { Tick(bool), Slide(f32, f32) }
 #[derive(Default)]
-pub struct Item { pub sign: &'static str, pub text: String, pub image: Option<std::rc::Rc<Image>>, pub act: Option<Box<dyn FnOnce()>>, /** With what is done when it changes. */ pub live: Option<(Live, Box<dyn Fn(Live)>)>, /** Red: it takes something away. */ pub bad: bool, /** By which `renew` finds it. */ pub key: String, /** The keys that do the same, at the right. */ pub keys: &'static str }
+pub struct Item { pub sign: &'static str, pub text: String, pub image: Option<std::rc::Rc<Image>>, pub act: Option<Box<dyn FnOnce()>>, /** With its change handler */ pub live: Option<(Live, Box<dyn Fn(Live)>)>, /** Destructive, red */ pub bad: bool, /** Id for `renew` */ pub key: String, /** Shortcut hint */ pub keys: &'static str }
 impl Item { fn can(&self) -> bool { self.act.is_some() || self.live.is_some() } }
 pub fn item(sign: &'static str, text: impl Into<String>, act: impl FnOnce() + 'static) -> Item { Item { sign, text: text.into(), act: Some(Box::new(act)), ..Default::default() } }
-/// A thin line between groups.
 pub fn line() -> Item { Item::default() }
 
 const PAD: f32 = 6.0;
 const EDGE: f32 = 18.0; // room for the shadow
-struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, /** The screen, if it hangs from its bar. */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** A menu longer than the screen: how far it is scrolled, and how far it can be. */ off: f32, most: f32 }
+struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, /** Set if attached to the bar */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** Row height and text offset */ row: f32, lead: f32, /** Slider being dragged */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** Scroll offset and maximum */ off: f32, most: f32 }
 
 fn tall(i: &Item, row: f32) -> f32 { match i.live { Some((Live::Slide(..), _)) => row + 16.0, _ if !i.can() && i.text.is_empty() => 9.0, _ => row } }
-thread_local!(/** The next one opens beside its point: 1 to the right, -1 to the left. For a dock at the side of the screen. */ static BESIDE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
+thread_local!(/** Open sideways: 1 right, -1 left */ static BESIDE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 pub fn beside(n: i32) { BESIDE.set(n); }
 pub fn take_beside() -> i32 { BESIDE.take() }
 thread_local!(static OPEN: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
-/// A menu is on the screen, so the part it belongs to should stay.
+/// The owner should stay visible meanwhile
 pub fn is_open() -> bool { let h = OPEN.get(); h != 0 && win::visible(HWND(h as _)) }
 
-/// At a point of the screen. `up`: the menu stands on it instead of hanging from it.
+/// `up`: opens above the point
 pub fn show(items: Vec<Item>, at: POINT, up: bool) { show_until(items, at, up, None) }
-/// `done`: once it is gone, whatever was chosen.
+/// `done`: called after closing, whatever was chosen
 pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn FnOnce()>>) {
     let s = win::screen_at(at);
-    // A long one is closer together, and without signs the words begin at the edge
+    // Tighter rows in long menus, no icon column without icons
     let row = if items.iter().filter(|i| i.can()).count() > 9 { 28.0 } else { 34.0 } + crate::ui::air();
     let lead = if items.iter().any(|i| !i.sign.is_empty() || i.image.is_some()) { 34.0 } else { 10.0 };
     let live = if items.iter().any(|i| i.live.is_some()) { 40.0 } else { 0.0 } + items.iter().map(|i| width(i.keys, text(12.0))).fold(0.0, f32::max) + if items.iter().any(|i| !i.keys.is_empty()) { 24.0 } else { 0.0 };
@@ -49,7 +48,7 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     surface.size(pw, ph);
     let mut style = win::floating("AntiBloat.Menu");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-    // When it closes, the window it was opened from has the keyboard again
+    // The owner window gets the focus back
     let front = unsafe { GetForegroundWindow() };
     if win::class_of(front).starts_with("AntiBloat.") && win::class_of(front) != "AntiBloat.Menu" { style.owner = Some(front); }
     let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, hangs: bar.map(|_| s), blind: Default::default(), surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
@@ -66,7 +65,6 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
 
 #[cfg(test)]
 pub fn window() -> HWND { HWND(OPEN.get() as _) }
-/// For tests: what stands in the open menu.
 #[cfg(test)]
 pub fn lines() -> Vec<String> {
     let Some(v) = is_open().then(|| win::find(HWND(OPEN.get() as _))).flatten() else { return vec![] };
@@ -74,7 +72,7 @@ pub fn lines() -> Vec<String> {
     let m = unsafe { &mut *(&mut *v as *mut dyn View as *mut Menu) };
     m.items.iter().map(|i| i.text.clone()).collect()
 }
-/// How things stand now, for the menu that is open. A volume somebody is pulling is left alone.
+/// Updates checkboxes and sliders of the open menu, except one that is being dragged
 pub fn renew(now: &[(String, Live)]) {
     let Some(v) = is_open().then(|| win::find(HWND(OPEN.get() as _))).flatten() else { return };
     let Ok(mut v) = v.try_borrow_mut() else { return };
@@ -126,10 +124,9 @@ impl Menu {
         let slide = ((1.0 - p) * 8.0 * sc) as i32 * if self.up { 1 } else { -1 };
         self.surface.show(self.me, self.x, self.y + slide, p);
     }
-    /// The line of a volume, below its name.
     fn rail(&self, row: Rect) -> Rect { rect(row.x + 14.0, row.bottom() - 13.0, row.w - 28.0, 4.0) }
     fn set(&mut self, n: usize, to: Live) { if let Some((l, act)) = &mut self.items[n].live && *l != to { *l = to; act(to); self.paint(); } }
-    /// The volume under the pointer. Next to the middle it is the middle, which one hardly meets otherwise.
+    /// Snaps to the middle
     fn pull(&mut self, n: usize, l: LPARAM) {
         let Some((Live::Slide(_, most), _)) = self.items[n].live else { return };
         let r = self.rail(rect(EDGE + PAD, 0.0, self.surface.w as f32 / self.scale - 2.0 * (EDGE + PAD), 0.0));
@@ -147,12 +144,11 @@ impl Menu {
         let n = self.items.len() as isize;
         let mut at = self.at.map_or(if by > 0 { -1 } else { n }, |a| a as isize);
         for _ in 0..n { at = (at + by).rem_euclid(n); if self.items[at as usize].can() { self.at = Some(at as usize); break; } }
-        // Into view
         if let Some(n) = self.at { let y: f32 = self.items[..n].iter().map(|i| tall(i, self.row)).sum(); let room = self.surface.h as f32 / self.scale - 2.0 * (EDGE + PAD); self.off = self.off.clamp((y + tall(&self.items[n], self.row) - room).max(0.0), y.max(0.0)).min(self.most); }
         self.paint();
     }
     fn choose(&mut self) {
-        // These stay, so that several can be changed one after another
+        // Checkboxes and sliders keep the menu open
         if let Some(n) = self.at && let Some((l, _)) = &self.items[n].live { let l = *l; if let Live::Tick(on) = l { self.set(n, Live::Tick(!on)); }
             return;
         }
@@ -191,7 +187,6 @@ impl View for Menu {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
-    /// Ticks and the volume stay open and say what they are now, everything else closes it.
     #[test]
     fn ticks_and_the_volume_stay() {
         crate::monkey::apart("ticks");
@@ -209,7 +204,6 @@ mod tests {
         let send = |k: u32, x: f32, y: f32| unsafe { SendMessageW(h, k, None, Some(LPARAM(((x * scale) as isize) | ((y * scale) as isize) << 16))); };
         let (wide, top) = (with(h, |m| m.surface.w as f32) / scale, EDGE + PAD);
         let at = |part: f32| EDGE + PAD + 14.0 + (wide - 2.0 * (EDGE + PAD) - 28.0) * part;
-        // Pulled to a quarter and on to nearly the middle, which counts as the middle
         send(WM_LBUTTONDOWN, at(0.25), top + 37.0);
         renew(&[("v".into(), Live::Slide(7.0, 200.0))]);
         assert!(matches!(with(h, |m| m.items[0].live.as_ref().unwrap().0), Live::Slide(v, _) if (v - 50.0).abs() < 2.0), "not taken away while it is pulled");
@@ -224,7 +218,7 @@ mod tests {
         crate::monkey::pump(60);
         assert!(!is_open() && said.borrow().ends_with(&["profile".into(), "gone".into()]), "{:?}", said.borrow());
     }
-    /// More lines than the screen is high: the wheel and the keys reach the last one.
+    /// Longer than the screen: scrolls by wheel and keys
     #[test]
     fn longer_than_the_screen() {
         crate::monkey::apart("longmenu");

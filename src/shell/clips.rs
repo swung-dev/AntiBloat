@@ -1,11 +1,11 @@
-//! What was copied: texts, files and pictures, only in memory and only on this PC. Password managers mark what nobody may keep, and that is never read. Pinned texts can stay over a restart, locked with the sign-in of the user.
+//! Clipboard history: text, files, images. In memory only, except pinned texts if wanted. Entries marked as confidential by password managers are ignored.
 use super::search::score;
 use crate::{config::{self, cfg}, ui::sign};
 use std::cell::{Cell, RefCell};
 use windows::{Win32::{Foundation::*, System::{DataExchange::*, Memory::*}, UI::Shell::{DragQueryFileW, HDROP}}, core::w};
 
 #[derive(Clone, PartialEq)]
-enum What { Text(String), Files(Vec<String>), /** As Windows has it, with its head. */ Picture(Vec<u8>, i32, i32) }
+enum What { Text(String), Files(Vec<String>), /** CF_DIB */ Picture(Vec<u8>, i32, i32) }
 #[derive(Clone)]
 pub struct Clip { pub id: u64, what: What, pinned: bool }
 const MOST: usize = 200;
@@ -36,18 +36,16 @@ impl Clip {
     pub fn sign(&self) -> &'static str { match &self.what { _ if self.pinned => sign::PIN, What::Text(s) if s.starts_with("http") => "\u{E71B}", What::Text(_) => "\u{E8D2}", What::Files(_) => sign::FOLDER, What::Picture(..) => "\u{E91B}" } }
     fn words(&self) -> String { match &self.what { What::Text(s) => s.chars().take(4000).collect::<String>().to_lowercase(), What::Files(l) => l.join(" ").to_lowercase(), What::Picture(..) => "picture image".into() } }
 }
-/// Begins to listen, or stops and forgets everything.
 pub fn want(on: bool, hub: HWND) {
     if crate::DRY || ON.replace(on) == on { return; }
     if on { let _ = unsafe { AddClipboardFormatListener(hub) }; load(); heard(hub); } else { let _ = unsafe { RemoveClipboardFormatListener(hub) }; LIST.with_borrow_mut(|l| l.clear()); let _ = std::fs::remove_file(file()); }
 }
-/// Something was copied.
 pub fn heard(hub: HWND) {
     if !ON.get() { return; }
     unsafe {
-        // Only asked whether it is there, never opened
+        // Checks the format list, never reads the content
         for f in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] { if IsClipboardFormatAvailable(RegisterClipboardFormatW(f)).is_ok() { return; } }
-        // Somebody else may still have it open. The next copy comes anyway
+        // Another program may still hold the clipboard
         if (0..5).all(|n| { if n > 0 { std::thread::sleep(std::time::Duration::from_millis(8)); } OpenClipboard(Some(hub)).is_err() }) { return; }
         let what = read();
         let _ = CloseClipboard();
@@ -94,22 +92,20 @@ fn add(what: What) {
         let old = l.iter().position(|c| c.what == what).map(|n| l.remove(n));
         let c = old.unwrap_or_else(|| Clip { id: NEXT.replace(NEXT.get() + 1), what, pinned: false });
         l.insert(0, c);
-        // The oldest go. What is pinned stays
         while l.len() > MOST || l.iter().map(Clip::size).sum::<usize>() > BYTES { let Some(n) = l.iter().rposition(|c| !c.pinned) else { break }; if n == 0 { break; } l.remove(n); }
     });
 }
-/// What fits a text, pinned ones first.
 pub fn found(q: &str) -> Vec<Clip> {
     LIST.with_borrow(|l| { let mut v: Vec<Clip> = l.iter().filter(|c| q.is_empty() || { let w = c.words(); w.contains(q) || score(&w.chars().take(80).collect::<String>(), q) > 100 }).cloned().collect(); v.sort_by_key(|c| !c.pinned); v })
 }
-/// Puts one back into the clipboard. Texts come without their look, as from Notepad.
+/// Plain text, without formatting
 pub fn back(id: u64, me: HWND) -> bool {
     let Some(c) = LIST.with_borrow(|l| l.iter().find(|c| c.id == id).cloned()) else { return false };
     if crate::DRY { return true; }
     let (f, data): (u32, Vec<u8>) = match &c.what {
         What::Text(s) => return crate::ui::field::copy(me, s),
         What::Files(l) => {
-            // A head of 20 bytes, then all names with a zero behind each and one more at the end
+            // DROPFILES header, then the paths, double null terminated
             let mut d: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
             for f in l { d.extend(f.encode_utf16().chain([0]).flat_map(u16::to_le_bytes)); }
             d.extend([0, 0]);
@@ -133,11 +129,10 @@ pub fn back(id: u64, me: HWND) -> bool {
 }
 pub fn pinned(id: u64) -> bool { LIST.with_borrow(|l| l.iter().any(|c| c.id == id && c.pinned)) }
 pub fn pin(id: u64, on: bool) { LIST.with_borrow_mut(|l| if let Some(c) = l.iter_mut().find(|c| c.id == id) { c.pinned = on; }); keep(); }
-/// One of them, or all that are not pinned.
 pub fn forget(id: Option<u64>) { LIST.with_borrow_mut(|l| match id { Some(id) => l.retain(|c| c.id != id), None => l.retain(|c| c.pinned) }); keep(); }
 
 fn file() -> std::path::PathBuf { config::home().join("clips") }
-/// Locked by Windows for this user on this PC. `true`: opens it.
+/// DPAPI. `true`: decrypt.
 fn locked(b: &[u8], open: bool) -> Option<Vec<u8>> {
     use windows::Win32::Security::Cryptography::*;
     let i = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as _ };

@@ -1,18 +1,18 @@
-//! What takes space: a map of a folder or a drive. Areas are as large as what is in them. A press goes inside.
+//! Disk usage as a treemap.
 use super::{paint::Kit, *};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize}};
 
 #[derive(Default, Debug, Clone)]
-pub(super) struct Node { pub name: String, pub size: u64, pub dir: bool, /** How many files are in it. */ pub files: u32, pub kids: Vec<Node>, /** Windows did not let us look into it. */ pub shut: bool }
-pub(super) struct Space { pub at: PathBuf, pub root: Option<Node>, /** From the root down to what is shown. */ pub way: Vec<usize>, pub seen: Arc<AtomicUsize>, stop: Arc<AtomicBool>, /** What is drawn: where, and the way to it from here. */ pub areas: Vec<(Rect, Vec<usize>)> }
+pub(super) struct Node { pub name: String, pub size: u64, pub dir: bool, pub files: u32, pub kids: Vec<Node>, /** Access denied */ pub shut: bool }
+pub(super) struct Space { pub at: PathBuf, pub root: Option<Node>, /** Path from the root to the shown folder */ pub way: Vec<usize>, pub seen: Arc<AtomicUsize>, stop: Arc<AtomicBool>, /** Rectangles with their path */ pub areas: Vec<(Rect, Vec<usize>)> }
 impl Drop for Space { fn drop(&mut self) { self.stop.store(true, SeqCst); } }
-/// More than that in one folder nobody can make out on the map. The rest is added up.
+/// Children beyond this are summed up, too small to see
 const MOST: usize = 70;
 const REST: &str = "Many small ones";
 
 struct Walk<'a> { stop: &'a AtomicBool, seen: &'a AtomicUsize }
 impl Walk<'_> {
-    /// One folder without what is below it: its files as one list, and the names of its folders.
+    /// One folder: its files as a total, and its subfolders
     fn one(&self, d: &Path) -> (Vec<Node>, Vec<PathBuf>, bool) {
         use std::os::windows::fs::MetadataExt;
         let Ok(l) = std::fs::read_dir(d) else { return (vec![], vec![], true) };
@@ -20,7 +20,7 @@ impl Walk<'_> {
         for e in l.flatten() {
             let Ok(m) = e.metadata() else { continue };
             let a = m.file_attributes();
-            // A link counts where it leads to, and what is only in the cloud takes no space here
+            // Skip links and cloud-only files
             if a & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 && (m.is_dir() || a & (FILE_ATTRIBUTE_OFFLINE.0 | 0x40_0000) != 0) { continue; }
             if m.is_dir() { dirs.push(e.path()); } else { files.push(Node { name: e.file_name().to_string_lossy().to_string(), size: m.len(), files: 1, ..Default::default() }); }
         }
@@ -35,7 +35,7 @@ impl Walk<'_> {
     }
 }
 fn named(d: &Path) -> String { d.file_name().map_or_else(|| d.to_string_lossy().to_string(), |n| n.to_string_lossy().to_string()) }
-/// Adds up a folder and keeps its largest parts by name.
+/// Sums up a folder and keeps its largest children
 fn closed(name: String, mut kids: Vec<Node>, shut: bool) -> Node {
     let (size, files) = (kids.iter().map(|k| k.size).sum(), kids.iter().map(|k| k.files).sum());
     kids.sort_by_key(|k| std::cmp::Reverse(k.size));
@@ -44,7 +44,7 @@ fn closed(name: String, mut kids: Vec<Node>, shut: bool) -> Node {
     kids.shrink_to_fit();
     Node { name, size, dir: true, files, kids, shut }
 }
-/// The upper two floors are handed out to several threads, everything below belongs to one.
+/// The first two levels are spread over threads
 pub(super) fn scan(at: &Path, stop: &AtomicBool, seen: &AtomicUsize) -> Node {
     let w = Walk { stop, seen };
     let (files, dirs, shut) = w.one(at);
@@ -58,7 +58,7 @@ pub(super) fn scan(at: &Path, stop: &AtomicBool, seen: &AtomicUsize) -> Node {
     let kids = dirs.iter().zip(firsts).zip(done).map(|((d, (files, _, shut)), more)| closed(named(d), files.into_iter().chain(more).collect(), shut)).chain(files).collect();
     closed(at.to_string_lossy().to_string(), kids, shut)
 }
-/// Cuts a place into areas of the sizes given, as square as it can be done. The sizes come with the largest first.
+/// Squarified treemap. Sizes in descending order.
 pub(super) fn cut(sizes: &[f64], r: Rect) -> Vec<Rect> {
     let sum: f64 = sizes.iter().sum();
     if sum <= 0.0 || r.w <= 0.0 || r.h <= 0.0 { return sizes.iter().map(|_| Rect { w: 0.0, h: 0.0, ..r }).collect(); }
@@ -67,7 +67,7 @@ pub(super) fn cut(sizes: &[f64], r: Rect) -> Vec<Rect> {
     while i < sizes.len() {
         let side = left.w.min(left.h) as f64;
         if side < 0.5 { out.extend(sizes[i..].iter().map(|_| Rect { w: 0.0, h: 0.0, ..left })); break; }
-        // As many next to each other as make them more square and not less
+        // Add to the row while the aspect ratio improves
         let worst = |a: f64, max: f64, min: f64| (side * side * max / (a * a)).max(a * a / (side * side * min.max(1e-9)));
         let (mut n, mut area) = (1, sizes[i] * k);
         while i + n < sizes.len() { let more = area + sizes[i + n] * k; if worst(more, sizes[i] * k, sizes[i + n] * k) > worst(area, sizes[i] * k, sizes[i + n - 1] * k) { break; } area = more; n += 1; }
@@ -80,7 +80,7 @@ pub(super) fn cut(sizes: &[f64], r: Rect) -> Vec<Rect> {
     }
     out
 }
-/// What a file is, for its colour: 0 pictures, 1 films, 2 sound, 3 programs, 4 archives, 5 documents, 6 the rest.
+/// 0 pictures, 1 video, 2 audio, 3 programs, 4 archives, 5 documents, 6 other
 fn kind(n: &str) -> usize {
     match n.rsplit_once('.').map(|e| e.1.to_lowercase()).as_deref() {
         Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "heic" | "tif" | "tiff" | "raw" | "dng" | "cr2" | "nef" | "arw" | "psd" | "svg" | "ico" | "avif") => 0,
@@ -100,14 +100,14 @@ impl Space {
     fn at_way(&self, way: &[usize]) -> Option<(&Node, PathBuf)> { let mut n = self.here()?; let mut p = self.path(); for i in way { n = n.kids.get(*i)?; p.push(&n.name); } Some((n, p)) }
     pub fn path(&self) -> PathBuf { let mut p = self.at.clone(); let Some(mut n) = self.root.as_ref() else { return p }; for i in &self.way { let Some(k) = n.kids.get(*i) else { break }; p.push(&k.name); n = k; } p }
 }
-/// Numbers of the areas begin here.
+/// Offset of the hit ids
 const AREAS: usize = 1000;
 impl Files {
     pub(super) fn space_begin(&mut self, at: PathBuf) {
         let (stop, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
         self.over = Some(over::Over::Space(Box::new(Space { at: at.clone(), root: None, way: vec![], seen: seen.clone(), stop: stop.clone(), areas: vec![] })));
         let me = self.me.0 as isize;
-        // The rest of a drive: what Windows does not let anybody look into, by its size
+        // Used space that couldn't be read
         let used = self.drives.iter().find(|d| d.path == at).map(|d| d.all.saturating_sub(d.free));
         std::thread::spawn(move || {
             let mut n = scan(&at, &stop, &seen);
@@ -118,7 +118,6 @@ impl Files {
         self.paint();
     }
     pub(super) fn space_done(&mut self, n: Node) { win::stop(self.me, SCANS); if let Some(over::Over::Space(s)) = &mut self.over { s.root = Some(n); s.way.clear(); } self.space_lay(); self.paint(); }
-    /// Works out the map for the present size of the window.
     pub(super) fn space_lay(&mut self) {
         if self.over.is_none() { return; }
         let a = self.area();
@@ -143,7 +142,6 @@ impl Files {
             1 => { if s.way.pop().is_none() { return self.over_end(); } }
             2 => { let p = s.path(); self.over = None; return self.go(Place::Dir(p)); }
             n => if let Some((_, w)) = n.checked_sub(AREAS).and_then(|n| s.areas.get(n)).cloned() {
-                // Straight to the folder that was pressed, or the one the file is in
                 let dir = s.at_way(&w).is_some_and(|x| x.0.dir && !x.0.kids.is_empty());
                 let w = if dir { &w[..] } else { &w[..w.len() - 1] };
                 s.way.extend_from_slice(w);
@@ -158,12 +156,11 @@ impl Files {
         if k.shut || k.name == REST { return; }
         let (a, b) = (p.clone(), p.clone());
         let mut l = vec![self.entry(sign::FOLDER, "Show in the list", move |f| { f.over = None; let s = a.to_string_lossy().to_string(); let at = a.parent().map(Path::to_path_buf); if let Some(d) = at { f.go(Place::Dir(d)); f.tab_mut().then = Some((vec![PathBuf::from(s)], false)); } })];
-        // Whole folders of Windows or of programs are no business of this map
+        // Don't offer to delete system or program folders
         let own = [std::env::var_os("SystemRoot"), std::env::var_os("ProgramFiles"), std::env::var_os("ProgramFiles(x86)"), std::env::var_os("ProgramData")].into_iter().flatten().any(|d| b.starts_with(&d) || Path::new(&d).starts_with(&b));
         if !own && b.parent().is_some() { l.push(line()); l.push(Entry { bad: true, ..self.entry(sign::BIN, "Into the Recycle Bin", move |f| { f.job(Job::Delete(vec![b.clone()], false)); f.space_forget(&b); }) }); }
         menu::show(l, win::pointer(), false);
     }
-    /// It is gone, so the map closes the gap.
     fn space_forget(&mut self, p: &Path) {
         if let Some(over::Over::Space(s)) = &mut self.over && let Ok(rest) = p.strip_prefix(s.at.clone()) && let Some(root) = &mut s.root {
             fn out(n: &mut Node, way: &[String]) -> (u64, u32) { let Some(i) = n.kids.iter().position(|k| k.name == way[0]) else { return (0, 0) }; let g = if way.len() == 1 { let k = n.kids.remove(i); (k.size, k.files) } else { out(&mut n.kids[i], &way[1..]) }; n.size -= g.0; n.files -= g.1; g }
@@ -201,7 +198,6 @@ impl Files {
             }
             k.hot(*r, Hit::Over(AREAS + i));
         }
-        // What the pointer is on, or else what the colours mean
         let fy = a.bottom() - 30.0;
         match hot.and_then(|i| s.areas.get(i)).and_then(|x| s.at_way(&x.1)) {
             Some((f, q)) => { k.say(&if f.shut || f.name == REST { f.name.clone() } else { q.strip_prefix(&p).unwrap_or(&q).to_string_lossy().to_string() }, rect(a.x + 12.0, fy, a.w - 200.0, 26.0), medium(12.0), t.strong); c.text(&format!("{}{}", list::size_text(f.size), if f.files > 1 { format!(", {} files", f.files) } else { String::new() }), rect(a.x, fy, a.w - 12.0, 26.0), text(12.0), t.ash, Align::Right); }

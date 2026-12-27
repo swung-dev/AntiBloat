@@ -1,11 +1,10 @@
-//! Files that are dropped on the dock: on an app they open with it, on a folder they are copied into it, on the bin they are deleted.
+//! Drop target of the dock: open with an app, copy into a folder, recycle.
 use super::{SHOW, dock, sh, shelf};
 use crate::{config::cfg, files::ops, sys, ui::win};
 use std::{cell::Cell, path::{Path, PathBuf}};
 use windows::{Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::*}, core::{HSTRING, Ref, implement}};
 
 thread_local!(static ABLE: Cell<bool> = const { Cell::new(false) });
-/// What the thing below the pointer does with files. `None`: nothing.
 #[derive(Clone, PartialEq, Debug)]
 pub enum To { App(String), Folder(PathBuf), Bin }
 pub fn of(id: &str) -> Option<To> {
@@ -21,7 +20,7 @@ fn effect(t: Option<&To>, may: DROPEFFECT) -> DROPEFFECT {
     match t { Some(To::Bin) if has(DROPEFFECT_MOVE) => DROPEFFECT_MOVE, Some(To::Folder(_) | To::App(_)) if has(DROPEFFECT_COPY) => DROPEFFECT_COPY, Some(To::App(_)) if has(DROPEFFECT_LINK) => DROPEFFECT_LINK, _ => DROPEFFECT_NONE }
 }
 #[implement(IDropTarget)]
-struct Land { /** `None`: the line at the edge, which only brings the dock. */ dock: Option<isize>, brings: isize }
+struct Land { /** `None`: trigger window at the edge */ dock: Option<isize>, brings: isize }
 impl Land_Impl {
     fn below(&self, p: &POINTL) -> Option<To> { self.dock.and_then(|h| dock::app_at(HWND(h as _), POINT { x: p.x, y: p.y })).and_then(|id| of(&id)) }
 }
@@ -36,7 +35,7 @@ impl IDropTarget_Impl for Land_Impl {
     fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, p: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
         let to = self.below(p);
         let done = effect(to.as_ref(), unsafe { *e });
-        // We delete by ourselves. "Moved" would let the other side delete once more
+        // Report no move, or the source would delete the files too
         unsafe { *e = if done == DROPEFFECT_MOVE { DROPEFFECT_NONE } else { done }; }
         if done != DROPEFFECT_NONE && let (Some(t), Some(d)) = (to, d.as_ref()) { take(t, shelf::files(d)); }
         Ok(())
@@ -55,7 +54,7 @@ fn take(to: To, l: Vec<PathBuf>) {
     }
 }
 fn quoted(l: &[PathBuf]) -> String { l.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ") }
-/// Programs get the files as they do from Explorer, apps from the Store through the way Windows has for them.
+/// Command line for desktop programs, IApplicationActivationManager for Store apps
 fn open_with(id: &str, l: Vec<PathBuf>) {
     match id { "own:notepad" => return sys::ourselves(&format!("--edit {}", quoted(&l))), "own:view" => return sys::ourselves(&format!("--view {}", quoted(&l[..1]))), _ => {} }
     let target = sh(|s| s.apps.iter().find(|a| a.id == id).map(|a| a.target.clone())).filter(|t| !t.is_empty()).unwrap_or(id.to_string());
@@ -67,7 +66,6 @@ fn open_with(id: &str, l: Vec<PathBuf>) {
         if let Err(e) = r { crate::log(&format!("{id} does not take files: {}", e.message())); super::live_says(format!("{name} cannot open this")); }
     });
 }
-/// For a dock and the line that brings it.
 pub fn accept(dock: HWND, edge: HWND) {
     if crate::DRY { return; }
     let on = cfg().on("dock_drop") || cfg().on("dock_bin");

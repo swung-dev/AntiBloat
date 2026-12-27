@@ -1,10 +1,10 @@
-//! Pinned and running apps at the bottom of the main screen.
+//! Dock with pinned and running apps.
 use super::{LAUNCHER, REDRAW, RELOAD, SHOW, app_id, icon, island, menu, preview, sh, tray};
 use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 
-pub(super) struct Entry { pub id: String, pub name: String, pub windows: Vec<isize>, pub pinned: bool, /** Chat, games and so on, for the order. */ kind: usize, lift: Glide, mark: Glide, /** Its app was started at this moment and has no window yet. */ hop: Option<std::time::Instant> }
-pub(super) struct Dock { /** For the bar, which shows the same apps: where each stands on the screen, and whether menus go up from there. */ pub seats: Option<(Vec<POINT>, bool)>, /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, pub list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ /** No icon is larger than this, so that all of them fit. */ fit: f32, fixed: i32 }
+pub(super) struct Entry { pub id: String, pub name: String, pub windows: Vec<isize>, pub pinned: bool, /** Category */ kind: usize, lift: Glide, mark: Glide, /** Launch animation */ hop: Option<std::time::Instant> }
+pub(super) struct Dock { /** Set when embedded in the bar: item positions, menus open upwards */ pub seats: Option<(Vec<POINT>, bool)>, /** Pointer position, `x` follows it smoothly */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, pub list: Vec<Entry>, /** Manual order of unpinned apps */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** The dragged app wasn't pinned */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** Reserved size in pixels */ /** Limit so that all icons fit */ fit: f32, fixed: i32 }
 
 const SIDE: f32 = 24.0; // room at the sides for the shadow
 const GROW: f32 = 0.34; // how much larger the icon under the pointer gets, in a dock that floats
@@ -14,8 +14,8 @@ const HIDE: usize = 1;
 const PEEK: usize = 2;
 
 
-/// A line of one pixel at the edge of the screen. Touching it brings the dock, so nobody has to keep looking where the pointer is.
-pub(super) struct Edge { /** Who comes when it is touched. `None`: the dock. */ pub to: Option<HWND> }
+/// One pixel wide window at the screen edge that reveals the dock
+pub(super) struct Edge { /** `None`: the dock */ pub to: Option<HWND> }
 impl View for Edge {
     fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> {
         match m { WM_MOUSEMOVE => { win::post(self.to.unwrap_or_else(|| sh(|s| s.dock)), SHOW, 0, 0); DONE } WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)), _ => None }
@@ -37,9 +37,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     Ok(h)
 }
 
-/// The line at the edge where the dock is.
 fn brings(screen: &Screen, dock: HWND) -> windows::core::Result<HWND> { let s = screen.all; line_at(match cfg().get("dock_edge") { "left" => RECT { right: s.left + 1, ..s }, "right" => RECT { left: s.right - 1, ..s }, _ => RECT { top: s.bottom - 1, ..s } }, Some(dock)) }
-/// The line at the upper or lower edge of a screen.
 pub(super) fn strip(screen: &Screen, top: bool, to: Option<HWND>) -> windows::core::Result<HWND> { let s = screen.all; line_at(if top { RECT { bottom: s.top + 1, ..s } } else { RECT { top: s.bottom - 1, ..s } }, to) }
 fn line_at(r: RECT, to: Option<HWND>) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Edge");
@@ -52,7 +50,7 @@ fn line_at(r: RECT, to: Option<HWND>) -> windows::core::Result<HWND> {
     unsafe { let _ = ShowWindow(edge, SW_SHOWNA); }
     Ok(edge)
 }
-/// For a picture, without a window.
+/// For previews, without a window
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut d = fresh(screen);
     d.shown = Glide::at(1.0);
@@ -63,7 +61,6 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let at = d.stands();
     Some((d.surface, at))
 }
-/// Of the dock and of the island beside it.
 pub fn high() -> f32 { cfg().num("dock_size") + TOP + MARKS }
 const TOP: f32 = 4.0; // above the icons
 const GAP: f32 = 9.0; // between what is pinned and what is only running
@@ -72,14 +69,14 @@ const MARKS: f32 = 8.0; // below the icons, for the marks of open apps
 impl Dock {
     fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, uCallbackMessage: win::APP + 51, ..Default::default() } }
     fn size(&self) -> f32 { cfg().num("dock_size").min(self.fit) }
-    /// The largest icons with which everything has room: between the corners of the screen, and beside the one with network and sound.
+    /// Largest icon size at which everything fits, including the island in the corner
     fn fits(&self) -> f32 {
         let s = &self.screen;
         let long = if self.side() == 0 { s.all.right - s.all.left } else { s.all.bottom - s.all.top } as f32 / s.scale;
         let island = sh(|s| s.island);
         let beside = if self.side() == 0 && s.main && win::visible(island) { win::rect_of(island) } else { RECT::default() };
         let beside = (beside.right - beside.left) as f32 / s.scale;
-        // In the middle of the screen the other end loses as much
+        // A centred dock loses the space on both sides
         let room = long - 32.0 - if cfg().get("dock_align") == "start" { beside } else { 2.0 * beside };
         let n: f32 = self.list.iter().map(|e| if e.id.starts_with("gap:") { 0.4 } else { 1.0 }).sum();
         ((room - 2.0 * self.pad() - GAP) / n.max(1.0) - 10.0).floor().max(14.0)
@@ -87,18 +84,16 @@ impl Dock {
     fn cell(&self) -> f32 { self.size() + 10.0 }
     fn pad(&self) -> f32 { 3.0 }
     fn high(&self) -> f32 { high() }
-    /// At which edge: 0 below, 1 left, 2 right. Everything is worked out along the dock and across it, from the names towards the edge.
+    /// 0 bottom, 1 left, 2 right. Layout works in "along" and "across" coordinates.
     fn side(&self) -> u8 { if self.seats.is_some() { return 0; } match cfg().get("dock_edge") { "left" => 1, "right" => 2, _ => 0 } }
-    /// Room for the name and for icons that grow: above, or beside.
+    /// Space for labels and magnified icons
     fn label(&self) -> f32 { if self.side() == 0 { (34.0 + self.size() * 0.3).ceil() } else { 236.0 } }
-    /// Air between a dock that floats and the edge, with room for the shadow.
+    /// Gap to the edge, including the shadow
     fn below(&self) -> f32 { if self.float() > 0.0 { self.float().max(SIDE) } else { 0.0 } }
     fn deep(&self) -> f32 { self.label() + self.high() + self.below() }
-    /// How long the picture is, along the dock.
     fn long(&self) -> f32 { (if self.side() == 0 { self.surface.w } else { self.surface.h }) as f32 / self.screen.scale }
-    /// A point of the window as along and across.
     fn turned(&self, l: LPARAM) -> (f32, f32) { let (x, y) = win::spot(l, self.screen.scale); match self.side() { 0 => (x, y), 1 => (y, self.deep() - x), _ => (y, x) } }
-    /// Where the dock itself is on the screen, without names and shadow.
+    /// Dock rectangle on the screen, without labels and shadow
     fn body(&self) -> RECT {
         let (at, k) = (self.stands(), self.screen.scale);
         let left = (self.long() - self.wide.now()) / 2.0;
@@ -106,14 +101,13 @@ impl Dock {
         let (near, high) = ((self.label() * k) as i32, ((self.high() + self.float()) * k) as i32);
         match self.side() { 0 => RECT { left: at.x + a, right: at.x + b, top: at.y + near, bottom: at.y + near + high }, 1 => RECT { left: self.screen.all.left, right: self.screen.all.left + high, top: at.y + a, bottom: at.y + b }, _ => RECT { left: at.x + near, right: self.screen.all.right, top: at.y + a, bottom: at.y + b } }
     }
-    /// Menus and pictures open above the dock, or beside it.
+    /// Popups open above, or beside a vertical dock
     fn aside(&self) { menu::beside([0, 1, -1][self.side() as usize]); }
     fn menu(&self, l: Vec<menu::Item>, n: usize) { self.aside(); menu::show(l, self.above(n), self.up()); }
-    /// At the edge of the screen an icon stays inside of the dock.
     fn grow(&self) -> f32 { if self.float() > 0.0 { GROW } else { (TOP - 1.0) / self.size() } }
-    /// Free space at both sides for the island to grow into.
+    /// Extra space on both sides for magnification
     fn more(&self) -> f32 { if cfg().on("dock_zoom") { (self.cell() * self.grow() * REACH).ceil() } else { 0.0 } }
-    /// Where each icon stands right now, and how large it is. The place under the pointer stays where it is; what grows pushes the others outwards.
+    /// Magnified positions. The point under the pointer stays fixed.
     fn spread(&self) -> Vec<(f32, f32, f32)> {
         let (cell, z) = (self.cell(), if cfg().on("dock_zoom") && self.drag.is_none() { self.grow() * self.near.now() } else { 0.0 });
         let at: Vec<(f32, f32)> = (0..self.list.len()).map(|n| (self.x_of(n), self.wide_of(n))).collect();
@@ -137,15 +131,15 @@ impl Dock {
         match side { 0 => d.rc.top = d.rc.bottom - h, 1 => d.rc.right = d.rc.left + h, _ => d.rc.left = d.rc.right - h }
         tray::ask(ABM_SETPOS, &mut d);
     }
-    /// Puts pins and open windows together.
+    /// Merges pins and open windows
     pub fn refresh(&mut self) {
         let c = cfg();
         let (list, mut wins, front) = sh(|s| (s.apps.clone(), s.windows.clone(), s.front));
-        // With several docks each can keep to its own screen. One that is minimised belongs to where it was
+        // One dock per screen: only its own windows
         if c.on("dock_own") && c.get("dock_screens") == "all" && self.seats.is_none() && !crate::DRY { let me = self.screen.all; wins.retain(|w| { let s = win::screen_of(HWND(w.h as _)).all; (s.left, s.top) == (me.left, me.top) }); }
         let mut old = std::mem::take(&mut self.list);
         let mut entry = |id: &str, pinned: bool| {
-            // Looked up each time: right after the start the list of apps is still empty
+            // Look up names every time, the app list is empty right after the start
             let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
             let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
             let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
@@ -155,7 +149,7 @@ impl Dock {
         let mut new: Vec<Entry> = vec![];
         if c.on("dock_start") { new.push(entry("start", true)); }
         for p in c.pins.iter().flatten() { new.push(entry(p, true)); }
-        // In the order they were opened: the list of Windows changes with every click
+        // By handle, because EnumWindows returns z-order
         let mut sorted: Vec<_> = wins.iter().collect();
         sorted.sort_by_key(|w| w.h);
         for w in sorted {
@@ -164,7 +158,7 @@ impl Dock {
         }
         if c.on("dock_sort") { new.sort_by_key(|e| if e.pinned { 0 } else { e.kind + 1 }); }
         if !self.order.is_empty() {
-            // Moved by hand: those stay in that order, and a new one comes after the last of its kind
+            // Manual order. New apps go behind the last one of their kind.
             let from = new.iter().filter(|e| e.pinned).count();
             let loose = new.split_off(from);
             let (mut known, rest): (Vec<Entry>, Vec<Entry>) = loose.into_iter().partition(|e| self.order.contains(&e.id));
@@ -179,7 +173,7 @@ impl Dock {
         let w = self.width();
         if self.wide.to == 0.0 { self.wide.jump(w) } else { self.wide.go(w, 220.0) }
     }
-    /// A gap the user has put between icons is narrower than an app.
+    /// Spacers are narrower
     fn wide_of(&self, n: usize) -> f32 { if self.list.get(n).is_some_and(|e| e.id.starts_with("gap:")) { (self.cell() * 0.4).round() } else { self.cell() } }
     fn split(&self) -> Option<usize> { let n = self.list.iter().filter(|e| e.pinned).count(); (n > 0 && n < self.list.len()).then_some(n) }
     fn width(&self) -> f32 { (0..self.list.len()).map(|n| self.wide_of(n)).sum::<f32>() + 2.0 * self.pad() + if self.split().is_some() { GAP } else { 0.0 } }
@@ -194,7 +188,6 @@ impl Dock {
         let (side, deep) = (self.side(), self.deep());
         let (w, h) = ((most * sc) as i32, (deep * sc) as i32);
         if side == 0 { self.surface.size(w, h); } else { self.surface.size(h, w); }
-        // Along the dock, across it, how long and how thick
         let m = |a: f32, b: f32, long: f32, thick: f32| match side { 0 => rect(a, b, long, thick), 1 => rect(deep - b - thick, a, thick, long), _ => rect(b, a, thick, long) };
         let labels = cfg().on("dock_labels") && self.drag.is_none() && !preview::is_open();
         let places = self.spread();
@@ -204,11 +197,10 @@ impl Dock {
         self.surface.draw(sc, |c| {
             let wide = self.wide.now();
             let left = (most - wide) / 2.0;
-            // The island goes along with what grows on it
             let (a, b) = places.first().zip(places.last()).map_or((0.0, 0.0), |(f, l)| (f.0 - self.pad(), l.0 + l.1 + self.pad() - self.width()));
             let all = m(left + a, label, wide - a + b, self.high());
             let r = t.corner * 1.36;
-            // At a side it goes on behind the edge of the screen, so the corners there are not to be seen
+            // Vertical docks extend past the edge to hide the corners
             if side == 0 || self.float() > 0.0 { t.base(c, all, self.float(), false); } else { t.base(c, Rect { x: if side == 1 { all.x - r * 2.0 } else { all.x }, w: all.w + r * 2.0, ..all }, 1.0, false); }
             c.clipped(if side == 0 { rect(all.x, 0.0, all.w, all.bottom()) } else { rect(0.0, 0.0, deep, most) }, || {
                 if let Some(s) = self.split() { let x = left + places[s].0 - GAP / 2.0; if side != 0 { c.blend(rect(all.x + 8.0, x, all.w - 16.0, 1.0), 0.0, (all.x + 8.0, 0.0), (all.right() - 8.0, 0.0), &[(0.0, t.strong.a(0.0)), (0.5, t.strong.a(0.22)), (1.0, t.strong.a(0.0))]); } else { c.blend(rect(x, all.y + 8.0, 1.0, all.h - 16.0), 0.0, (0.0, all.y + 8.0), (0.0, all.bottom() - 8.0), &[(0.0, t.strong.a(0.0)), (0.5, t.strong.a(0.22)), (1.0, t.strong.a(0.0))]); } }
@@ -222,12 +214,11 @@ impl Dock {
                     let address = address(&e.id);
                     let picture = if matches!(e.id.as_str(), "start" | "own:bin") || e.id.starts_with("gap:") { None } else { (if grown > 1.02 { icon(&address, large) } else { None }).or_else(|| icon(&address, self.pixels())) };
                     let color = if own { picture.as_ref().and_then(|p| color_of(&e.id, p)) } else { None };
-                    // Behind the icon a plate with a touch of its colour. The icon gives way while it is pressed
                     let plate = m(x + 1.0, label + 2.0, pw - 2.0, TOP + size); // ends above the marks
                     if up > 0.01 { c.round(plate, r * 0.66, if held { t.raised.mix(t.strong, 0.14) } else { t.raised.mix(color.unwrap_or(t.strong), 0.1) }.a(up)); c.edge(plate, r * 0.66, t.strong.a(0.08 * up), 1.0); }
                     let zoom = if cfg().on("dock_zoom") { grown } else { 1.0 + self.grow().min(0.12) * up } * if held { 0.9 } else { 1.0 };
                     let k = size * zoom;
-                    // Icons stand on one line and grow upwards. While its app starts, the icon jumps, lower each time
+                    // Bounce while the app starts
                     let hop = e.hop.map_or(0.0, |s| { let p = s.elapsed().as_secs_f32() / HOPS; if p < 1.0 { (p * std::f32::consts::PI * 3.0).sin().abs() * (1.0 - p * 0.55) * size * 0.42 } else { 0.0 } });
                     let foot = label + TOP + size - if held { size * 0.05 } else { 0.0 };
                     let i = m(x + (pw - k) / 2.0, foot - k - hop, k, k);
@@ -267,7 +258,6 @@ impl Dock {
         });
         self.put();
     }
-    /// Only moves the finished picture.
     fn put(&self) {
         let p = self.shown.now();
         let below = ((self.high() + self.float() + 6.0) * self.screen.scale * (1.0 - p)) as i32;
@@ -277,14 +267,13 @@ impl Dock {
     }
     fn stands(&self) -> POINT {
         let (s, k) = (self.screen.all, self.screen.scale);
-        // In the middle, or at the corner it begins from, below a bar that is up there
         let along = |from: i32, to: i32, long: i32, bar: f32| if cfg().get("dock_align") == "start" { from + ((8.0 + bar - (long as f32 / k - self.wide.now()) / 2.0) * k) as i32 } else { (from + to - long) / 2 };
         let across = ((self.label() + self.high() + self.float()) * k) as i32;
         let c = cfg();
         let bar = if c.on("bar") && c.get("bar_edge") == "top" { c.num("bar_height") } else { 0.0 };
         match self.side() { 0 => POINT { x: along(s.left, s.right, self.surface.w, 0.0), y: s.bottom - across }, 1 => POINT { x: s.left - ((self.below() - self.float()) * k) as i32, y: along(s.top, s.bottom, self.surface.h, bar) }, _ => POINT { x: s.right - across, y: along(s.top, s.bottom, self.surface.h, bar) } }
     }
-    /// Whether a window stands where the dock would be.
+    /// A window overlaps the dock's area
     fn in_the_way(&self) -> bool {
         let mine = self.body();
         sh(|x| x.windows.iter().map(|w| w.h).collect::<Vec<_>>()).into_iter().any(|h| {
@@ -315,7 +304,7 @@ impl Dock {
         self.hover = n;
         for (i, e) in self.list.iter_mut().enumerate() { e.lift.go((Some(i) == n) as i32 as f32, 140.0); }
         win::animate(self.me);
-        // The first picture comes after a moment, the next ones at once
+        // Delay before the first preview only
         if n.is_some() { win::timer(self.me, PEEK, if preview::is_open() { 60 } else { 380 }); } else { win::stop(self.me, PEEK); }
     }
     fn peek(&mut self) {
@@ -336,17 +325,15 @@ impl Dock {
         let x = x - (self.long() - self.wide.now()) / 2.0;
         self.spread().iter().position(|p| x >= p.0 && x < p.0 + p.1)
     }
-    /// The pointer moves along the dock.
     fn aim(&mut self, l: LPARAM) {
         self.aim = self.turned(l).0 - (self.long() - self.wide.now()) / 2.0;
-        // Coming from outside the island swells where the pointer is
         if self.near.to < 1.0 { if self.near.now() < 0.05 { self.x = self.aim; } self.near.go(1.0, 170.0); }
         win::animate(self.me);
     }
     fn above(&self, n: usize) -> POINT { if let Some((s, _)) = &self.seats { return s.get(n).copied().unwrap_or_else(win::pointer); } let r = win::rect_of(self.me); let k = self.screen.scale; let along = (((self.long() - self.wide.now()) / 2.0 + self.spread().get(n).map_or(0.0, |p| p.0 + p.1 / 2.0)) * k) as i32; match self.side() { 1 => return POINT { x: self.body().right + (6.0 * k) as i32, y: r.top + along }, 2 => return POINT { x: self.body().left - (6.0 * k) as i32, y: r.top + along }, _ => {} } let left = (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0; POINT { x: r.left + ((left + self.spread().get(n).map_or(0.0, |p| p.0 + p.1 / 2.0)) * self.screen.scale) as i32, y: r.top + ((self.label() - if cfg().on("dock_zoom") { self.size() * GROW - 6.0 } else { 4.0 }) * self.screen.scale) as i32 } }
 
-    /// Puts the app `n` where the pointer has taken it, `by` from its place. Gives back its new number, and how far that place is from the old one.
-    /// An app that only runs is pinned by putting it between the pinned ones, and loose again when it leaves them.
+    /// Moves app `n` while dragging. Returns the new index and the remaining offset.
+    /// Dropping a running app between the pins pins it
     fn moved(&mut self, n: usize, by: f32) -> (usize, f32) {
         let was = self.x_of(n);
         let first = self.list.first().is_some_and(|e| e.id == "start") as usize;
@@ -369,7 +356,6 @@ impl Dock {
         if e.id.starts_with("gap:") { return; }
         if e.id == "own:bin" { return sys::ourselves("--files shell:recyclebinfolder"); }
         if let Some(d) = e.id.strip_prefix("dir:") { if new { return sys::ourselves(&format!("--files \"{d}\"")); } self.aside(); return super::shelf::folder(d.into(), self.above(n), self.up()); }
-        // The folder belongs to our own file manager, if the user likes
         if e.id == "Microsoft.Windows.Explorer" && (new || e.windows.is_empty()) && cfg().on("files_dock") { return sys::ourselves("--files"); }
         if (new || e.windows.is_empty()) && crate::ui::ms(1.0) > 0.0 { self.list[n].hop = Some(std::time::Instant::now()); win::animate(self.me); }
         let e = &self.list[n];
@@ -393,7 +379,7 @@ impl Dock {
         let mut l: Vec<menu::Item> = wins.iter().take(8).map(|h| { let h = *h; item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect();
         if !l.is_empty() { l.push(line()); }
         let own = super::offers(&id, &wins, self.screen.scale, || {});
-        // Most browsers have a line for this themselves. Our own windows open from the files they show, and Task Manager is there once
+        // Browsers have their own entry for this. Our windows don't need one.
         let twice = !wins.is_empty() && (id.starts_with("own:") || own.iter().any(|i| i.text.to_lowercase().contains("new window")));
         if !own.is_empty() { l.extend(own); l.push(line()); }
         if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let (id, new) = (id.clone(), !wins.is_empty()); move || if new { super::begin_app(&id) } else { super::launch(&id) } })); }
@@ -414,15 +400,13 @@ pub fn pin(id: &str, on: bool) {
     config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| x != id); if on { p.push(id.into()); } });
     win::post(sh(|s| s.dock), REDRAW, 1, 0);
 }
-/// Air between this one and the next.
 fn gap(after: &str) {
     config::change(|c| { let p = c.pins.get_or_insert_default(); let n = (1..).find(|n| !p.contains(&format!("gap:{n}"))).unwrap_or(0); let at = p.iter().position(|x| x == after).map_or(p.len(), |i| i + 1); p.insert(at, format!("gap:{n}")); });
     win::post(sh(|s| s.dock), REDRAW, 1, 0);
 }
-/// What a title says about new messages: "(3) Chat". Only at its beginning, where programs put it for that.
+/// Unread count at the start of a title: "(3) Chat"
 fn waiting(title: &str) -> Option<u32> { let (n, rest) = title.trim_start().strip_prefix('(')?.split_once(')')?; let n = n.trim_end_matches('+'); (!rest.is_empty() && (1..=4).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())).then(|| n.parse().ok()).flatten().filter(|n| *n > 0) }
 fn count(e: &Entry) -> Option<u32> { if !cfg().on("dock_count") { return None; } e.windows.iter().filter_map(|h| waiting(&win::title_of(HWND(*h as _)))).max() }
-/// The bin, drawn by hand: filled once something is in it.
 fn bin(c: &Canvas, r: Rect, t: &crate::ui::Theme, full: bool) {
     let k = r.w;
     c.round(r.inset(k * 0.04), k * 0.24, t.raised);
@@ -432,9 +416,8 @@ fn bin(c: &Canvas, r: Rect, t: &crate::ui::Theme, full: bool) {
 }
 pub fn pinned(id: &str) -> bool { cfg().pins.iter().flatten().any(|p| p == id) }
 
-/// Start of the Linux template: nine dots.
-/// The colour of an app, looked for once.
-/// The name of what is under the pointer, on a small plate that ends at `low`.
+/// Dominant colour of the icon, cached
+/// Label. `low`: bottom edge.
 pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
     let t = theme();
     let w = (width(name, medium(12.0)) + 20.0).min(280.0);
@@ -445,7 +428,7 @@ pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
     c.text(name, Rect { x: r.x + 10.0, w: w - 20.0, h: 24.0, ..r }, medium(12.0), t.strong, Align::Center);
     c.fade.set(1.0);
 }
-/// The folder opens our own file manager, so it has the picture of that.
+/// Files uses its own icon
 pub(super) fn address(id: &str) -> String { if let Some(d) = id.strip_prefix("dir:") { d.to_string() } else if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { super::dressed("own:files".into()) } else { super::dressed(super::picture(id)) } }
 fn color_of(id: &str, p: &Image) -> Option<Color> {
     thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<Color>>> = std::cell::RefCell::default());
@@ -457,7 +440,6 @@ fn dots(c: &Canvas, r: Rect, color: Color) {
     for i in 0..9 { let (x, y) = (r.x + r.w / 2.0 + ((i % 3) as f32 - 1.0) * 6.5 * k, r.y + r.h / 2.0 + 1.0 + ((i / 3) as f32 - 1.0) * 6.5 * k); c.round(rect(x - 1.7 * k, y - 1.7 * k, 3.4 * k, 3.4 * k), 1.7 * k, color); }
 }
 
-/// Our own sign for Start: four rounded squares, the last one smaller. Something has been taken away.
 pub fn start_mark(c: &Canvas, r: Rect, color: Color, last: Color) {
     let k = r.w * 0.27;
     let g = r.w * 0.07;
@@ -468,7 +450,6 @@ pub fn start_mark(c: &Canvas, r: Rect, color: Color, last: Color) {
     }
 }
 
-/// The app below a point of the screen, for files that are held over it.
 pub fn app_at(h: HWND, p: POINT) -> Option<String> {
     let v = win::find(h)?;
     let mut v = v.try_borrow_mut().ok()?;
@@ -481,10 +462,9 @@ pub fn app_at(h: HWND, p: POINT) -> Option<String> {
 impl View for Dock {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            // Nothing moves under the hand of somebody who sorts
+            // Don't refresh while the user is dragging
             REDRAW if self.drag.is_some() => {}
             REDRAW => {
-                // Nobody sees it while it is away. It is brought up to date when it comes
                 if self.out || self.shown.moving() || self.list.is_empty() { self.refresh(); }
                 self.follow();
                 let s = self.state();
@@ -493,7 +473,7 @@ impl View for Dock {
             RELOAD => {
                 let (r, side) = (win::rect_of(self.edge), self.side());
                 if self.seats.is_none() && !self.edge.is_invalid() && ((r.bottom - r.top == 1) != (side == 0) || side == 1 && r.left != self.screen.all.left || side == 2 && r.right != self.screen.all.right) {
-                    // Another edge: another line there, and other space that is kept free
+                    // Edge changed: recreate the trigger window and the reserved space
                     if let Ok(new) = brings(&self.screen, self.me) { win::post(std::mem::replace(&mut self.edge, new), WM_CLOSE, 0, 0); }
                     if self.fixed != 0 { tray::ask(ABM_REMOVE, &mut self.data()); self.fixed = 0; }
                 }
@@ -540,7 +520,6 @@ impl View for Dock {
             WM_MOUSEWHEEL if cfg().on("dock_wheel") => if let Some(e) = self.hover.and_then(|n| self.list.get(n)) {
                 let exe = sh(|s| s.windows.iter().find(|x| e.windows.contains(&x.h)).map(|x| x.exe.clone())).unwrap_or_default();
                 let v = if exe.is_empty() { vec![] } else { sys::audio::voices(&sys::audio::player_name(exe.rsplit('\\').next().unwrap_or(""))) };
-                // Without a sound of its own there is nothing to turn
                 if !v.is_empty() && let Some((now, _)) = sys::audio::player_level(&v) {
                     let to = (now + win::wheel(w) * 0.04).clamp(0.0, 1.0);
                     sys::audio::player_set(&v, to);
@@ -555,7 +534,6 @@ impl View for Dock {
     }
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.at(l).is_some()) }
     fn frame(&mut self) -> bool {
-        // The picture follows the pointer softly, at any speed of the screen
         let far = self.aim - self.x;
         if far.abs() > 0.3 { self.x += far * 0.38; } else { self.x = self.aim; }
         for e in &mut self.list { if e.hop.is_some_and(|h| h.elapsed().as_secs_f32() > HOPS || !e.windows.is_empty() && h.elapsed().as_secs_f32() > HOPS / 3.0) { e.hop = None; } }
@@ -568,7 +546,6 @@ impl View for Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Draws the dock with the pointer on the fourth icon. No window is shown.
     #[test]
     fn icons_have_room() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
@@ -598,12 +575,9 @@ mod tests {
             d.paint();
             d.surface.save(&format!("dock-{name}.bmp"));
         }
-        // Every icon has its own place, one after the other, also while they grow
         for x in 0..60 { d.x = x as f32 * w / 59.0; let p = d.spread(); assert!(p.windows(2).all(|p| p[1].0 >= p[0].0 + p[0].1 - 0.1), "{p:?}"); }
-        // The largest icon stays inside of its own cell, and above the line under it
         assert!(d.size() * (1.0 + d.grow()) < d.cell() && d.size() * d.grow() < TOP, "it would stick out at the top");
     }
-    /// At the left and at the right: every icon is found where it is drawn, and the body touches its edge.
     #[test]
     fn at_the_sides() {
         crate::monkey::apart("sides");
@@ -624,7 +598,6 @@ mod tests {
             let (b, k) = (d.body(), 1.25);
             match edge { "left" => assert_eq!(b.left, 100), "right" => assert_eq!(b.right, 1700), _ => assert_eq!(b.bottom, 1000) }
             assert!(if edge == "bottom" { b.right - b.left } else { b.bottom - b.top } > 300 && b.top >= 0 && b.bottom <= 1000, "{edge} {b:?}");
-            // The middle of each icon, as a click there would come in
             d.near.jump(0.0);
             let (left, cross) = ((d.long() - d.wide.now()) / 2.0, d.label() + TOP + d.size() / 2.0);
             for n in 0..d.list.len() {
@@ -638,7 +611,6 @@ mod tests {
             win::close(h);
         }
     }
-    /// Sixty apps on a small screen: smaller icons, and still nothing beyond the edges.
     #[test]
     fn many_apps_fit() {
         crate::monkey::apart("manyapps");
@@ -660,7 +632,6 @@ mod tests {
     fn numbers_from_titles() {
         for (t, n) in [("(3) Chat", Some(3)), ("(99+) Mail - Brave", Some(99)), ("(0) Chat", None), ("Report (3)", None), ("(draft) x", None), ("(12)", None), ("(12345) x", None), (" (7) x", Some(7)), ("", None)] { assert_eq!(waiting(t), n, "{t}"); }
     }
-    /// A gap is narrower than an app and is never one, and the bin is always the last.
     #[test]
     fn gaps_and_the_bin() {
         crate::monkey::apart("gaps");
@@ -682,7 +653,6 @@ mod tests {
         d.paint();
         d.surface.save("dock-more.bmp");
     }
-    /// Somebody drags apps to other places: pinned ones, running ones, and a running one between the pinned.
     #[test]
     fn apps_can_be_moved() {
         crate::monkey::apart("move");
@@ -711,7 +681,6 @@ mod tests {
         assert_eq!(names(), "| e* A* B* c d", "between the pinned ones it is pinned");
         drag(1, 0);
         assert_eq!(names(), "| e* A* B* c d", "Start keeps its place");
-        // One is closed and opened again: it comes back to where it was
         let all = sh(|s| s.windows.clone());
         sh(|s| s.windows.retain(|w| w.app != "test.c")); send(REDRAW, 0, 0.0);
         assert_eq!(names(), "| e* A* B* d");

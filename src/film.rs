@@ -1,16 +1,16 @@
-//! A short film of an area of the screen, as MP4 through the encoder of Windows. A small sign shows how long it runs already, and ends it.
+//! Screen recording of an area to MP4 (Media Foundation, H.264/AAC), with a small timer window that stops it.
 use crate::{config::cfg, ui::{draw::*, win::{self, DONE, View}}};
 use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Media::{Audio::*, MediaFoundation::*}, System::Com::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::{HSTRING, Interface}};
 
 const PACE: u32 = 30;
 const MOST: Duration = Duration::from_secs(300);
-/// 100 ns, as Media Foundation counts.
+/// In 100 ns units
 const SECOND: i64 = 10_000_000;
 
 pub struct Writer { w: IMFSinkWriter, picture: u32, sound: Option<u32>, size: (u32, u32) }
 impl Writer {
-    /// Both sides have to be even numbers. Needs COM and Media Foundation.
+    /// Both sides must be even. Needs COM and Media Foundation.
     pub fn new(to: &Path, w: u32, h: u32, sound: bool) -> windows::core::Result<Writer> {
         unsafe {
             let pair = |a: u32, b: u32| (a as u64) << 32 | b as u64;
@@ -21,7 +21,7 @@ impl Writer {
             let s = MFCreateSinkWriterFromURL(&HSTRING::from(to), None, &set)?;
             let video = |kind: &windows::core::GUID| -> windows::core::Result<IMFMediaType> { let t = MFCreateMediaType()?; t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?; t.SetGUID(&MF_MT_SUBTYPE, kind)?; t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?; t.SetUINT64(&MF_MT_FRAME_SIZE, pair(w, h))?; t.SetUINT64(&MF_MT_FRAME_RATE, pair(PACE, 1))?; t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?; Ok(t) };
             let out = video(&MFVideoFormat_H264)?;
-            // Letters on a screen need more than faces on a photo
+            // Text needs more bitrate than video
             out.SetUINT32(&MF_MT_AVG_BITRATE, ((w * h) as f64 * PACE as f64 * 0.14).clamp(1.5e6, 24e6) as u32)?;
             let picture = s.AddStream(&out)?;
             let from = video(&MFVideoFormat_RGB32)?;
@@ -58,11 +58,11 @@ impl Writer {
         }
     }
     pub fn picture(&self, data: &[u8], at: i64) -> windows::core::Result<()> { debug_assert_eq!(data.len(), (self.size.0 * self.size.1 * 4) as usize); self.put(self.picture, data, at, SECOND / PACE as i64) }
-    /// Two channels of 48,000 values a second.
+    /// 48 kHz stereo
     pub fn sound(&self, l: &[i16], at: i64) -> windows::core::Result<()> { let Some(s) = self.sound else { return Ok(()) }; if l.is_empty() { return Ok(()); } self.put(s, unsafe { std::slice::from_raw_parts(l.as_ptr() as *const u8, l.len() * 2) }, at, l.len() as i64 / 2 * SECOND / 48_000) }
     pub fn end(self) -> windows::core::Result<()> { unsafe { self.w.Finalize() } }
 }
-/// What the PC plays, as long as `on`. Silence comes as nothing at all from Windows, so the time tells how much of it there was.
+/// Loopback capture while `on`. WASAPI delivers nothing for silence, so the gaps are filled by time.
 fn listen(on: &AtomicBool, to: &Mutex<Vec<i16>>) -> windows::core::Result<()> {
     unsafe {
         let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -83,7 +83,7 @@ fn listen(on: &AtomicBool, to: &Mutex<Vec<i16>>) -> windows::core::Result<()> {
         c.Stop()
     }
 }
-/// `area` in real dots of the desktop.
+/// `area` in physical pixels
 fn record(area: RECT, to: &Path, sound: bool, on: &Arc<AtomicBool>) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -103,7 +103,7 @@ fn record(area: RECT, to: &Path, sound: bool, on: &Arc<AtomicBool>) -> windows::
             f.picture(s.raw(), (at.as_nanos() / 100) as i64)?;
             if sound {
                 let mut l = heard.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
-                // Behind the picture by more than a fifth of a second: it was silent
+                // More than 200 ms behind the video: insert silence
                 let should = (at.as_millis() as u64 * 48).saturating_sub(9_600);
                 let have = told + l.len() as u64 / 2;
                 if have < should { let mut quiet = vec![0i16; ((should - have) * 2) as usize]; quiet.append(&mut l); l = quiet; }
@@ -112,7 +112,7 @@ fn record(area: RECT, to: &Path, sound: bool, on: &Arc<AtomicBool>) -> windows::
             }
             n += 1;
             let next = Duration::from_nanos(n as u64 * 1_000_000_000 / PACE as u64);
-            // Late ones are left out instead of piling up
+            // Drop late frames instead of queueing them
             match next.checked_sub(t.elapsed()) { Some(d) => std::thread::sleep(d), None => n = (t.elapsed().as_nanos() as u64 * PACE as u64 / 1_000_000_000) as u32 }
         }
         on.store(false, SeqCst);
@@ -121,10 +121,10 @@ fn record(area: RECT, to: &Path, sound: bool, on: &Arc<AtomicBool>) -> windows::
         Ok(())
     }
 }
-/// Even numbers, and not more than the encoder takes.
+/// Even, and within the encoder's limits
 fn fitting(w: u32, h: u32) -> (u32, u32) { ((w.min(4096) & !1).max(64), (h.min(2304) & !1).max(64)) }
 
-/// The sign with the time, and the frame around what is filmed. Neither is on the film.
+/// Timer window and frame. Both are excluded from the capture.
 struct Sign { me: HWND, scale: f32, at: POINT, surface: Surface, since: Instant, on: Arc<AtomicBool>, hover: bool }
 struct Frame;
 impl View for Frame { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { (m == WM_NCHITTEST).then_some(LRESULT(HTTRANSPARENT as isize)) } }
@@ -167,7 +167,7 @@ fn place() -> PathBuf {
     let _ = std::fs::create_dir_all(&d);
     crate::files::ops::free(&d.join(format!("Film {}.mp4", crate::stamp().replace(':', "."))))
 }
-/// Films until somebody stops it. Comes back when the file is whole.
+/// Blocks until the recording is finished and the file is complete
 pub fn run(area: RECT, scale: f32) {
     let to = place();
     let on = Arc::new(AtomicBool::new(true));
@@ -205,7 +205,6 @@ mod tests {
     use super::*;
     #[test]
     fn sizes_the_encoder_takes() { assert_eq!([fitting(1921, 1081), fitting(3, 5), fitting(9000, 9000)], [(1920, 1080), (64, 64), (4096, 2304)]); }
-    /// Two seconds of made-up pictures and a tone, read back by Windows.
     #[test]
     fn a_film_can_be_read_back() {
         unsafe {
@@ -215,7 +214,7 @@ mod tests {
             let (w, h) = (320u32, 200u32);
             let f = Writer::new(&p, w, h, true).unwrap();
             for n in 0..60u32 {
-                // Red above, blue below, so that a film that stands on its head would be seen
+                // Red on top, blue below: catches a vertically flipped video
                 let d: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |x| if y < 100 { [0, 0, 200 + (x + n) as u8 % 50, 255] } else { [220, 0, 0, 255] })).collect();
                 f.picture(&d, n as i64 * SECOND / 30).unwrap();
                 let s: Vec<i16> = (0..1600).flat_map(|i| { let v = (((n * 1600 + i) as f32 * 0.0576).sin() * 9000.0) as i16; [v, v] }).collect();

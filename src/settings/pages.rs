@@ -1,4 +1,4 @@
-//! What each page shows.
+//! Content of the settings pages.
 use super::{Act, NAV, PAGES, Settings, State, kit::Kit, options};
 use crate::{
     config::{Kind, cfg},
@@ -9,7 +9,7 @@ use crate::ui::field::Field;
 use std::{cell::RefCell, collections::BTreeMap};
 
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
-/// A desktop from far away, in the colours given: bar, an open window, dock.
+/// Miniature desktop in the given colours
 pub fn small_desktop(c: &Canvas, s: Rect, h: &crate::ui::themes::Half, linux: bool) {
     let k = |n: usize| Color(h[n], 1.0);
     let u = s.w / 160.0;
@@ -33,7 +33,7 @@ fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else {
 fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" } }
 const LEVELS: [(Level, &str); 4] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list.")];
 
-/// A step in words a person can check.
+/// Describes a step with its registry path or name
 fn words(s: &Step) -> String {
     match s {
         Step::Reg { user, path, name, to } => {
@@ -107,7 +107,6 @@ impl Settings {
         c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
         c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
         let step = self.side_step();
-        // Lower still, they scroll
         let end = self.h - 40.0;
         let all = 36.0 + step * (PAGES.iter().filter(|p| super::there(p.0)).count() - 1) as f32;
         self.side_most.set((all - (end - 60.0)).max(0.0));
@@ -124,7 +123,6 @@ impl Settings {
             let color = if on { t.strong } else { t.ash };
             if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + (step - 15.0) / 2.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, step - 3.0), 14.5, color); }
             c.text(p.1, rect(r.x + 41.0, y, 140.0, step - 4.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
-            // Not looked at since the last update
             if p.0 == "new" && cfg().seen_news != env!("CARGO_PKG_VERSION") { c.round(rect(r.right() - 18.0, r.y + r.h / 2.0 - 3.5, 7.0, 7.0), 3.5, t.ring); }
             k.hot(r, a);
             y += step;
@@ -203,7 +201,7 @@ impl Settings {
         let q = self.find.to_lowercase();
         for (n, g) in CATALOG.groups.iter().enumerate() {
             let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {} {}", e.title, e.about, e.loss, e.danger, g.title).to_lowercase().contains(&q))).collect();
-            // What does not exist here is only shown when somebody looks for it
+            // Entries that don't apply are collapsed
             let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).collect();
             if l.is_empty() { continue; }
             y += 10.0;
@@ -213,7 +211,6 @@ impl Settings {
             let (done, todo): (Vec<&Entry>, Vec<&Entry>) = l.into_iter().partition(|e| q.is_empty() && e.one.is_empty() && self.state(&e.id) == State::Already);
             for l in todo.chunk_by(|a, b| a.against(b)) { y += if l.len() > 1 { self.several(k, l, x, y, w) } else { self.entry(k, l[0], x, y, w) } + 6.0; }
             if done.is_empty() { continue; }
-            // Nothing to decide here, so it takes one line
             let id = format!("group:{}", g.id);
             let (a, open) = (Act::Unfold(id.clone()), self.open.contains(&id));
             if k.seen(y, 40.0) {
@@ -229,7 +226,7 @@ impl Settings {
         }
         if q.is_empty() { self.hand_on(k, x, y + 14.0, w) } else { y }
     }
-    /// What can break, with a sign before it.
+    /// Red warning text
     fn red(&self, k: &Kit, s: &str, x: f32, y: f32, w: f32) { k.c.glyph(sign::WARNING, rect(x - 2.0, y, 16.0, 17.0), 11.5, k.t.bad); k.c.lines(s, rect(x + 20.0, y, w - 20.0, 100.0), medium(12.5), k.t.bad); }
     fn entry(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
@@ -249,7 +246,6 @@ impl Settings {
         c.lines(&e.about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
         if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
         if hr > 0.0 { self.red(k, &e.danger, x + 18.0, y + 36.0 + ha + hb - hr, tw); }
-        // How it stands
         let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open if hr > 0.0 => ("Careful", t.bad), State::Open => (level_name(e.level), t.ash) };
         let fixed = matches!(state, State::NotHere | State::Already);
         c.text(label, rect(x + w - if fixed { 138.0 } else { 226.0 }, y + 12.0, if fixed { 120.0 } else { 110.0 }, 20.0), text(12.0), color, Align::Right);
@@ -270,14 +266,12 @@ impl Settings {
         h
     }
 
-    /// Entries of which only one can be chosen, in one card.
+    /// Mutually exclusive entries in one card
     fn several(&self, k: &Kit, l: &[&'static Entry], x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
-        // What was picked, otherwise what Windows has. After taking one back nobody knows that before it is done
         let on = l.iter().find(|e| self.pick.contains(e.id.as_str())).or_else(|| l.iter().find(|e| self.state(&e.id) == State::Already));
         let labels: Vec<(&str, bool, Act)> = l.iter().map(|e| (e.choice().1, on.is_some_and(|o| o.id == e.id), Act::Pick(e.id.clone()))).collect();
         let pw = labels.iter().map(|p| width(p.0, medium(12.5)) + 24.0).sum::<f32>() + 6.0;
-        // On a narrow window the choices stand below
         let below = pw > w * 0.6;
         let tw = if below { w - 36.0 } else { w - pw - 48.0 };
         let note = on.filter(|e| !e.loss.is_empty()).map(|e| format!("You lose: {}", e.loss)).unwrap_or_default();
@@ -309,7 +303,7 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         let (make, undo) = (self.to_make(), self.to_undo());
         y = self.head(k, x, y, w, "Before it starts", "This is everything that will change. Windows asks for administrator rights next.");
-        // What can break something needs a second yes
+        // Dangerous entries need a second confirmation
         let red = make.iter().filter(|e| !e.danger.is_empty()).count();
         let go = red == 0 || self.sure;
         if go { k.button("Start", x + w, y, true, Act::Apply); } else { let b = width("Start", medium(13.0)) + 30.0; let r = rect(x + w - b, y, b, 32.0); c.round(r, t.corner.min(9.0), t.card); c.text("Start", r, medium(13.0), t.faint, Align::Center); }
@@ -328,7 +322,6 @@ impl Settings {
             c.text("I have read them and want this anyway", rect(x + 82.0, r.y + 40.0, w - 100.0, 22.0), text(13.0), t.text, Align::Left);
             y += 88.0;
         }
-        // Red ones first
         let (danger, make): (Vec<_>, Vec<_>) = make.into_iter().partition(|e| !e.danger.is_empty());
         for (title, l) in [("Careful", danger), ("Changed", make), ("As it was before", undo)] {
             if l.is_empty() { continue; }
@@ -479,8 +472,6 @@ impl Settings {
         y
     }
 
-    /// The two looks, each with a small drawing of itself.
-    /// All themes as small desktops. A press changes everything at once.
     fn gallery(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         use crate::ui::{themes::LOOKS, wall};
         let (c, t) = (k.c, k.t);
@@ -502,7 +493,6 @@ impl Settings {
             c.text(l.name, rect(r.x, s.bottom() + 5.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(rect(r.x, r.y, cw, r.h), a);
         }
-        /// Its wallpaper, painted once.
         fn small_wall(i: usize, l: &crate::ui::themes::Look, dark: bool) -> std::rc::Rc<Image> {
             thread_local!(static KEPT: RefCell<BTreeMap<(usize, bool), std::rc::Rc<Image>>> = const { RefCell::new(BTreeMap::new()) });
             KEPT.with_borrow_mut(|k| k.entry((i, dark)).or_insert_with(|| { let p = wall::paint(wall::KINDS[[0, 1, 2, 0, 3, 1, 6, 4][i % 8]].0, 320, 176, i as u32 * 5 + 2, l.inks[!dark as usize]); std::rc::Rc::new(Image::new(p.w, p.h, p.data)) }).clone())
@@ -522,7 +512,6 @@ impl Settings {
             let (a, on) = (Act::Opt("design", id.to_string()), cfg().get("design") == *id);
             c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
             if on { c.edge(r, t.corner.min(12.0), t.accent, 1.5); }
-            // A screen, seen from far away
             let s = rect(r.x + 10.0, r.y + 10.0, cw - 20.0, cw * 0.5);
             let (dark, ink) = (t.back.a(1.0 / t.back.1.max(0.01)), t.strong);
             c.round(s, 7.0, t.raised);
@@ -573,7 +562,7 @@ impl Settings {
         y + 2.0 * (high + 12.0) + 10.0
     }
 
-    /// Apps that do not ask Windows whether it is light or dark.
+    /// Apps with their own theme setting
     fn followers(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         use crate::sys::follow::How;
         let (c, t) = (k.c, k.t);
@@ -594,14 +583,13 @@ impl Settings {
             };
             c.text(s, rect(x + 18.0, y + 32.0, w - 220.0, 18.0), text(12.0), ink, Align::Left);
             let label = if self.asking { "Working" } else if matches!(a.how, How::Discord(_)) { "Follow Windows" } else if a.on == Some(true) { "Undo" } else { "Follow Windows" };
-            // What was like that before we came has nothing to be put back
+            // Only what AntiBloat changed can be undone
             if a.on != Some(true) || crate::sys::follow::ours(a) { k.button(label, x + w - 16.0, y + 15.0, false, if self.asking { Act::Nothing } else { Act::Follow(n) }); }
             y += 68.0;
         }
         y
     }
 
-    /// Spotify can tell the panel more than it tells Windows.
     fn links(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         use crate::sys::spicetify::{self, State as Spice};
         let (c, t) = (k.c, k.t);
@@ -627,7 +615,6 @@ impl Settings {
         y
     }
 
-    /// The same places as in the panel, in a window of their own size.
     fn vpn(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         use crate::{shell::vpn::{Line, Places, lock}, sys::mullvad::{self, Stand}};
         let (c, t) = (k.c, k.t);
@@ -672,7 +659,6 @@ impl Settings {
         y + 20.0
     }
 
-    /// A page of options, drawn from the table.
     fn choices(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t) = (k.c, k.t);
         let title = PAGES.iter().find(|p| p.0 == page).map_or("", |p| p.1);
@@ -702,22 +688,20 @@ impl Settings {
         }
         y + 40.0
     }
-    /// The options of a page, one below the other. Returns where they end.
+    /// Returns the bottom edge
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let cf = cfg();
         for o in options(page) {
             if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") && o.key != "wall_day" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
-            // Only what does something at the moment
+            // Hides options that have no effect right now
             if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
             y = self.option(k, x, y, w, o);
             if o.key == "bar_stats" { y = self.arrange_bar(k, x, y, w); }
         }
         y
     }
-    /// One option with what sets it. Returns where it ends.
     pub(super) fn option(&self, k: &Kit, x: f32, y: f32, w: f32, o: &'static crate::config::Opt) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
-        // Said before the switch is used, not after
         static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
         let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
         let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
@@ -764,7 +748,7 @@ impl Settings {
         }
         y + h + 6.0
     }
-    /// The right side of the bar as it stands there. The parts are dragged past each other.
+    /// Reorder the right side of the bar by dragging
     fn arrange_bar(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         let r = rect(x, y, w, 108.0);

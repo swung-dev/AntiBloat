@@ -1,4 +1,4 @@
-//! How Task Manager looks.
+//! Drawing of Task Manager.
 use super::*;
 use super::machine::Machine;
 use crate::ui::{Theme, sign, theme};
@@ -17,14 +17,12 @@ impl Kit<'_> {
     fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
     fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
     fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
-    /// A sign that can be clicked.
     fn sign(&self, s: &str, r: Rect, size: f32, lit: bool, h: Hit) {
         let over = self.over(h);
         if over { self.c.round(r, self.round(9.0), self.t.over()); } else if lit { self.c.round(r, self.round(9.0), self.t.fold); }
         self.c.glyph(s, r, size * self.t.give(over), self.t.strong);
         self.hot(r, h);
     }
-    /// Words that can be clicked, ending at `right`. Returns where they begin.
     fn button(&self, s: &str, name: &str, right: f32, y: f32, main: bool, on: bool, h: Hit) -> f32 {
         let f = medium(12.0);
         let w = width(name, f).ceil() + if s.is_empty() { 22.0 } else { 38.0 };
@@ -40,7 +38,6 @@ impl Kit<'_> {
         r.x
     }
     fn card(&self, r: Rect) { self.c.round(r, self.round(11.0), self.t.card); self.t.edge(self.c, r, self.round(11.0)); }
-    /// The last minute. The newest value is at the right edge.
     fn graph(&self, r: Rect, l: &[f32], top: f32, c: Color) {
         let step = r.w / (PAST - 1) as f32;
         let p: Vec<(f32, f32)> = l.iter().enumerate().map(|(n, v)| (r.right() - (l.len() - 1 - n) as f32 * step, r.bottom() - 1.0 - (v / top.max(0.0001)).clamp(0.0, 1.0) * (r.h - 3.0))).collect();
@@ -48,9 +45,9 @@ impl Kit<'_> {
     }
 }
 
-/// What the performance page shows, in this order: 0 processor, 1 memory, 2 disks, 3 graphics, 4 network. The number stands for the line in the lower left corner.
+/// 0 CPU, 1 memory, 2 disk, 3 GPU, 4 network. Second value: index of the device.
 pub fn kinds(m: &Machine) -> Vec<usize> { [0, 1].into_iter().chain(m.disks.iter().map(|_| 2)).chain(m.cards.iter().map(|_| 3)).chain(m.nets.iter().map(|_| 4)).collect() }
-/// The upper end of a graph without a natural one.
+/// Rounded up scale
 fn high(l: &[f32], least: f32) -> f32 { l.iter().fold(least, |a, v| a.max(v * 1.15)) }
 fn date(born: i64) -> String { crate::files::list::time_text((born.max(0)) as u64) }
 
@@ -60,7 +57,6 @@ impl Tasks {
     fn rail(&self) -> f32 { if self.w < 820.0 { 46.0 } else { 156.0 } }
     fn pane(&self) -> f32 { if !cfg().tasks.pane && self.w > 860.0 && matches!(self.sel, Some(Key::Group(_) | Key::Proc(..) | Key::Service(_))) { PANE } else { 0.0 } }
     fn head(&self) -> f32 { match self.page { 1 | 7 => 0.0, 0 | 4 => TILE + 6.0, 2 => HEAD + 36.0, _ => HEAD + 4.0 } }
-    /// Where the lines are.
     pub fn room(&self) -> Rect { let (x, y) = (self.rail(), TOP + self.head()); rect(x, y, (self.w - x - self.pane()).max(10.0), (self.h - y).max(10.0)) }
     fn past(&self, k: &str) -> &[f32] { self.past.get(k).map_or(&[], |l| l) }
 
@@ -103,7 +99,6 @@ impl Tasks {
             k.hot(r, h);
             y += 31.0;
         }
-        // How the PC is doing, on every page
         let pc = &self.snap.pc;
         let l = [("CPU", pc.cpu), ("Memory", pc.memory.used as f32 / pc.memory.total.max(1) as f32), ("Disk", pc.disks.iter().fold(0.0, |a, d| a.max(d.busy))), ("GPU", pc.cards.iter().fold(0.0, |a, c| a.max(c.load)))];
         let step = if wide { 27.0 } else { 13.0 };
@@ -166,13 +161,13 @@ impl Tasks {
         if full { let x = rect(f.right() - 25.0, f.y + 4.0, 20.0, 20.0); if k.over(Hit::FindClear) { c.round(x, k.round(6.0), t.over()); } c.glyph(sign::CLOSE, x, 7.5, t.ash); k.hot(x, Hit::FindClear); }
     }
 
-    /// The columns there is room for, with the place of each.
+    /// Columns that fit, with their positions
     fn fit(&self) -> Vec<(usize, &'static Column, Rect)> {
         let r = self.room();
         let l = self.columns();
         let mut n = l.len();
         while n > 0 && r.w - l[..n].iter().map(|c| c.wide).sum::<f32>() < 176.0 { n -= 1; }
-        // What is left over goes to the columns as well as to the names
+        // Distribute the remaining width
         let used: f32 = l[..n].iter().map(|c| c.wide).sum();
         let more = 1.0 + ((r.w - used - 320.0) / used.max(1.0)).clamp(0.0, 0.35);
         let mut x = r.right() - 12.0 - used * more;
@@ -208,7 +203,6 @@ impl Tasks {
         for (n, col, q) in &cols {
             let (h, on) = (Hit::Sort(n + 1), by == n + 1);
             if tiles {
-                // The column is a graph, and its lines below glow with their part of it
                 let b = rect(q.x + 2.0, y, q.w - 4.0, TILE);
                 c.round(b, k.round(9.0), if k.over(h) { t.fold } else { t.card });
                 let (key, value) = [("cpu", percent(pc.cpu)), ("memory", percent(pc.memory.used as f32 / pc.memory.total.max(1) as f32)), ("disk", percent(pc.disks.iter().fold(0.0, |a, d| a.max(d.busy)))), ("net", speed(pc.nets.iter().map(|n| n.down + n.up).sum())), ("gpu", percent(pc.cards.iter().fold(0.0, |a, c| a.max(c.load))))][*n].clone();
@@ -231,7 +225,6 @@ impl Tasks {
         }
         if !tiles { c.fill(rect(r.x + 14.0, r.y - 3.0, r.w - 28.0, 1.0), t.line); }
     }
-    /// Sentences instead of a table.
     fn paint_said(&self, k: &Kit) {
         let (c, t, r) = (k.c, k.t, self.room());
         let w = (r.w - 28.0).min(820.0);
@@ -261,7 +254,6 @@ impl Tasks {
         c.clipped(r, || for (n, l) in self.lines.iter().enumerate().skip((off / ROW) as usize) {
             let y = r.y + n as f32 * ROW - off;
             if y > r.bottom() { break; }
-            // Under the head nothing can be clicked
             let seen = |q: Rect| { let top = q.y.max(r.y); rect(q.x, top, q.w, (q.bottom() - top).max(0.0)) };
             if let Key::Head(_) = l.key {
                 k.say(&l.name, rect(r.x + 18.0, y + 3.0, 200.0, ROW), medium(12.0), t.ash);
@@ -285,7 +277,6 @@ impl Tasks {
                 (_, a) => match shell::icon(a, px) { Some(p) => c.image(&p, i, 0.0, quiet), None if shell::bare(a, px) => c.glyph("\u{E7AC}", i, 12.0, t.ash), None => {} },
             }
             x += 24.0;
-            // Signs for what is special about it, behind the name
             let marks: Vec<(&str, Color)> = [(l.eased, "\u{EC0A}", t.good), (l.asleep && !matches!(l.key, Key::Service(_)), "\u{E769}", t.warn)].into_iter().filter(|m| m.0).map(|m| (m.1, m.2)).collect();
             let f = if l.depth == 0 && self.page == 0 { medium(12.5) } else { text(12.5) };
             let hung = if l.hung { "Not responding" } else { "" };
@@ -302,7 +293,6 @@ impl Tasks {
                 let Some(cell) = l.cells.get(*n2) else { continue };
                 let b = rect(q.x + 2.0, y + 1.0, q.w - 4.0, ROW - 3.0);
                 if cell.heat > 0.03 { c.round(b, k.round(6.0), t.ring.a(cell.heat.min(1.0) * if t.dark { 0.46 } else { 0.34 })); }
-                // Nothing is said quietly
                 let none = cell.heat <= 0.0 && matches!(self.page, 0 | 4) || cell.text == "\u{2013}";
                 c.text(&cell.text, rect(b.x + 8.0, y, b.w - 16.0, ROW - 1.0), text(12.0), if none { t.faint.mix(t.ash, 0.5) } else { t.text }, if col.right { Align::Right } else { Align::Left });
                 if let (Some(on), true) = (l.on, *n2 == 2) {
@@ -324,7 +314,6 @@ impl Tasks {
         }
     }
 
-    /// Everything about what is chosen.
     fn paint_pane(&self, k: &Kit) {
         let (c, t) = (k.c, k.t);
         let r = rect(self.w - PANE, TOP, PANE - 10.0, self.h - TOP - 10.0);
@@ -352,7 +341,6 @@ impl Tasks {
         let high_title = c.lines(&title, rect(x + 44.0, y, w - 44.0, 38.0), Font(Face::Text, 13.5, 600), t.strong);
         k.say(&p.facts.maker, rect(x + 44.0, y + high_title + 1.0, w - 44.0, 17.0), text(11.5), t.ash);
         y += high_title.max(20.0) + 28.0;
-        // Its last minute
         let sum = table::Sum::of(l.iter().copied());
         let n = l.iter().filter_map(|p| self.each.get(&(p.raw.id, p.raw.born))).map(|e| e.len()).max().unwrap_or(0);
         let past = |f: fn(&(f32, f32)) -> f32| -> Vec<f32> { (0..n).map(|i| l.iter().filter_map(|p| self.each.get(&(p.raw.id, p.raw.born))).filter_map(|e| (i + e.len()).checked_sub(n).and_then(|j| e.get(j))).map(f).sum()).collect() };
@@ -419,7 +407,6 @@ impl Tasks {
         let kinds = kinds(pc);
         let nth = kinds[..at].iter().filter(|x| **x == kinds[at]).count();
         let model = match kinds[at] { 2 => pc.disks[nth].model.clone(), 4 => pc.nets[nth].model.clone(), _ => d.sub.clone() };
-        // The switch between one graph and one for each core stands in the same row
         let end = if kinds[at] == 0 { k.button("", if cfg().tasks.cores { "All cores in one" } else { "Each core" }, r.right(), r.y, false, true, Hit::Cores) - 12.0 } else { r.right() };
         c.text(&model, rect(r.x + 130.0, r.y, end - r.x - 130.0, 28.0), text(12.0), t.ash, Align::Right);
         let low = 126.0; // numbers below the graph
@@ -437,7 +424,6 @@ impl Tasks {
             1 => {
                 let m = &pc.memory;
                 self.chart(k, rect(g.x, g.y, g.w, g.h - 44.0), &[(&d.past, t.ring)], 1.0, &gb(m.total));
-                // What it is made of
                 let b = rect(g.x, g.bottom() - 34.0, g.w, 14.0);
                 c.round(b, 4.0, t.raised);
                 let part = |v: u64| b.w * v as f32 / m.total.max(1) as f32;
@@ -477,9 +463,8 @@ impl Tasks {
                 for (i, a) in n.address.iter().take(2).enumerate() { facts.push((if a.contains(':') { "IPv6" } else { "IPv4" }, a.clone())); if i > 1 { break; } }
             }
         }
-        // Large numbers at the left, what does not change at the right
         let y = g.bottom() + 14.0;
-        // In a narrow window there is only room for the numbers
+        // No room for the details
         if r.w < 440.0 { facts.clear(); }
         let fw = if facts.is_empty() { 0.0 } else { (r.w * 0.36).clamp(150.0, 260.0) };
         let across = if !facts.is_empty() || r.w < 440.0 { 3 } else { 4 };
@@ -496,7 +481,6 @@ impl Tasks {
             c.text(b, rect(r.right() - fw + 70.0, y, fw - 70.0, 17.0), text(11.5), t.text, Align::Right);
         }
     }
-    /// A large graph with a grid that moves along with the time.
     fn chart(&self, k: &Kit, r: Rect, l: &[(&str, Color)], top: f32, says: &str) {
         let (c, t) = (k.c, k.t);
         k.card(r);
@@ -510,12 +494,12 @@ impl Tasks {
         for (key, ink) in l { k.graph(q, self.past(key), top, *ink); }
         k.say(says, rect(r.x + 11.0, r.y + 6.0, r.w - 22.0, 17.0), text(11.0), t.ash);
     }
-    /// Each core in a field of its own, warmer the more it works.
+    /// Heat map of the cores
     fn paint_cores(&self, k: &Kit, r: Rect) {
         let (c, t) = (k.c, k.t);
         let l = &self.snap.pc.cores;
         if l.is_empty() { return; }
-        // As many columns as make the fields about twice as wide as high
+        // Cells about twice as wide as high
         let across = (1..=l.len()).min_by_key(|n| { let rows = l.len().div_ceil(*n); let k = (r.w / *n as f32) / (r.h / rows as f32); ((k / 1.9).ln().abs() * 1000.0) as i32 + (n * rows - l.len()) as i32 * 300 }).unwrap_or(4);
         let rows = l.len().div_ceil(across);
         let (w, h) = ((r.w + 6.0) / across as f32 - 6.0, (r.h + 6.0) / rows as f32 - 6.0);

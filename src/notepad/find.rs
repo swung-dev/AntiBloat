@@ -1,17 +1,16 @@
-//! Looks for words and patterns. Patterns are looked for line by line, or over several lines if \n is in them, with what most editors understand: classes, groups, choices, repeats, lazy repeats, ^ $ \b.
+//! Search and a small regex engine: classes, groups, alternation, greedy and lazy repeats, ^ $ \b. Line by line unless the pattern contains \n.
 use super::text::Text;
 use std::ops::Range;
 
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Query { pub what: String, pub case: bool, pub whole: bool, pub pattern: bool }
 
-/// The place of a hit, and in a pattern those of its groups.
+/// Match with its groups
 pub type Hit = (Range<usize>, Vec<Option<Range<usize>>>);
-pub struct Finder { q: Query, needle: Vec<char>, code: Vec<Op>, groups: usize, slots: usize, /** The pattern has a line end in it, so it is tried on the whole text. */ pub lines: bool }
+pub struct Finder { q: Query, needle: Vec<char>, code: Vec<Op>, groups: usize, slots: usize, /** The pattern contains \n */ pub lines: bool }
 
 fn low(c: char) -> char { if c.is_ascii() { c.to_ascii_lowercase() } else { let mut l = c.to_lowercase(); match (l.next(), l.next()) { (Some(x), None) => x, _ => c } } }
 fn word(c: char) -> bool { c.is_alphanumeric() || c == '_' }
-/// A word ends or begins at `i`.
 fn edge(s: &str, i: usize) -> bool { s[..i].chars().next_back().is_some_and(word) != s[i..].chars().next().is_some_and(word) }
 
 impl Finder {
@@ -20,11 +19,11 @@ impl Finder {
         if q.pattern { let mut p = Parser { c: q.what.chars().collect(), i: 0, groups: 1, slots: 0, deep: 0 }; let n = p.either()?; if p.i < p.c.len() { return Err("There is a ) too many".into()); } (f.groups, f.slots) = (p.groups, p.groups * 2 + p.slots); f.code.push(Op::Save(0)); emit(&n, &mut f.code, p.groups * 2)?; f.code.extend([Op::Save(1), Op::Done]); }
         Ok(f)
     }
-    /// The first hit in `s` from `from` on. For a pattern `s` is one line.
+    /// First match in `s` from `from`. For a regex `s` is one line.
     pub fn first(&self, s: &str, from: usize) -> Option<Hit> {
         if self.q.what.is_empty() { return None; }
         if self.q.pattern {
-            // shortcut: a pattern that tries millions of ways through one line is given up there, take an automaton if anybody ever needs more
+            // shortcut: a pattern that backtracks millions of times on one line is given up, use an automaton if that ever matters
             let mut left = 2_000_000u32;
             let mut at = from;
             loop {
@@ -36,7 +35,7 @@ impl Finder {
         let plain = self.q.case || !a.is_alphabetic();
         let mut at = from;
         loop {
-            // The letter can stand there small or large
+            // Case-insensitive
             at += if plain { s[at..].find(a)? } else if a.is_ascii() { s.as_bytes()[at..].iter().position(|b| b.to_ascii_lowercase() == a as u8)? } else { s[at..].find(|c| low(c) == a)? };
             let mut c = s[at..].chars();
             let mut end = at;
@@ -44,7 +43,6 @@ impl Finder {
             at += s[at..].chars().next()?.len_utf8();
         }
     }
-    /// All hits in a piece of text that ends with a line, none over another.
     pub fn each(&self, s: &str, mut hear: impl FnMut(Hit) -> bool) -> bool {
         let mut base = 0;
         let apart = self.q.pattern && !self.lines;
@@ -52,7 +50,7 @@ impl Finder {
             let body = if apart { l.strip_suffix('\n').map_or(l, |x| x.strip_suffix('\r').unwrap_or(x)) } else { l };
             let mut at = 0;
             while let Some((r, g)) = self.first(body, at) {
-                // A pattern can fit nothing at all. Then it goes on one character further
+                // Step over an empty match
                 at = if r.is_empty() { match body[r.end..].chars().next() { Some(c) => r.end + c.len_utf8(), None => body.len() + 1 } } else { r.end };
                 let on = |r: Range<usize>| r.start + base..r.end + base;
                 if !r.is_empty() && !hear((on(r), g.into_iter().map(|g| g.map(on)).collect())) { return false; }
@@ -62,22 +60,22 @@ impl Finder {
         }
         true
     }
-    /// All hits in a whole text. `hear` gets the text around as well, and says whether to go on.
+    /// `hear` also gets the surrounding text and can stop the search
     pub fn all(&self, t: &Text, mut hear: impl FnMut(&str, usize, Hit) -> bool) {
-        // Over several lines nobody can say where to cut
+        // Multi-line patterns can't be chunked
         if self.lines { let b = t.slice(0..t.len()); self.each(&b, |(r, g)| hear(&b, 0, (r, g))); return; }
         let (mut b, mut base) = (String::new(), 0);
         let mut pieces = t.pieces().peekable();
         while let Some(p) = pieces.next() {
             b.push_str(p);
-            // Whole lines only, so that nothing is cut in two
+            // Chunks end at line breaks
             let end = if pieces.peek().is_none() { b.len() } else if b.len() < 1 << 20 { continue } else { match b.rfind('\n') { Some(n) => n + 1, None => continue } };
             if !self.each(&b[..end], |(r, g)| hear(&b, base, (r, g))) { return; }
             base += end;
             b.drain(..end);
         }
     }
-    /// What takes the place of a hit in `s`. In a pattern $1 is the first group, and \n a new line.
+    /// Expands $1 and \n in the replacement
     pub fn fill(&self, s: &str, hit: &Hit, with: &str) -> String {
         if !self.q.pattern { return with.into(); }
         let mut out = String::new();
@@ -94,7 +92,7 @@ impl Finder {
         out
     }
 
-    /// Tries the pattern at one place. What can go two ways is noted, and tried again from there.
+    /// Backtracking matcher
     fn run(&self, s: &str, from: usize, left: &mut u32) -> Option<Hit> {
         let mut caps = vec![usize::MAX; self.slots.max(2)];
         let mut todo: Vec<Try> = vec![Try::Go(0, from)];
@@ -112,7 +110,7 @@ impl Finder {
                     Op::Split(a, b) => { todo.push(Try::Go(*b, at)); pc = *a; }
                     Op::Jump(a) => pc = *a,
                     Op::Save(n) => { todo.push(Try::Undo(*n, caps[*n])); caps[*n] = at; pc += 1; }
-                    // A round of a repeat that has taken nothing would go on for ever
+                    // Stop loops that match nothing
                     Op::Moved(n) => if caps[*n] == at { break } else { pc += 1 },
                     Op::Begin => if at == 0 || self.lines && s.as_bytes()[at - 1] == b'\n' { pc += 1 } else { break },
                     Op::End => if at == s.len() || self.lines && matches!(next(), Some('\n' | '\r')) { pc += 1 } else { break },
@@ -198,7 +196,6 @@ impl Parser {
         let (from, to) = match self.peek() {
             Some('*') => (0, None), Some('+') => (1, None), Some('?') => (0, Some(1)),
             Some('{') => {
-                // Without numbers it is only a bracket
                 let Some(e) = self.c[self.i..].iter().position(|c| *c == '}') else { return Ok(n) };
                 let s: String = self.c[self.i + 1..self.i + e].iter().collect();
                 let (a, b) = s.split_once(',').unwrap_or((&s, &s));
@@ -238,7 +235,6 @@ impl Parser {
         loop {
             let c = self.peek().ok_or("A ] is missing")?;
             self.i += 1;
-            // Right at the beginning it is a character like any other
             if c == ']' && !l.is_empty() { return Ok(Node::Set(l, not)); }
             let a = if c == '\\' { let c = self.peek().ok_or("Something is missing after \\")?; self.i += 1; if let Some(p) = class(c) { l.push(p); continue; } plain(c)? } else { c };
             if self.peek() == Some('-') && self.c.get(self.i + 1).is_some_and(|c| *c != ']') {
@@ -260,7 +256,6 @@ mod tests {
     use super::*;
     fn all(q: &Query, s: &str) -> Vec<String> { let mut l = vec![]; Finder::new(q).unwrap().each(s, |h| { l.push(s[h.0].to_string()); true }); l }
     fn pat(p: &str, s: &str) -> Vec<String> { all(&Query { what: p.into(), case: true, pattern: true, ..Default::default() }, s) }
-    /// A pattern with a line end in it goes over several lines, whichever ends they have.
     #[test]
     fn over_several_lines() {
         let all = |p: &str, s: &str| { let f = Finder::new(&Query { what: p.into(), pattern: true, ..Default::default() }).unwrap(); let mut l = vec![]; f.all(&Text::from(s), |s, b, h| { l.push(s[h.0.start - b..h.0.end - b].to_string()); true }); l };
@@ -287,7 +282,6 @@ mod tests {
         ] { assert_eq!(pat(p, s), want, "{p}"); }
         for p in ["(", "a)", "[a", "*", "a**", "\\", "a{3,2}", "[z-a]", "(?=x)", "\\q"] { assert!(Finder::new(&Query { what: p.into(), pattern: true, ..Default::default() }).is_err(), "{p}"); }
         assert_eq!(all(&Query { what: "[a-c]X".into(), pattern: true, ..Default::default() }, "Bx"), ["Bx"]);
-        // This one would take longer than the sun burns
         let t = std::time::Instant::now();
         assert!(pat("(a+)+b", &"a".repeat(40)).is_empty() && t.elapsed().as_secs() < 5);
     }

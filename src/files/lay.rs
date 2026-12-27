@@ -1,18 +1,17 @@
-//! Where each item of a folder stands: in rows, in groups with a title, or in columns that run sideways.
+//! Item layout: rows, a grid with group titles, or columns that scroll sideways.
 use super::*;
 
 pub const TITLE: f32 = 24.0; // the title of a group
 const AFTER: f32 = 5.0; // and the air below it
-/// `spots` and `heads` as if nothing was scrolled. `long`: how far it goes in the direction it scrolls.
+/// `spots` and `heads` are unscrolled. `long`: extent in the scroll direction.
 #[derive(Default)]
 pub struct Lay { pub spots: Vec<Rect>, pub heads: Vec<(String, usize, f32)>, pub long: f32, pub side: bool }
-/// What the places depend on. While it is the same, they are.
+/// Everything the layout depends on. Same key: reuse it.
 pub type Key = (usize, usize, [u32; 4], See, usize);
 
 impl Files {
-    /// The least room an item takes, and its height.
     fn least(&self) -> (f32, f32) { let z = self.view.icon(); match self.view { See::Details | See::List => (self.body.w, paint::row()), See::Small => (180.0, paint::row()), See::Tiles => (196.0, 44.0), _ => (z + 24.0, z + 40.0) } }
-    /// Has to run before anything asks for places.
+    /// Call before reading any position
     pub fn fit(&mut self) {
         self.body = self.room();
         let (t, b) = (self.tab(), self.body);
@@ -25,7 +24,7 @@ impl Files {
         let (t, b, n) = (self.tab(), self.body, self.tab().items.len());
         let (least, h) = self.least();
         if self.view == See::List {
-            // As wide as the names need. The first ones speak for the rest
+            // Column width from the longest of the first names
             let ext = cfg().on("files_ext");
             let w = t.items.iter().take(300).map(|i| width(i.shown(ext), text(12.5))).fold(90.0, f32::max).min(300.0) + 38.0;
             let rows = ((b.h - 10.0) / h).floor().max(1.0) as usize;
@@ -45,26 +44,22 @@ impl Files {
         l.long = y - b.y + 52.0; // the pill stands in front of the end
         l
     }
-    /// How far the picture is moved.
     pub fn off(&self) -> (f32, f32) { let s = self.tab().scroll.now(); if self.lay.side { (s, 0.0) } else { (0.0, s) } }
     pub fn place(&self, n: usize) -> Rect { self.lay.spots.get(n).copied().unwrap_or_default() }
-    /// The items on the screen, and where.
     pub fn seen(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
         let (b, (ox, oy), side) = (self.body, self.off(), self.lay.side);
         let from = self.lay.spots.partition_point(|r| if side { r.right() - ox <= b.x } else { r.bottom() - oy <= b.y });
         self.lay.spots.iter().enumerate().skip(from).map(move |(n, r)| (n, Rect { x: r.x - ox, y: r.y - oy, ..*r })).take_while(move |(_, r)| if side { r.x < b.right() } else { r.y < b.bottom() })
     }
-    /// All of it, and what of it fits on the screen.
     pub fn span(&self) -> (f32, f32) { (self.lay.long, if self.lay.side { self.body.w } else { self.body.h }) }
     pub fn scroll_to(&mut self, y: f32, ms: f32) { self.fit(); let (all, room) = self.span(); self.tab_mut().scroll.go(y.clamp(0.0, (all - room).max(0.0)), ms); win::animate(self.me); }
-    /// Brings the item with the focus into view.
     pub fn see(&mut self) {
         self.fit();
         let (r, b, s) = (self.place(self.tab().at), self.body, self.tab().scroll.to);
         let (from, to, room, end) = if self.lay.side { (r.x - b.x, r.right() - b.x, b.w, 6.0) } else { (r.y - b.y, r.bottom() - b.y, b.h, 48.0) };
         if from < s { self.scroll_to(from - 6.0, 140.0) } else if to > s + room - end { self.scroll_to(to - room + end, 140.0) }
     }
-    /// Where an arrow key leads: up and down keep to the column, also across groups with half a row at the end.
+    /// Arrow keys. Up and down stay in the column, also across a half-filled row.
     pub fn beside(&self, dx: isize, dy: isize) -> isize {
         let (n, at) = (self.tab().items.len() as isize, self.tab().at as isize);
         if n == 0 { return 0; }
@@ -80,6 +75,5 @@ impl Files {
         while (0..n).contains(&i) && self.place(i as usize).y == y { if (self.place(i as usize).x - me.x).abs() < (self.place(best as usize).x - me.x).abs() { best = i; } i += dy; }
         best
     }
-    /// About as many items as the screen shows.
     pub fn page(&self) -> isize { (self.seen().count() as isize - if self.grid() { 2 } else { 3 }).max(1) }
 }

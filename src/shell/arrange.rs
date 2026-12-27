@@ -1,12 +1,12 @@
-//! Which windows stand where, and putting them back there. For each set of screens, so that a laptop finds its desk again.
+//! Saves and restores window positions per monitor setup.
 use crate::{config::{self, cfg}, sys::windows::Window, ui::win};
 use serde::{Deserialize, Serialize};
 use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
-pub struct Spot { pub exe: String, pub title: String, pub at: [i32; 4], /** 0 as it is, 1 largest, 2 minimised. */ pub how: u8 }
-/// The screens in one word.
+pub struct Spot { pub exe: String, pub title: String, pub at: [i32; 4], /** 0 normal, 1 maximised, 2 minimised */ pub how: u8 }
+/// Key for a monitor setup
 pub fn screens(l: &[win::Screen]) -> String { l.iter().map(|s| format!("{}x{}+{}+{}@{}", s.all.right - s.all.left, s.all.bottom - s.all.top, s.all.left, s.all.top, (s.scale * 100.0) as i32)).collect::<Vec<_>>().join(" ") }
 pub fn look(l: &[Window]) -> Vec<Spot> {
     l.iter().filter_map(|w| unsafe {
@@ -17,7 +17,7 @@ pub fn look(l: &[Window]) -> Vec<Spot> {
         Some(Spot { exe: w.exe.clone(), title: w.title.clone(), at: [r.left, r.top, r.right, r.bottom], how })
     }).collect()
 }
-/// Which window gets which place: the same program, and among several of it the one with the same title first. Each only once.
+/// Matches windows to saved positions: same exe, same title first
 fn pairs(l: &[Window], spots: &[Spot]) -> Vec<(usize, usize)> {
     let (mut free, mut out): (Vec<usize>, Vec<(usize, usize)>) = ((0..l.len()).collect(), vec![]);
     let mut left: Vec<usize> = (0..spots.len()).collect();
@@ -25,7 +25,7 @@ fn pairs(l: &[Window], spots: &[Spot]) -> Vec<(usize, usize)> {
     out.sort();
     out
 }
-/// Puts all of them back. How many.
+/// Returns how many were moved
 pub fn back(l: &[Window], spots: &[Spot]) -> usize {
     let p = pairs(l, spots);
     for (w, s) in &p {
@@ -42,7 +42,7 @@ pub fn back(l: &[Window], spots: &[Spot]) -> usize {
     }
     p.len()
 }
-/// By hand, from Start: notes how everything stands now.
+/// "Remember this arrangement" in Start
 pub fn remember(l: &[Window], screens: &str) -> usize { let s = look(l); let n = s.len(); config::change(|c| { c.arranged.insert(screens.into(), s); while c.arranged.len() > 8 { c.arranged.pop_first(); } }); n }
 pub fn noted(screens: &str) -> Vec<Spot> { cfg().arranged.get(screens).cloned().unwrap_or_default() }
 

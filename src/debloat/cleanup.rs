@@ -1,7 +1,7 @@
-//! Files that nobody needs any more. Links are never followed, and what is in use stays.
+//! Temp and cache cleanup. Doesn't follow links and skips files in use.
 use std::{path::{Path, PathBuf}, time::{Duration, SystemTime}};
 
-pub struct Place { pub id: &'static str, pub title: &'static str, pub about: &'static str, pub admin: bool, paths: &'static [&'static str], /** Only what is older than this many hours. */ hours: u64, /** Only files whose name begins so. */ only: &'static str }
+pub struct Place { pub id: &'static str, pub title: &'static str, pub about: &'static str, pub admin: bool, paths: &'static [&'static str], /** Minimum age in hours */ hours: u64, /** File name prefix */ only: &'static str }
 pub const PLACES: &[Place] = &[
     Place { id: "temp", title: "Temporary files", about: "Left behind by programs. Only files older than a day", admin: false, paths: &["%LOCALAPPDATA%\\Temp"], hours: 24, only: "" },
     Place { id: "wintemp", title: "Windows temporary files", about: "Only files older than a day", admin: true, paths: &["%SystemRoot%\\Temp"], hours: 24, only: "" },
@@ -15,7 +15,7 @@ fn real(p: &str) -> Option<PathBuf> {
     let rest = p.strip_prefix('%')?;
     let (var, rest) = rest.split_once('%')?;
     let base = PathBuf::from(std::env::var_os(var)?);
-    // An empty or odd variable must never turn this into the root of a drive
+    // Guard against empty environment variables
     (base.is_absolute() && base.components().count() >= 2).then(|| base.join(rest.trim_start_matches('\\')))
 }
 
@@ -34,10 +34,10 @@ fn each(id: &str, mut act: impl FnMut(&Path, u64)) {
     for r in p.paths.iter().filter_map(|x| real(x)) { walk(&r, old, p.only, &mut act); }
 }
 pub fn size(id: &str) -> u64 { let mut n = 0; each(id, |_, s| n += s); n }
-/// How much it has freed.
+/// Bytes freed
 pub fn clean(id: &str) -> u64 {
     let mut n = 0;
-    // A folder only goes when it is empty, which Windows itself checks
+    // RemoveDirectory fails on folders that aren't empty
     each(id, |p, s| if p.is_dir() { let _ = std::fs::remove_dir(p); } else if std::fs::remove_file(p).is_ok() { n += s; });
     n
 }

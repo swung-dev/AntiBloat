@@ -1,11 +1,11 @@
-//! Getting programs, what AntiBloat touches, a newer version, and handing on what somebody has ticked.
+//! Get apps, "What it touches", updates, copying a selection.
 use super::{Act, Settings, State, kit::Kit};
 use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, measure::Numbers}, sys::{self, fresh, media::Pixels, web}, ui::{draw::*, field, sign, themes, wall, win}};
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::HWND;
 
 pub struct App { pub id: &'static str, pub name: &'static str, pub about: &'static str, pub group: &'static str }
-/// `catalog/apps.txt`.
+/// `catalog/apps.txt`
 pub fn apps() -> &'static [App] {
     static ALL: std::sync::LazyLock<Vec<App>> = std::sync::LazyLock::new(|| {
         let mut group = "";
@@ -18,10 +18,10 @@ pub fn apps() -> &'static [App] {
     });
     &ALL
 }
-/// What has become of each program so far, in the order they are fetched.
+/// Results in the order of installation
 #[derive(Default)]
 pub struct Getting { pub list: Vec<usize>, pub done: Vec<Result<(), String>> }
-/// winget says with numbers what was wrong.
+/// winget exit codes
 fn meant(code: i32) -> Result<(), String> { match code as u32 { 0 => Ok(()), 0x8A15_002B | 0x8A15_0061 => Err("already here".into()), 0x8A15_0014 => Err("not found".into()), 0x8A15_010B | 0x8A15_0109 => Err("wants a restart".into()), 0x8A15_010C | 1602 => Err("cancelled".into()), c => Err(format!("did not work ({c:#x})")) } }
 fn fetch(list: Vec<usize>, to: isize) {
     use std::os::windows::process::CommandExt;
@@ -31,12 +31,12 @@ fn fetch(list: Vec<usize>, to: isize) {
         win::post(HWND(to as _), super::GOT, Box::into_raw(Box::new(r)) as usize, 0);
     });
 }
-/// A log that says nothing about its owner: no name, no folders, no addresses, no places.
+/// Removes names, paths, addresses and places from a log
 pub fn clean(log: &str, user: &str) -> String {
     log.lines().map(|l| {
         let mut out = String::new();
         let mut rest = l;
-        // Whole paths first, they say the most
+        // Longest paths first
         while let Some(i) = rest.char_indices().zip(rest.char_indices().skip(1)).find(|(a, b)| a.1.is_ascii_alphabetic() && b.1 == ':' && rest[b.0 + 1..].starts_with(['\\', '/'])).map(|x| x.0.0) {
             out.push_str(&rest[..i]);
             let r = &rest[i..];
@@ -133,7 +133,6 @@ impl Settings {
         y = line(y, "Report a problem", self.note.as_deref().unwrap_or("Copies the log without names, folders and addresses, and opens the page for it"), Some(("Report", Act::Report)));
         y + 30.0
     }
-    /// Whether there is a newer version, below the options of AntiBloat.
     pub(super) fn version(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         let r = rect(x, y, w, 62.0);
@@ -149,7 +148,6 @@ impl Settings {
         if let Some((s, a)) = button { let main = a == Act::TakeFresh; k.button(s, x + w - 16.0, y + 15.0, main, a); }
         y + 78.0
     }
-    /// Below the entries of the debloater.
     pub(super) fn hand_on(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         let r = rect(x, y, w, 62.0);
@@ -183,7 +181,7 @@ impl Settings {
             Act::CopyPick => { let ids: Vec<&str> = self.pick.iter().copied().collect(); let ok = field::copy(self.me, &pack(&ids)); self.note = Some(if ok { format!("{} entries copied", ids.len()) } else { "The clipboard is in use, try again".into() }); }
             Act::PastePick => match field::pasted(self.me).ok_or(String::new()).and_then(|s| unpack(&s)) {
                 Ok(ids) => {
-                    // Only ticked, exactly as if somebody had done it by hand. Nothing starts by itself
+                    // Only preselects, nothing starts on its own
                     let mut n = 0;
                     for id in ids { if let Some(e) = CATALOG.get(&id) && self.may(e) && matches!(self.state(&e.id), State::Open | State::Part | State::Ours) && self.pick.insert(&e.id) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } n += 1; } }
                     self.note = Some(format!("{n} more are ticked now. Look them over"));
@@ -195,7 +193,7 @@ impl Settings {
         }
     }
 }
-/// Names of entries in one line. No values, no commands.
+/// Entry ids in one line, no commands
 fn pack(ids: &[&str]) -> String { let t = ids.join(","); format!("ABD1-{}-{}", web::base64(t.as_bytes()).trim_end_matches('='), &web::hex(&web::sha1(t.as_bytes()))[..6]) }
 fn unpack(s: &str) -> Result<Vec<String>, String> {
     let bad = || "not a choice".to_string();
@@ -206,7 +204,7 @@ fn unpack(s: &str) -> Result<Vec<String>, String> {
     if sum.len() != 6 || !web::hex(&web::sha1(&t)).starts_with(sum) { return Err(bad()); }
     Ok(String::from_utf8(t).map_err(|_| bad())?.split(',').filter(|i| CATALOG.get(i).is_some()).map(String::from).collect())
 }
-/// Before and after, as a picture. Only what was measured, also when it is nothing to be proud of.
+/// Before and after as a picture, measured values only
 fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixels {
     let (w, h) = (1200, 630);
     let l = themes::find(cfg().get("colors"));
@@ -250,7 +248,7 @@ mod tests {
         for (n, a) in l.iter().enumerate() { assert!(l[..n].iter().all(|b| b.id != a.id), "{}", a.id); }
         assert!(meant(0).is_ok() && meant(0x8A15_002Bu32 as i32).unwrap_err() == "already here" && meant(5).is_err());
     }
-    /// Looks each one up. Needs the internet and a minute.
+    /// Checks every id with winget. Needs internet and about a minute.
     #[test]
     #[ignore = "asks winget"]
     fn winget_knows_them() { for a in apps() { assert!(std::process::Command::new("winget").args(["show", "--id", a.id, "-e", "--accept-source-agreements", "--disable-interactivity"]).output().unwrap().status.success(), "{}", a.id); } }

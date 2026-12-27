@@ -1,16 +1,16 @@
-//! Explorer as the desktop of Windows: taskbar, icons and wallpaper are its work. Whoever ends it has to see to it that it comes back.
+//! Explorer as the shell: ending it, and making sure it comes back.
 use super::{taskbar, windows as open};
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Security::{TOKEN_DUPLICATE, TOKEN_QUERY}, System::{Com::*, Environment::*, Threading::*, Variant::VARIANT}, UI::{Shell::*, WindowsAndMessaging::*}}, core::{Interface, PCWSTR}};
 
-/// Explorer by its full path, so that nothing else with this name is started or ended.
+/// Full path, so nothing else with that name is started or ended
 #[cfg(not(test))]
 fn path() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("explorer.exe")) }
-/// Tests never touch the real one. They have a stand-in, or nothing.
+/// Tests use a stand-in, never the real one
 #[cfg(test)]
 fn path() -> Option<PathBuf> { std::env::var_os(tests::EXE).map(Into::into) }
 
-/// Explorer hands its folder and its variables on to everything that is started from it. So it gets those of the user, not those of whoever started us.
+/// Children inherit Explorer's environment, so build the user's instead of passing ours on
 #[cfg(not(test))]
 fn program(exe: &Path) -> Command {
     let mut c = Command::new(exe);
@@ -21,7 +21,7 @@ fn program(exe: &Path) -> Command {
 }
 #[cfg(test)]
 fn program(exe: &Path) -> Command { tests::stand_in_program(exe) }
-/// The variables a program gets when the user has just signed in.
+/// Environment of a fresh logon
 fn surroundings() -> Vec<(OsString, OsString)> {
     let mut l = vec![];
     unsafe {
@@ -42,19 +42,18 @@ fn surroundings() -> Vec<(OsString, OsString)> {
     l
 }
 
-/// Whether a window is one of Explorer's. Our own window for app icons has the same class as the taskbar, so the class says nothing.
+/// Our tray window shares the taskbar's class, so check the process
 pub fn owns(h: HWND) -> bool { path().is_some_and(|p| open::path_of(open::process_of(h)) == p.to_string_lossy().to_lowercase()) }
 fn desktop() -> HWND { unsafe { GetShellWindow() } }
-/// Desktop and taskbar are there, and Explorer's.
 pub fn there() -> bool { let h = desktop(); !h.is_invalid() && owns(h) && !taskbar::bars().is_empty() }
 
-/// Waits for the desktop, and starts it if Windows does not. `false`: it did not come, in half a minute and several tries.
+/// Waits up to 30 s for the shell and starts it if needed
 pub fn ensure() -> bool {
     let (since, mut tries, mut started) = (Instant::now(), 0, None::<std::process::Child>);
     while since.elapsed() < Duration::from_secs(30) {
         if there() { return true; }
         if taskbar::session_ends() { return false; }
-        // Windows gets a moment to do it by itself, and one that is still starting is left alone: a second one would only open a folder
+        // Give Windows time to restart it. A second instance would only open a folder window.
         let coming = started.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         if desktop().is_invalid() && !coming && since.elapsed() > Duration::from_millis(1500 + tries * 5000) {
             tries += 1;
@@ -67,18 +66,17 @@ pub fn ensure() -> bool {
     false
 }
 
-/// Ends the Explorer that is the desktop, and brings it back.
 pub fn restart() -> bool {
     let h = desktop();
     if !h.is_invalid() && owns(h) {
-        // 1 is what Task Manager gives. With it Windows does not start a second one next to ours
+        // Exit code 1, like Task Manager. Otherwise Winlogon restarts it too.
         let ended = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, open::process_of(h)).and_then(|p| { let r = TerminateProcess(p, 1); WaitForSingleObject(p, 5000); let _ = CloseHandle(p); r }) };
         if let Err(e) = ended { crate::log(&format!("cannot end Explorer: {e}")); return false; }
     }
     ensure()
 }
 
-/// The icons on the desktop, by the switch Explorer has for them. Waits for an Explorer that has only just begun.
+/// Toggles "Show desktop icons". Waits for a starting Explorer.
 pub fn icons(show: bool) { if !crate::DRY { std::thread::spawn(move || icons_now(show)); } }
 pub fn icons_now(show: bool) {
     if crate::DRY { return; }
@@ -113,12 +111,11 @@ mod tests {
     }
     pub fn stand_in_program(exe: &Path) -> Command { let mut c = Command::new(exe); c.args(["--exact", "sys::explorer::tests::stand_in", "--ignored"]).stdout(std::process::Stdio::null()); c }
 
-    /// Plays Explorer, on the desktop nobody sees. Never started by hand.
+    /// Fake Explorer on the hidden desktop
     #[test]
     #[ignore]
     fn stand_in() {
         let Ok(desk) = std::env::var(DESK) else { return };
-        // The first one of the last part ends before it shows anything, as after a bad start
         let once = std::path::PathBuf::from(std::env::var_os(EXE).unwrap()).with_extension("fails");
         if std::fs::remove_file(once).is_ok() { std::process::exit(3); }
         unsafe {
@@ -137,7 +134,6 @@ mod tests {
         unsafe {
             let d = CreateDesktopW(&HSTRING::from(&desk), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).unwrap();
             SetThreadDesktop(d).unwrap();
-            // Our own window for app icons, which the old check took for the taskbar. With it nobody started Explorer again
             let ours = window(w!("Shell_TrayWnd"));
             assert!(FindWindowW(w!("Shell_TrayWnd"), None).is_ok() && desktop().is_invalid() && !owns(ours) && taskbar::bars().is_empty() && !there());
         }
@@ -159,7 +155,6 @@ mod tests {
         assert!(["SystemRoot", "Path", "USERPROFILE", "APPDATA", "TEMP"].iter().all(|n| has(n)), "{:?}", l.iter().map(|x| &x.0).collect::<Vec<_>>());
         assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_none() || !has("CARGO_MANIFEST_DIR"), "nothing of whoever started us");
     }
-    /// The whole way with a stand-in: end, wait, start, start again. In a process and on a desktop of its own.
     #[test]
     fn explorer_always_comes_back() {
         let dir = std::env::temp_dir().join(format!("antibloat-stand-in-{}", std::process::id()));

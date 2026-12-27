@@ -1,9 +1,9 @@
-//! Places for windows. While a window is dragged with Shift held, soft areas show where it can go. Let go over one, and it fills it.
+//! Snap zones: hold Shift while dragging a window.
 use crate::{config::cfg, ui::{draw::*, theme, win::{self, Screen, View}}};
 use std::cell::RefCell;
 use windows::Win32::{Foundation::*, Graphics::Dwm::*, UI::{Input::KeyboardAndMouse::VK_SHIFT, WindowsAndMessaging::*}};
 
-/// Left, top, width and height as parts of the free screen.
+/// Relative to the work area
 type Part = (f32, f32, f32, f32);
 const THIRD: f32 = 1.0 / 3.0;
 pub fn set(name: &str) -> Vec<Part> {
@@ -15,7 +15,7 @@ pub fn set(name: &str) -> Vec<Part> {
         _ => vec![(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)],
     }
 }
-/// The areas of a screen in real dots, with a gap between them.
+/// In physical pixels
 pub fn areas(work: RECT, set: &[Part], gap: i32) -> Vec<RECT> {
     let (w, h) = ((work.right - work.left - gap) as f32, (work.bottom - work.top - gap) as f32);
     let at = |p: f32, all: f32, from: i32| from + (p * all).round() as i32;
@@ -28,14 +28,13 @@ impl View for Sheet { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Opt
 struct Drag { of: isize, sheet: HWND, surface: Surface, screen: Screen, areas: Vec<RECT>, at: Option<usize> }
 thread_local!(static NOW: RefCell<Option<Drag>> = const { RefCell::new(None) });
 
-/// A window begins to be moved. `true`: a look at the pointer is wanted sixty times a second until it is let go.
+/// `true`: poll the pointer until the button is released
 pub fn begin(h: HWND) -> bool {
     if cfg().get("zones") == "off" { return false; }
     let s = win::screen_at(win::pointer());
     NOW.set(Some(Drag { of: h.0 as isize, sheet: HWND::default(), surface: Surface::default(), screen: s, areas: vec![], at: None }));
     true
 }
-/// Where the pointer is now, with or without Shift.
 pub fn look() {
     NOW.with_borrow_mut(|n| {
         let Some(d) = n else { return };
@@ -71,14 +70,13 @@ fn paint(d: &Drag) {
     });
     d.surface.show(d.sheet, w.left, w.top, 1.0);
 }
-/// It was let go.
 pub fn end() {
     let Some(d) = NOW.take() else { return };
     if d.sheet.is_invalid() { return; }
     win::close(d.sheet);
     if let Some(n) = d.at { fill(HWND(d.of as _), d.areas[n]); }
 }
-/// Gives a window exactly this place. Its frame is wider than what can be seen, so that is added.
+/// SetWindowPos includes the invisible resize border, so add it
 pub fn fill(h: HWND, to: RECT) {
     if crate::DRY { return; }
     unsafe {
