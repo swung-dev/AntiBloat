@@ -51,13 +51,14 @@ impl Lister {
         let mut at = 0;
         while at + size_of::<Entry>() <= used {
             unsafe {
-                let e = &*(start.add(at) as *const Entry);
+                // The full form packs its entries, so nothing in them is aligned
+                let e = &(start.add(at) as *const Entry).read_unaligned();
                 // Thread entries: 80 bytes, 136 in the extended form. State 5: waiting, reason 5: suspended.
                 let each = if full { 136 } else { 80 };
                 let first = start.add(at + size_of::<Entry>());
-                let asleep = e.threads > 0 && (0..e.threads as usize).all(|n| { let t = first.add(n * each); *(t.add(68) as *const u32) == 5 && *(t.add(72) as *const u32) == 5 });
-                let disk = full.then(|| { let d = first.add(e.threads as usize * each) as *const u64; (*d, *d.add(1)) });
-                let name = if e.id == 0 { "System Idle Process".into() } else if e.name.Buffer.is_null() { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(e.name.Buffer.0, e.name.Length as usize / 2)) };
+                let asleep = e.threads > 0 && (0..e.threads as usize).all(|n| { let t = first.add(n * each); (t.add(68) as *const u32).read_unaligned() == 5 && (t.add(72) as *const u32).read_unaligned() == 5 });
+                let disk = full.then(|| { let d = first.add(e.threads as usize * each) as *const [u64; 2]; let [r, w] = d.read_unaligned(); (r, w) });
+                let name = if e.id == 0 { "System Idle Process".into() } else if e.name.Buffer.is_null() { String::new() } else { let n = String::from_utf16_lossy(std::slice::from_raw_parts(e.name.Buffer.0, e.name.Length as usize / 2)); /* The full form has the whole path */ n.rsplit('\\').next().unwrap_or(&n).to_string() };
                 let (read, written) = disk.unwrap_or((e.read as u64, e.written as u64));
                 l.push(Raw { id: e.id as u32, parent: e.parent as u32, born: e.born, name, ran: (e.user + e.kernel) as u64, memory: e.private as u64, commit: e.commit as u64, read, written, threads: e.threads, handles: e.handles, session: e.session, asleep, base: e.base });
                 if e.next == 0 { break; }
@@ -173,5 +174,24 @@ mod tests {
         assert!(path_of(w.id).to_lowercase().ends_with(r":\windows\system32\services.exe"), "{}", path_of(w.id));
         println!("{} processes, {} without a path, net {:?}", l.len(), l.iter().filter(|p| path_of(p.id).is_empty()).count(), o.net());
         assert!(cores().len() >= std::thread::available_parallelism().unwrap().get().min(64));
+    }
+    /// The list for administrators has whole paths as names, and its entries start at any even address
+    #[test]
+    fn reads_the_list_for_administrators() {
+        let path: Vec<u16> = r"\Device\HarddiskVolume3\Windows\SystemApps\X\SearchHost.exe".encode_utf16().collect();
+        let size = size_of::<Entry>() + 136 + 16;
+        let mut l = Lister { room: vec![0; 256], closed: false };
+        let start = l.room.as_mut_ptr() as *mut u8;
+        for (at, id, next) in [(0, 7usize, size + 2), (size + 2, 8, 0)] {
+            let mut e: Entry = unsafe { std::mem::zeroed() };
+            (e.next, e.threads, e.id) = (next as u32, 1, id as _);
+            e.name = UNICODE_STRING { Length: (path.len() * 2) as u16, MaximumLength: (path.len() * 2) as u16, Buffer: PWSTR(path.as_ptr() as _) };
+            unsafe {
+                std::ptr::write_unaligned(start.add(at) as *mut Entry, e);
+                std::ptr::write_unaligned(start.add(at + size - 16) as *mut [u64; 2], [id as u64 * 100, 5]);
+            }
+        }
+        let r = l.split(true, 2 * size + 2);
+        assert_eq!(r.iter().map(|p| (p.id, p.name.as_str(), p.read, p.written)).collect::<Vec<_>>(), [(7, "SearchHost.exe", 700, 5), (8, "SearchHost.exe", 800, 5)]);
     }
 }
