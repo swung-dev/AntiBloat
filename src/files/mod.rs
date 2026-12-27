@@ -1228,6 +1228,36 @@ mod tests {
         }
         std::fs::remove_dir_all(&d).unwrap();
     }
+    /// The picture for the readme: painted wallpapers, and drives this PC does not have.
+    #[test]
+    #[ignore = "only draws, for the readme"]
+    fn for_the_readme() {
+        crate::monkey::apart("filesreadme");
+        for theme in ["dark", "light"] {
+            let d = crate::monkey::Album::new("Wallpapers");
+            crate::monkey::furnish(true, theme);
+            config::change(|c| { c.places = vec![]; c.folders.clear(); });
+            config::set_for_test("files_details", "off");
+            let (h, v) = window("", 1.0).unwrap();
+            unsafe { let _ = SetWindowPos(h, None, 0, 0, 1000, 640, SWP_NOZORDER | SWP_NOACTIVATE); }
+            pump(400);
+            v.borrow_mut().go(Place::Dir(d.0.clone()));
+            v.borrow_mut().show_as((See::Huge, By::Name, false, false));
+            pump(4000);
+            let mut f = v.borrow_mut();
+            let drive = |letter: &str, name: &str, free: u64, all: u64| Drive { path: PathBuf::from(format!("{letter}:\\")), name: format!("{name} ({letter}:)"), free: free << 30, all: all << 30, stick: false };
+            f.drives = vec![drive("C", "Windows", 312, 930), drive("D", "Games", 1240, 1863)];
+            f.hover = None;
+            f.paint();
+            f.surface.save(&format!("readme-files-{theme}.bmp"));
+            f.go(Place::Home);
+            f.paint();
+            f.surface.save(&format!("readme-home-{theme}.bmp"));
+            drop(f);
+            win::close(h);
+            pump(100);
+        }
+    }
     /// A folder that was prepared outside, in every view, for a look at it: AB_FOLDER.
     #[test]
     #[ignore = "only draws, for a look"]

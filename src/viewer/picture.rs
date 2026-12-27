@@ -3,7 +3,7 @@ use crate::sys::media::Pixels;
 use std::path::Path;
 use windows::{
     Win32::{Foundation::*, Graphics::Imaging::*, System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, StructuredStorage::PROPVARIANT}, Variant::{VT_UI1, VT_UI2}}, UI::Shell::{IShellItem2, PropertiesSystem::*, SHCreateItemFromParsingName}},
-    core::{GUID, HSTRING, Interface, PCWSTR},
+    core::{GUID, HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 
 /// More pixels than this are made fewer while reading: 24 million fill 92 MB, and no screen shows them.
@@ -98,6 +98,36 @@ fn memory(f: &IWICImagingFactory, (w, h, data): Raw) -> windows::core::Result<IW
 /// Fewer pixels, each made of all it stands for. That is what makes a large photo look sharp in a small window.
 pub fn smaller(p: Raw, w: u32, h: u32) -> Option<Pixels> { let f = factory().ok()?; let b = memory(&f, p).ok()?; pixels(&f, &sized(&f, &b.cast().ok()?, w, h).ok()?).ok() }
 pub fn turned(p: Raw, how: WICBitmapTransformOptions) -> Option<Pixels> { unsafe { let f = factory().ok()?; let b = memory(&f, p).ok()?; let r = f.CreateBitmapFlipRotator().ok()?; r.Initialize(&b, how).ok()?; pixels(&f, &r.cast().ok()?).ok() } }
+
+/// Writes a picture into a file: PNG if its name says so, otherwise JPEG. Under another name first, because a file that is only half written must never take the place of a whole one. Needs COM.
+pub fn save(p: Raw, to: &Path) -> windows::core::Result<()> {
+    let (w, h, data) = p;
+    let png = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
+    let part = to.with_extension("part");
+    unsafe {
+        let f = factory()?;
+        let s = f.CreateStream()?;
+        s.InitializeFromFilename(&HSTRING::from(part.as_os_str()), GENERIC_WRITE.0)?;
+        let e = f.CreateEncoder(if png { &GUID_ContainerFormatPng } else { &GUID_ContainerFormatJpeg }, std::ptr::null())?;
+        e.Initialize(&s, WICBitmapEncoderNoCache)?;
+        let (mut out, mut bag) = (None, None);
+        e.CreateNewFrame(&mut out, &mut bag)?;
+        let out = out.ok_or(E_FAIL)?;
+        if !png && let Some(b) = &bag { let p = windows::Win32::System::Com::StructuredStorage::PROPBAG2 { pstrName: PWSTR(w!("ImageQuality").as_ptr() as _), ..Default::default() }; let _ = b.Write(1, &p, &windows::Win32::System::Variant::VARIANT::from(0.95f32)); }
+        out.Initialize(bag.as_ref())?;
+        out.SetSize(w, h)?;
+        let want = if png { GUID_WICPixelFormat32bppBGRA } else { GUID_WICPixelFormat24bppBGR };
+        let mut kind = want;
+        out.SetPixelFormat(&mut kind)?;
+        let c = f.CreateFormatConverter()?;
+        c.Initialize(&memory(&f, p)?, &want, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        debug_assert_eq!(data.len(), (w * h * 4) as usize);
+        out.WriteSource(&c, std::ptr::null())?;
+        out.Commit()?;
+        e.Commit()?;
+    }
+    std::fs::rename(part, to).map_err(|e| { windows::core::Error::new(E_FAIL, e.to_string()) })
+}
 
 /// What Windows knows about a file, in its own words and in the language of the user. Needs COM.
 pub fn about(p: &Path) -> Vec<(&'static str, String)> {

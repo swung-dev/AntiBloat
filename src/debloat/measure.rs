@@ -37,6 +37,7 @@ pub fn first() -> Numbers {
     n
 }
 /// How long Windows has been running, in minutes. Shortly after the start the numbers say little.
-pub fn uptime() -> u64 { unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 60000 } }
+/// Minutes. In tests always the same, so that no picture tells about this PC.
+pub fn uptime() -> u64 { if crate::DRY { 372 } else { unsafe { windows::Win32::System::SystemInformation::GetTickCount64() / 60000 } } }
 #[allow(dead_code)]
 pub fn edition() -> String { reg::string(Root::Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion").unwrap_or_default() }

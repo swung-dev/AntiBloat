@@ -21,7 +21,7 @@ You can use cargo directly as well. You need the current stable Rust (1.100 or n
 
 In tests the constant `DRY` is on. It switches off everything that reaches outside: starting programs, pressing keys, saving settings, the clipboard. Check it when you add something of that kind.
 
-Set `AB_PICTURES` to a folder, and the tests save what they draw there as pictures. `cargo test look -- --ignored` draws the windows only for that.
+Set `AB_PICTURES` to a folder, and the tests save what they draw there as pictures. `cargo test look -- --ignored` draws the windows only for that. The pictures of the readme come from `cargo test for_the_readme -- --ignored`, with made-up drives, hardware and wallpapers. No picture in this repository may show a real PC.
 
 The Discord part has a page built like Discord to test against (`src/sys/discord/standin.html`). It needs [Electron](https://github.com/electron/electron/releases), because a normal browser stops working while its window is minimised. Set `AB_BROWSER` to your `electron.exe` and run `cargo test sys::discord -- --ignored --test-threads 1`.
 

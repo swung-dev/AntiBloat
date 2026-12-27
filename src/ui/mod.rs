@@ -1,5 +1,7 @@
 pub mod draw;
 pub mod field;
+#[cfg(test)]
+pub mod wall;
 pub mod win;
 use crate::config::cfg;
 use draw::Color;

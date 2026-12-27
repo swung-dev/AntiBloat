@@ -170,27 +170,8 @@ fn turned(path: &str) -> windows::core::Result<PathBuf> {
         let mut data = vec![0u8; w as usize * hh as usize * 4];
         c.CopyPixels(std::ptr::null(), w * 4, &mut data)?;
         turn(&mut data);
-        // JPEG has no fourth channel
-        let data: Vec<u8> = data.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
-        // Another name first: a file that is only half written must never become the wallpaper
-        let part = to.with_extension("part");
-        let s = f.CreateStream()?;
-        s.InitializeFromFilename(&HSTRING::from(part.as_os_str()), GENERIC_WRITE.0)?;
-        let e = f.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
-        e.Initialize(&s, WICBitmapEncoderNoCache)?;
-        let (mut out, mut bag) = (None, None);
-        e.CreateNewFrame(&mut out, &mut bag)?;
-        let out = out.ok_or(E_FAIL)?;
-        if let Some(b) = &bag { let p = windows::Win32::System::Com::StructuredStorage::PROPBAG2 { pstrName: PWSTR(w!("ImageQuality").as_ptr() as _), ..Default::default() }; let _ = b.Write(1, &p, &windows::Win32::System::Variant::VARIANT::from(0.95f32)); }
-        out.Initialize(bag.as_ref())?;
-        out.SetSize(w, hh)?;
-        let mut kind = GUID_WICPixelFormat24bppBGR;
-        out.SetPixelFormat(&mut kind)?;
-        out.WritePixels(hh, w * 3, &data)?;
-        out.Commit()?;
-        e.Commit()?;
-        drop((out, bag, e, s));
-        std::fs::rename(part, &to)?;
+        for p in data.chunks_exact_mut(4) { p[3] = 255; }
+        crate::viewer::picture::save((w, hh, &data), &to)?;
     }
     Ok(to)
 }

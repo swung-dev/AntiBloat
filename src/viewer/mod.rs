@@ -1,6 +1,6 @@
 //! A window for pictures, videos and music, opened from Files. The arrow keys go through the folder in the order Files shows it.
 mod paint;
-mod picture;
+pub mod picture;
 mod play;
 
 use crate::{
@@ -633,6 +633,21 @@ mod tests {
             win::close(me);
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+    /// The picture for the readme.
+    #[test]
+    #[ignore = "only draws, for the readme"]
+    fn for_the_readme() {
+        crate::monkey::apart("viewerreadme");
+        crate::monkey::furnish(true, "dark");
+        let d = crate::monkey::Album::new("Photos");
+        let (h, v) = window(&d.0.join("Last light.jpg"), 1.0).unwrap();
+        v.borrow_mut().keep(|v| (v.strip, v.info) = (true, true));
+        v.borrow_mut().changed();
+        until("the picture", || v.borrow().shot.is_some());
+        pump(1500);
+        { let mut v = v.borrow_mut(); v.hover = None; v.paint(); v.surface.save("readme-viewer.bmp"); }
+        win::close(h);
     }
     /// A folder prepared outside, for a look at every file in it: AB_FOLDER.
     #[test]

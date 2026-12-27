@@ -577,6 +577,37 @@ mod tests {
             }
         }
     }
+    /// The picture for the readme, of a PC that does not exist.
+    #[test]
+    #[ignore = "only draws, for the readme"]
+    fn for_the_readme() {
+        use machine::*;
+        monkey::apart("tasksreadme");
+        monkey::furnish(true, "dark");
+        let (h, v) = window(1.0, Some(1)).unwrap();
+        v.borrow_mut().sampler = None;
+        monkey::pump(800);
+        let mut v = v.borrow_mut();
+        (v.past, v.each) = Default::default();
+        v.name = "Example CPU, 8 cores".into();
+        v.chip = [("Base speed", "3.60 GHz"), ("Cores", "8"), ("Threads", "16"), ("L1 cache", "512 KB"), ("L2 cache", "8.0 MB"), ("L3 cache", "32.0 MB")].map(|(a, b)| (a, b.to_string())).to_vec();
+        let gb = |n: f64| (n * 1073741824.0) as u64;
+        for n in 0..PAST {
+            let t = n as f32;
+            let wave = |a: f32, b: f32, k: f32| ((t * 0.21 * k).sin() * 0.5 + (t * 0.57 * k + 1.0).sin() * 0.3 + (t * 1.31 * k).sin() * 0.2) * b + a;
+            let disk = |id: u32, drives: &str, busy: f32| Disk { id, drives: drives.into(), model: "Example disk".into(), solid: true, size: 1_000_000_000_000, busy: busy.max(0.0), read: busy.max(0.0) as f64 * 9e7, written: busy.max(0.0) as f64 * 3e7, wait: 0.3 };
+            let pc = Machine { cpu: wave(0.31, 0.24, 1.0).clamp(0.02, 1.0), cores: vec![0.3; 16], mhz: 4400.0 + wave(0.0, 250.0, 1.0), processes: 142, threads: 2310, handles: 61840,
+                memory: Memory { total: gb(32.0), used: gb(13.4 + wave(0.0, 0.7, 0.4) as f64), cached: gb(9.1), commit: gb(17.2), limit: gb(36.0), paged: gb(0.6), fixed: gb(0.4) },
+                disks: vec![disk(0, "C:", wave(0.08, 0.10, 1.7)), disk(1, "D:", wave(0.0, 0.03, 1.1))], nets: vec![Net { id: 1, name: "Ethernet".into(), model: "Example network".into(), radio: false, speed: 1_000_000_000, down: wave(2.0e6, 1.6e6, 0.8).max(0.0) as f64, up: 1.1e5, address: vec![] }],
+                cards: vec![Card { name: "Example graphics".into(), load: wave(0.22, 0.14, 0.7).clamp(0.0, 1.0), used: gb(3.1), total: gb(12.0), ..Default::default() }] };
+            v.heard(Snap { procs: vec![], pc });
+        }
+        v.hover = None;
+        v.paint();
+        v.surface.save("readme-tasks.bmp");
+        drop(v);
+        win::close(h);
+    }
     #[test]
     #[ignore = "only draws, for a look"]
     fn look() {
