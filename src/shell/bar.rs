@@ -1,6 +1,6 @@
 //! The bar at the top of each screen. Painted only when something on it has changed.
 use super::{PANEL, REDRAW, RELOAD, SOUND, live, media, menu, sh, tray};
-use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
     Win32::{Foundation::*, Globalization::*, UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, Shell::*, WindowsAndMessaging::*}},
@@ -8,7 +8,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, /** An app in the bar, and which of its windows. */ App(usize, usize) }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, Weather, /** The text of the user's own command. */ Own, /** An app in the bar, and which of its windows. */ App(usize, usize) }
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
@@ -25,6 +25,33 @@ pub fn date_text(form: windows::core::PCWSTR) -> String {
     let mut b = [0u16; 80];
     let n = unsafe { GetDateFormatEx(None, ENUM_DATE_FORMATS_FLAGS(0), None, form, Some(&mut b), None) };
     String::from_utf16_lossy(&b[..(n - 1).max(0) as usize])
+}
+/// The line of the song that is sung right now, if the user wants it in the bar and Spotify tells it.
+fn sung() -> Option<String> { if !cfg().on("bar_lyrics") { return None; } super::words_now().map(|w| w.0) }
+/// The sky in one sign. The font has no rain and no snow, so these fall from its cloud.
+pub fn sky(c: &Canvas, r: Rect, s: Sky, night: bool, size: f32, ink: Color) {
+    let (x, y, k) = (r.x + r.w / 2.0, r.y + r.h / 2.0, size / 14.0);
+    match s {
+        Sky::Clear => c.glyph(if night { sign::MOON } else { "\u{E706}" }, r, size, ink),
+        Sky::Cloud => c.glyph("\u{E753}", r, size, ink),
+        // The sun looks out from behind the cloud
+        Sky::Some => { let up = Rect { x: r.x + 4.0 * k, y: r.y - 3.5 * k, ..r }; c.glyph(if night { sign::MOON } else { "\u{E706}" }, up, size * 0.72, ink.a(0.75 * ink.1)); c.glyph("\u{E753}", Rect { x: r.x - 2.0 * k, y: r.y + 2.0 * k, ..r }, size * 0.92, ink); }
+        Sky::Fog => for n in 0..3 { let w = [9.0, 13.0, 9.0][n] * k; c.round(rect(x - w / 2.0, y + (n as f32 * 4.0 - 4.6) * k, w, 1.3 * k), 0.6 * k, ink); },
+        Sky::Storm => { c.glyph("\u{E753}", Rect { y: r.y - 2.5 * k, ..r }, size * 0.95, ink); c.line((x + 1.2 * k, y + 1.6 * k), (x - 1.2 * k, y + 4.8 * k), ink, 1.3 * k); c.line((x - 1.2 * k, y + 4.8 * k), (x + 1.4 * k, y + 4.8 * k), ink, 1.2 * k); c.line((x + 1.4 * k, y + 4.8 * k), (x - 0.8 * k, y + 8.0 * k), ink, 1.3 * k); }
+        Sky::Rain | Sky::Snow => {
+            c.glyph("\u{E753}", Rect { y: r.y - 2.5 * k, ..r }, size * 0.95, ink);
+            for n in 0..3 { let a = x + (n as f32 * 3.6 - 3.4) * k; if s == Sky::Rain { c.line((a, y + 4.4 * k), (a - 1.2 * k, y + 7.4 * k), ink, 1.2 * k); } else { c.round(rect(a - 0.9 * k, y + (5.0 + (n % 2) as f32 * 1.6) * k, 1.9 * k, 1.9 * k), k, ink); } }
+        }
+    }
+}
+fn weather_menu(at: POINT, up: bool) {
+    let Some(w) = super::weather_now() else { return };
+    let f = cfg().get("weather_unit") == "f";
+    let say = |s: String| menu::Item { text: s, ..Default::default() };
+    let mut l = vec![say(format!("{}, {}, feels like {}", w.place, w.sky.says().to_lowercase(), weather::degrees(w.feels, f))), menu::line()];
+    for (n, d) in w.days.iter().enumerate() { let name = match n { 0 => "Today", 1 => "Tomorrow", _ => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][d.week.min(6)] }; l.push(say(format!("{name}: {} to {}, {}", weather::degrees(d.low, f), weather::degrees(d.high, f), d.sky.says().to_lowercase()))); }
+    l.extend([menu::line(), menu::item("\u{E72C}", "Ask again", || weather::ask(cfg().get("weather_place"), sh(|s| s.hub), super::WEATHER)), menu::item("\u{E774}", "Data by Open-Meteo.com", || sys::start("https://open-meteo.com", "")), menu::item(sign::GEAR, "Another place", || sys::ourselves("--settings bar"))]);
+    menu::show(l, at, up);
 }
 pub fn percent(v: f32) -> String { format!("{}%", (v * 100.0).round() as i32) }
 pub fn sound_sign(v: Option<(f32, bool)>) -> &'static str { match v { None | Some((_, true)) => sign::MUTE, Some((l, _)) => sign::SOUND[if l < 0.01 { 0 } else if l < 0.34 { 1 } else if l < 0.67 { 2 } else { 3 }] } }
@@ -128,8 +155,9 @@ impl Bar {
         let spot = if c.on("live") { live::now().map(|n| format!("{}{}{:?}", n.sign, n.text, n.part.map(|p| (p * 62.0 * self.screen.scale) as i32))) } else { None };
         let uses = sh(|s| s.uses.iter().map(|u| u.kind).collect::<Vec<_>>());
         let vpn = if c.on("mullvad") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
+        let more = format!("{:?}{:?}{}", sung(), if c.on("weather") { super::weather_now().map(|w| (w.now as i32, w.sky, w.night)) } else { None }, super::own_now());
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded)
+        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded)
     }
     fn paint(&mut self) {
         let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
@@ -218,73 +246,109 @@ impl Bar {
 
             // Right, from the edge inwards
             let mut x = wide - if t.linux { 19.0 } else { 16.0 };
-            let time = time_text(false);
-            let tw = width(&time, strong);
-            let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
-            let dw = if date.is_empty() { 0.0 } else { width(&date, f) + 10.0 };
-            hot(&mut hots, x - tw - dw - 8.0, tw + dw + 16.0, Hit::Clock);
-            g.text(&time, rect(x - tw, 0.0, tw + 2.0, h - 1.0), strong, t.strong, Align::Left);
-            g.text(&date, rect(x - tw - dw, 0.0, dw, h - 1.0), f, t.ash, Align::Left);
-            x -= tw + dw + 16.0;
-            if super::timers::is_awake() { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
-            let uses = sh(|s| s.uses.clone());
-            let n = super::shelf::count();
-            if n > 0 { let s = n.to_string(); let w = 30.0 + width(&s, m); x -= w; hot(&mut hots, x, w, Hit::Shelf); g.glyph("\u{E8F1}", rect(x + 2.0, 0.0, 24.0, h - 1.0), 13.5, t.strong); g.text(&s, rect(x + 25.0, 0.0, w - 24.0, h - 1.0), m, t.strong, Align::Left); x -= 4.0; }
-            if c.on("live_privacy") && !uses.is_empty() {
-                let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
-                let w = 14.0 + 11.0 * both.len() as f32;
-                x -= w;
-                hot(&mut hots, x, w, Hit::Uses);
-                for (n, k) in both.iter().enumerate() { g.round(rect(x + 9.0 + n as f32 * 11.0, mid - 4.5, 7.0, 7.0), 3.5, if *k == 0 { Color(0xFF9F2E, 1.0) } else { Color(0x34C759, 1.0) }); }
-                x -= 4.0;
-            }
-            if c.on("bar_status") {
-                let (net, battery, volume) = sh(|s| (s.net, s.battery, s.volume));
-                if let Some((p, plugged)) = battery {
-                    x -= 28.0;
-                    hot(&mut hots, x, 28.0, Hit::Battery);
-                    let sign = char::from_u32((if plugged { sign::CHARGING } else { sign::BATTERY }) + p as u32 / 10).unwrap_or(' ').to_string();
-                    g.glyph(&sign, rect(x, 0.0, 28.0, h - 1.0), 16.0, if p <= 15 && !plugged { t.bad } else { t.strong });
+            for part in c.bar_order() { match part {
+                "clock" => {
+                    let time = time_text(false);
+                    let tw = width(&time, strong);
+                    let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
+                    let dw = if date.is_empty() { 0.0 } else { width(&date, f) + 10.0 };
+                    hot(&mut hots, x - tw - dw - 8.0, tw + dw + 16.0, Hit::Clock);
+                    g.text(&time, rect(x - tw, 0.0, tw + 2.0, h - 1.0), strong, t.strong, Align::Left);
+                    g.text(&date, rect(x - tw - dw, 0.0, dw, h - 1.0), f, t.ash, Align::Left);
+                    x -= tw + dw + 16.0;
                 }
-                x -= 28.0; hot(&mut hots, x, 28.0, Hit::Sound); g.glyph(sound_sign(volume), rect(x, 0.0, 28.0, h - 1.0), 14.5 * t.give(hover == Some(Hit::Sound)), t.strong);
-                x -= 28.0; hot(&mut hots, x, 28.0, Hit::Net); g.glyph(net_sign(net), rect(x, 0.0, 28.0, h - 1.0), 14.0 * t.give(hover == Some(Hit::Net)), t.strong);
-                x -= 6.0;
-            }
-            if c.on("mullvad") && let Some(v) = mullvad::now() {
-                let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
-                let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
-                let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };
-                x -= w + 28.0;
-                hot(&mut hots, x, w + 28.0, Hit::Vpn);
-                g.glyph(super::vpn::lock(v.stand), rect(x, 0.0, 28.0, h - 1.0), 13.0 * t.give(hover == Some(Hit::Vpn)), ink);
-                if w > 0.0 { g.text(name, rect(x + 26.0, 0.0, w - 5.0, h - 1.0), f, ink, Align::Left); }
-                x -= 6.0;
-            }
-            if sh(|s| s.returned) > 0 { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Shield); g.glyph(sign::SHIELD, rect(x, 0.0, 28.0, h - 1.0), 14.5, t.warn); x -= 6.0; }
-            if c.on("bar_stats") {
-                g.fill(rect(x, mid - 7.0, 1.0, 14.0), t.faint);
-                let l = sh(|s| s.load);
-                let end = x - 6.0;
-                x -= 14.0;
-                let num = width("00%", m);
-                let parts: Vec<(&str, f32)> = [("RAM", Some(l.ram)), ("GPU", l.gpu), ("CPU", Some(l.cpu))].into_iter().filter_map(|(n, v)| Some((n, v?))).collect();
-                let total: f32 = parts.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
-                hot(&mut hots, x - total + 8.0, end - x + total - 8.0, Hit::Stats);
-                for (name, v) in parts {
-                    let nw = width(name, f);
-                    x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
-                    x -= 7.0 + nw; g.text(name, rect(x, 0.0, nw + 1.0, h - 1.0), f, t.ash, Align::Left);
-                    x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.strong } else if v > 0.9 { t.warn } else { t.accent });
-                    x -= 21.0;
+                "awake" => {
+                    if super::timers::is_awake() { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
                 }
-                x -= 2.0;
-            }
-            let trays = if c.get("bar_tray") == "off" { vec![] } else { tray::list() };
-            if !trays.is_empty() {
-                let show = c.get("bar_tray") == "show" || unfolded;
-                if show { for n in trays.iter().rev() { x -= 26.0; hot(&mut hots, x, 26.0, Hit::Tray(*n)); if let Some(i) = sh(|s| s.tray.get(*n).and_then(|i| i.image.clone())) { g.image(&i, rect(x + 5.0, mid - 8.5, 16.0, 16.0), 0.0, 1.0); } } }
-                if c.get("bar_tray") == "fold" { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
-            }
+                "shelf" => {
+                    let n = super::shelf::count();
+                    if n > 0 { let s = n.to_string(); let w = 30.0 + width(&s, m); x -= w; hot(&mut hots, x, w, Hit::Shelf); g.glyph("\u{E8F1}", rect(x + 2.0, 0.0, 24.0, h - 1.0), 13.5, t.strong); g.text(&s, rect(x + 25.0, 0.0, w - 24.0, h - 1.0), m, t.strong, Align::Left); x -= 4.0; }
+                }
+                "uses" => {
+                    let uses = sh(|s| s.uses.clone());
+                    if c.on("live_privacy") && !uses.is_empty() {
+                        let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
+                        let w = 14.0 + 11.0 * both.len() as f32;
+                        x -= w;
+                        hot(&mut hots, x, w, Hit::Uses);
+                        for (n, k) in both.iter().enumerate() { g.round(rect(x + 9.0 + n as f32 * 11.0, mid - 4.5, 7.0, 7.0), 3.5, if *k == 0 { Color(0xFF9F2E, 1.0) } else { Color(0x34C759, 1.0) }); }
+                        x -= 4.0;
+                    }
+                }
+                "status" => {
+                    if c.on("bar_status") {
+                        let (net, battery, volume) = sh(|s| (s.net, s.battery, s.volume));
+                        if let Some((p, plugged)) = battery {
+                            x -= 28.0;
+                            hot(&mut hots, x, 28.0, Hit::Battery);
+                            let sign = char::from_u32((if plugged { sign::CHARGING } else { sign::BATTERY }) + p as u32 / 10).unwrap_or(' ').to_string();
+                            g.glyph(&sign, rect(x, 0.0, 28.0, h - 1.0), 16.0, if p <= 15 && !plugged { t.bad } else { t.strong });
+                        }
+                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Sound); g.glyph(sound_sign(volume), rect(x, 0.0, 28.0, h - 1.0), 14.5 * t.give(hover == Some(Hit::Sound)), t.strong);
+                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Net); g.glyph(net_sign(net), rect(x, 0.0, 28.0, h - 1.0), 14.0 * t.give(hover == Some(Hit::Net)), t.strong);
+                        x -= 6.0;
+                    }
+                }
+                "vpn" => {
+                    if c.on("mullvad") && let Some(v) = mullvad::now() {
+                        let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
+                        let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
+                        let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };
+                        x -= w + 28.0;
+                        hot(&mut hots, x, w + 28.0, Hit::Vpn);
+                        g.glyph(super::vpn::lock(v.stand), rect(x, 0.0, 28.0, h - 1.0), 13.0 * t.give(hover == Some(Hit::Vpn)), ink);
+                        if w > 0.0 { g.text(name, rect(x + 26.0, 0.0, w - 5.0, h - 1.0), f, ink, Align::Left); }
+                        x -= 6.0;
+                    }
+                }
+                "weather" => {
+                    if c.on("weather") && let Some(w) = super::weather_now() {
+                        let s = weather::degrees(w.now, c.get("weather_unit") == "f");
+                        let sw = width(&s, m);
+                        x -= sw + 34.0;
+                        hot(&mut hots, x, sw + 34.0, Hit::Weather);
+                        sky(g, rect(x + 3.0, 0.0, 26.0, h - 1.0), w.sky, w.night, 14.5, t.strong);
+                        g.text(&s, rect(x + 30.0, 0.0, sw + 2.0, h - 1.0), m, t.strong, Align::Left);
+                        x -= 6.0;
+                    }
+                }
+                "own" => {
+                    let s = super::own_now();
+                    if !s.is_empty() { let w = width(&s, f).min(260.0); x -= w + 16.0; hot(&mut hots, x, w + 16.0, Hit::Own); g.text(&s, rect(x + 8.0, 0.0, w + 1.0, h - 1.0), f, t.text, Align::Left); x -= 4.0; }
+                }
+                "shield" => {
+                    if sh(|s| s.returned) > 0 { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Shield); g.glyph(sign::SHIELD, rect(x, 0.0, 28.0, h - 1.0), 14.5, t.warn); x -= 6.0; }
+                }
+                "stats" => {
+                    if c.on("bar_stats") {
+                        g.fill(rect(x, mid - 7.0, 1.0, 14.0), t.faint);
+                        let l = sh(|s| s.load);
+                        let end = x - 6.0;
+                        x -= 14.0;
+                        let num = width("00%", m);
+                        let parts: Vec<(&str, f32)> = [("RAM", Some(l.ram)), ("GPU", l.gpu), ("CPU", Some(l.cpu))].into_iter().filter_map(|(n, v)| Some((n, v?))).collect();
+                        let total: f32 = parts.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
+                        hot(&mut hots, x - total + 8.0, end - x + total - 8.0, Hit::Stats);
+                        for (name, v) in parts {
+                            let nw = width(name, f);
+                            x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
+                            x -= 7.0 + nw; g.text(name, rect(x, 0.0, nw + 1.0, h - 1.0), f, t.ash, Align::Left);
+                            x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.strong } else if v > 0.9 { t.warn } else { t.accent });
+                            x -= 21.0;
+                        }
+                        x -= 2.0;
+                    }
+                }
+                "tray" => {
+                    let trays = if c.get("bar_tray") == "off" { vec![] } else { tray::list() };
+                    if !trays.is_empty() {
+                        let show = c.get("bar_tray") == "show" || unfolded;
+                        if show { for n in trays.iter().rev() { x -= 26.0; hot(&mut hots, x, 26.0, Hit::Tray(*n)); if let Some(i) = sh(|s| s.tray.get(*n).and_then(|i| i.image.clone())) { g.image(&i, rect(x + 5.0, mid - 8.5, 16.0, 16.0), 0.0, 1.0); } } }
+                        if c.get("bar_tray") == "fold" { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
+                    }
+                }
+                _ => {}
+            } }
 
             found.push(piece(x - 8.0, wide - 8.0));
             // Middle: the song. Line and buttons keep their place, the title grows to the left
@@ -305,7 +369,8 @@ impl Bar {
                 if let Some(p) = n.part { let l = rect(r.x + 34.0 + tw + 12.0, mid - 2.0, 62.0, 3.0); g.round(l, 1.5, t.faint); if p > 0.01 { g.round(Rect { w: l.w * p.clamp(0.0, 1.0), ..l }, 1.5, if t.linux { t.strong } else { t.accent }); } }
             } else if c.on("bar_media") && self.apps.is_none() && !song.title.is_empty() && x > wide / 2.0 + 200.0 {
                 let fixed = wide / 2.0;
-                let (tw, aw) = (width(&song.title, m).min(230.0), width(&song.artist, f).min(150.0));
+                let words = sung();
+                let (tw, aw) = match &words { Some(l) => (width(l, m).min(390.0), 0.0), None => (width(&song.title, m).min(230.0), width(&song.artist, f).min(150.0)) };
                 let mut x = fixed - 14.0 - tw - if aw > 0.0 { aw + 10.0 } else { 0.0 } - 32.0;
                 found.push(piece(x - if c.on("bar_moves") { 46.0 } else { 14.0 }, fixed + 119.0 + 75.0 + 10.0));
                 hots.push((rect(x - 6.0, 0.0, fixed - x, h), Hit::Track));
@@ -313,8 +378,8 @@ impl Bar {
                 let r = rect(x, mid - 11.5, 22.0, 22.0);
                 match sh(|s| s.cover.clone()) { Some(i) => { g.image(&i, r, t.corner.min(5.0), 1.0); g.edge(r, t.corner.min(5.0), t.strong.a(0.1), 1.0); } None => { g.round(r, t.corner.min(5.0), t.fold); g.glyph(sign::NOTE, r, 11.0, t.ash); } }
                 x += 32.0;
-                g.text(&song.title, rect(x, 0.0, tw + 1.0, h - 1.0), m, t.strong, Align::Left);
-                g.text(&song.artist, rect(x + tw + 10.0, 0.0, aw + 1.0, h - 1.0), f, t.ash, Align::Left);
+                g.text(words.as_ref().unwrap_or(&song.title), rect(x, 0.0, tw + 1.0, h - 1.0), m, t.strong, Align::Left);
+                if words.is_none() { g.text(&song.artist, rect(x + tw + 10.0, 0.0, aw + 1.0, h - 1.0), f, t.ash, Align::Left); }
                 if song.length > 1.0 {
                     let part = seek.unwrap_or((song.position() / song.length) as f32);
                     let k = if hover == Some(Hit::Seek) || seek.is_some() { 2.5 } else { 1.5 };
@@ -431,6 +496,8 @@ impl Bar {
             }
             Hit::Awake => super::timers::awake(Some(None)),
             Hit::Shelf => super::shelf::open(at_under, true),
+            Hit::Weather => weather_menu(at_under, self.low()),
+            Hit::Own => sys::ourselves("--settings bar"),
             Hit::Seek | Hit::Vpn | Hit::App(..) => {}
         }
     }

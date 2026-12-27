@@ -8,6 +8,8 @@ pub enum Kind {
     /// From, to, step, unit.
     Range(i32, i32, i32, &'static str),
     Color,
+    /// Typed in by the user: what stands there while it is empty, and how long it may be.
+    Words(&'static str, usize),
 }
 
 pub struct Opt {
@@ -50,6 +52,12 @@ pub const OPTIONS: &[Opt] = &[
     o("desk", "w_song", "The song that plays", "", Toggle, "off"),
     o("desk", "w_month", "This month", "", Toggle, "off"),
     o("desk", "w_load", "Processor, memory and graphics", "Also needs them in the top bar", Toggle, "off"),
+    o("desk", "w_words", "The words of the song", "Large, following along. Needs Spicetify, see Music", Toggle, "off"),
+    o("desk", "w_weather", "The weather", "Needs a place, see Top bar", Toggle, "off"),
+    o("desk", "w_note", "Your last quick note", "", Toggle, "off"),
+    o("desk", "w_photo", "A photo, or a folder of them", "A folder shows another one every ten minutes. Files has a line for it in its menu", Words("C:\\Users\\...\\Pictures", 260), ""),
+    o("desk", "w_count", "Days until", "A name and a day, such as Holiday, 21 jun", Words("Holiday, 21 jun", 60), ""),
+    o("desk", "desk_icons", "Hide the icons of the desktop", "The switch Windows has for it. They come back when AntiBloat closes", Toggle, "off"),
     o("desk", "w_size", "Size", "Of everything on the wallpaper", Range(50, 200, 10, "%"), "100"),
     o("bar", "bar", "Top bar", "Maximised windows stop below it", Toggle, "on"),
     o("bar", "bar_edge", "Place", "", Choice(&[("top", "Top"), ("bottom", "Bottom")]), "top"),
@@ -66,6 +74,13 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "live_devices", "Drives that are plugged in", "With a press they open in Files", Toggle, "off"),
     o("bar", "shelf", "Shelf", "Drop files on the bar and drag them on from there later. They stay where they are", Toggle, "off"),
     o("bar", "bar_moves", "Sound bars", "Move with the music, only while something plays", Toggle, "off"),
+    o("bar", "bar_lyrics", "Words of the song", "Take the place of the title, in time with the music. Needs Spicetify, see Music", Toggle, "off"),
+    o("bar", "live_jobs", "Copying in the live spot", "How far Files is with copying, moving and deleting", Toggle, "off"),
+    o("bar", "weather", "Weather", "Asks open-meteo.com once an hour, without an account. It learns the place you type and nothing else", Toggle, "off"),
+    o("bar", "weather_place", "Place for the weather", "Windows is not asked where you are", Words("Name of a town", 60), ""),
+    o("bar", "weather_unit", "Degrees", "", Choice(&[("c", "Celsius"), ("f", "Fahrenheit")]), "c"),
+    o("bar", "own_text", "Your own text", "A command whose first line stands in the bar. It runs with your rights, so type only what you know", Words("powershell -NoProfile -File C:\\my.ps1", 300), ""),
+    o("bar", "own_every", "Runs every", "For your own text", Range(5, 300, 5, " s"), "30"),
     o("bar", "bar_stats", "CPU, GPU and memory", "", Toggle, "on"),
     o("bar", "bar_tray", "Tray icons", "The app icons Windows shows next to the clock", Choice(&[("fold", "Behind an arrow"), ("show", "Always"), ("off", "Off")]), "fold"),
     o("bar", "bar_status", "Network, sound and battery", "", Toggle, "on"),
@@ -124,6 +139,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "key_find", "Find files", "Other programs no longer receive this shortcut", Choice(&[("ctrl_e", "Ctrl + E"), ("ctrl_shift_e", "Ctrl + Shift + E"), ("off", "Off")]), "off"),
     o("keys", "key_print", "Print takes our picture of the screen", "Choose an area or a window, draw on it, copy, save or pin it. Off: the tool of Windows", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
+    o("keys", "key_note", "Quick note", "A small sheet below the bar. Also in Start: note, and what you want to keep", Choice(&[("off", "Off"), ("ctrl_alt_n", "Ctrl + Alt + N"), ("win_n", "Win + N")]), "off"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
     o("keys", "key_tasks", "Ctrl + Shift + Esc opens our Task Manager", "Off: the one of Windows", Toggle, "on"),
     o("keys", "key_desks", "Shift + arrows switch desktops", "In a text field with text they still select", Toggle, "off"),
@@ -147,6 +163,8 @@ pub const TEMPLATES: &[(&str, &str, &str, &[(&str, &str)])] = &[
     ("bare", "Bare", "Nothing on the screen. Touch the upper edge for the bar and the lower one for the dock.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "auto"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "off"), ("launcher_place", "middle")]),
 ];
 
+/// The right side of the bar from the edge inwards, and what each part is called.
+pub const BAR_PARTS: [(&str, &str); 11] = [("clock", "Clock"), ("awake", "Awake"), ("shelf", "Shelf"), ("uses", "Microphone"), ("status", "Network, sound"), ("vpn", "VPN"), ("weather", "Weather"), ("own", "Own text"), ("shield", "Returned bloat"), ("stats", "Load"), ("tray", "Tray")];
 pub fn option(key: &str) -> Option<&'static Opt> { OPTIONS.iter().find(|o| o.key == key) }
 
 pub fn valid(o: &Opt, v: &str) -> bool {
@@ -155,6 +173,7 @@ pub fn valid(o: &Opt, v: &str) -> bool {
         Choice(picks) => picks.iter().any(|p| p.0 == v),
         Range(from, to, ..) => v.parse::<i32>().is_ok_and(|n| (from..=to).contains(&n)),
         Color => v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()),
+        Words(_, most) => v.chars().count() <= most && !v.chars().any(char::is_control),
     }
 }
 
@@ -208,6 +227,8 @@ pub struct Config {
     pub arranged: BTreeMap<String, Vec<crate::shell::arrange::Spot>>,
     /// Where the things on the wallpaper stand.
     pub spots: crate::shell::widgets::Spots,
+    /// What stands at the right side of the bar, from the edge inwards. Empty: as usual.
+    pub bar_order: Vec<String>,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.
@@ -238,6 +259,8 @@ impl Config {
         if key == "design" && let Some(t) = TEMPLATES.iter().find(|t| t.0 == value) { for (k, v) in t.3 { self.options.insert(k.to_string(), v.to_string()); } }
         if option(key).is_some_and(|o| valid(o, value)) { self.options.insert(key.into(), value.into()); }
     }
+    /// Each part once, also one that is newer than what the user has arranged.
+    pub fn bar_order(&self) -> Vec<&'static str> { let mut l: Vec<&'static str> = self.bar_order.iter().filter_map(|k| BAR_PARTS.iter().find(|p| p.0 == k).map(|p| p.0)).collect(); for (n, p) in BAR_PARTS.iter().enumerate() { if !l.contains(&p.0) { l.insert(n.min(l.len()), p.0); } } l }
     /// The look as one line of text: which options, what they are, and a sum that shows whether all of it arrived.
     pub fn look_code(&self) -> String {
         let mut m: BTreeMap<&str, String> = OPTIONS.iter().filter(|o| shared(o)).map(|o| (o.key, self.get(o.key).to_string())).filter(|(k, v)| *k == "design" || option(k).is_some_and(|o| o.normal != v)).collect();
@@ -280,7 +303,7 @@ impl Config {
 }
 
 /// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key" | "own_text") }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key") && !matches!(o.kind, Words(..)) }
 /// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }

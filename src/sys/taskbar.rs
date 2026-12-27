@@ -62,6 +62,7 @@ pub fn guard(id: u32, tries: u32) {
         // 1 is what Task Manager's "End task" gives: the user wants it gone
         let crashed = code != 0 && code != 1;
         restore();
+        if crate::config::cfg().on("desk_icons") { super::explorer::icons_now(true); }
         // A Discord that was hidden for a moment is there again
         super::discord::mend();
         // Whatever has happened: nobody is left without a desktop

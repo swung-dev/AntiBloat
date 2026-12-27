@@ -15,12 +15,15 @@ pub mod kinds;
 pub mod look;
 pub mod media;
 pub mod mullvad;
+pub mod net;
+pub mod own;
 pub mod procs;
 pub mod reg;
 pub mod spicetify;
 pub mod stats;
 pub mod taskbar;
 pub mod watch;
+pub mod weather;
 pub mod web;
 pub mod windows;
 

@@ -1,6 +1,6 @@
 //! Things that lie on the wallpaper, below all windows: clocks, the song, the month, the load. They let every click through. In the mode for moving they can be dragged.
-use super::{bar, sh};
-use crate::{config::{self, cfg}, sys::windows as open, ui::{Theme, draw::*, ground, theme, win::{self, DONE, Screen, View}}};
+use super::{bar, sh, sums};
+use crate::{config::{self, cfg}, sys::{media::Pixels, weather, windows as open}, ui::{Theme, draw::*, ground, theme, win::{self, DONE, Screen, View}}};
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 use windows::{Win32::{Foundation::*, System::SystemInformation::GetLocalTime, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
@@ -9,17 +9,20 @@ use windows::{Win32::{Foundation::*, System::SystemInformation::GetLocalTime, UI
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Spot(pub f32, pub f32);
 /// Option, and where it stands at first.
-const ALL: [(&str, Spot); 4] = [("w_clock", Spot(0.5, 0.30)), ("w_song", Spot(0.5, 0.62)), ("w_month", Spot(0.86, 0.72)), ("w_load", Spot(0.14, 0.80))];
+const ALL: [(&str, Spot); 9] = [("w_words", Spot(0.5, 0.80)), ("w_weather", Spot(0.86, 0.24)), ("w_note", Spot(0.14, 0.24)), ("w_photo", Spot(0.14, 0.50)), ("w_count", Spot(0.86, 0.46)), ("w_clock", Spot(0.5, 0.30)), ("w_song", Spot(0.5, 0.62)), ("w_month", Spot(0.86, 0.72)), ("w_load", Spot(0.14, 0.80))];
 struct Thing { me: HWND, key: usize, screen: Screen, surface: Surface, shown: String, held: Option<(POINT, POINT)>, at: POINT }
-thread_local! { static MOVES: Cell<bool> = const { Cell::new(false) }; static LIST: std::cell::RefCell<Vec<(usize, HWND)>> = const { std::cell::RefCell::new(vec![]) }; static ABOVE: Cell<bool> = const { Cell::new(false) }; }
+thread_local! { static PHOTO: std::cell::RefCell<Option<(String, Image)>> = const { std::cell::RefCell::new(None) }; static ASKED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; static MOVES: Cell<bool> = const { Cell::new(false) }; static LIST: std::cell::RefCell<Vec<(usize, HWND)>> = const { std::cell::RefCell::new(vec![]) }; static ABOVE: Cell<bool> = const { Cell::new(false) }; }
 
-pub fn wanted() -> bool { ALL.iter().any(|a| cfg().get(a.0) != "off") }
+/// On, and with something to show.
+fn on(key: &str) -> bool { !matches!(cfg().get(key), "off" | "") }
+pub fn wanted() -> bool { ALL.iter().any(|a| on(a.0)) }
 /// Brings them in line with the settings.
 pub fn build(main: Screen) {
+    fetch(sh(|s| s.hub), false);
     LIST.with_borrow_mut(|l| {
-        l.retain(|(k, h)| { let on = cfg().get(ALL[*k].0) != "off"; if !on { win::close(*h); } on });
+        l.retain(|(k, h)| { let on = on(ALL[*k].0); if !on { win::close(*h); } on });
         for (k, a) in ALL.iter().enumerate() {
-            if cfg().get(a.0) == "off" || l.iter().any(|x| x.0 == k) { continue; }
+            if !on(a.0) || l.iter().any(|x| x.0 == k) { continue; }
             let mut s = win::floating("AntiBloat.Thing");
             s.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let Ok((h, v)) = win::open(Thing { me: HWND::default(), key: k, screen: main, surface: Surface::default(), shown: String::new(), held: None, at: POINT::default() }, s) else { continue };
@@ -56,13 +59,18 @@ fn light(s: f32) -> Font { Font(Face::Text, s, 250) }
 
 impl Thing {
     fn k(&self) -> f32 { self.screen.scale * cfg().num("w_size") / 100.0 }
-    fn size(&self) -> (f32, f32) { match ALL[self.key].0 { "w_clock" => match cfg().get("w_clock") { "stack" => (320.0, 330.0), "words" => (560.0, 150.0), "line" => (520.0, 60.0), "hands" => (260.0, 260.0), _ => (620.0, 230.0) }, "w_song" => (420.0, 110.0), "w_month" => (262.0, 262.0), _ => (250.0, 120.0) } }
+    fn size(&self) -> (f32, f32) { match ALL[self.key].0 { "w_clock" => match cfg().get("w_clock") { "stack" => (320.0, 330.0), "words" => (560.0, 150.0), "line" => (520.0, 60.0), "hands" => (260.0, 260.0), _ => (620.0, 230.0) }, "w_song" => (420.0, 110.0), "w_words" => (900.0, 130.0), "w_weather" => (290.0, 176.0), "w_note" => (300.0, 200.0), "w_photo" => (360.0, 270.0), "w_count" => (300.0, 150.0), "w_month" => (262.0, 262.0), _ => (250.0, 120.0) } }
     /// Everything that is on it, as one text.
     fn state(&self) -> String {
         match ALL[self.key].0 {
             "w_clock" => bar::time_text(false) + &bar::date_text(w!("dddd, d MMMM")),
             "w_song" => sh(|s| format!("{}{}{}{}", s.song.title, s.song.artist, s.song.playing, s.cover.as_ref().map_or(0, |c| std::rc::Rc::as_ptr(c) as usize))),
             "w_month" => bar::date_text(w!("d MMMM yyyy")),
+            "w_words" => format!("{:?}", super::words_now()),
+            "w_weather" => format!("{:?}", super::weather_now()),
+            "w_note" => super::jot::newest(),
+            "w_photo" => PHOTO.with_borrow(|p| p.as_ref().map(|p| p.0.clone()).unwrap_or_default()),
+            "w_count" => format!("{:?}", days()),
             _ => sh(|s| format!("{:.0}{:.0}{:?}", s.load.cpu * 50.0, s.load.ram * 100.0, s.load.gpu.map(|g| (g * 50.0) as i32))),
         }
     }
@@ -87,7 +95,7 @@ impl Thing {
         let t = base.on_wall(ground::bright_at(r).unwrap_or(if base.dark { 0.1 } else { 0.8 }));
         self.surface.draw(k, |c| {
             if MOVES.get() { c.round(rect(0.0, 0.0, w, h), 14.0, t.strong.a(0.10)); c.edge(rect(0.0, 0.0, w, h), 14.0, t.strong.a(0.6), 1.5); }
-            match ALL[self.key].0 { "w_clock" => clock(c, &t, &base, w, h), "w_song" => song(c, &t, w, h), "w_month" => month(c, &t, &base, w), _ => load(c, &t, &base, w) }
+            match ALL[self.key].0 { "w_clock" => clock(c, &t, &base, w, h), "w_song" => song(c, &t, w, h), "w_month" => month(c, &t, &base, w), "w_words" => sung(c, &t, w), "w_weather" => sky(c, &t, w), "w_note" => note(c, &t, w), "w_photo" => picture_of(c, w, h, k), "w_count" => count(c, &t, w), _ => load(c, &t, &base, w) }
         });
         self.surface.show(self.me, self.at.x, self.at.y, 1.0);
     }
@@ -140,6 +148,75 @@ fn month(c: &Canvas, t: &Theme, base: &Theme, w: f32) {
         write(c, t, &d.to_string(), r, if on { bold(13.5) } else { text(13.5) }, if on { crate::ui::themes::ink_on(base.ring) } else { t.strong }, Align::Center);
     }
 }
+fn days() -> Option<(String, i64)> { if super::postcard::drawing() { return Some(("Summer".into(), 176)); } sums::until(cfg().get("w_count"), super::answers::today()) }
+/// What is sung now in large letters, and the next line below it.
+fn sung(c: &Canvas, t: &Theme, w: f32) {
+    let Some((now, next)) = super::words_now() else { return };
+    // One line that is too wide gets smaller letters instead of an end with dots
+    let size = (40.0 * (w - 20.0) / width(&now, bold(40.0)).max(1.0)).clamp(20.0, 40.0);
+    write(c, t, &now, rect(0.0, 6.0, w, 64.0), bold(size), t.strong, Align::Center);
+    write(c, t, &next, rect(0.0, 78.0, w, 34.0), medium(20.0), t.ash, Align::Center);
+}
+fn sky(c: &Canvas, t: &Theme, w: f32) {
+    let Some(x) = super::weather_now() else { return };
+    let f = cfg().get("weather_unit") == "f";
+    bar::sky(c, rect(4.0, 14.0, 66.0, 60.0), x.sky, x.night, 44.0, t.strong);
+    write(c, t, &weather::degrees(x.now, f), rect(78.0, 2.0, w - 80.0, 62.0), Font(Face::Text, 54.0, 250), t.strong, Align::Left);
+    write(c, t, &format!("{}, {}", x.place, x.sky.says().to_lowercase()), rect(80.0, 62.0, w - 80.0, 22.0), medium(13.5), t.text, Align::Left);
+    let cell = (w - 8.0) / 4.0;
+    for (n, d) in x.days.iter().take(4).enumerate() {
+        let r = rect(4.0 + n as f32 * cell, 98.0, cell, 76.0);
+        write(c, t, if n == 0 { "Today" } else { ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d.week.min(6)] }, Rect { h: 18.0, ..r }, text(12.0), t.ash, Align::Center);
+        bar::sky(c, rect(r.x, r.y + 19.0, r.w, 30.0), d.sky, false, 19.0, t.strong);
+        write(c, t, &format!("{} {}", weather::degrees(d.high, f), weather::degrees(d.low, f)), rect(r.x, r.y + 52.0, r.w, 20.0), medium(12.5), t.strong, Align::Center);
+    }
+}
+fn note(c: &Canvas, t: &Theme, w: f32) {
+    let s = super::jot::newest();
+    if s.is_empty() { return; }
+    for (x, y) in [(0.0, 1.4), (1.0, 0.0)] { c.lines(&s, rect(8.0 + x, 6.0 + y, w - 16.0, 190.0), medium(17.0), Color(if t.dark { 0 } else { 0xFFFFFF }, 0.12)); }
+    c.lines(&s, rect(8.0, 6.0, w - 16.0, 190.0), medium(17.0), t.strong);
+}
+fn count(c: &Canvas, t: &Theme, w: f32) {
+    let Some((name, n)) = days() else { return write(c, t, "Write it like: Holiday, 21 jun", rect(0.0, 50.0, w, 30.0), medium(15.0), t.strong, Align::Center) };
+    let day = if n.abs() == 1 { "day" } else { "days" };
+    write(c, t, &if n == 0 { "Today".to_string() } else { n.abs().to_string() }, rect(0.0, 0.0, w, 100.0), Font(Face::Text, 88.0, 250), t.strong, Align::Center);
+    write(c, t, &if n == 0 { name } else if n > 0 { format!("{day} until {name}") } else { format!("{day} since {name}") }, rect(0.0, 104.0, w, 28.0), medium(17.0), t.strong, Align::Center);
+}
+fn picture_of(c: &Canvas, w: f32, h: f32, k: f32) {
+    PHOTO.with_borrow(|p| if let Some((_, i)) = p {
+        // As large as fits, with room for the shadow
+        let s = ((w - 24.0) / (i.w as f32 / k)).min((h - 24.0) / (i.h as f32 / k));
+        let (iw, ih) = (i.w as f32 / k * s, i.h as f32 / k * s);
+        let r = rect((w - iw) / 2.0, (h - ih) / 2.0, iw, ih);
+        c.shadow(r, 14.0, 8.0, 0.4);
+        c.image(i, r, 14.0, 1.0);
+    });
+}
+/// A photo, or the next one of a folder. Read on a thread of its own, because a large one takes a while. `now`: for a picture of the desktop.
+fn fetch(hub: HWND, now: bool) {
+    let p = std::path::PathBuf::from(cfg().get("w_photo"));
+    if p.as_os_str().is_empty() { return PHOTO.set(None); }
+    if super::postcard::drawing() { return photo("example".into(), crate::ui::wall::paint("waves", 640, 440, 4, crate::ui::themes::find("rose").inks[0])); }
+    let turn = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 600);
+    let key = format!("{}{}", p.display(), if p.is_dir() { turn } else { 0 });
+    if ASKED.with_borrow(|a| *a == key) { return; }
+    ASKED.set(key.clone());
+    let most = (720.0 * cfg().num("w_size") / 100.0) as u32;
+    let read = move || -> Option<(String, Pixels)> {
+        use crate::viewer::{self, Kind, picture};
+        let one = if p.is_dir() { let mut l: Vec<_> = std::fs::read_dir(&p).ok()?.flatten().map(|e| e.path()).filter(|p| viewer::kind(p) == Some(Kind::Picture)).collect(); l.sort(); if l.is_empty() { return None; } l.swap_remove((turn.wrapping_mul(2_654_435_761) >> 7) as usize % l.len()) } else { p };
+        let f = picture::read(&one).ok()?.film.into_iter().next()?.0;
+        let s = (most as f32 / f.w.max(f.h) as f32).min(1.0);
+        Some((key, if s >= 1.0 { f } else { picture::smaller((f.w, f.h, &f.data), (f.w as f32 * s) as u32, (f.h as f32 * s) as u32)? }))
+    };
+    if now { if let Some((k, p)) = read() { photo(k, p); } return; }
+    let h = hub.0 as isize;
+    std::thread::spawn(move || { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); } if let Some(x) = read() { win::post(HWND(h as _), super::PHOTO, Box::into_raw(Box::new(x)) as usize, 0); } });
+}
+pub fn photo(key: String, p: Pixels) { PHOTO.set(Some((key, Image::new(p.w, p.h, p.data)))); tell(); }
+/// Once a minute: another photo, a new day.
+pub fn minute(hub: HWND) { if on("w_photo") { fetch(hub, false); } if on("w_count") || on("w_note") { tell(); } }
 fn load(c: &Canvas, t: &Theme, base: &Theme, w: f32) {
     let l = sh(|s| s.load);
     for (n, (name, v)) in [("Processor", Some(l.cpu)), ("Memory", Some(l.ram)), ("Graphics", l.gpu)].into_iter().filter_map(|(n, v)| Some((n, v?))).enumerate() {
@@ -183,7 +260,8 @@ impl View for Thing {
 }
 /// For a picture, without windows.
 pub fn picture(screen: Screen) -> Vec<(Surface, POINT)> {
-    ALL.iter().enumerate().filter(|(_, a)| cfg().get(a.0) != "off").map(|(k, _)| { let mut t = Thing { me: HWND::default(), key: k, screen, surface: Surface::default(), shown: String::new(), held: None, at: POINT::default() }; t.paint(); let at = t.stand(); (t.surface, at) }).collect()
+    fetch(HWND::default(), true);
+    ALL.iter().enumerate().filter(|(_, a)| on(a.0)).map(|(k, _)| { let mut t = Thing { me: HWND::default(), key: k, screen, surface: Surface::default(), shown: String::new(), held: None, at: POINT::default() }; t.paint(); let at = t.stand(); (t.surface, at) }).collect()
 }
 pub type Spots = BTreeMap<String, Spot>;
 

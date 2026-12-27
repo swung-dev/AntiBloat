@@ -53,7 +53,7 @@ pub struct Settings {
     /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of an option that is typed. */ words: Field, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
 }
@@ -100,7 +100,7 @@ impl Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), words: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
         v
@@ -310,14 +310,18 @@ impl Settings {
     /// Gives the keyboard to a field. "": to none.
     fn write_in(&mut self, f: &'static str) {
         if f == self.typing { return; }
+        // What was typed counts once the field is left, and not with each letter: it can be a command
+        let was = std::mem::replace(&mut self.typing, "");
+        if config::option(was).is_some_and(|o| matches!(o.kind, config::Kind::Words(..))) { let s = self.words.trim().to_string(); if s != cfg().get(was) { self.set(was, &s); } }
+        if let Some(o) = config::option(f) && let config::Kind::Words(_, most) = o.kind { self.words = Field::only(|c| (!c.is_control()).then_some(c), most); self.words.put(cfg().get(f)); }
         if f == "hex" { self.hex.put(cfg().get("accent")); self.hex.all(); }
         self.typing = f;
         Field::beat(self.me, !f.is_empty());
     }
-    fn line(&mut self) -> &mut Field { if self.typing == "hex" { &mut self.hex } else { &mut self.find } }
+    fn line(&mut self) -> &mut Field { match self.typing { "hex" => &mut self.hex, "find" => &mut self.find, _ => &mut self.words } }
     fn edited(&mut self, d: Did) {
         if d == Did::Changed {
-            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else { self.scroll.jump(0.0); }
+            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { self.scroll.jump(0.0); }
         }
         if d != Did::No { self.paint(); }
     }
@@ -388,7 +392,7 @@ impl View for Settings {
                     self.write_in("");
                     self.paint();
                 }
-                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); } self.write_in(""); self.scroll.jump(0.0); self.paint(); }
+                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); self.scroll.jump(0.0); } else { let was = self.typing; if config::option(was).is_some() { self.words.put(cfg().get(was)); } } self.write_in(""); self.paint(); }
                 VK_RETURN if !self.typing.is_empty() => { self.write_in(""); self.paint(); }
                 k if !self.typing.is_empty() && { let me = self.me; let d = self.line().key(k, me); self.edited(d); d != Did::No } => {}
                 VK_RETURN | VK_SPACE if self.typing.is_empty() => if let Some(a) = self.focus.and_then(|f| self.hots.get(f)).map(|h| h.1.clone()) { self.act(a); },

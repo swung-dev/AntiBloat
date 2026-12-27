@@ -136,6 +136,8 @@ fn day_of(s: &str, today: (i64, i64, i64)) -> Option<i64> {
     let n = match y { Some(y) => days(y?, m, d), None => { let n = days(today.0, m, d); if n < now { days(today.0 + 1, m, d) } else { n } } };
     (date(n) == (y.flatten().unwrap_or(date(n).0), m, d)).then_some(n)
 }
+/// "Holiday, 21 jun": the name, and how many days are left. A day with a year can be over, then it is less than nothing.
+pub fn until(s: &str, today: (i64, i64, i64)) -> Option<(String, i64)> { let (name, day) = s.rsplit_once(',')?; Some((name.trim().to_string(), day_of(&day.trim().to_lowercase(), today)? - days(today.0, today.1, today.2))) }
 /// "14:30 + 95 min", and "days until 24 dec".
 fn time(s: &str, today: (i64, i64, i64)) -> Option<(String, String)> {
     if let Some(r) = ["days until ", "days to ", "until "].iter().find_map(|w| s.strip_prefix(w)) {

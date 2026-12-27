@@ -649,7 +649,7 @@ impl Settings {
         for o in options(page) {
             if matches!(o.key, "design" | "colors" | "wall") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Only what does something at the moment
-            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() { continue; }
+            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() { continue; }
             // Said before the switch is used, not after
             static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
             let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
@@ -675,6 +675,11 @@ impl Settings {
                     c.round(rect(line.x + line.w * p - 7.0, mid - 7.0, 14.0, 14.0), 7.0, t.strong);
                     c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, h), medium(12.5), t.text, Align::Right);
                     k.hot(r, Act::Slide(o.key));
+                }
+                Kind::Words(hint, _) => {
+                    let mut shown = Field::default();
+                    shown.put(v);
+                    k.field(rect(x + w - 318.0, mid - 16.0, 300.0, 32.0), o.key, if self.typing == o.key { &self.words } else { &shown }, hint);
                 }
                 Kind::Color => {
                     let mut xx = x + w - 18.0 - 92.0;

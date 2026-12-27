@@ -13,6 +13,8 @@ static NOW: Mutex<Option<Link>> = Mutex::new(None);
 static OUT: Mutex<Option<TcpStream>> = Mutex::new(None);
 static RUNS: AtomicBool = AtomicBool::new(false);
 static WORDS: AtomicBool = AtomicBool::new(false);
+static ASKED: AtomicBool = AtomicBool::new(false);
+static ALWAYS: AtomicBool = AtomicBool::new(false);
 
 pub fn now() -> Link { NOW.lock().ok().and_then(|n| n.clone()).unwrap_or_default() }
 type Place = Mutex<Option<Link>>;
@@ -104,7 +106,9 @@ pub fn play() { say(json!({ "do": "play" })); }
 /// A song from further down the list. `n`: how many stand before it.
 pub fn jump(t: &Track, n: usize) { say(json!({ "do": "jump", "uri": t.uri, "uid": t.uid, "n": n })); }
 /// The words are only fetched while somebody reads them.
-pub fn words(on: bool) { if WORDS.swap(on, SeqCst) != on { say(json!({ "do": "words", "on": on })); } }
+pub fn words(on: bool) { ASKED.store(on, SeqCst); let on = on || ALWAYS.load(SeqCst); if WORDS.swap(on, SeqCst) != on { say(json!({ "do": "words", "on": on })); } }
+/// The bar or the wallpaper shows them, whatever the panel does.
+pub fn always(on: bool) { ALWAYS.store(on, SeqCst); words(ASKED.load(SeqCst)); }
 /// The line that is being sung.
 pub fn line_at(l: &[(f64, String)], at: f64) -> Option<usize> { if l.iter().all(|x| x.0 <= 0.0) { None } else { l.iter().rposition(|x| x.0 <= at + 0.15) } }
 /// The extension with the port and the key of this PC in it.

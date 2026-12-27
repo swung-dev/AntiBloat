@@ -7,7 +7,7 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Deed {
     Copy(String), /** Put where the caret was. */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
-    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets,
+    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons,
 }
 /// A line, and how well it fits.
 type Line = (u32, Row);
@@ -16,7 +16,7 @@ fn line(points: u32, sign: &'static str, name: impl Into<String>, more: impl Int
 const COMMANDS: &[(&str, &str, &str, Deed)] = &[
     ("Lock", "lock pc screen", sign::LOCK, Deed::Power("lock")), ("Sleep", "standby suspend", sign::MOON, Deed::Power("sleep")), ("Restart the PC", "reboot", sign::RESTART, Deed::Power("restart")), ("Shut down", "power off", sign::POWER, Deed::Power("off")), ("Sign out", "log off leave", sign::LEAVE, Deed::Power("leave")),
     ("Play or pause", "music song", sign::PLAY, Deed::Media("toggle")), ("Next song", "skip music", sign::NEXT, Deed::Media("next")), ("Previous song", "back music", sign::BACK, Deed::Media("back")), ("Mute or unmute the PC", "sound volume silent", sign::MUTE, Deed::Mute),
-    ("Empty the Recycle Bin", "trash delete", sign::BIN, Deed::Bin), ("Show the desktop", "minimise all windows", sign::SCREEN, Deed::Desktop), ("Another wallpaper", "background next picture", "\u{E91B}", Deed::Wall), ("Keep the PC awake", "caffeine no sleep on off", "\u{E7E8}", Deed::Awake), ("Overview of all windows", "expose windows switch", "\u{E7C4}", Deed::Overview), ("Remember my windows", "arrangement layout save", "\u{E737}", Deed::Remember), ("Put my windows back", "arrangement layout restore", "\u{E737}", Deed::PutBack), ("Power page", "goodbye", sign::POWER, Deed::Goodbye), ("Picture of the screen", "screenshot capture snip", sign::SNIP, Deed::Capture("area")), ("Text from the screen", "ocr read copy words", "\u{E8C1}", Deed::Capture("words")), ("Pick a colour from the screen", "color picker eyedropper hex", "\u{EF3C}", Deed::Capture("color")), ("Edit snippets", "texts templates", "\u{E70F}", Deed::Snippets),
+    ("Empty the Recycle Bin", "trash delete", sign::BIN, Deed::Bin), ("Show the desktop", "minimise all windows", sign::SCREEN, Deed::Desktop), ("Another wallpaper", "background next picture", "\u{E91B}", Deed::Wall), ("Quick note", "write jot memo", "\u{E70B}", Deed::NoteSheet), ("All quick notes", "memo jot open", "\u{E70B}", Deed::Notes), ("Icons of the desktop, on or off", "hide show", sign::SCREEN, Deed::Icons), ("Keep the PC awake", "caffeine no sleep on off", "\u{E7E8}", Deed::Awake), ("Overview of all windows", "expose windows switch", "\u{E7C4}", Deed::Overview), ("Remember my windows", "arrangement layout save", "\u{E737}", Deed::Remember), ("Put my windows back", "arrangement layout restore", "\u{E737}", Deed::PutBack), ("Power page", "goodbye", sign::POWER, Deed::Goodbye), ("Picture of the screen", "screenshot capture snip", sign::SNIP, Deed::Capture("area")), ("Text from the screen", "ocr read copy words", "\u{E8C1}", Deed::Capture("words")), ("Pick a colour from the screen", "color picker eyedropper hex", "\u{EF3C}", Deed::Capture("color")), ("Edit snippets", "texts templates", "\u{E70F}", Deed::Snippets),
 ];
 /// Short forms for the web, and where they lead.
 const SITES: &[(&str, &str, &str)] = &[
@@ -26,7 +26,7 @@ const SITES: &[(&str, &str, &str)] = &[
 fn escaped(q: &str) -> String { q.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.') { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 fn engine() -> (&'static str, &'static str) { let c = cfg(); let id = match c.get("web_search") { "ddg" => "ddg", "bing" => return ("Bing", "https://www.bing.com/search?q="), "brave" => return ("Brave Search", "https://search.brave.com/search?q="), _ => "g" }; SITES.iter().find(|s| s.0 == id).map(|s| (s.1, s.2)).unwrap() }
 
-fn today() -> (i64, i64, i64) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; (t.wYear as i64, t.wMonth as i64, t.wDay as i64) }
+pub fn today() -> (i64, i64, i64) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; (t.wYear as i64, t.wMonth as i64, t.wDay as i64) }
 
 /// Lines that stand among the apps. `raw`: as it was typed, `q`: in small letters.
 pub fn lines(raw: &str, q: &str) -> Vec<Line> {
@@ -41,6 +41,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
             let n = score(name, q).max(if q.len() > 2 && words.split(' ').any(|w| w.starts_with(q)) { 300 } else { 0 });
             if n > 0 && !(matches!(d, Deed::Wall) && c.get("wall") == "own") { l.push(line(n.saturating_sub(70), s, *name, "Command", d.clone())); }
         }
+        if let Some(s) = raw.trim().get(..5).filter(|p| p.eq_ignore_ascii_case("note ")).map(|_| raw.trim()[5..].trim()) && !s.is_empty() { l.push(line(2800, "\u{E70B}", s, "Enter keeps it as a note", Deed::Note(s.into()))); }
         for n in 0..desktops::places() { if desktops::places() > 1 && (q == format!("desktop {}", n + 1) || q == format!("desk {}", n + 1)) { l.push(line(960, sign::SCREEN, format!("Desktop {}", n + 1), "Command", Deed::Desk(n))); } }
         for o in OPTIONS {
             let about = PAGE.iter().find(|p| p.0 == o.page).map_or("Settings", |p| p.1);
@@ -140,6 +141,8 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Window(h) => sys::windows::bring(HWND(h as _)),
         Deed::Url(u) => sys::start(&u, ""),
         Deed::Vpn(code) => vpn::travel(&code), Deed::VpnOn => vpn::switch(true), Deed::VpnOff => vpn::switch(false),
+        Deed::Note(s) => super::jot::keep(&s), Deed::NoteSheet => win::post(hub, super::NOTE, 0, 0), Deed::Notes => super::jot::all(),
+        Deed::Icons => { let to = if cfg().on("desk_icons") { "off" } else { "on" }; config::change(|c| c.set("desk_icons", to)); win::post(hub, super::RELOAD, 0, 0); }
         Deed::Desk(n) => desktops::go(n),
         Deed::Bin => empty_bin(me),
         Deed::Desktop => show_desktop(),

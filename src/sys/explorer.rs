@@ -1,7 +1,7 @@
 //! Explorer as the desktop of Windows: taskbar, icons and wallpaper are its work. Whoever ends it has to see to it that it comes back.
 use super::{taskbar, windows as open};
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
-use windows::{Win32::{Foundation::*, Security::{TOKEN_DUPLICATE, TOKEN_QUERY}, System::{Environment::*, Threading::*}, UI::WindowsAndMessaging::*}, core::PCWSTR};
+use windows::{Win32::{Foundation::*, Security::{TOKEN_DUPLICATE, TOKEN_QUERY}, System::{Com::*, Environment::*, Threading::*, Variant::VARIANT}, UI::{Shell::*, WindowsAndMessaging::*}}, core::{Interface, PCWSTR}};
 
 /// Explorer by its full path, so that nothing else with this name is started or ended.
 #[cfg(not(test))]
@@ -76,6 +76,24 @@ pub fn restart() -> bool {
         if let Err(e) = ended { crate::log(&format!("cannot end Explorer: {e}")); return false; }
     }
     ensure()
+}
+
+/// The icons on the desktop, by the switch Explorer has for them. Waits for an Explorer that has only just begun.
+pub fn icons(show: bool) { if !crate::DRY { std::thread::spawn(move || icons_now(show)); } }
+pub fn icons_now(show: bool) {
+    if crate::DRY { return; }
+    unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+    for n in 0..10 { match desk_view().and_then(|v| unsafe { v.SetCurrentFolderFlags(FWF_NOICONS.0 as u32, if show { 0 } else { FWF_NOICONS.0 as u32 }) }) { Ok(()) => return, Err(e) if n == 9 => crate::log(&format!("icons of the desktop: {e}")), Err(_) => std::thread::sleep(Duration::from_millis(700)) } }
+}
+fn desk_view() -> windows::core::Result<IFolderView2> {
+    unsafe {
+        let all: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+        let mut h = 0;
+        let d = all.FindWindowSW(&VARIANT::from(CSIDL_DESKTOP as i32), &VARIANT::default(), SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH)?;
+        let p: IServiceProvider = d.cast()?;
+        let b: IShellBrowser = p.QueryService(&SID_STopLevelBrowser)?;
+        b.QueryActiveShellView()?.cast()
+    }
 }
 
 #[cfg(test)]

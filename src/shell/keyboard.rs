@@ -12,6 +12,7 @@ static WIN_A: AtomicBool = AtomicBool::new(false);
 static TASKS: AtomicBool = AtomicBool::new(false);
 static WIN_V: AtomicBool = AtomicBool::new(false);
 static WIN_TAB: AtomicBool = AtomicBool::new(false);
+static WIN_N: AtomicBool = AtomicBool::new(false);
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 static PRINT: AtomicBool = AtomicBool::new(false);
 static TABS: AtomicBool = AtomicBool::new(false); // Alt is held and Tab was pressed
@@ -21,7 +22,7 @@ static HELD: AtomicBool = AtomicBool::new(false); // Esc
 static RUNS: AtomicBool = AtomicBool::new(false);
 
 pub fn begin(hub: HWND) { HUB.store(hub.0 as isize, Relaxed); }
-pub fn windows(win_tab: bool, alt_tab: bool, print: bool) { WIN_TAB.store(win_tab, Relaxed); ALT_TAB.store(alt_tab, Relaxed); PRINT.store(print, Relaxed); if win_tab || alt_tab || print { hook(); } }
+pub fn windows(win_tab: bool, alt_tab: bool, print: bool, win_n: bool) { WIN_TAB.store(win_tab, Relaxed); ALT_TAB.store(alt_tab, Relaxed); PRINT.store(print, Relaxed); WIN_N.store(win_n, Relaxed); if win_tab || alt_tab || print || win_n { hook(); } }
 pub fn rest(on: bool) { RESTS.store(on, Relaxed); }
 pub fn want(start: bool, win_a: bool, tasks: bool, win_v: bool, volume: bool) {
     WIN_V.store(win_v, Relaxed);
@@ -43,7 +44,7 @@ fn hook() {
 
 extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
-        if code == HC_ACTION as i32 && (START.load(Relaxed) || WIN_A.load(Relaxed) || TASKS.load(Relaxed) || WIN_V.load(Relaxed) || VOLUME.load(Relaxed) || WIN_TAB.load(Relaxed) || ALT_TAB.load(Relaxed) || PRINT.load(Relaxed)) {
+        if code == HC_ACTION as i32 && (START.load(Relaxed) || WIN_A.load(Relaxed) || TASKS.load(Relaxed) || WIN_V.load(Relaxed) || VOLUME.load(Relaxed) || WIN_TAB.load(Relaxed) || ALT_TAB.load(Relaxed) || PRINT.load(Relaxed) || WIN_N.load(Relaxed)) {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             let (vk, up) = (VIRTUAL_KEY(k.vkCode as u16), matches!(w.0 as u32, WM_KEYUP | WM_SYSKEYUP));
             if k.dwExtraInfo != OURS {
@@ -77,6 +78,7 @@ extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     ALONE.store(false, Relaxed);
                     if DOWN.load(Relaxed) && vk == VK_A && WIN_A.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), PANEL, 0, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_TAB && WIN_TAB.load(Relaxed) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::OVERVIEW, super::overview::TOGGLE, 0); return LRESULT(1); }
+                    if DOWN.load(Relaxed) && vk == VK_N && WIN_N.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::NOTE, 0, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_V && WIN_V.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), LAUNCHER, 2, 0); return LRESULT(1); }
                 }
             }

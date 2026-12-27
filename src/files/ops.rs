@@ -19,6 +19,14 @@ fn path(i: &IShellItem) -> PathBuf { unsafe { i.GetDisplayName(SIGDN_DESKTOPABSO
 
 #[derive(Default)]
 struct Notes { back: Vec<(PathBuf, PathBuf)>, made: Vec<PathBuf>, gone: Vec<PathBuf> }
+thread_local!(/** What this thread is doing, for which window, and when the desktop was told last. */ static AT_WORK: std::cell::Cell<Option<(usize, isize, std::time::Instant)>> = const { std::cell::Cell::new(None) });
+/// The bar shows how far it is, if the user wants that. Four times a second are enough. Above 1000: it is over.
+fn tell(part: usize) {
+    let Some((what, from, last)) = AT_WORK.get() else { return };
+    if crate::DRY || part <= 1000 && last.elapsed().as_millis() < 250 { return; }
+    AT_WORK.set(Some((what, from, std::time::Instant::now())));
+    crate::ui::win::post(crate::ui::win::hub(), crate::shell::JOB, part.min(1001) | what << 16, from);
+}
 /// Windows tells about each file as soon as it is done.
 #[implement(IFileOperationProgressSink)]
 struct Sink(Arc<Mutex<Notes>>);
@@ -37,7 +45,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     fn PostDeleteItem(&self, f: u32, i: Ref<IShellItem>, r: HRESULT, new: Ref<IShellItem>) -> windows::core::Result<()> { self.note(r, new, |l, p| l.gone.push(p)); Ok(()) }
     fn PreNewItem(&self, f: u32, d: Ref<IShellItem>, n: &PCWSTR) -> windows::core::Result<()> { Ok(()) }
     fn PostNewItem(&self, f: u32, d: Ref<IShellItem>, n: &PCWSTR, t: &PCWSTR, a: u32, r: HRESULT, new: Ref<IShellItem>) -> windows::core::Result<()> { Ok(()) }
-    fn UpdateProgress(&self, all: u32, done: u32) -> windows::core::Result<()> { Ok(()) }
+    fn UpdateProgress(&self, all: u32, done: u32) -> windows::core::Result<()> { if all > 0 { tell((done as u64 * 1000 / all as u64) as usize); } Ok(()) }
     fn ResetTimer(&self) -> windows::core::Result<()> { Ok(()) }
     fn PauseTimer(&self) -> windows::core::Result<()> { Ok(()) }
     fn ResumeTimer(&self) -> windows::core::Result<()> { Ok(()) }
@@ -58,6 +66,7 @@ pub fn run(j: &Job, owner: HWND) -> Done {
         if !ok { return Done { error: Some("not in a test".into()), ..Default::default() }; }
     }
     let notes = Arc::new(Mutex::new(Notes::default()));
+    AT_WORK.set(match j { Job::Copy(..) => Some(0), Job::Move(..) => Some(1), Job::Delete(..) => Some(2), _ => None }.map(|n| (n, owner.0 as isize, std::time::Instant::now())));
     let work = |quiet: bool, f: &dyn Fn(&IFileOperation) -> windows::core::Result<()>| -> windows::core::Result<()> {
         unsafe {
             let o: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -87,6 +96,8 @@ pub fn run(j: &Job, owner: HWND) -> Done {
         Job::Zip(l, to) => tar(l.first().and_then(|p| p.parent()), ["-a", "-c", "-f"].iter().map(|s| s.to_string()).chain([to.to_string_lossy().to_string()]).chain(l.iter().filter_map(|p| p.file_name()).map(|n| format!("./{}", n.to_string_lossy()))).collect()).inspect(|_| if let Ok(mut n) = notes.lock() { n.made.push(to.clone()); }),
         Job::Unzip(p) => { let to = free(&p.with_extension("")); std::fs::create_dir(&to).map_err(windows::core::Error::from).and_then(|_| tar(Some(&to), vec!["-x".into(), "-f".into(), p.to_string_lossy().to_string()])).inspect(|_| if let Ok(mut n) = notes.lock() { n.made.push(to.clone()); }).inspect_err(|_| { let _ = std::fs::remove_dir(&to); }) }
     };
+    tell(1001);
+    AT_WORK.set(None);
     let n = std::mem::take(&mut *notes.lock().unwrap_or_else(|e| e.into_inner()));
     let new: Vec<PathBuf> = n.made.iter().cloned().chain(n.back.iter().map(|b| b.0.clone())).collect();
     let undo = if matches!(j, Job::Undo(_)) { None } else if !n.back.is_empty() { Some(Undo::Back(n.back)) } else if !n.made.is_empty() { Some(Undo::Made(n.made)) } else if !n.gone.is_empty() { Some(Undo::Gone(n.gone)) } else { None };

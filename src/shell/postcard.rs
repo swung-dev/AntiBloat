@@ -5,12 +5,16 @@ use crate::{sys::media::Pixels, ui::{draw::{Align, Surface, medium, rect}, theme
 const W: i32 = 1920;
 const H: i32 = 1080;
 
+thread_local!(static DRAWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+/// A picture to hand on is being made on this thread. Everything personal has to be an example then: notes, photos, places, days, the text of a command.
+pub fn drawing() -> bool { DRAWING.get() }
 /// On a thread of its own, with a desktop of its own inside: what is really open stays out of it. `wall`: `None` takes the one in use. `windows`: apps that are shown as open.
 pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, scale: f32) -> Option<Pixels> {
     let mut worn = (*cfg()).clone();
     if pins.is_some() { worn.pins = pins; }
     std::thread::spawn(move || {
         config::wear(worn);
+        DRAWING.set(true);
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let list = apps::all();
         let pins = cfg().pins.clone().unwrap_or_default();

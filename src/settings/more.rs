@@ -117,13 +117,13 @@ impl Settings {
         y = line(y, "The journal", "In C:\\ProgramData\\AntiBloat, where only administrators can write", Some(("Open", Act::Folder(1))));
         y = head(y, "On the internet");
         for (name, about, on) in [
-            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
+            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
         ] {
             let r = rect(x, y, w, 50.0);
             k.card(r);
             c.text(name, rect(x + 18.0, y, 130.0, 50.0), medium(13.5), t.strong, Align::Left);
             c.text(about, rect(x + 160.0, y, w - 290.0, 50.0), text(12.0), t.ash, Align::Left);
-            c.text(if name == "New versions" { if on { "On" } else { "Off" } } else { "Only when you ask" }, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
+            c.text(if on { "On" } else if matches!(name, "New versions" | "Weather" | "Your own text") { "Off" } else { "Only when you ask" }, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
             y += 56.0;
         }
         y = head(y, "What it never does");

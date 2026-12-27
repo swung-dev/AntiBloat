@@ -76,7 +76,7 @@ fn main() {
         "--edit" => notepad::run(&args[1..]),
         "--capture" => capture::run(arg(1)),
         "--engine" => debloat::engine::run(arg(1)),
-        "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); }
+        "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); if config::cfg().on("desk_icons") { sys::explorer::icons_now(true); } }
         "--report" => ui::win::post(ui::win::hub(), shell::REPORT, 0, 0),
         "--quit" => ui::win::post(ui::win::hub(), shell::QUIT, 0, 0),
         "" | "--again" => {
