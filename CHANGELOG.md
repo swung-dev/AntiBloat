@@ -1,5 +1,34 @@
 # Changes
 
+## 1.10.0
+
+**On the wallpaper**
+- A clock with five faces, the song and its words, weather, month, load, a photo or a folder of them, days until something, your last quick note. Below all windows, and every click goes through.
+- The icons of the desktop can be hidden.
+
+**Windows**
+- An overview of all windows as live pictures, our own Alt + Tab, places for windows with Shift, corners of the screen that do something, and power as a page.
+- Windows find their place again for each set of screens. Rules for apps: always here, always on top.
+- *Keep an eye on it* turns any window into a small live picture that stays on top.
+- Scenes put look, volume, VPN and open apps under one name.
+
+**Pictures of the screen**
+- Choose, draw, hide, number, copy, save and pin. Text out of a picture, and a colour picker.
+
+**Dock, bar and panel**
+- The dock can stand left or right and on all screens. Recycle Bin, folders, gaps, numbers of new messages, files dropped on icons, volume with the wheel.
+- The bar can show the weather, the words of the song, how far Files is with copying, and the output of a command of your own. You drag its parts into your order.
+- A shelf for files, quick notes, twelve quick tiles of 27 to choose from, and the brightness of monitors.
+
+**Also**
+- Space in Files shows the chosen file.
+- Get apps: 49 programs through winget with one press.
+- What it touches: every change, file and connection on one page. Report a problem copies the log without names, folders and addresses.
+- New versions: AntiBloat can look for them once a day and install them after comparing their sum. Off until you switch it on.
+- A first minute with three steps for new users, and a quiet question for those who only try it.
+- Before and after as a picture, and your choice in the debloater as one line to hand on.
+- More space between lines, if you like.
+
 ## 1.9.0
 
 **Looks**

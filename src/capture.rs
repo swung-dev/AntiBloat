@@ -42,7 +42,7 @@ fn window(what: For) -> windows::core::Result<HWND> {
     let r = all_screens();
     let mut shot = Surface::default();
     shot.size(r.right - r.left, r.bottom - r.top);
-    shot.from_screen(r.left, r.top);
+    shot.take_screen(r.left, r.top);
     // Before our own window covers them
     let windows = open::Watcher::default().list().iter().map(|w| { let h = HWND(w.h as _); let mut e = RECT::default(); let ok = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut e as *mut _ as _, size_of::<RECT>() as u32) }.is_ok(); let e = if ok { e } else { win::rect_of(h) }; RECT { left: (e.left - r.left).max(0), top: (e.top - r.top).max(0), right: (e.right - r.left).min(shot.w), bottom: (e.bottom - r.top).min(shot.h) } }).filter(|r| r.right - r.left > 20 && r.bottom - r.top > 20).collect();
     let (h, v) = win::open(made(shot, windows, what, win::screen_at(win::pointer()).scale, POINT { x: r.left, y: r.top }), win::Style { class: "AntiBloat.Capture", title: "Picture of the screen", style: WS_POPUP, ex: WS_EX_TOPMOST | WS_EX_TOOLWINDOW, rect: r, owner: None })?;

@@ -640,7 +640,7 @@ impl Settings {
             c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
             k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
             y += 82.0;
-            y += c.lines("AntiBloat sends no data anywhere. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
+            y += c.lines("No telemetry and no account. Every connection it can open stands under What it touches. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
         }
         y + 40.0
     }

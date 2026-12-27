@@ -17,12 +17,17 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
 
 /// What came with the last versions: sign, name, what it does, and the switch or the page for it.
 const NEWS: &[(&str, &str, &str, &str)] = &[
-    ("\u{E121}", "On the wallpaper", "A clock with five faces, the song, the month and the load, below all windows.", "page:desk"),
-    ("\u{E7C4}", "All windows at a glance", "An overview, our own Alt + Tab, places for windows with Shift, corners that do something. Keep an eye on any window as a small live picture.", "page:windows"),
+    ("\u{E121}", "On the wallpaper", "A clock with five faces, the song and its words, weather, month, load, a photo, days until something, your last note.", "page:desk"),
+    ("\u{E7C4}", "All windows at a glance", "An overview, our own Alt + Tab, places for windows with Shift, corners that do something, rules for apps. Keep an eye on any window as a small live picture.", "page:windows"),
     ("\u{E7A8}", "Pictures of the screen", "Choose, draw on it, hide something, copy its text, pin it. In Start under screenshot, and on the key Print if you like.", "key_print"),
-    ("\u{E896}", "Get apps", "49 good programs for a new PC. Tick them and press once.", "page:get"),
-    ("\u{E8F1}", "Shelf", "Drop files on the bar and drag them on from there later.", "shelf"),
+    ("\u{E81E}", "Scenes", "How everything is right now, under a name: look, volume, VPN, open apps in their places. And back again.", "page:scenes"),
+    ("\u{E90E}", "The dock can do more", "Left or right, on all screens, with the Recycle Bin, folders, gaps and numbers. Drop files on an icon.", "page:dock"),
     ("\u{E8A7}", "Space shows a file", "In Files: a picture, a text or what is in a folder, without opening it.", "files_peek"),
+    ("\u{E70B}", "Quick note", "A small sheet below the bar. Or type note and what you want to keep in Start.", "page:keys"),
+    ("\u{E8F1}", "Shelf", "Drop files on the bar and drag them on from there later.", "shelf"),
+    ("\u{E753}", "The bar can do more", "Weather, the words of the song, copying, a text of your own, and the order you like.", "page:bar"),
+    ("\u{E896}", "Get apps", "49 good programs for a new PC. Tick them and press once.", "page:get"),
+    ("\u{E72E}", "What it touches", "Every change, file and connection of AntiBloat on one page.", "page:trust"),
     ("\u{E895}", "New versions", "AntiBloat tells you when there is one. It asks GitHub once a day and sends nothing about you.", "updates"),
     ("\u{E790}", "Themes for everything", "Fourteen themes, five templates, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
     ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),

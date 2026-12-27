@@ -15,6 +15,10 @@ Six of the themes use the colours of well-known palettes. Some values are a litt
 | [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | Rosé Pine | MIT |
 | [Tokyo Night](https://github.com/folke/tokyonight.nvim) | Folke Lemaitre | Apache 2.0 |
 
+## Weather
+
+The weather comes from [Open-Meteo](https://open-meteo.com), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), only if you switch it on.
+
 ## Win11Debloat
 
 `catalog/start2.bin`, a Start menu without pinned apps, and many of the settings in `catalog/catalog.txt` come from [Win11Debloat](https://github.com/Raphire/Win11Debloat).

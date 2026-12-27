@@ -298,7 +298,10 @@ impl Settings {
             a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Step(n) => { self.step = n; self.scroll.jump(0.0); }
-            Act::Done(how) => { if how == 1 { win::post(win::hub(), crate::shell::QUIT, 0, 0); } if !crate::DRY { win::post(self.me, WM_CLOSE, 0, 0); } }
+            Act::Done(how) => if !crate::DRY {
+                if how == 1 { win::post(win::hub(), crate::shell::QUIT, 0, 0); }
+                win::post(self.me, WM_CLOSE, 0, 0);
+            },
             Act::Scene(a, n) => { self.act_scene(a, n); self.announce(); }
             Act::DropRule(n) => { config::change(|c| if n < c.rules.len() { c.rules.remove(n); }); self.announce(); }
             // By the keyboard: one step to the left, and from the last place back to the first
@@ -322,7 +325,7 @@ impl Settings {
     fn write_in(&mut self, f: &'static str) {
         if f == self.typing { return; }
         // What was typed counts once the field is left, and not with each letter: it can be a command
-        let was = std::mem::replace(&mut self.typing, "");
+        let was = std::mem::take(&mut self.typing);
         if config::option(was).is_some_and(|o| matches!(o.kind, config::Kind::Words(..))) { let s = self.words.trim().to_string(); if s != cfg().get(was) { self.set(was, &s); } }
         if f == "scene" { self.words = Field::only(|c| (!c.is_control()).then_some(c), 30); }
         if let Some(o) = config::option(f) && let config::Kind::Words(_, most) = o.kind { self.words = Field::only(|c| (!c.is_control()).then_some(c), most); self.words.put(cfg().get(f)); }

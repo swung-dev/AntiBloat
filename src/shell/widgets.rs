@@ -9,7 +9,7 @@ use windows::{Win32::{Foundation::*, System::SystemInformation::GetLocalTime, UI
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Spot(pub f32, pub f32);
 /// Option, and where it stands at first.
-const ALL: [(&str, Spot); 9] = [("w_words", Spot(0.5, 0.80)), ("w_weather", Spot(0.86, 0.24)), ("w_note", Spot(0.14, 0.24)), ("w_photo", Spot(0.14, 0.50)), ("w_count", Spot(0.86, 0.46)), ("w_clock", Spot(0.5, 0.30)), ("w_song", Spot(0.5, 0.62)), ("w_month", Spot(0.86, 0.72)), ("w_load", Spot(0.14, 0.80))];
+const ALL: [(&str, Spot); 9] = [("w_words", Spot(0.5, 0.80)), ("w_weather", Spot(0.86, 0.24)), ("w_note", Spot(0.14, 0.24)), ("w_photo", Spot(0.17, 0.50)), ("w_count", Spot(0.86, 0.46)), ("w_clock", Spot(0.5, 0.30)), ("w_song", Spot(0.5, 0.62)), ("w_month", Spot(0.86, 0.72)), ("w_load", Spot(0.14, 0.80))];
 struct Thing { me: HWND, key: usize, screen: Screen, surface: Surface, shown: String, held: Option<(POINT, POINT)>, at: POINT }
 thread_local! { static PHOTO: std::cell::RefCell<Option<(String, Image)>> = const { std::cell::RefCell::new(None) }; static ASKED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; static MOVES: Cell<bool> = const { Cell::new(false) }; static LIST: std::cell::RefCell<Vec<(usize, HWND)>> = const { std::cell::RefCell::new(vec![]) }; static ABOVE: Cell<bool> = const { Cell::new(false) }; }
 
@@ -216,7 +216,8 @@ fn fetch(hub: HWND, now: bool) {
 }
 pub fn photo(key: String, p: Pixels) { PHOTO.set(Some((key, Image::new(p.w, p.h, p.data)))); tell(); }
 /// Once a minute: another photo, a new day.
-pub fn minute(hub: HWND) { if on("w_photo") { fetch(hub, false); } if on("w_count") || on("w_note") { tell(); } }
+pub fn minute(hub: HWND) { if on("w_photo") { fetch(hub, false); }
+    if on("w_count") || on("w_note") { tell(); } }
 fn load(c: &Canvas, t: &Theme, base: &Theme, w: f32) {
     let l = sh(|s| s.load);
     for (n, (name, v)) in [("Processor", Some(l.cpu)), ("Memory", Some(l.ram)), ("Graphics", l.gpu)].into_iter().filter_map(|(n, v)| Some((n, v?))).enumerate() {

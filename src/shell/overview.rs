@@ -17,8 +17,9 @@ struct Overview { me: HWND, screen: Screen, surface: Surface, shown: Glide, all:
 enum Hit { Card(usize), Close(usize), Desk(usize) }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
-pub fn is_open() -> bool { let h = HWND(OPEN.get() as _); !h.is_invalid() && win::visible(h) }
 
+#[cfg(test)]
+fn is_open() -> bool { let h = HWND(OPEN.get() as _); !h.is_invalid() && win::visible(h) }
 /// Boxes with the shapes given, as large as they can be, in rows and in their order.
 pub fn spread(shapes: &[(f32, f32)], room: Rect, gap: f32, most: f32) -> Vec<Rect> {
     if shapes.is_empty() { return vec![]; }
@@ -191,7 +192,8 @@ impl Overview {
         let best = self.seen.iter().enumerate().filter(|(_, n)| { let r = self.all[**n].to; if down { r.y > me.y + 10.0 } else { r.y < me.y - 10.0 } }).min_by(|a, b| { let d = |n: usize| { let r = self.all[n].to; (r.y - me.y).abs() * 4.0 + (r.x + r.w / 2.0 - mid).abs() }; d(*a.1).total_cmp(&d(*b.1)) }).map(|x| x.0);
         if let Some(i) = best { self.at = i; self.paint(); }
     }
-    fn edited(&mut self, d: Did) { if d == Did::Changed { self.at = 0; self.arrange(false); } if d != Did::No { self.paint(); } }
+    fn edited(&mut self, d: Did) { if d == Did::Changed { self.at = 0; self.arrange(false); }
+        if d != Did::No { self.paint(); } }
 }
 fn between(a: Rect, b: Rect, p: f32) -> Rect { let m = |x: f32, y: f32| x + (y - x) * p; rect(m(a.x, b.x), m(a.y, b.y), m(a.w, b.w), m(a.h, b.h)) }
 

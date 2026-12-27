@@ -13,6 +13,7 @@ One Rust program without a framework. It draws with Direct2D into plain windows 
 | `--view <file>` | The viewer for a picture, video or song | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--tasks [page]` | Task Manager | User, or administrator if you ask for it |
+| `--capture [area, words, color]` | A picture of the screen, with its tools | User |
 | `--engine <job>` | Makes the changes of the debloater | Administrator, asked each time |
 | `--restore` | Emergency exit: the Windows taskbar comes back | User |
 
@@ -28,7 +29,7 @@ A window that you close ends its process, so it costs nothing afterwards.
 | `src/sys` | Everything that asks Windows, Spotify or Discord |
 | `src/ui` | Window handling, drawing, text fields, themes |
 | `look/` | The optional library for File Explorer and quick settings |
-| `catalog/` | Debloat entries and the groups of apps in Start |
+| `catalog/` | Debloat entries, the groups of apps in Start, emoji, and the programs of *Get apps* |
 
 ## The debloater
 
@@ -107,3 +108,21 @@ With Spicetify, a small extension (`assets/antibloat.js`) runs inside of Spotify
 ## Windows' own parts
 
 This switch is off by default. `look/` is a library that goes into Explorer and quick settings and gives them the same look. It holds a handle to AntiBloat and puts back each value and function when AntiBloat ends. If Explorer crashes twice within a minute of loading it, the switch turns itself off.
+
+## Windows of others
+
+- **Live pictures** in the overview, in previews and in *Keep an eye on it* are thumbnails of the window manager of Windows. AntiBloat only says where they go.
+- **Places.** `src/shell/zones.rs` looks for the pointer only while somebody drags a window with Shift. `arrange.rs` notes places for each set of screens and gives each window its own one back, first by program and title, then by program alone.
+- **Scenes** (`scenes.rs`) note how things were before. Leaving one compares: what the user has changed since stays.
+
+## On the wallpaper
+
+Each thing (`src/shell/widgets.rs`) is a window at the very bottom that says "not me" to every click. It paints only when its text has changed, and never while a window covers the screen. *Show the desktop* lifts the desktop over everything, so they are lifted along for that time.
+
+## Pictures to hand on
+
+Settings can draw a picture of the desktop, and the readme uses the same code (`src/shell/postcard.rs`). It draws everything anew on a thread of its own. Notes, photos, places, days and the text of a command are examples there, never the user's own.
+
+## The internet
+
+`src/sys/net.rs` is the only way out. It takes https only, and only hosts that the caller names. `fresh.rs` asks GitHub for a newer version, compares the SHA-256 of what it loads and lets the new program install itself. `weather.rs` asks Open-Meteo. Both are off until somebody switches them on.

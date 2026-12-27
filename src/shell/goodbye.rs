@@ -64,7 +64,7 @@ impl View for Page {
                 VK_RIGHT | VK_TAB => { self.at = (self.at + 1) % 5; self.paint(); }
                 VK_LEFT => { self.at = (self.at + 4) % 5; self.paint(); }
                 VK_RETURN => { let n = self.at; self.close(Some(n)) }
-                k => if let Some(n) = WAYS.iter().position(|x| x.3 as u16 == k.0) { self.close(Some(n)) } else { return None },
+                k => { let n = WAYS.iter().position(|x| x.3 as u16 == k.0)?; self.close(Some(n)); }
             },
             WM_MOUSEMOVE => if let Some(n) = self.hit(l) && n != self.at { self.at = n; self.paint(); },
             WM_LBUTTONUP => { let n = self.hit(l); self.close(n) }

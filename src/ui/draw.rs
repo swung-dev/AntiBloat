@@ -536,7 +536,7 @@ impl Surface {
         PAINTING.set(false);
     }
     /// What is on the screen, from this place on.
-    pub fn from_screen(&self, x: i32, y: i32) {
+    pub fn take_screen(&self, x: i32, y: i32) {
         unsafe {
             let dc = GetDC(None);
             let _ = BitBlt(self.dc, 0, 0, self.w, self.h, Some(dc), x, y, SRCCOPY | CAPTUREBLT);

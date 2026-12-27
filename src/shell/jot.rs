@@ -116,7 +116,7 @@ impl View for Jot {
             WM_MOUSEMOVE => { let h = self.hit(l); if h != self.hover { self.hover = h; self.paint(); } win::tell_when_left(self.me); }
             win::LEFT => { self.hover = None; self.paint(); }
             WM_LBUTTONDOWN if self.hit(l).is_none() => unsafe { let _ = ReleaseCapture(); win::post(self.me, WM_NCLBUTTONDOWN, HTCAPTION as usize, 0); },
-            WM_LBUTTONUP => match self.hit(l) { Some(all) => win::post(self.me, WM_CLOSE, all as usize, 0), None => return None },
+            WM_LBUTTONUP => { let all = self.hit(l)?; win::post(self.me, WM_CLOSE, all as usize, 0); }
             WM_CLOSE => {
                 let mut b = vec![0u16; unsafe { GetWindowTextLengthW(self.edit) }.max(0) as usize + 1];
                 let n = unsafe { GetWindowTextW(self.edit, &mut b) }.max(0) as usize;

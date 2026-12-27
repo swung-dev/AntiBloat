@@ -94,7 +94,10 @@ fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crat
 /// From the settings, which are another program: what is open and how loud it is is known here. `w`: 0 begin, 1 leave, 2 and more: a part turned over. `l`: which scene.
 pub fn tell(w: usize, l: isize) {
     config::reload();
-    let Some(name) = cfg().scenes.get(l as usize).map(|s| s.name.clone()) else { return if w == 1 { end() } else {} };
+    let Some(name) = cfg().scenes.get(l as usize).map(|s| s.name.clone()) else {
+        if w == 1 { end(); }
+        return;
+    };
     match w {
         0 => begin(&name), 1 => end(),
         n => if let Some((p, _)) = PARTS.get(n - 2) { let mut s = cfg().scenes[l as usize].clone(); let on = !s.has(p); capture(&mut s, p, on); config::change(|c| if let Some(x) = c.scenes.iter_mut().find(|x| x.name == name) { *x = s; }); renew(); },

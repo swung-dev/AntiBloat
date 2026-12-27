@@ -35,10 +35,13 @@ impl IDropTarget_Impl for Take_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> windows::core::Result<()> { SINCE.set(None); Ok(()) }
-    fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> { if let Some(d) = d.as_ref() { add(files(d)); } unsafe { *effect = if (*effect).0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK } else { DROPEFFECT_COPY }; } Ok(()) }
+    fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> { if let Some(d) = d.as_ref() { add(files(d)); }
+        unsafe { *effect = if (*effect).0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK } else { DROPEFFECT_COPY }; } Ok(()) }
 }
 /// For a window that takes files onto the shelf.
-pub fn accept(h: HWND, on: bool) { if crate::DRY { return; } unsafe { let _ = RevokeDragDrop(h); if on { let t: IDropTarget = Take { bar: h.0 as isize }.into(); let _ = RegisterDragDrop(h, &t); } } }
+pub fn accept(h: HWND, on: bool) {
+    if crate::DRY { return; }
+    unsafe { let _ = RevokeDragDrop(h); if on { let t: IDropTarget = Take { bar: h.0 as isize }.into(); let _ = RegisterDragDrop(h, &t); } } }
 
 struct Shelf { /** Of a folder in the dock, with what is in it, the newest first, and how much that is. */ from: Option<(PathBuf, Vec<PathBuf>, usize)>, /** Where it stands: with its foot there, and not with its head. */ up: Option<i32>, me: HWND, scale: f32, x: i32, y: i32, surface: Surface, shown: Glide, hover: Option<usize>, press: Option<(usize, (f32, f32))>, going: bool, hots: Vec<(Rect, usize)> }
 /// Numbers above the files: all of them at once, and the menu.

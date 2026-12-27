@@ -778,7 +778,9 @@ impl Notepad {
         self.typing = None;
         let g = self.geo();
         let (ctrl, shift, alt) = (win::held(VK_CONTROL), win::held(VK_SHIFT), win::held(VK_MENU));
-        let quick = self.clicks.0.is_some_and(|t| t.elapsed().as_millis() < unsafe { GetDoubleClickTime() } as u128);
+        // Tests run beside each other and can be slow
+        let most = if crate::DRY { 5000 } else { unsafe { GetDoubleClickTime() } };
+        let quick = self.clicks.0.is_some_and(|t| t.elapsed().as_millis() < most as u128);
         self.clicks = (Some(Instant::now()), if double { 2 } else if quick && self.clicks.1 == 2 { 3 } else { 1 });
         let s = self.sheet();
         let p = s.near(at, &g);

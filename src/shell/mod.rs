@@ -331,7 +331,8 @@ impl Hub {
         tell_all(REDRAW);
         if new && cfg().on("look_guest") { guest::meet(); }
         if cfg().on("bar") { let mut again = false; for x in sh(|s| s.windows.clone()) { again |= open::uncover(HWND(x.h as _)); } if again { win::timer(self.me, SCAN, 250); } }
-        if cfg().on("arrange_auto") { let s = arrange::screens(&self.screens); if self.settled.is_empty() { self.settled = s.clone(); } if s == self.settled { let l = arrange::look(&sh(|x| x.windows.clone())); self.spots.insert(s, l); } }
+        if cfg().on("arrange_auto") { let s = arrange::screens(&self.screens); if self.settled.is_empty() { self.settled = s.clone(); }
+            if s == self.settled { let l = arrange::look(&sh(|x| x.windows.clone())); self.spots.insert(s, l); } }
         tray::stay_first();
         self.files_key();
         self.rest();
