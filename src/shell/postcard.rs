@@ -45,6 +45,7 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         if c.on("dock") { layers.extend(dock::picture(screen)); }
         if !bare { layers.extend(if c.linux() { pages::picture(screen) } else { panel::picture(screen) }); }
         if c.on("bar") { layers.extend(bar::picture(screen)); }
+        super::hang::tell(HWND::default(), None);
         let layers: Vec<(Image, POINT)> = layers.into_iter().map(|(s, at)| (Image::new(s.w as u32, s.h as u32, s.pixels()), at)).collect();
         out.draw(1.0, |g| {
             g.image(&back, rect(0.0, 0.0, W as f32, H as f32), 0.0, 1.0);

@@ -1,6 +1,6 @@
-//! Mullvad in the bar: a small panel with the state, one switch and all places. Its own window never opens.
+//! Mullvad: the state, one switch and all places. The dropdown and the settings show them, and the bar if somebody wants that. Mullvad's own window never opens.
 use super::{menu::{self, item, line}, search};
-use crate::{config::{self, cfg}, sys::{self, mullvad::{self, Country, Stand}}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::{self, cfg}, sys::{self, mullvad::{self, Country, Stand}}, ui::{Glide, Theme, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{cell::Cell, collections::HashSet, time::Instant};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -11,8 +11,8 @@ const FIND: f32 = 34.0;
 const ROW: f32 = 30.0;
 /// The list shows this much at once.
 const LIST: f32 = 330.0;
-const LISTED: u32 = win::APP + 62; // w: Box<Known>
-const SAID: u32 = win::APP + 63; // w: Box<String>, what did not work
+pub const LISTED: u32 = win::APP + 97; // w: Box<Known>
+pub const SAID: u32 = win::APP + 98; // w: Box<String>, what did not work
 /// How many places are remembered as used last.
 const LAST: usize = 5;
 
@@ -21,15 +21,19 @@ pub fn lock(s: Stand) -> &'static str { if s == Stand::On { sign::LOCK } else { 
 
 type Known = (Vec<Country>, Vec<String>, bool);
 #[derive(Clone, PartialEq, Debug)]
-enum Line { Title(&'static str), /** `open`: whether what is in it is shown, `None` if nothing is. */ Place { code: String, name: String, about: String, deep: u8, open: Option<bool> } }
+pub enum Line { Title(&'static str), /** `open`: whether what is in it is shown, `None` if nothing is. */ Place { code: String, name: String, about: String, deep: u8, open: Option<bool> } }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Switch, Field, Row(usize), Fold(usize) }
-struct Vpn { me: HWND, screen: Screen, x: i32, y: i32, surface: Surface, shown: Glide, query: Field, known: Option<Known>, open: HashSet<String>, lines: Vec<Line>, at: Option<usize>, scroll: Glide, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, /** Where it is on its way to, and since when. */ to: Option<(String, Instant)>, wrong: Option<String>, going: bool }
+pub enum Hit { Switch, Field, Row(usize), Fold(usize) }
+/// The places and how it stands. The bar, the panel and the settings each show them in their own way.
+pub struct Places { me: HWND, /** The list shows this much at once. */ high: f32, pub query: Field, known: Option<Known>, open: HashSet<String>, pub lines: Vec<Line>, at: Option<usize>, scroll: Glide, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, /** Where it is on its way to, and since when. */ to: Option<(String, Instant)>, wrong: Option<String> }
+struct Vpn { me: HWND, screen: Screen, x: i32, y: i32, /** It hangs from the bar. */ hangs: bool, blind: super::hang::Blind, surface: Surface, shown: Glide, p: Places, going: bool }
+impl std::ops::Deref for Vpn { type Target = Places; fn deref(&self) -> &Places { &self.p } }
+impl std::ops::DerefMut for Vpn { fn deref_mut(&mut self) -> &mut Places { &mut self.p } }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 pub fn is_open() -> bool { OPEN.get() != 0 }
 /// Something has changed at Mullvad.
-pub fn heard() { win::post(HWND(OPEN.get() as _), super::VPN, 0, 0); }
+pub fn heard() { for h in [OPEN.get(), super::sh(|s| s.panel).0 as isize] { win::post(HWND(h as _), super::VPN, 0, 0); } }
 
 /// Out of the bar, below the point given, or away again.
 pub fn toggle(under: POINT) {
@@ -41,27 +45,28 @@ fn open(under: POINT) -> windows::core::Result<HWND> {
     let s = win::screen_at(under);
     let (w, h) = (((W + 2.0 * EDGE) * s.scale) as i32, ((HEAD + FIND + LIST + 12.0 + 2.0 * EDGE) * s.scale) as i32);
     let edge = (EDGE * s.scale) as i32;
-    let x = (under.x - w / 2).clamp(s.all.left - edge + 8, (s.all.right - w + edge - 8).max(s.all.left));
+    let bar = super::hang::from(&s, under);
+    let air = if bar.is_some() { (super::hang::CURVE * s.scale) as i32 } else { 8 };
+    let x = (under.x - w / 2).clamp(s.all.left - edge + air, (s.all.right - w + edge - air).max(s.all.left));
+    let y = if let Some(b) = bar { b - edge } else if under.y > (s.all.top + s.all.bottom) / 2 { under.y - h + edge - (6.0 * s.scale) as i32 } else { under.y - edge + (6.0 * s.scale) as i32 };
     let mut style = win::floating("AntiBloat.Vpn");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Mullvad";
     let mut surface = Surface::default();
     surface.size(w, h);
-    let v = Vpn { me: HWND::default(), screen: s, x, y: if under.y > (s.all.top + s.all.bottom) / 2 { under.y - h + edge - (6.0 * s.scale) as i32 } else { under.y - edge + (6.0 * s.scale) as i32 }, surface, shown: Glide::at(0.0), query: Field::default(), known: None, open: HashSet::new(), lines: vec![], at: None, scroll: Glide::at(0.0), hots: vec![], hover: None, to: None, wrong: None, going: false };
+    let v = Vpn { me: HWND::default(), screen: s, x, y, hangs: bar.is_some(), blind: Default::default(), surface, shown: Glide::at(0.0), p: Places::new(LIST), going: false };
     let (h, v) = win::open(v, style)?;
     OPEN.set(h.0 as isize);
     let mut v = v.borrow_mut();
     v.me = h;
     v.shown.go(1.0, 200.0);
-    v.arrange();
+    v.p.begin(h);
     v.paint();
     drop(v);
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
     win::focus(h);
     Field::beat(h, true);
     win::animate(h);
-    let me = h.0 as isize;
-    if !crate::DRY { std::thread::spawn(move || { let k: Known = (mullvad::list(), mullvad::own_lists(), mullvad::locked()); win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(k)) as usize, 0); }); }
     Ok(h)
 }
 /// Goes there on a thread of its own, and notes the place among those used last.
@@ -118,8 +123,19 @@ fn lines_for(l: &[Country], own: &[String], q: &str) -> Vec<Line> {
     found.into_iter().take(60).map(|f| f.1).collect()
 }
 
-impl Vpn {
-    fn arrange(&mut self) {
+impl Places {
+    pub fn new(high: f32) -> Places { Places { me: HWND::default(), high, query: Field::default(), known: None, open: HashSet::new(), lines: vec![], at: None, scroll: Glide::at(0.0), hots: vec![], hover: None, to: None, wrong: None } }
+    /// Asks Mullvad for its places. The answer comes to this window.
+    pub fn begin(&mut self, me: HWND) {
+        self.me = me;
+        self.arrange();
+        let me = me.0 as isize;
+        if !crate::DRY { std::thread::spawn(move || { let k: Known = (mullvad::list(), mullvad::own_lists(), mullvad::locked()); win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(k)) as usize, 0); }); }
+    }
+    /// The places a test knows.
+    #[cfg(test)]
+    pub fn fill_for_test(&mut self) { self.known = Some((mullvad::list(), mullvad::own_lists(), true)); self.arrange(); }
+    pub fn arrange(&mut self) {
         let (l, own, _) = self.known.clone().unwrap_or_default();
         let q = self.query.trim().to_string();
         self.lines = if !q.is_empty() { lines_for(&l, &own, &q) } else {
@@ -146,106 +162,95 @@ impl Vpn {
         self.at = if q.is_empty() { None } else { self.lines.iter().position(|l| matches!(l, Line::Place { .. })) };
         self.scroll.to = self.scroll.to.clamp(0.0, self.most());
     }
-    fn tall(l: &Line) -> f32 { if matches!(l, Line::Title(_)) { 26.0 } else { ROW } }
-    fn most(&self) -> f32 { (self.lines.iter().map(Vpn::tall).sum::<f32>() - LIST).max(0.0) }
+    pub fn tall(l: &Line) -> f32 { if matches!(l, Line::Title(_)) { 26.0 } else { ROW } }
+    fn most(&self) -> f32 { (self.lines.iter().map(Places::tall).sum::<f32>() - self.high).max(0.0) }
     /// This is where it is connected now.
-    fn here(code: &str) -> bool { let Some(s) = mullvad::now().filter(|s| s.stand == Stand::On) else { return false }; let p: Vec<&str> = code.split(' ').collect(); match p.len() { 1 | 2 => s.host.starts_with(&format!("{}-", p.join("-"))), _ => s.host == p[2] } }
+    pub fn here(code: &str) -> bool { let Some(s) = mullvad::now().filter(|s| s.stand == Stand::On) else { return false }; let p: Vec<&str> = code.split(' ').collect(); match p.len() { 1 | 2 => s.host.starts_with(&format!("{}-", p.join("-"))), _ => s.host == p[2] } }
 
-    fn paint(&mut self) {
-        let (t, sc) = (theme(), self.screen.scale);
+    /// What stands beside the lock: a title, a line below it, and whether that is a warning.
+    pub fn words(&self) -> (String, String, bool) {
         let now = mullvad::now();
-        let hots = std::cell::RefCell::new(vec![]);
-        self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
-        self.surface.draw(sc, |c| {
-            let all = rect(EDGE, EDGE, W, HEAD + FIND + LIST + 12.0);
-            let k = t.corner * 1.2;
-            c.shadow(all, k, 18.0, t.shade(0.5));
-            t.ground(c, all, k);
-            t.edge(c, all, k);
-            // How it stands, and one switch
-            let s = now.clone().unwrap_or_default();
-            let on = matches!(s.stand, Stand::On | Stand::Busy);
-            let ink = match s.stand { Stand::Blocked => t.warn, Stand::Off => t.ash, _ => t.strong };
-            c.glyph(lock(s.stand), rect(all.x + 14.0, all.y, 26.0, HEAD), 17.0, ink);
-            let hover = self.hover == Some(Hit::Switch);
-            let going = self.to.as_ref().filter(|x| s.stand != Stand::On || x.1.elapsed().as_millis() < 600);
-            let title = if now.is_none() { "Mullvad does not answer".to_string() } else if let Some((name, _)) = going { format!("Connecting to {name}") } else { s.says().into() };
-            let about = if let Some(w) = &self.wrong { w.clone() } else if hover && on && self.known.as_ref().is_some_and(|k| k.2) { "Turning it off blocks your internet".into() } else if s.stand == Stand::Blocked { "Connect to get back online".into() } else if s.stand == Stand::Off { "Websites see your own address".into() } else if going.is_some() { s.host.clone() } else { s.place() };
-            c.text(&title, rect(all.x + 46.0, all.y + 12.0, W - 112.0, 21.0), Font(Face::Text, 14.0, 600), t.strong, Align::Left);
-            c.text(&about, rect(all.x + 46.0, all.y + 32.0, W - 112.0, 18.0), text(12.0), if self.wrong.is_some() || s.stand == Stand::Blocked { t.warn } else { t.ash }, Align::Left);
-            let b = rect(all.right() - 56.0, all.y + HEAD / 2.0 - 11.0, 40.0, 22.0);
-            c.round(b, 11.0, if on { t.accent } else { t.raised });
-            if hover { c.edge(b.inset(-2.5), 13.5, t.faint, 1.0); }
-            c.round(rect(if on { b.right() - 19.0 } else { b.x + 3.0 }, b.y + 3.0, 16.0, 16.0), 8.0, if on { t.on_accent } else { t.ash });
-            hots.borrow_mut().push((b.inset(-6.0), Hit::Switch));
-            // The search has the keyboard from the beginning
-            let f = rect(all.x + 10.0, all.y + HEAD - 4.0, W - 20.0, FIND - 4.0);
-            c.round(f, t.corner.min(9.0), t.fold);
-            c.glyph(sign::SEARCH, rect(f.x + 3.0, f.y, 26.0, f.h), 12.0, t.ash);
-            self.query.draw(c, &t, rect(f.x + 31.0, f.y, f.w - 40.0, f.h), text(13.0), "Country or city", true);
-            hots.borrow_mut().push((f, Hit::Field));
-            // The places
-            let body = rect(all.x, all.y + HEAD + FIND, W, LIST);
-            if self.lines.is_empty() { c.text(if self.known.is_none() { "Asking Mullvad" } else if self.query.is_empty() { "Mullvad named no places" } else { "No place with this name" }, rect(body.x, body.y, body.w, 80.0), text(13.0), t.ash, Align::Center); }
-            c.clipped(body, || {
-                let mut y = body.y - self.scroll.now();
-                for (n, l) in self.lines.iter().enumerate() {
-                    let h = Vpn::tall(l);
-                    let r = rect(body.x + 8.0, y, body.w - 16.0, h);
-                    y += h;
-                    if r.bottom() < body.y || r.y > body.bottom() { continue; }
-                    match l {
-                        Line::Title(s) => c.text(s, rect(r.x + 8.0, r.y + 3.0, r.w, r.h - 3.0), medium(11.5), t.ash, Align::Left),
-                        Line::Place { code, name, about, deep, open } => {
-                            let lit = self.at == Some(n);
-                            if lit { c.round(r, t.corner.min(8.0), t.fold); }
-                            let here = Vpn::here(code);
-                            let x = r.x + 10.0 + *deep as f32 * 16.0;
-                            if here { c.round(rect(x, r.y + h / 2.0 - 3.0, 6.0, 6.0), 3.0, t.accent.seen(t.back, 3.0)); }
-                            let x = if here { x + 13.0 } else { x };
-                            let f = if *deep == 2 { text(12.0) } else { text(13.5) };
-                            c.text(name, rect(x, r.y, r.right() - x - 34.0, h), f, if here || lit { t.strong } else if *deep == 2 { t.ash } else { t.text }, Align::Left);
-                            if !about.is_empty() { let nw = width(name, f) + 9.0; c.text(about, rect(x + nw, r.y + 0.5, (r.right() - x - nw - 12.0).max(0.0), h), text(11.5), t.ash, Align::Left); }
-                            let (top, end) = (r.y.max(body.y), r.bottom().min(body.bottom()));
-                            hots.borrow_mut().push((rect(r.x, top, r.w, end - top), Hit::Row(n)));
-                            if let Some(o) = open {
-                                let b = rect(r.right() - 30.0, r.y, 30.0, h);
-                                if self.hover == Some(Hit::Fold(n)) { c.round(b.inset(3.0), t.corner.min(6.0), t.over()); }
-                                c.glyph(if *o { sign::UP } else { sign::DOWN }, b, 9.0, t.ash);
-                                hots.borrow_mut().push((rect(b.x, top, b.w, end - top), Hit::Fold(n)));
-                            }
+        let s = now.clone().unwrap_or_default();
+        let on = matches!(s.stand, Stand::On | Stand::Busy);
+        let going = self.to.as_ref().filter(|x| s.stand != Stand::On || x.1.elapsed().as_millis() < 600);
+        let title = if now.is_none() { "Mullvad does not answer".to_string() } else if let Some((name, _)) = going { format!("Connecting to {name}") } else { s.says().into() };
+        let about = if let Some(w) = &self.wrong { w.clone() } else if self.hover == Some(Hit::Switch) && on && self.locked() { "Turning it off blocks your internet".into() } else if s.stand == Stand::Blocked { "Connect to get back online".into() } else if s.stand == Stand::Off { "Websites see your own address".into() } else if going.is_some() { s.host.clone() } else { s.place() };
+        (title, about, self.wrong.is_some() || s.stand == Stand::Blocked)
+    }
+    /// Lockdown mode of Mullvad: without it nothing gets out.
+    pub fn locked(&self) -> bool { self.known.as_ref().is_some_and(|k| k.2) }
+    /// How it stands, and one switch.
+    pub fn draw_state(&self, c: &Canvas, t: &Theme, r: Rect, hots: &mut Vec<(Rect, Hit)>) {
+        let s = mullvad::now().unwrap_or_default();
+        let on = matches!(s.stand, Stand::On | Stand::Busy);
+        c.glyph(lock(s.stand), rect(r.x + 14.0, r.y, 26.0, r.h), 17.0, match s.stand { Stand::Blocked => t.warn, Stand::Off => t.ash, _ => t.strong });
+        let (title, about, bad) = self.words();
+        let y = r.y + (r.h - 38.0) / 2.0;
+        c.text(&title, rect(r.x + 46.0, y, r.w - 112.0, 21.0), Font(Face::Text, 14.0, 600), t.strong, Align::Left);
+        c.text(&about, rect(r.x + 46.0, y + 20.0, r.w - 112.0, 18.0), text(12.0), if bad { t.warn } else { t.ash }, Align::Left);
+        let b = rect(r.right() - 56.0, r.y + r.h / 2.0 - 11.0, 40.0, 22.0);
+        c.round(b, 11.0, if on { t.accent } else { t.raised });
+        if self.hover == Some(Hit::Switch) { c.edge(b.inset(-2.5), 13.5, t.faint, 1.0); }
+        c.round(rect(if on { b.right() - 19.0 } else { b.x + 3.0 }, b.y + 3.0, 16.0, 16.0), 8.0, if on { t.on_accent } else { t.ash });
+        hots.push((b.inset(-6.0), Hit::Switch));
+    }
+    /// The search and the places below it.
+    pub fn draw_list(&self, c: &Canvas, t: &Theme, f: Rect, body: Rect, hots: &mut Vec<(Rect, Hit)>) {
+        c.round(f, t.corner.min(9.0), t.fold);
+        c.glyph(sign::SEARCH, rect(f.x + 3.0, f.y, 26.0, f.h), 12.0, t.ash);
+        self.query.draw(c, t, rect(f.x + 31.0, f.y, f.w - 40.0, f.h), text(13.0), "Country or city", true);
+        hots.push((f, Hit::Field));
+        if self.lines.is_empty() { c.text(if self.known.is_none() { "Asking Mullvad" } else if self.query.is_empty() { "Mullvad named no places" } else { "No place with this name" }, rect(body.x, body.y, body.w, 80.0), text(13.0), t.ash, Align::Center); }
+        c.clipped(body, || {
+            let mut y = body.y - self.scroll.now();
+            for (n, l) in self.lines.iter().enumerate() {
+                let h = Places::tall(l);
+                let r = rect(body.x + 8.0, y, body.w - 16.0, h);
+                y += h;
+                if r.bottom() < body.y || r.y > body.bottom() { continue; }
+                match l {
+                    Line::Title(s) => c.text(s, rect(r.x + 8.0, r.y + 3.0, r.w, r.h - 3.0), medium(11.5), t.ash, Align::Left),
+                    Line::Place { code, name, about, deep, open } => {
+                        let lit = self.at == Some(n);
+                        if lit { c.round(r, t.corner.min(8.0), t.fold); }
+                        let here = Places::here(code);
+                        let x = r.x + 10.0 + *deep as f32 * 16.0;
+                        if here { c.round(rect(x, r.y + h / 2.0 - 3.0, 6.0, 6.0), 3.0, t.accent.seen(t.back, 3.0)); }
+                        let x = if here { x + 13.0 } else { x };
+                        let f = if *deep == 2 { text(12.0) } else { text(13.5) };
+                        c.text(name, rect(x, r.y, r.right() - x - 34.0, h), f, if here || lit { t.strong } else if *deep == 2 { t.ash } else { t.text }, Align::Left);
+                        if !about.is_empty() { let nw = width(name, f) + 9.0; c.text(about, rect(x + nw, r.y + 0.5, (r.right() - x - nw - 12.0).max(0.0), h), text(11.5), t.ash, Align::Left); }
+                        let (top, end) = (r.y.max(body.y), r.bottom().min(body.bottom()));
+                        hots.push((rect(r.x, top, r.w, end - top), Hit::Row(n)));
+                        if let Some(o) = open {
+                            let b = rect(r.right() - 30.0, r.y, 30.0, h);
+                            if self.hover == Some(Hit::Fold(n)) { c.round(b.inset(3.0), t.corner.min(6.0), t.over()); }
+                            c.glyph(if *o { sign::UP } else { sign::DOWN }, b, 9.0, t.ash);
+                            hots.push((rect(b.x, top, b.w, end - top), Hit::Fold(n)));
                         }
                     }
                 }
-            });
-            let most = self.most();
-            if most > 0.0 { let long = LIST * LIST / (LIST + most); c.round(rect(body.right() - 5.0, body.y + (LIST - long) * self.scroll.now() / most, 3.0, long), 1.5, t.faint); }
+            }
         });
-        self.hots = hots.into_inner();
-        self.put();
+        let most = self.most();
+        if most > 0.0 { let long = body.h * body.h / (body.h + most); c.round(rect(body.right() - 5.0, body.y + (body.h - long) * self.scroll.now() / most, 3.0, long), 1.5, t.faint); }
     }
-    fn put(&self) { let p = self.shown.now(); self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 14.0 * self.screen.scale) as i32, p); }
-    fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    fn edited(&mut self, d: Did) { 
-        if d == Did::Changed { self.wrong = None; self.scroll.jump(0.0); self.arrange(); }
-        if d != Did::No { self.paint(); }
-    }
-    fn choose(&mut self, n: usize) {
+    pub fn edited(&mut self, d: Did) { if d == Did::Changed { self.wrong = None; self.scroll.jump(0.0); self.arrange(); } }
+    pub fn other(&mut self) { self.wrong = None; act(mullvad::other, self.me.0 as isize); }
+    pub fn choose(&mut self, n: usize) {
         let Some(Line::Place { code, name, .. }) = self.lines.get(n).cloned() else { return };
         self.wrong = None;
         self.to = Some((name, Instant::now()));
         go(code, self.me.0 as isize);
         self.arrange();
         self.at = None;
-        self.paint();
     }
-    fn fold(&mut self, n: usize, to: Option<bool>) {
+    pub fn fold(&mut self, n: usize, to: Option<bool>) {
         let Some(Line::Place { code, open: Some(o), .. }) = self.lines.get(n).cloned() else { return };
         if to == Some(o) { return; }
         if o { self.open.remove(&code); } else { self.open.insert(code.clone()); }
         self.arrange();
         self.at = self.lines.iter().rposition(|l| matches!(l, Line::Place { code: c, .. } if *c == code));
-        self.paint();
     }
     fn step(&mut self, by: isize) {
         let n = self.lines.len() as isize;
@@ -253,22 +258,76 @@ impl Vpn {
         while at >= 0 && at < n && matches!(self.lines[at as usize], Line::Title(_)) { at += by; }
         if at < 0 || at >= n { return; }
         self.at = Some(at as usize);
-        let y: f32 = self.lines[..at as usize].iter().map(Vpn::tall).sum();
-        let to = self.scroll.to.clamp((y + ROW - LIST).max(0.0), y.max(0.0));
+        let y: f32 = self.lines[..at as usize].iter().map(Places::tall).sum();
+        let to = self.scroll.to.clamp((y + ROW - self.high).max(0.0), y.max(0.0));
         if to != self.scroll.to { self.scroll.go(to, 120.0); win::animate(self.me); }
-        self.paint();
     }
-    fn turn(&mut self) {
+    pub fn turn(&mut self) {
         let on = mullvad::now().is_some_and(|s| matches!(s.stand, Stand::On | Stand::Busy));
         (self.wrong, self.to) = (None, None);
         act(move || mullvad::connect(!on), self.me.0 as isize);
-        self.paint();
     }
-    fn pin(&self, n: usize) {
+    pub fn pin(&self, n: usize) {
         let Some(Line::Place { code, .. }) = self.lines.get(n).cloned() else { return };
         if code.starts_with("list ") { return; }
         let (on, me) = (cfg().vpn_pins.contains(&code), self.me.0 as isize);
         menu::show(vec![item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin" } else { "Pin" }, move || { config::change(|c| if on { c.vpn_pins.retain(|x| *x != code) } else { c.vpn_pins.push(code) }); win::post(HWND(me as _), super::VPN, 1, 0); })], win::pointer(), false);
+    }
+    pub fn hit(&self, p: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
+    /// Everything that belongs to the list. `at`: where the pointer is in it. `None`: it was not for the list.
+    pub fn hear(&mut self, m: u32, w: WPARAM, l: LPARAM, at: (f32, f32), scale: f32) -> Option<()> {
+        match m {
+            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; } if w.0 == 1 { self.arrange(); } }
+            LISTED => { self.known = Some(*unsafe { Box::from_raw(w.0 as *mut Known) }); self.arrange(); }
+            SAID => (self.wrong, self.to) = (Some(*unsafe { Box::from_raw(w.0 as *mut String) }), None),
+            WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
+            EDIT => { let d = self.query.command(w.0, self.me); self.edited(d); }
+            WM_TIMER if w.0 == BLINK => {}
+            WM_IME_STARTCOMPOSITION => { self.query.compose(self.me, scale, 0.0); return None; }
+            WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
+                VK_ESCAPE if !self.query.is_empty() => { self.query.clear(); self.edited(Did::Changed); }
+                VK_DOWN => self.step(1), VK_UP => self.step(-1),
+                VK_RIGHT if self.query.is_empty() => { let n = self.at?; self.fold(n, Some(true)); }
+                VK_LEFT if self.query.is_empty() => { let n = self.at?; self.fold(n, Some(false)); }
+                VK_RETURN => { let n = self.at?; self.choose(n); }
+                k => { let d = self.query.key(k, self.me); if d == Did::No { return None; } self.edited(d); }
+            },
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if self.hit(at) == Some(Hit::Field) => { self.query.down(at.0, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } }
+            WM_MOUSEMOVE if self.query.dragging() => self.query.drag(at.0),
+            WM_LBUTTONUP if self.query.dragging() => { self.query.up(); unsafe { let _ = ReleaseCapture(); } }
+            WM_MOUSEMOVE => { let h = self.hit(at); if h == self.hover { return None; } self.hover = h; if let Some(Hit::Row(n) | Hit::Fold(n)) = h { self.at = Some(n); } }
+            win::LEFT => self.hover = None,
+            WM_MOUSEWHEEL => { let to = (self.scroll.to - win::wheel(w) * 3.0 * ROW).clamp(0.0, self.most()); self.scroll.go(to, 140.0); win::animate(self.me); }
+            WM_LBUTTONUP => match self.hit(at)? { Hit::Switch => self.turn(), Hit::Row(n) => self.choose(n), Hit::Fold(n) => self.fold(n, None), Hit::Field => {} },
+            WM_RBUTTONUP => match self.hit(at)? { Hit::Row(n) | Hit::Fold(n) => self.pin(n), Hit::Field => self.query.menu(self.me, win::pointer()), Hit::Switch => {} },
+            _ => return None,
+        }
+        let _ = l;
+        Some(())
+    }
+    pub fn moving(&self) -> bool { self.scroll.moving() }
+    pub fn take_hots(&mut self, l: Vec<(Rect, Hit)>) { self.hots = l; }
+}
+
+impl Vpn {
+    fn paint(&mut self) {
+        let (t, sc) = (theme(), self.screen.scale);
+        let mut hots = vec![];
+        self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
+        self.surface.draw(sc, |c| {
+            let all = rect(EDGE, EDGE, W, HEAD + FIND + LIST + 12.0);
+            let k = t.corner * 1.2;
+            if self.hangs { super::hang::body(c, &t, all, k, &self.screen, self.x); } else { c.shadow(all, k, 18.0, t.shade(0.5)); t.ground(c, all, k); t.edge(c, all, k); }
+            self.draw_state(c, &t, rect(all.x, all.y, W, HEAD), &mut hots);
+            self.draw_list(c, &t, rect(all.x + 10.0, all.y + HEAD - 4.0, W - 20.0, FIND - 4.0), rect(all.x, all.y + HEAD + FIND, W, LIST), &mut hots);
+        });
+        self.hots = hots;
+        self.put();
+    }
+    fn put(&mut self) {
+        let p = self.shown.now();
+        if self.hangs { return self.blind.show(&self.surface, self.me, POINT { x: self.x, y: self.y }, p, rect(EDGE, EDGE, W, HEAD + FIND + LIST + 12.0), self.screen.scale); }
+        self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 14.0 * self.screen.scale) as i32, p);
     }
     fn close(&mut self) { if !self.going { self.going = true; Field::beat(self.me, false); self.shown.go(0.0, 130.0); win::animate(self.me); } }
 }
@@ -276,46 +335,25 @@ impl Vpn {
 impl View for Vpn {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; }
-                if w.0 == 1 { self.arrange(); }
-                self.paint();
-            }
-            LISTED => { self.known = Some(*unsafe { Box::from_raw(w.0 as *mut Known) }); self.arrange(); self.paint(); }
-            SAID => { (self.wrong, self.to) = (Some(*unsafe { Box::from_raw(w.0 as *mut String) }), None); self.paint(); }
-            WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
-            EDIT => { let d = self.query.command(w.0, self.me); self.edited(d); }
-            WM_TIMER if w.0 == BLINK => self.paint(),
-            WM_IME_STARTCOMPOSITION => { self.query.compose(self.me, self.screen.scale, 0.0); return None; }
-            WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
-                VK_ESCAPE => if self.query.is_empty() { self.close() } else { self.query.clear(); self.edited(Did::Changed); },
-                VK_DOWN => self.step(1), VK_UP => self.step(-1), VK_TAB => self.step(if win::held(VK_SHIFT) { -1 } else { 1 }),
-                VK_RIGHT if self.query.is_empty() => if let Some(n) = self.at { self.fold(n, Some(true)) },
-                VK_LEFT if self.query.is_empty() => if let Some(n) = self.at { self.fold(n, Some(false)) },
-                VK_RETURN => if let Some(n) = self.at { self.choose(n) },
-                k => { let d = self.query.key(k, self.me); if d == Did::No { return None; } self.edited(d); }
-            },
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if self.hit(l) == Some(Hit::Field) { self.query.down(win::spot(l, self.screen.scale).0, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } self.paint(); },
-            WM_MOUSEMOVE if self.query.dragging() => { self.query.drag(win::spot(l, self.screen.scale).0); self.paint(); }
-            WM_LBUTTONUP if self.query.dragging() => { self.query.up(); unsafe { let _ = ReleaseCapture(); } }
-            WM_MOUSEMOVE => { let h = self.hit(l); if h != self.hover { self.hover = h; if let Some(Hit::Row(n) | Hit::Fold(n)) = h { self.at = Some(n); } self.paint(); } win::tell_when_left(self.me); }
-            win::LEFT => { self.hover = None; self.paint(); }
-            WM_MOUSEWHEEL => { let to = (self.scroll.to - win::wheel(w) * 3.0 * ROW).clamp(0.0, self.most()); self.scroll.go(to, 140.0); win::animate(self.me); }
-            WM_LBUTTONUP => match self.hit(l) { Some(Hit::Switch) => self.turn(), Some(Hit::Row(n)) => self.choose(n), Some(Hit::Fold(n)) => self.fold(n, None), _ => {} },
-            WM_RBUTTONUP => match self.hit(l) { Some(Hit::Row(n) | Hit::Fold(n)) => self.pin(n), Some(Hit::Field) => self.query.menu(self.me, win::pointer()), _ => {} },
+            WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 && self.query.is_empty() => { self.close(); return DONE; }
+            WM_KEYDOWN if w.0 as u16 == VK_TAB.0 => { self.p.step(if win::held(VK_SHIFT) { -1 } else { 1 }); self.paint(); return DONE; }
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.close(); } return None; }
             // With 1 it has faded away, and Windows takes the window down
-            WM_CLOSE if w.0 == 0 => self.close(),
-            WM_DESTROY => { if OPEN.get() == self.me.0 as isize { OPEN.set(0); } return None; }
-            _ => return None,
+            WM_CLOSE if w.0 == 0 => { self.close(); return DONE; }
+            WM_DESTROY => { super::hang::tell(self.me, None); if OPEN.get() == self.me.0 as isize { OPEN.set(0); } return None; }
+            _ => {}
         }
-        DONE
+        if m == WM_MOUSEMOVE { win::tell_when_left(self.me); }
+        let (at, k) = (win::spot(l, self.screen.scale), self.screen.scale);
+        if self.p.hear(m, w, l, at, k).is_some() { self.paint(); return DONE; }
+        if matches!(m, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_RBUTTONUP) { DONE } else { None }
     }
-    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.hit(l) { Some(Hit::Field) => IDC_IBEAM, h => win::hand(h.is_some()) } }
+    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.p.hit(win::spot(l, self.screen.scale)) { Some(Hit::Field) => IDC_IBEAM, h => win::hand(h.is_some()) } }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool {
-        if self.scroll.moving() { self.paint(); } else { self.put(); }
+        if self.p.moving() { self.paint(); } else { self.put(); }
         if self.going && !self.shown.moving() { win::hide(self.me); win::post(self.me, WM_CLOSE, 1, 0); return false; }
-        self.shown.moving() || self.scroll.moving()
+        self.shown.moving() || self.p.moving()
     }
 }
 
@@ -337,11 +375,11 @@ mod tests {
             let k: Known = (mullvad::list(), mullvad::own_lists(), true);
             win::post(h, LISTED, Box::into_raw(Box::new(k)) as usize, 0);
             monkey::pump(260);
-            let shot = |n: &str| with(h, |v| { v.shown.jump(1.0); v.scroll.jump(v.scroll.to); v.paint(); v.surface.save(&format!("vpn-{theme}-{n}.bmp")); });
+            let shot = |n: &str| with(h, |v| { v.shown.jump(1.0); let to = v.scroll.to; v.scroll.jump(to); v.paint(); v.surface.save(&format!("vpn-{theme}-{n}.bmp")); });
             with(h, |v| assert_eq!(names(v)[..8], ["[Pinned]", "Tokyo, Japan", "Near", "[Last used]", "Malmö, Sweden", "Germany", "[All countries]", "Austria"]));
             shot("open");
             // A country opens to its cities, a city to its servers
-            with(h, |v| { let n = names(v).iter().rposition(|n| n == "Sweden").unwrap(); v.fold(n, None); let n = names(v).iter().rposition(|n| n == "Malmö").unwrap(); assert!(Vpn::here("se mma") && Vpn::here("se") && !Vpn::here("se got")); v.fold(n, None); assert!(names(v).contains(&"se-mma-wg-002".to_string())); v.scroll.jump(v.most()); v.hover = Some(Hit::Switch); });
+            with(h, |v| { let n = names(v).iter().rposition(|n| n == "Sweden").unwrap(); v.fold(n, None); let n = names(v).iter().rposition(|n| n == "Malmö").unwrap(); assert!(Places::here("se mma") && Places::here("se") && !Places::here("se got")); v.fold(n, None); assert!(names(v).contains(&"se-mma-wg-002".to_string())); let to = v.most(); v.scroll.jump(to); v.hover = Some(Hit::Switch); });
             shot("unfolded");
             // Typed without the marks above the letters, and the first is chosen already
             for (q, first) in [("mal", "Malmö"), ("malmo", "Malmö"), ("sweden", "Sweden"), ("se", "Sweden"), ("new", "New York, NY"), ("jap", "Japan"), ("near", "Near"), ("se-mma", "se-mma-wg-001")] {

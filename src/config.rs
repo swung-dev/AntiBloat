@@ -86,8 +86,6 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "bar_stats", "CPU, GPU and memory", "", Toggle, "on"),
     o("bar", "bar_tray", "Tray icons", "The app icons Windows shows next to the clock", Choice(&[("fold", "Behind an arrow"), ("show", "Always"), ("off", "Off")]), "fold"),
     o("bar", "bar_status", "Network, sound and battery", "", Toggle, "on"),
-    o("bar", "mullvad", "Mullvad VPN", "Location, on and off, without opening Mullvad. Only if it is on this PC", Toggle, "on"),
-    o("bar", "mullvad_city", "Name of the VPN location", "Off: only the lock", Toggle, "on"),
     o("bar", "clock24", "Clock", "", Choice(&[("system", "Windows"), ("24", "24 hours"), ("12", "12 hours")]), "system"),
     o("bar", "clock_date", "Date next to the clock", "", Toggle, "on"),
     o("dock", "dock", "Dock", "Without it and without apps in the bar, the Windows taskbar stays", Toggle, "on"),
@@ -110,6 +108,9 @@ pub const OPTIONS: &[Opt] = &[
     o("dock", "dock_preview", "Show window previews on hover", "", Toggle, "on"),
     o("dock", "dock_corner", "Network and sound in the corner", "Beside the dock, with the app icons behind an arrow. Not in the Clean and Classic templates", Toggle, "on"),
     o("dock", "dock_float", "Distance from the edge", "At 0 the dock grows out of the edge of the screen", Range(0, 20, 2, " px"), "0"),
+    o("vpn", "mullvad", "Mullvad in the panel and in Start", "In Start type vpn and a city", Toggle, "on"),
+    o("vpn", "mullvad_bar", "Also in the bar", "A lock that opens the list of places", Toggle, "off"),
+    o("vpn", "mullvad_city", "Name of the place beside the lock", "", Toggle, "on"),
     o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "AntiBloat"), ("windows", "Windows Start")]), "ours"),
     o("windows", "key_overview", "Overview", "All open windows at a glance, live. Type to filter", Choice(&[("off", "Off"), ("win_tab", "Win + Tab"), ("ctrl_alt_space", "Ctrl + Alt + Space")]), "off"),
     o("windows", "alt_tab", "Alt + Tab shows ours", "Large live pictures. W closes a window. Over programs that run as administrator the one of Windows comes", Toggle, "off"),
@@ -332,7 +333,7 @@ impl Config {
 }
 
 /// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key") && !matches!(o.kind, Words(..)) }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key") && !matches!(o.kind, Words(..)) }
 /// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }

@@ -15,7 +15,7 @@ pub fn line() -> Item { Item::default() }
 
 const PAD: f32 = 6.0;
 const EDGE: f32 = 18.0; // room for the shadow
-struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** A menu longer than the screen: how far it is scrolled, and how far it can be. */ off: f32, most: f32 }
+struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, /** The screen, if it hangs from its bar. */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** A menu longer than the screen: how far it is scrolled, and how far it can be. */ off: f32, most: f32 }
 
 fn tall(i: &Item, row: f32) -> f32 { match i.live { Some((Live::Slide(..), _)) => row + 16.0, _ if !i.can() && i.text.is_empty() => 9.0, _ => row } }
 thread_local!(/** The next one opens beside its point: 1 to the right, -1 to the left. For a dock at the side of the screen. */ static BESIDE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
@@ -36,12 +36,14 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     let live = if items.iter().any(|i| i.live.is_some()) { 40.0 } else { 0.0 } + items.iter().map(|i| width(i.keys, text(12.0))).fold(0.0, f32::max) + if items.iter().any(|i| !i.keys.is_empty()) { 24.0 } else { 0.0 };
     let w = items.iter().map(|i| width(&i.text, text(13.5))).fold(120.0, f32::max).min(340.0) + lead + live + 18.0 + 2.0 * PAD;
     let all: f32 = items.iter().map(|i| tall(i, row)).sum::<f32>() + 2.0 * PAD;
-    let h = all.min((s.all.bottom - s.all.top) as f32 / s.scale - 12.0);
+    let h = all.min((s.all.bottom - s.all.top) as f32 / s.scale - 12.0 - super::hang::from(&s, at).filter(|_| !up).map_or(0.0, |b| (b - s.all.top) as f32 / s.scale));
     let (pw, ph) = (((w + 2.0 * EDGE) * s.scale) as i32, ((h + 2.0 * EDGE) * s.scale) as i32);
     let edge = (EDGE * s.scale) as i32;
-    let x = (at.x - pw / 2).clamp(s.all.left - edge + 6, (s.all.right - pw + edge - 6).max(s.all.left));
-    let y = if up { at.y - ph + edge } else { at.y - edge }.clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top));
     let b = take_beside();
+    let bar = (b == 0 && !up).then(|| super::hang::from(&s, at)).flatten();
+    let air = if bar.is_some() { (super::hang::CURVE * s.scale) as i32 } else { 6 };
+    let x = (at.x - pw / 2).clamp(s.all.left - edge + air, (s.all.right - pw + edge - air).max(s.all.left));
+    let y = if let Some(b) = bar { b - edge } else if up { at.y - ph + edge } else { at.y - edge }.clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top));
     let (x, y) = if b == 0 { (x, y) } else { (if b > 0 { at.x - edge } else { at.x - pw + edge }, (at.y - ph / 2).clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top))) };
     let mut surface = Surface::default();
     surface.size(pw, ph);
@@ -50,7 +52,7 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     // When it closes, the window it was opened from has the keyboard again
     let front = unsafe { GetForegroundWindow() };
     if win::class_of(front).starts_with("AntiBloat.") && win::class_of(front) != "AntiBloat.Menu" { style.owner = Some(front); }
-    let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
+    let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, hangs: bar.map(|_| s), blind: Default::default(), surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
     OPEN.set(h.0 as isize);
     let mut m = v.borrow_mut();
     m.me = h;
@@ -62,6 +64,8 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     win::animate(h);
 }
 
+#[cfg(test)]
+pub fn window() -> HWND { HWND(OPEN.get() as _) }
 /// For tests: what stands in the open menu.
 #[cfg(test)]
 pub fn lines() -> Vec<String> {
@@ -81,15 +85,13 @@ pub fn renew(now: &[(String, Live)]) {
 }
 
 impl Menu {
-    fn paint(&self) {
+    fn paint(&mut self) {
         let (t, sc) = (theme(), self.scale);
         self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
         self.surface.draw(sc, |c| {
             let all = rect(EDGE, EDGE, self.surface.w as f32 / sc - 2.0 * EDGE, self.surface.h as f32 / sc - 2.0 * EDGE);
             let r = if t.linux { t.corner } else { t.corner.min(12.0) };
-            c.shadow(all, r, 14.0, t.shade(0.45));
-            t.ground(c, all, r);
-            t.edge(c, all, r);
+            if let Some(s) = &self.hangs { super::hang::body(c, &t, all, r, s, self.x); } else { c.shadow(all, r, 14.0, t.shade(0.45)); t.ground(c, all, r); t.edge(c, all, r); }
             let mut y = all.y + PAD - self.off;
             c.clipped(rect(all.x, all.y + PAD, all.w, all.h - 2.0 * PAD), || for (n, i) in self.items.iter().enumerate() {
                 let h = tall(i, self.row);
@@ -120,6 +122,7 @@ impl Menu {
             if self.most > 0.0 { let long = all.h * all.h / (all.h + self.most); c.round(rect(all.right() - 5.0, all.y + PAD + (all.h - 2.0 * PAD - long) * self.off / self.most, 3.0, long), 1.5, t.faint); }
         });
         let p = self.shown.now();
+        if self.hangs.is_some() { return self.blind.show(&self.surface, self.me, POINT { x: self.x, y: self.y }, p, rect(EDGE, EDGE, self.surface.w as f32 / sc - 2.0 * EDGE, self.surface.h as f32 / sc - 2.0 * EDGE), sc); }
         let slide = ((1.0 - p) * 8.0 * sc) as i32 * if self.up { 1 } else { -1 };
         self.surface.show(self.me, self.x, self.y + slide, p);
     }
@@ -171,6 +174,7 @@ impl View for Menu {
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) { VK_ESCAPE => win::post(self.me, WM_CLOSE, 0, 0), VK_DOWN | VK_TAB => self.go(1), VK_UP => self.go(-1), VK_LEFT => { self.step(-5.0); } VK_RIGHT => { self.step(5.0); } VK_RETURN | VK_SPACE => self.choose(), _ => return None },
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
             WM_DESTROY => {
+                super::hang::tell(self.me, None);
                 if let Some(d) = self.done.take() { d(); }
                 if OPEN.get() == self.me.0 as isize { OPEN.set(0); win::post(super::sh(|s| s.dock), REDRAW, 0, 0); }
                 return None;

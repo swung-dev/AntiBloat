@@ -41,7 +41,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E790}", "Themes for everything", "Fourteen themes, five templates, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
     ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),
     ("\u{E8D6}", "Music you can see", "The page Music moves with the real sound of your player. Press the cover for the whole page. A right click there changes the kind.", "music_show"),
-    ("\u{E72E}", "Mullvad in the bar", "Change the location, connect and disconnect without opening Mullvad.", "mullvad"),
+    ("\u{E72E}", "Mullvad in the panel", "Change the location, connect and disconnect without opening Mullvad.", "page:vpn"),
     ("\u{E721}", "Start answers", "Try 15% of 80, 5 ft in cm, 10 min, :heart, nord, lock, yt cats or vpn sweden.", "page:launcher"),
     ("\u{E8C8}", "Clipboard history", "Everything you copied, in Start under clip. In memory only, and nothing from password managers.", "clips"),
     ("\u{E767}", "Volume in the bar", "The middle of the bar shows it instead of the box of Windows.", "live_volume"),
@@ -55,7 +55,7 @@ impl Settings {
         let (c, t, cf) = (k.c, k.t, cfg());
         y = self.head(k, x, y, w, "What's new", "Everything here is optional. What is off costs nothing.");
         for (s, name, about, how) in NEWS {
-            if *how == "mullvad" && !sys::mullvad::here() { continue; }
+            if *how == "page:vpn" && !super::there("vpn") { continue; }
             let r = rect(x, y, w, 72.0);
             k.card(r);
             c.glyph(s, rect(r.x + 8.0, r.y, 44.0, r.h), 18.0, t.strong);

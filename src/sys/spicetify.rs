@@ -26,6 +26,16 @@ fn of(apps: &Path, extension: &str) -> State {
     if std::fs::read_to_string(apps.join(r"xpui\extensions\antibloat.js")).is_ok_and(|t| t == extension) { State::On } else { State::Plain }
 }
 
+/// A newer extension takes the place of the old one of ours. Spotify reads it the next time it starts.
+pub fn renew() {
+    if crate::DRY || crate::config::cfg().spotify.is_none() { return; }
+    let new = bridge::extension();
+    let places = [spotify().map(|d| d.join(r"Apps\xpui\extensions\antibloat.js")), config().parent().map(|d| d.join(r"Extensions\antibloat.js"))];
+    for f in places.into_iter().flatten() { if std::fs::read_to_string(&f).is_ok_and(|t| replaces(&t, &new)) && std::fs::write(&f, &new).is_err() { crate::log("the extension in Spotify could not be renewed"); } }
+}
+/// Only a file that is ours, for this PC, and another version.
+fn replaces(old: &str, new: &str) -> bool { let first = |t: &str| t.lines().next().unwrap_or("").to_string(); old != new && !old.is_empty() && first(old) == first(new) }
+
 /// What is being done right now, in words for the user. `None`: nothing. The second is how it ended.
 static STEP: Mutex<(Option<&'static str>, Option<Result<(), String>>)> = Mutex::new((None, None));
 pub fn step() -> (Option<&'static str>, Option<Result<(), String>>) { STEP.lock().map(|s| s.clone()).unwrap_or_default() }
@@ -166,6 +176,7 @@ mod tests {
     fn reads_its_settings() {
         let t = "[Setting]\nspotify_path           = C:\\Spotify\ncolor_scheme           = \n[AdditionalOptions]\nextensions            = a.js|antibloat.js\n";
         assert_eq!((setting(t, "spotify_path").as_deref(), setting(t, "color_scheme"), setting(t, "extensions").as_deref()), (Some("C:\\Spotify"), None, Some("a.js|antibloat.js")));
+        assert!(replaces("// ours\nold", "// ours\nnew") && !replaces("// ours\nnew", "// ours\nnew") && !replaces("// theirs\nold", "// ours\nnew") && !replaces("", "\nnew"));
         assert_eq!(plain("\u{1B}[32msuccess\u{1B}[0m  Done\r\n\r\n x "), "success  Done\nx");
     }
 }

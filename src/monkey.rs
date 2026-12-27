@@ -116,9 +116,12 @@ impl Album {
     }
 }
 impl Drop for Album { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+/// What a floating window shows right now.
+pub fn seen(h: HWND) -> Image { crate::ui::draw::SHOWN.with_borrow(|s| s.as_ref().and_then(|s| s.get(&(h.0 as isize))).map(|(w, h, p)| Image::new(*w as u32, *h as u32, p.clone()))).expect("nothing shown") }
 
 /// Apps, songs and icons with all the odd names.
 pub fn furnish(linux: bool, theme: &str) -> Screen {
+    crate::ui::draw::SHOWN.with_borrow_mut(|s| { s.get_or_insert_default(); });
     config::set_for_test("design", if linux { "linux" } else { "clean" });
     config::set_for_test("theme", theme);
     let apps: Vec<crate::sys::apps::App> = (0..90).map(|n| crate::sys::apps::App { id: format!("test.app{n}"), name: format!("{}{}", ODD[n % ODD.len()], if n < 12 { String::new() } else { n.to_string() }), target: String::new(), kind: n % 13 }).collect();
@@ -136,7 +139,7 @@ pub fn furnish(linux: bool, theme: &str) -> Screen {
 let call = |n: isize| Call { window: n, client: ODD[n as usize + 6].into(), name: ODD[8].into(), place: ODD[4].into(), fresh: n == 1, since: Some(std::time::Instant::now()), ping: 23, people: (0..12).map(|n| Person { name: ODD[n].into(), mute: n % 3 == 0, deaf: n % 5 == 0, speaks: n % 4 == 1, live: n % 4 == 0, me: n == 2 }).collect(), ..Default::default() };
         s.calls = Seen { ready: true, clients: vec![ODD[7].into(), ODD[8].into()], calls: vec![call(1), call(2)] };
     });
-    bridge::set_for_test(Link { on: true, shown: true, uri: "u".into(), liked: Some(true), next: (0..30).map(|n| Track { uri: n.to_string(), uid: String::new(), title: ODD[n % ODD.len()].into(), by: ODD[(n + 5) % ODD.len()].into() }).collect(), words: Some(("u".into(), (0..60).map(|n| (n as f64 * 3.0, ODD[n % ODD.len()].to_string())).collect())) });
+    bridge::set_for_test(Link { on: true, shown: true, volume: Some((0.7, false)), uri: "u".into(), liked: Some(true), next: (0..30).map(|n| Track { uri: n.to_string(), uid: String::new(), title: ODD[n % ODD.len()].into(), by: ODD[(n + 5) % ODD.len()].into() }).collect(), words: Some(("u".into(), (0..60).map(|n| (n as f64 * 3.0, ODD[n % ODD.len()].to_string())).collect())) });
     config::change(|c| { c.pins = Some((0..14).map(|n| format!("test.app{n}")).chain(["gone.app".into()]).collect()); c.start = c.pins.clone(); });
     Screen { scale: 1.0, ..win::screens().first().copied().unwrap_or(win::screen_at(POINT::default())) }
 }

@@ -154,10 +154,10 @@ impl Bar {
         let apps = self.apps.as_ref().map(|d| { let front = sh(|s| s.front); d.list.iter().map(|e| format!("{}{:?}{}", e.id, e.windows.iter().map(|w| (*w == front, win::title_of(HWND(*w as _)))).collect::<Vec<_>>(), super::icon(&super::dock::address(&e.id), ((self.high() * 0.52).clamp(16.0, 24.0).round() * self.screen.scale).round() as i32).is_some())).collect::<String>() });
         let spot = if c.on("live") { live::now().map(|n| format!("{}{}{:?}", n.sign, n.text, n.part.map(|p| (p * 62.0 * self.screen.scale) as i32))) } else { None };
         let uses = sh(|s| s.uses.iter().map(|u| u.kind).collect::<Vec<_>>());
-        let vpn = if c.on("mullvad") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
+        let vpn = if c.on("mullvad") && c.on("mullvad_bar") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
         let more = format!("{:?}{:?}{}", sung(), if c.on("weather") { super::weather_now().map(|w| (w.now as i32, w.sky, w.night)) } else { None }, super::own_now());
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded)
+        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded) + &format!("{:?}", super::hang::gaps(&self.screen))
     }
     fn paint(&mut self) {
         let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
@@ -173,6 +173,7 @@ impl Bar {
         self.surface.at.set(Some(POINT { x: self.place.left, y: self.place.top }));
         let flat = ground::material() == ground::Material::Solid;
         let pieces = c.get("bar_shape") == "pieces";
+        let gaps: Vec<(f32, f32)> = if low { vec![] } else { super::hang::gaps(&self.screen).into_iter().map(|(a, b)| ((a - self.place.left) as f32 / sc, (b - self.place.left) as f32 / sc)).collect() };
         let spot = if c.on("live") { live::now() } else { None };
         let mut found: Vec<Rect> = vec![];
         let mut seats: Vec<POINT> = vec![];
@@ -184,8 +185,8 @@ impl Bar {
         self.surface.draw(sc, |g| {
             if pieces { for r in &known { let k = t.corner.min(r.h / 2.0); t.stand(g, *r, k, t.back, true); if !clear { t.edge(g, *r, k); } } } else { t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true); }
             let piece = |a: f32, b: f32| rect(a, 3.0, b - a, h - 6.0);
-            // Lit from the left in the Linux template, like the edge of the island
-            if pieces {} else if clear { g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.30)), (1.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.0))]); } else if t.linux { let i = if t.dark { 0xFFFFFF } else { 0x000000 }; g.blend(rect(0.0, if low { 0.0 } else { h - 1.0 }, wide, 1.0), 0.0, (0.0, 0.0), (wide, 0.0), &[(0.0, Color(i, 0.4)), (1.0, Color(i, 0.11))]); } else { g.fill(rect(0.0, if low { 0.0 } else { h - 1.0 }, wide, 1.0), t.line); }
+            if clear && !pieces { let i = if t.dark { 0 } else { 0xFFFFFF }; g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(i, 0.30)), (1.0, Color(i, 0.0))]); }
+            if !clear && !pieces { g.rail(if low { 0.5 } else { h - 0.5 }, (0.0, wide), &gaps, super::hang::CURVE, &t.rail()); }
             let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
@@ -290,7 +291,7 @@ impl Bar {
                     }
                 }
                 "vpn" => {
-                    if c.on("mullvad") && let Some(v) = mullvad::now() {
+                    if c.on("mullvad") && c.on("mullvad_bar") && let Some(v) = mullvad::now() {
                         let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
                         let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
                         let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };

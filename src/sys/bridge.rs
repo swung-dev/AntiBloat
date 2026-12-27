@@ -8,7 +8,7 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Track { pub uri: String, pub uid: String, pub title: String, pub by: String }
 #[derive(Clone, Default, Debug)]
-pub struct Link { pub on: bool, /** Spotify has drawn its window: the changes have not broken it. */ pub shown: bool, pub uri: String, pub liked: Option<bool>, pub next: Vec<Track>, /** For which song, and its lines with the second in which each begins. Without seconds they are all below nothing. */ pub words: Option<(String, Vec<(f64, String)>)> }
+pub struct Link { pub on: bool, /** Spotify has drawn its window: the changes have not broken it. */ pub shown: bool, pub uri: String, pub liked: Option<bool>, /** Of Spotify's own slider, and whether it is muted. */ pub volume: Option<(f32, bool)>, pub next: Vec<Track>, /** For which song, and its lines with the second in which each begins. Without seconds they are all below nothing. */ pub words: Option<(String, Vec<(f64, String)>)> }
 static NOW: Mutex<Option<Link>> = Mutex::new(None);
 static OUT: Mutex<Option<TcpStream>> = Mutex::new(None);
 static RUNS: AtomicBool = AtomicBool::new(false);
@@ -33,6 +33,7 @@ pub fn begin(hub: HWND, message: u32, (port, key): (u16, String)) {
     if RUNS.swap(true, SeqCst) { return; }
     let h = hub.0 as isize;
     let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || {
+        super::spicetify::renew();
         let Ok(l) = TcpListener::bind(("127.0.0.1", port)) else { RUNS.store(false, SeqCst); return crate::log("the door for Spotify is taken") };
         for s in l.incoming().flatten() { talk(s, &key, &NOW, &|| win::post(HWND(h as _), message, 0, 0)); }
     });
@@ -94,6 +95,7 @@ fn take(l: &mut Link, v: &Value) {
     match v["t"].as_str() {
         Some("hello") => l.shown = v["shown"].as_bool().unwrap_or(false),
         Some("song") => { l.uri = s(v, "uri"); l.liked = v["liked"].as_bool(); l.next = v["next"].as_array().into_iter().flatten().take(50).map(|t| Track { uri: s(t, "uri"), uid: s(t, "uid"), title: s(t, "title"), by: s(t, "by") }).collect(); }
+        Some("volume") => l.volume = v["at"].as_f64().map(|a| (a.clamp(0.0, 1.0) as f32, v["mute"].as_bool().unwrap_or(false))),
         Some("words") => l.words = Some((s(v, "uri"), v["lines"].as_array().into_iter().flatten().take(1000).map(|x| (x[0].as_f64().unwrap_or(-1.0) / 1000.0, x[1].as_str().unwrap_or("").chars().take(300).collect())).collect())),
         _ => {}
     }
@@ -101,6 +103,9 @@ fn take(l: &mut Link, v: &Value) {
 fn say(v: Value) { if let Ok(mut o) = OUT.lock() && let Some(s) = o.as_mut() && s.write_all(&frame(&v.to_string())).is_err() { *o = None; } }
 
 pub fn like() { change(&NOW, |l| l.liked = l.liked.map(|v| !v)); say(json!({ "do": "like" })); }
+/// Noted at once: the answer of Spotify comes a moment later.
+pub fn volume(to: f32) { let to = to.clamp(0.0, 1.0); change(&NOW, |l| l.volume = Some((to, false))); say(json!({ "do": "volume", "at": to })); }
+pub fn mute(on: bool) { change(&NOW, |l| l.volume = l.volume.map(|v| (v.0, on))); say(json!({ "do": "mute", "on": on })); }
 /// Goes on where it was.
 pub fn play() { say(json!({ "do": "play" })); }
 /// A song from further down the list. `n`: how many stand before it.
@@ -142,10 +147,10 @@ mod tests {
         let song = json!({ "t": "song", "uri": "spotify:track:1", "liked": true, "next": [{ "uri": "u", "uid": "i", "title": "Next — 👍", "by": "Somebody" }] }).to_string();
         // In two pieces, with a question in between whether anybody is there
         let (a, z) = song.as_bytes().split_at(30);
-        for f in [masked(br#"{"t":"hello","shown":true}"#, 0x81), masked(a, 0x01), masked(b"", 0x89), masked(z, 0x80), masked(br#"{"t":"words","uri":"spotify:track:1","lines":[[0,"One"],[4200,"Two"]]}"#, 0x81)] { c.write_all(&f).unwrap(); }
+        for f in [masked(br#"{"t":"hello","shown":true}"#, 0x81), masked(a, 0x01), masked(b"", 0x89), masked(z, 0x80), masked(br#"{"t":"volume","at":0.4,"mute":false}"#, 0x81), masked(br#"{"t":"words","uri":"spotify:track:1","lines":[[0,"One"],[4200,"Two"]]}"#, 0x81)] { c.write_all(&f).unwrap(); }
         for _ in 0..100 { if now().words.is_some() { break; } std::thread::sleep(Duration::from_millis(10)); }
         let n = now();
-        assert!(n.on && n.shown && n.liked == Some(true) && n.next[0].title == "Next — 👍", "{n:?}");
+        assert!(n.on && n.shown && n.liked == Some(true) && n.next[0].title == "Next — 👍" && n.volume == Some((0.4, false)), "{n:?}");
         let w = n.words.unwrap().1;
         assert_eq!([line_at(&w, 0.0), line_at(&w, 4.1), line_at(&w, 99.0), line_at(&[(-0.001, "x".into())], 5.0)], [Some(0), Some(1), Some(1), None]);
         c.write_all(&masked(b"", 0x88)).unwrap();

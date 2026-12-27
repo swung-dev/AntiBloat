@@ -8,10 +8,10 @@ const W: f32 = 372.0;
 const EDGE: f32 = 26.0;
 const AGAIN: usize = 4; // the keyboard back from Discord
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Quick(usize), Mute, Volume, Back, Play, Next, Seek, Month(i32), Today, Load, /** The programs below the volume. */ Unfold, Level(usize), Hush(usize), /** For the call in this window. */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize) }
+enum Hit { Quick(usize), Mute, Volume, Back, Play, Next, Seek, Month(i32), Today, Load, /** The programs below the volume. */ Unfold, Level(usize), Hush(usize), /** For the call in this window. */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize), /** Mullvad: the list of places, and on or off. */ Vpn, Connect }
 const QUICK: [(&str, &str, &str); 6] = [(sign::WIFI, "Network", "ms-availablenetworks:"), (sign::BLUETOOTH, "Bluetooth", "ms-settings:bluetooth"), (sign::SCREEN, "Display", "ms-settings:display"), (sign::SNIP, "Screenshot", "ms-screenclip:"), (sign::GEAR, "Settings", ""), (sign::POWER, "Power", "")];
 
-struct Panel { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, hover: Option<Hit>, drag: Option<Hit>, part: f32, hots: Vec<(Rect, Hit)>, month: i32, high: f32, closed: Option<Instant>, history: Vec<f32>, unfolded: bool, mixer: Option<Mixer>, /** A button of Discord was pressed at this time. */ pressed: Option<Instant> }
+struct Panel { me: HWND, screen: Screen, blind: super::hang::Blind, surface: Surface, shown: Glide, open: bool, hover: Option<Hit>, drag: Option<Hit>, part: f32, hots: Vec<(Rect, Hit)>, month: i32, high: f32, closed: Option<Instant>, history: Vec<f32>, unfolded: bool, mixer: Option<Mixer>, /** A button of Discord was pressed at this time. */ pressed: Option<Instant> }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     if cfg().linux() { return super::pages::open(screen); }
@@ -29,10 +29,12 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     p.layout();
     p.paint();
     let at = p.stands();
+    let left = at.x + (EDGE * screen.scale) as i32;
+    super::hang::tell(HWND::default(), super::hang::edge(&screen).map(|_| (left, left + (W * screen.scale) as i32)));
     Some((p.surface, at))
 }
 fn fresh(screen: Screen) -> Panel {
-    Panel { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, hover: None, drag: None, part: 0.0, hots: vec![], month: 0, high: 700.0, closed: None, history: vec![], unfolded: false, mixer: None, pressed: None }
+    Panel { me: HWND::default(), screen, blind: Default::default(), surface: Surface::default(), shown: Glide::at(0.0), open: false, hover: None, drag: None, part: 0.0, hots: vec![], month: 0, high: 700.0, closed: None, history: vec![], unfolded: false, mixer: None, pressed: None }
 }
 pub fn toggle() { win::post(sh(|s| s.panel), super::PANEL, 0, 0); }
 
@@ -44,6 +46,8 @@ pub fn month(year: i32, m: i32) -> (i32, i32) {
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     (first, [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m as usize - 1])
 }
+/// Mullvad, if it is here and wanted.
+fn vpn() -> Option<sys::mullvad::State> { sys::mullvad::now().filter(|_| cfg().on("mullvad")) }
 fn clock(s: f64) -> String { format!("{}:{:02}", s as u32 / 60, s as u32 % 60) }
 
 impl Panel {
@@ -65,7 +69,7 @@ impl Panel {
     }
     fn layout(&mut self) {
         let song = !sh(|s| s.song.title.is_empty());
-        self.high = 86.0 + 84.0 + 58.0 + self.apps() + if song { 118.0 } else { 0.0 } + sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0 + 104.0 + 262.0;
+        self.high = 86.0 + 84.0 + 58.0 + self.apps() + if song { 118.0 } else { 0.0 } + if vpn().is_some() { 58.0 } else { 0.0 } + sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0 + 104.0 + 262.0;
         self.surface.size(((W + 2.0 * EDGE) * self.screen.scale) as i32, ((self.high + 2.0 * EDGE) * self.screen.scale) as i32);
     }
     /// The height of the programs below the volume.
@@ -73,7 +77,7 @@ impl Panel {
     /// Eight programs, or as many as the screen has room for below everything else.
     fn rows(&self) -> usize {
         let s = &self.screen;
-        let room = (s.all.bottom - s.all.top) as f32 / s.scale - 800.0 - sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0;
+        let room = (s.all.bottom - s.all.top) as f32 / s.scale - if vpn().is_some() { 858.0 } else { 800.0 } - sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0;
         self.mixer.as_ref().filter(|_| self.unfolded).map_or(0, |m| m.list.len().min(8).min((room / 34.0).max(1.0) as usize))
     }
     fn end(&mut self) { if self.open { self.mixer = None; super::calls(false, false); self.open = false; self.closed = Some(Instant::now()); self.shown.go(0.0, 140.0); win::animate(self.me); } }
@@ -84,11 +88,10 @@ impl Panel {
         let hover = self.hover;
         let soft = t.corner.min(10.0);
         self.surface.at.set(Some(self.stands()));
-        self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
+        let (at, hangs) = (self.stands(), super::hang::edge(&self.screen).is_some());
+        self.surface.draw(sc, |c| { if hangs { super::hang::body(c, &t, rect(EDGE, EDGE, W, self.high), t.corner, &self.screen, at.x); } c.moved(EDGE, EDGE, || {
             let all = rect(0.0, 0.0, W, self.high);
-            c.shadow(all, t.corner, 22.0, t.shade(0.5));
-            t.stand(c, all, t.corner, t.back, false);
-            c.edge(all, t.corner, t.line, 1.0);
+            if !hangs { c.shadow(all, t.corner, 22.0, t.shade(0.5)); t.stand(c, all, t.corner, t.back, false); c.edge(all, t.corner, t.line, 1.0); }
             let (x, w) = (16.0, W - 32.0);
             c.text(&bar::time_text(false), rect(x + 4.0, 10.0, w, 44.0), Font(Face::Text, 34.0, 600), t.strong, Align::Left);
             c.text(&bar::date_text(w!("dddd, d MMMM yyyy")), rect(x + 5.0, 52.0, w, 22.0), text(13.5), t.ash, Align::Left);
@@ -134,6 +137,22 @@ impl Panel {
                 }
             }
             y += 58.0 + self.apps();
+            if let Some(v) = vpn() {
+                use sys::mullvad::Stand;
+                let r = rect(x, y, w, 46.0);
+                c.round(r, soft, if hover == Some(Hit::Vpn) { t.over() } else { t.card });
+                hots.push((r, Hit::Vpn));
+                let on = matches!(v.stand, Stand::On | Stand::Busy);
+                c.glyph(super::vpn::lock(v.stand), rect(x + 6.0, y, 34.0, 46.0), 15.0, if v.stand == Stand::Blocked { t.warn } else { t.strong });
+                c.text("Mullvad", rect(x + 50.0, y, 70.0, 46.0), medium(13.0), t.strong, Align::Left);
+                c.text(&if v.stand == Stand::On { v.place() } else { v.says().into() }, rect(x + 116.0, y, w - 186.0, 46.0), text(12.5), t.ash, Align::Left);
+                let b = rect(x + w - 54.0, y + 12.0, 40.0, 22.0);
+                c.round(b, 11.0, if on { t.accent } else { t.raised });
+                if hover == Some(Hit::Connect) { c.edge(b.inset(-2.5), 13.5, t.faint, 1.0); }
+                c.round(rect(if on { b.right() - 19.0 } else { b.x + 3.0 }, b.y + 3.0, 16.0, 16.0), 8.0, if on { t.on_accent } else { t.ash });
+                hots.push((b.inset(-6.0), Hit::Connect));
+                y += 58.0;
+            }
             // Music
             if !song.title.is_empty() {
                 c.round(rect(x, y, w, 106.0), soft, t.card);
@@ -216,7 +235,7 @@ impl Panel {
                 if today { c.round(b, t.corner.min(15.0), t.accent); }
                 c.text(&d.to_string(), b, if today { bold(12.5) } else { text(12.5) }, if today { t.on_accent } else { t.text }, Align::Center);
             }
-        }));
+        }); });
         self.hots = hots;
         self.put();
     }
@@ -229,14 +248,16 @@ impl Panel {
         if on { c.round(rect(r.x + r.w * v - 6.0, r.y - 6.0, 12.0, 12.0), 6.0, t.strong); }
         hots.push((rect(r.x, r.y - 12.0, r.w, 24.0), id));
     }
-    fn put(&self) {
+    fn put(&mut self) {
         let (p, at) = (self.shown.now(), self.stands());
+        if super::hang::edge(&self.screen).is_some() { return self.blind.show(&self.surface, self.me, at, p, rect(EDGE, EDGE, W, self.high), self.screen.scale); }
         self.surface.show(self.me, at.x, at.y - ((1.0 - p) * 18.0 * self.screen.scale) as i32, p);
     }
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);
         let bar = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 };
         if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { return POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.bottom - self.surface.h + ((EDGE - 8.0 - bar) * sc) as i32 }; }
+        if let Some(b) = super::hang::edge(&s) { return POINT { x: s.all.right - self.surface.w + ((EDGE - super::hang::CURVE) * sc) as i32, y: b - (EDGE * sc) as i32 }; }
         let top = bar;
         POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.top + ((top + 8.0 - EDGE) * sc) as i32 }
     }
@@ -268,6 +289,8 @@ impl Panel {
                 self.paint();
             }
             Hit::Person(w, n) => if let Some(who) = sh(|s| s.calls.calls.iter().find(|c| c.window == w).and_then(|c| Some(c.people.get(n)?.name.clone()))) { self.pressed = Some(Instant::now()); super::ask(w, &who); },
+            Hit::Vpn => { let (at, k) = (self.stands(), self.screen.scale); self.end(); super::vpn::toggle(POINT { x: at.x + ((EDGE + W / 2.0) * k) as i32, y: if cfg().get("bar_edge") == "bottom" { win::pointer().y } else { at.y + ((EDGE - 8.0) * k) as i32 } }); }
+            Hit::Connect => { super::vpn::switch(!vpn().is_some_and(|v| matches!(v.stand, sys::mullvad::Stand::On | sys::mullvad::Stand::Busy))); self.paint(); }
             Hit::Volume | Hit::Seek | Hit::Level(_) => {}
         }
     }
@@ -293,7 +316,7 @@ impl View for Panel {
             }
             MIXED => if w.0 != 0 { let m = *unsafe { Box::from_raw(w.0 as *mut Mixer) }; if self.open && self.unfolded { self.mixer = Some(m); self.layout(); self.paint(); } },
             super::FRONT => { self.pressed = None; self.end(); }
-            super::CALL => if self.open && self.drag.is_none() { self.layout(); self.paint(); },
+            super::VPN | super::CALL => if self.open && self.drag.is_none() { self.layout(); self.paint(); },
             WM_MOUSEMOVE => { if self.drag.is_some() { self.pull(l); return DONE; } let h = self.hit(l); if h != self.hover { self.hover = h; self.paint(); } win::tell_when_left(self.me); }
             win::LEFT => { self.hover = None; self.paint(); }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if let Some(h @ (Hit::Volume | Hit::Seek | Hit::Level(_))) = self.hit(l) && (h != Hit::Seek || sh(|s| s.song.can_seek)) { self.drag = Some(h); unsafe { SetCapture(self.me); } self.pull(l); },
@@ -317,7 +340,7 @@ impl View for Panel {
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool {
         self.put();
-        if !self.open && !self.shown.moving() { win::hide(self.me); self.surface.free(); crate::trim(); return false; }
+        if !self.open && !self.shown.moving() { win::hide(self.me); super::hang::tell(self.me, None); self.surface.free(); crate::trim(); return false; }
         self.shown.moving()
     }
 }

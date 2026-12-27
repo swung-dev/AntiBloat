@@ -97,6 +97,14 @@ impl Theme {
         let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
         c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, &g, self.shade(0.4), &self.wash(), &line);
     }
+    /// The line of the bar and of everything that hangs from it, from the left of the screen to the right.
+    pub fn rail(&self) -> Vec<(f32, Color)> { if self.linux { let i = if self.dark { 0xFFFFFF } else { 0x000000 }; [(0.0, 0.48), (0.5, 0.42), (1.0, 0.34)].map(|(p, a)| (p, Color(i, a))).to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] } }
+    /// What hangs from the bar.
+    pub fn hang(&self, c: &draw::Canvas, r: draw::Rect, k: f32, f: f32, across: (f32, f32)) {
+        let g = ground::of(self, c, self.back, false);
+        c.hung(r, k, f, &g, self.shade(0.45), across, &self.rail());
+        if ground::material() == ground::Material::Paper { ground::fibres(c, draw::Rect { y: r.y + 0.5, h: r.h - 0.5, ..r }, k); }
+    }
     /// The edge of something that floats, in the way of the template.
     pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }
 }

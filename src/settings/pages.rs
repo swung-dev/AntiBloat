@@ -80,7 +80,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -107,9 +107,9 @@ impl Settings {
         c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
         c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
         // A low window has all of them as well, closer together
-        let step = ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.len() - 1) as f32).clamp(24.0, 37.0);
+        let step = ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.iter().filter(|p| super::there(p.0)).count() - 1) as f32).clamp(24.0, 37.0);
         let mut y = 64.0;
-        for p in PAGES {
+        for p in PAGES.iter().filter(|p| super::there(p.0)) {
             if p.0.is_empty() { c.text(p.1, rect(22.0, y + 10.0, 160.0, 20.0), medium(11.5), t.ash, Align::Left); y += 36.0; continue; }
             let r = rect(10.0, y, NAV - 21.0, step - 3.0);
             let a = Act::Page(p.0);
@@ -617,6 +617,51 @@ impl Settings {
         y
     }
 
+    /// The same places as in the panel, in a window of their own size.
+    fn vpn(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        use crate::{shell::vpn::{Line, Places, lock}, sys::mullvad::{self, Stand}};
+        let (c, t) = (k.c, k.t);
+        y = self.head(k, x, y, w, "Mullvad VPN", "Change the place without opening Mullvad. Account and lockdown mode stay in its own app.");
+        let s = mullvad::now().unwrap_or_default();
+        let on = matches!(s.stand, Stand::On | Stand::Busy);
+        k.card(rect(x, y, w, 72.0));
+        c.glyph(lock(s.stand), rect(x + 14.0, y, 34.0, 72.0), 21.0, match s.stand { Stand::Blocked => t.warn, Stand::Off => t.ash, _ => t.strong });
+        let (title, about, bad) = self.places.words();
+        c.text(&title, rect(x + 60.0, y + 15.0, w - 330.0, 22.0), medium(14.5), t.strong, Align::Left);
+        let warns = on && self.places.locked() && k.over(&Act::Connect);
+        c.text(if warns { "Turning it off blocks your internet" } else { &about }, rect(x + 60.0, y + 37.0, w - 330.0, 19.0), text(12.5), if bad || warns { t.warn } else { t.ash }, Align::Left);
+        let left = k.button(if on { "Disconnect" } else { "Connect" }, x + w - 16.0, y + 20.0, !on, Act::Connect);
+        if s.stand == Stand::On { k.button("Another server here", left - 8.0, y + 20.0, false, Act::OtherServer); }
+        y += 86.0;
+        y = self.table(k, x, y, w, "vpn") + 12.0;
+        k.field(rect(x, y, 300.0, 34.0), "place", &self.places.query, "Country or city");
+        c.text("A right click pins a place", rect(x + 316.0, y, w - 316.0, 34.0), text(12.0), t.ash, Align::Left);
+        y += 46.0;
+        if self.places.lines.is_empty() { k.say(if self.places.query.is_empty() { "Mullvad names no places yet" } else { "No place with this name" }, x, y, w, text(13.0), t.ash); y += 30.0; }
+        for (n, l) in self.places.lines.iter().enumerate() {
+            let h = Places::tall(l) + 2.0;
+            let r = rect(x, y, w, h);
+            y += h;
+            if !k.seen(r.y, h) { continue; }
+            match l {
+                Line::Title(s) => c.text(s, rect(r.x + 4.0, r.y + 4.0, w, h - 4.0), medium(12.0), t.ash, Align::Left),
+                Line::Place { code, name, about, deep, open } => {
+                    let (place, fold) = (Act::Place(n), Act::Fold(n));
+                    if k.over(&place) || k.over(&fold) { c.round(r, t.corner.min(8.0), t.fold); }
+                    let here = Places::here(code);
+                    let mut xx = r.x + 12.0 + *deep as f32 * 18.0;
+                    if here { c.round(rect(xx, r.y + h / 2.0 - 3.0, 6.0, 6.0), 3.0, t.accent.seen(t.back, 3.0)); xx += 14.0; }
+                    let f = if *deep == 2 { text(12.5) } else { text(13.5) };
+                    c.text(name, rect(xx, r.y, w - 300.0, h), f, if here { t.strong } else if *deep == 2 { t.ash } else { t.text }, Align::Left);
+                    if !about.is_empty() { let nw = width(name, f) + 10.0; c.text(about, rect(xx + nw, r.y, (w - 60.0 - nw - (xx - x)).max(0.0), h), text(12.0), t.ash, Align::Left); }
+                    k.hot(Rect { w: w - if open.is_some() { 40.0 } else { 0.0 }, ..r }, place);
+                    if let Some(o) = open { let b = rect(r.right() - 36.0, r.y, 36.0, h); c.glyph(if *o { sign::UP } else { sign::DOWN }, b, 9.5, t.ash); k.hot(b, fold); }
+                }
+            }
+        }
+        y + 20.0
+    }
+
     /// A page of options, drawn from the table.
     fn choices(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t) = (k.c, k.t);
@@ -650,11 +695,10 @@ impl Settings {
     /// The options of a page, one below the other. Returns where they end.
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
-        static VPN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(crate::sys::mullvad::here);
         for o in options(page) {
             if matches!(o.key, "design" | "colors" | "wall") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Only what does something at the moment
-            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
+            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
             // Said before the switch is used, not after
             static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
             let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
@@ -723,7 +767,7 @@ impl Settings {
             xx -= pw;
             let b = rect(xx, y + 60.0, pw, 34.0);
             let held = self.part.as_ref().is_some_and(|x| x.0 == n);
-            let on = match p.as_str() { "clock" => true, "status" => cf.on("bar_status"), "vpn" => cf.on("mullvad"), "weather" => cf.on("weather"), "own" => !cf.get("own_text").is_empty(), "stats" => cf.on("bar_stats"), "tray" => cf.get("bar_tray") != "off", "uses" => cf.on("live_privacy"), "shelf" => cf.on("shelf"), _ => true };
+            let on = match p.as_str() { "clock" => true, "status" => cf.on("bar_status"), "vpn" => cf.on("mullvad") && cf.on("mullvad_bar"), "weather" => cf.on("weather"), "own" => !cf.get("own_text").is_empty(), "stats" => cf.on("bar_stats"), "tray" => cf.get("bar_tray") != "off", "uses" => cf.on("live_privacy"), "shelf" => cf.on("shelf"), _ => true };
             c.round(b, t.corner.min(8.0), if held { t.accent } else if k.over(&Act::Part(n)) { t.raised } else { t.fold });
             c.text(name(p), b, f, if held { t.on_accent } else if on { t.strong } else { t.ash }, Align::Center);
             k.hot(b, Act::Part(n));

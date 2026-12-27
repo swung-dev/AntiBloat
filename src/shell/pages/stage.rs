@@ -32,7 +32,7 @@ impl Pages {
         self.ground.piece(&self.surface, POINT { x: p.left, y: p.top }, POINT::default(), p.right - p.left, p.bottom - p.top);
         self.draw_show();
     }
-    fn pixels(&self, r: Rect) -> RECT { let k = self.screen.scale; RECT { left: (r.x * k).floor() as i32, top: (r.y * k).floor() as i32, right: (r.right() * k).ceil() as i32, bottom: (r.bottom() * k).ceil() as i32 } }
+    fn pixels(&self, r: Rect) -> RECT { let k = self.screen.scale; RECT { left: ((r.x + SIDE) * k).floor() as i32, top: (r.y * k).floor() as i32, right: ((r.right() + SIDE) * k).ceil() as i32, bottom: (r.bottom() * k).ceil() as i32 } }
     fn draw_show(&self) {
         let Some((f, r)) = self.stage() else { return };
         let t = theme();
@@ -45,10 +45,10 @@ impl Pages {
         if f == Form::Bars {
             return self.surface.sticks(self.screen.scale, bars.iter().enumerate().filter(|b| b.1 * r.h >= 1.0).map(|(i, v)| {
                 let (x, h) = (r.x + i as f32 * STEP + (STEP - 3.0) / 2.0, (v * r.h).max(3.0));
-                (rect(x, r.bottom() - h, 3.0, h), if x + 1.5 <= sung { color } else { color.a(0.26) })
+                (rect(x + SIDE, r.bottom() - h, 3.0, h), if x + 1.5 <= sung { color } else { color.a(0.26) })
             }));
         }
-        self.surface.touch(self.screen.scale, r, |c| match f {
+        self.surface.touch(self.screen.scale, Rect { x: r.x + SIDE, ..r }, |c| c.moved(SIDE, 0.0, || match f {
             Form::Bars => {}
             Form::Wave => {
                 let step = r.w / (bars.len() as f32 - 1.0);
@@ -66,7 +66,7 @@ impl Pages {
                     c.line((x - s * a, y + k * a), (x - s * b, y + k * b), color.a(0.35 + 0.65 * v), 3.0);
                 }
             }
-        });
+        }));
     }
     /// One step. `fresh`: the page has just been drawn, so there is nothing to bring to the window yet. `true` as long as something can move.
     pub(super) fn dance(&mut self, fresh: bool) -> bool {

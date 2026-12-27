@@ -7,6 +7,7 @@ mod corners;
 mod dock;
 mod eye;
 mod goodbye;
+mod hang;
 mod hot;
 mod hum;
 mod island;
@@ -519,7 +520,7 @@ impl Hub {
         self.keys();
         if let Some(d) = c.spotify.clone() { bridge::begin(self.me, LINK, d); }
         tray::begin((c.on("bar") && c.get("bar_tray") != "off") || corner);
-        mullvad::want(c.on("bar") && c.on("mullvad"), self.me, VPN);
+        mullvad::want(c.on("mullvad"), self.me, VPN);
         clips::want(c.on("clips"), self.me);
         let live = c.on("bar") && c.on("live");
         watch::privacy(c.on("bar") && c.on("live_privacy"), self.me, USES);

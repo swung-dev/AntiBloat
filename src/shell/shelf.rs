@@ -43,7 +43,7 @@ pub fn accept(h: HWND, on: bool) {
     if crate::DRY { return; }
     unsafe { let _ = RevokeDragDrop(h); if on { let t: IDropTarget = Take { bar: h.0 as isize }.into(); let _ = RegisterDragDrop(h, &t); } } }
 
-struct Shelf { /** Of a folder in the dock, with what is in it, the newest first, and how much that is. */ from: Option<(PathBuf, Vec<PathBuf>, usize)>, /** Where it stands: with its foot there, and not with its head. */ up: Option<i32>, me: HWND, scale: f32, x: i32, y: i32, surface: Surface, shown: Glide, hover: Option<usize>, press: Option<(usize, (f32, f32))>, going: bool, hots: Vec<(Rect, usize)> }
+struct Shelf { /** Of a folder in the dock, with what is in it, the newest first, and how much that is. */ from: Option<(PathBuf, Vec<PathBuf>, usize)>, /** Where it stands: with its foot there, and not with its head. */ up: Option<i32>, me: HWND, scale: f32, x: i32, y: i32, /** The screen, if it hangs from its bar. */ hangs: Option<win::Screen>, blind: super::hang::Blind, surface: Surface, shown: Glide, hover: Option<usize>, press: Option<(usize, (f32, f32))>, going: bool, hots: Vec<(Rect, usize)> }
 /// Numbers above the files: all of them at once, and the menu.
 const ALL: usize = 1000;
 const MORE: usize = 1001;
@@ -66,7 +66,9 @@ fn show(under: POINT, keys: bool, from: Option<(PathBuf, Vec<PathBuf>, usize)>, 
     let edge = (EDGE * s.scale) as i32;
     let b = menu::take_beside();
     let (under, up) = if b == 0 { (under, up) } else { (POINT { x: under.x + b * (w / 2 - edge), y: (under.y - (60.0 * s.scale) as i32).max(s.all.top) }, false) };
-    let v = Shelf { from, up: up.then_some(under.y), me: HWND::default(), scale: s.scale, x: (under.x - w / 2).clamp(s.all.left - edge + 8, s.all.right - w + edge - 8), y: under.y - edge + (6.0 * s.scale) as i32, surface: Surface::default(), shown: Glide::at(0.0), hover: None, press: None, going: false, hots: vec![] };
+    let bar = (b == 0 && !up).then(|| super::hang::from(&s, under)).flatten();
+    let air = if bar.is_some() { (super::hang::CURVE * s.scale) as i32 } else { 8 };
+    let v = Shelf { from, up: up.then_some(under.y), me: HWND::default(), scale: s.scale, x: (under.x - w / 2).clamp(s.all.left - edge + air, s.all.right - w + edge - air), y: bar.map_or(under.y - edge + (6.0 * s.scale) as i32, |b| b - edge), hangs: bar.map(|_| s), blind: Default::default(), surface: Surface::default(), shown: Glide::at(0.0), hover: None, press: None, going: false, hots: vec![] };
     let Ok((h, v)) = win::open(v, style) else { return };
     OPEN.set(h.0 as isize);
     let mut v = v.borrow_mut();
@@ -93,9 +95,7 @@ impl Shelf {
         let mut hots = vec![];
         self.surface.draw(self.scale, |c| {
             let all = rect(EDGE, EDGE, W, h);
-            c.shadow(all, t.corner, 16.0, t.shade(0.5));
-            t.ground(c, all, t.corner);
-            t.edge(c, all, t.corner);
+            if let Some(s) = &self.hangs { super::hang::body(c, &t, all, t.corner, s, self.x); } else { c.shadow(all, t.corner, 16.0, t.shade(0.5)); t.ground(c, all, t.corner); t.edge(c, all, t.corner); }
             let head = rect(all.x + 8.0, all.y + 6.0, W - 16.0 - 34.0, 32.0);
             if self.hover == Some(ALL) && !l.is_empty() { c.round(head, t.corner.min(8.0), t.fold); }
             c.glyph(if self.from.is_some() { sign::FOLDER } else { "\u{E8F1}" }, rect(head.x, head.y, 32.0, 32.0), 14.0, t.ash);
@@ -119,7 +119,11 @@ impl Shelf {
         self.hots = hots;
         self.put();
     }
-    fn put(&self) { let p = self.shown.now(); self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 10.0 * self.scale) as i32, p); }
+    fn put(&mut self) {
+        let p = self.shown.now();
+        if self.hangs.is_some() { let k = self.scale; return self.blind.show(&self.surface, self.me, POINT { x: self.x, y: self.y }, p, rect(EDGE, EDGE, W, self.surface.h as f32 / k - 2.0 * EDGE), k); }
+        self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 10.0 * self.scale) as i32, p);
+    }
     fn hit(&self, l: LPARAM) -> Option<usize> { let p = win::spot(l, self.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     /// Which files a place stands for.
     fn of(&self, n: usize) -> Vec<PathBuf> { if let Some((p, l, _)) = &self.from { return if n == ALL { vec![p.clone()] } else { l.get(n).cloned().into_iter().collect() }; } LIST.with_borrow(|l| if n == ALL { l.clone() } else { l.iter().rev().nth(n).cloned().into_iter().collect() }) }
@@ -157,7 +161,7 @@ impl View for Shelf {
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => win::post(self.me, WM_CLOSE, 0, 0),
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
             WM_CLOSE if w.0 == 0 => if !self.going { self.going = true; self.shown.go(0.0, 120.0); win::animate(self.me); },
-            WM_DESTROY => { accept(self.me, false); OPEN.set(0); return None; }
+            WM_DESTROY => { super::hang::tell(self.me, None); accept(self.me, false); OPEN.set(0); return None; }
             _ => return None,
         }
         DONE

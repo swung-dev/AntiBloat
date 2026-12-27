@@ -433,6 +433,63 @@ impl Canvas<'_> {
             Ok(g)
         }
     }
+    /// The outline of something that hangs from an edge: out of it in the curve `f`, down, round below, and back.
+    fn curtain(&self, r: Rect, k: f32, f: f32, full: bool) -> windows::core::Result<ID2D1PathGeometry> {
+        let v = |x: f32, y: f32| Vector2 { x, y };
+        let (k, f) = (k.min(r.h / 2.0).min(r.w / 2.0), f.min(r.h / 2.0));
+        unsafe {
+            let g = self.t.d2d.CreatePathGeometry()?;
+            let s = g.Open()?;
+            let arc = |x: f32, y: f32, size: f32, with: bool| if size < 0.5 { s.AddLine(v(x, y)) } else { s.AddArc(&D2D1_ARC_SEGMENT { point: v(x, y), size: D2D_SIZE_F { width: size, height: size }, rotationAngle: 0.0, sweepDirection: if with { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE }, arcSize: D2D1_ARC_SIZE_SMALL }) };
+            s.BeginFigure(v(r.x - f, r.y), if full { D2D1_FIGURE_BEGIN_FILLED } else { D2D1_FIGURE_BEGIN_HOLLOW });
+            arc(r.x, r.y + f, f, true);
+            s.AddLine(v(r.x, r.bottom() - k));
+            arc(r.x + k, r.bottom(), k, false);
+            s.AddLine(v(r.right() - k, r.bottom()));
+            arc(r.right(), r.bottom() - k, k, false);
+            s.AddLine(v(r.right(), r.y + f));
+            arc(r.right() + f, r.y, f, true);
+            s.EndFigure(if full { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+            s.Close()?;
+            Ok(g)
+        }
+    }
+    /// Such a thing with its shadow and its line. The colour of the line changes from the left end of `across` to the right one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hung(&self, r: Rect, k: f32, f: f32, back: &Ground, dark: f32, across: (f32, f32), line: &[(f32, Color)]) {
+        // The shadow of a box that begins behind the edge
+        let deep = Rect { y: r.y - 40.0, h: r.h + 40.0, ..r };
+        if dark > 0.0 { self.clipped(Rect { x: r.x - 60.0, y: r.y + 0.5, w: r.w + 120.0, h: r.h + 60.0 }, || self.shadow(deep, k, 14.0, dark)); }
+        let inner = Rect { x: r.x + 0.5, w: r.w - 1.0, h: r.h - 0.5, ..r };
+        self.clipped(Rect { x: r.x - f - 1.0, y: r.y + 0.5, w: r.w + 2.0 * f + 2.0, h: r.h + 1.0 }, || unsafe {
+            if let Ok(g) = self.curtain(r, k, f, true) { for b in self.brushes(back) { self.on.FillGeometry(&g, &b, None); } }
+            if let (Ok(g), Some(b)) = (self.curtain(inner, k, f, false), self.gradient((across.0, 0.0), (across.1, 0.0), line)) { self.on.DrawGeometry(&g, &b, 1.0, None); }
+        });
+    }
+    /// The line along an edge at the height `y`, which bends down at both sides of each gap.
+    pub fn rail(&self, y: f32, across: (f32, f32), gaps: &[(f32, f32)], f: f32, line: &[(f32, Color)]) {
+        let v = |x: f32, y: f32| Vector2 { x, y };
+        let shape = || -> windows::core::Result<ID2D1PathGeometry> {
+            unsafe {
+                let g = self.t.d2d.CreatePathGeometry()?;
+                let s = g.Open()?;
+                let arc = |x: f32, y: f32| s.AddArc(&D2D1_ARC_SEGMENT { point: v(x, y), size: D2D_SIZE_F { width: f, height: f }, rotationAngle: 0.0, sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE, arcSize: D2D1_ARC_SIZE_SMALL });
+                s.BeginFigure(v(across.0, y), D2D1_FIGURE_BEGIN_HOLLOW);
+                for (a, b) in gaps {
+                    s.AddLine(v(a + 0.5 - f, y));
+                    arc(a + 0.5, y + f);
+                    s.EndFigure(D2D1_FIGURE_END_OPEN);
+                    s.BeginFigure(v(b - 0.5, y + f), D2D1_FIGURE_BEGIN_HOLLOW);
+                    arc(b - 0.5 + f, y);
+                }
+                s.AddLine(v(across.1, y));
+                s.EndFigure(D2D1_FIGURE_END_OPEN);
+                s.Close()?;
+                Ok(g)
+            }
+        };
+        if let (Ok(g), Some(b)) = (shape(), self.gradient((across.0, 0.0), (across.1, 0.0), line)) { unsafe { self.on.DrawGeometry(&g, &b, 1.0, None); } }
+    }
     /// Such a thing with its shadow, its colour, a breath of light from above and a line along the edge.
     #[allow(clippy::too_many_arguments)]
     pub fn grown(&self, r: Rect, k: f32, f: f32, corner: bool, back: &Ground, dark: f32, wash: &[(f32, Color)], line: &[(f32, Color)]) {
@@ -555,6 +612,9 @@ impl Canvas<'_> {
     }
 }
 
+// What each floating window has shown last, once a test wants to know.
+#[cfg(test)]
+thread_local!(pub static SHOWN: RefCell<Option<std::collections::HashMap<isize, (i32, i32, Vec<u8>)>>> = const { RefCell::new(None) });
 /// The picture of one window.
 #[derive(Default)]
 pub struct Surface { dc: HDC, bitmap: HBITMAP, /** Where its dots are in memory. */ bits: Cell<usize>, pub w: i32, pub h: i32, /** Its place on the screen, for what shows the wallpaper behind it. */ pub at: Cell<Option<POINT>> }
@@ -660,6 +720,8 @@ impl Surface {
     pub fn show(&self, h: HWND, x: i32, y: i32, solid: f32) {
         #[cfg(test)]
         if std::env::var_os("AB_SHOW").is_some() { self.save(&format!("{}{}.bmp", std::env::var("AB_SHOW").unwrap_or_default(), super::win::class_of(h))); }
+        #[cfg(test)]
+        SHOWN.with_borrow_mut(|s| if let Some(s) = s { s.insert(h.0 as isize, (self.w, self.h, self.pixels())); });
         let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (solid.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
         unsafe { let _ = UpdateLayeredWindow(h, None, Some(&POINT { x, y }), Some(&SIZE { cx: self.w, cy: self.h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&b), ULW_ALPHA); }
     }

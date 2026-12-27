@@ -43,13 +43,14 @@ fn grain() -> Rc<Image> {
         Rc::new(Image::new(128, 128, (0..128 * 128).flat_map(|_| { let v = d.next(); let a = (v.abs() * 13.0) as u8; let c = if v > 0.0 { a } else { 0 }; [c, c, c, a] }).collect()))
     }).clone())
 }
+pub fn fibres(c: &Canvas, r: Rect, radius: f32) { c.tiled(&grain(), r, radius); }
 impl Theme {
     /// A box to stand on. With paper it gets its fibres.
     pub fn ground(&self, c: &Canvas, r: Rect, radius: f32) { self.stand(c, r, radius, self.back.a(1.0 / self.back.1.max(0.01)), false); }
     /// The same for what can be clear or let something through: `back` is the colour it would have.
     pub fn stand(&self, c: &Canvas, r: Rect, radius: f32, back: Color, may: bool) {
         c.fill_with(r, radius, &of(self, c, back, may));
-        if material() == Material::Paper { c.tiled(&grain(), r, radius); }
+        if material() == Material::Paper { fibres(c, r, radius); }
     }
 }
 /// How bright the wallpaper is below a piece of the screen, 0 to 1.

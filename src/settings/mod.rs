@@ -42,7 +42,7 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
-    Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
+    Page(&'static str), /** Of Mullvad: on or off, another server, a place, and what is in it. */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** With what a program left behind. */ Leave(usize), /** Which right, and whose. */ May(usize, usize), /** A setup for another PC. */ Along(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
 }
 /// How an entry stands.
@@ -61,14 +61,17 @@ pub struct Settings {
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
+    places: crate::shell::vpn::Places,
 }
 
 /// Pages of the left side: id, name, sign.
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "Who may what", "\u{E8D7}"), ("history", "History and undo", HISTORY),
-      ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR), ("trust", "What it touches", LOCK)]
+      ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}")]
 };
+/// Whether a page has anything to show on this PC.
+pub fn there(page: &str) -> bool { static VPN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(sys::mullvad::here); page != "vpn" || *VPN }
 
 pub fn run(page: &str) {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
@@ -90,6 +93,7 @@ pub fn run(page: &str) {
     {
         let mut v = v.borrow_mut();
         v.me = h;
+        v.listen();
         v.frame_colors();
         v.resize();
         v.paint();
@@ -104,7 +108,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
@@ -218,8 +222,11 @@ impl Settings {
         let me = self.me.0 as isize;
         std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); });
     }
+    /// Mullvad is only listened to while its page is open.
+    fn listen(&mut self) { let on = self.page == "vpn"; sys::mullvad::want(on, self.me, crate::shell::VPN); if on { self.places = crate::shell::vpn::Places::new(1e6); self.places.begin(self.me); } }
     fn go(&mut self, page: &'static str) {
         self.page = page;
+        self.listen();
         self.review = false;
         self.find.clear();
         self.write_in("");
@@ -242,6 +249,7 @@ impl Settings {
         if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
         match a {
             Act::Page(p) => self.go(p),
+            Act::Connect => self.places.turn(), Act::OtherServer => self.places.other(), Act::Place(n) => self.places.choose(n), Act::Fold(n) => self.places.fold(n, None),
             Act::Level(l) => { self.page = "debloat"; self.scroll.jump(0.0); self.choose(l); }
             // Another click on the same choice takes it back, and so does one on what Windows has already
             Act::Pick(id) => if let Some(e) = CATALOG.get(&id) && !self.locked(e) && !self.pick.remove(e.id.as_str()) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } if self.may(e) { self.pick.insert(&e.id); } },
@@ -337,10 +345,10 @@ impl Settings {
         self.typing = f;
         Field::beat(self.me, !f.is_empty());
     }
-    fn line(&mut self) -> &mut Field { match self.typing { "hex" => &mut self.hex, "find" => &mut self.find, _ => &mut self.words } }
+    fn line(&mut self) -> &mut Field { match self.typing { "place" => &mut self.places.query, "hex" => &mut self.hex, "find" => &mut self.find, _ => &mut self.words } }
     fn edited(&mut self, d: Did) {
         if d == Did::Changed {
-            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { self.scroll.jump(0.0); }
+            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { self.scroll.jump(0.0); } else if self.typing == "place" { self.places.edited(d); }
         }
         if d != Did::No { self.paint(); }
     }
@@ -351,6 +359,8 @@ impl Settings {
 impl View for Settings {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
+            crate::shell::VPN | crate::shell::vpn::LISTED | crate::shell::vpn::SAID => { let k = self.scale; if self.places.hear(m, w, l, (0.0, 0.0), k).is_some() && self.page == "vpn" { self.paint(); } }
+            WM_RBUTTONUP if matches!(self.hit(l).map(|n| &self.hots[n].1), Some(Act::Place(_) | Act::Fold(_))) => if let Some(Act::Place(n) | Act::Fold(n)) = self.hit(l).map(|n| self.hots[n].1.clone()) { self.places.pin(n); },
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
             // The desktop may have changed something in the meantime
@@ -421,7 +431,7 @@ impl View for Settings {
                     self.write_in("");
                     self.paint();
                 }
-                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); self.scroll.jump(0.0); } else { let was = self.typing; if config::option(was).is_some() { self.words.put(cfg().get(was)); } } self.write_in(""); self.paint(); }
+                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); self.scroll.jump(0.0); } else if self.typing == "place" { self.places.query.clear(); self.places.edited(Did::Changed); } else { let was = self.typing; if config::option(was).is_some() { self.words.put(cfg().get(was)); } } self.write_in(""); self.paint(); }
                 VK_RETURN if !self.typing.is_empty() => { self.write_in(""); self.paint(); }
                 k if !self.typing.is_empty() && { let me = self.me; let d = self.line().key(k, me); self.edited(d); d != Did::No } => {}
                 VK_RETURN | VK_SPACE if self.typing.is_empty() => if let Some(a) = self.focus.and_then(|f| self.hots.get(f)).map(|h| h.1.clone()) { self.act(a); },
@@ -553,6 +563,32 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    #[test]
+    fn places_of_mullvad() {
+        use sys::mullvad::{self, Stand, State};
+        let (_one, _s) = mullvad::tests::stand_in(true);
+        crate::monkey::apart("settingsvpn");
+        crate::monkey::furnish(true, "dark");
+        mullvad::set_for_test(Some(State { stand: Stand::On, country: "Sweden".into(), city: "Malmö".into(), host: "se-mma-wg-001".into() }));
+        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+        let (me, v) = win::open(Settings::new("vpn", 1.0), style).unwrap();
+        let mut v = v.borrow_mut();
+        v.me = me;
+        v.places.fill_for_test();
+        v.resize();
+        let n = v.places.lines.iter().position(|l| matches!(l, crate::shell::vpn::Line::Place { name, .. } if name == "Sweden")).unwrap();
+        v.act(Act::Fold(n));
+        v.surface.save("settings-vpn.bmp");
+        assert!(v.hots.iter().any(|h| h.1 == Act::Connect) && v.hots.iter().any(|h| h.1 == Act::Place(n + 1)), "the cities are there");
+        v.act(Act::Type("place"));
+        for c in "berl".encode_utf16() { v.message(WM_CHAR, WPARAM(c as usize), LPARAM(0)); }
+        assert_eq!(v.places.lines.len(), 1);
+        v.act(Act::Place(0));
+        assert_eq!(cfg().vpn_last[0], "de ber");
+        drop(v);
+        win::close(me);
+        mullvad::set_for_test(None);
     }
     /// The first minute, step by step, in a large and in a small window.
     #[test]

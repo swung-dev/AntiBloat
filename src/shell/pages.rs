@@ -1,26 +1,36 @@
 //! The panel of the Linux template. It drops from under the top bar and has pages: Home, System, Music, Quick. The measures are those of the panel it follows.
 pub(super) mod live;
 mod stage;
-use super::{REDRAW, bar, media, menu, sh};
+use super::{REDRAW, bar, hang, media, menu, sh};
 use crate::{config::cfg, sys::{self, audio::{self, Voice}, bridge, hardware::{self, Hardware}, hear, media::Do, spicetify}, ui::{Glide, Theme, draw::*, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}}, time::Instant};
 use windows::{Win32::{Foundation::*, Storage::FileSystem::GetDiskFreeSpaceExW, System::SystemInformation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
 
 const W: f32 = 740.0;
 const H: f32 = 404.0;
+/// Room at both sides and below, for the curves into the bar and the shadow.
+const SIDE: f32 = 20.0;
+fn measure(k: f32) -> (i32, i32) { (((W + 2.0 * SIDE) * k) as i32, ((H + SIDE) * k) as i32) }
 const HARD: u32 = win::APP + 60;
 const BEAT: usize = 1;
 pub(super) const MIXED: u32 = win::APP + 61; // w: Box<Mixer>, or nothing: look again
 const METER: usize = 2;
 const AGAIN: usize = 4; // the keyboard back from Discord
 const VERSE: usize = 3; // the next line of the words
-const TABS: [(&str, &str); 7] = [("\u{E80F}", "Home"), ("\u{E950}", "System"), ("\u{E8D6}", "Music"), ("\u{E9E9}", "Mixer"), ("\u{E717}", "Call"), ("\u{E945}", "Quick"), ("\u{E713}", "Settings")];
+const TABS: [(&str, &str); 8] = [("\u{E80F}", "Home"), ("\u{E950}", "System"), ("\u{E8D6}", "Music"), ("\u{E9E9}", "Mixer"), ("\u{E717}", "Call"), ("\u{E72E}", "Mullvad"), ("\u{E945}", "Quick"), ("\u{E713}", "Settings")];
 const SYSTEM: usize = 1;
 const MUSIC: usize = 2;
 const MIXER: usize = 3;
 const CALL: usize = 4;
-const QUICKS: usize = 5;
-const SETTINGS: usize = 6;
+const VPNS: usize = 5;
+const QUICKS: usize = 6;
+const SETTINGS: usize = 7;
+/// The pages that are there, from the left. Mullvad only if it is on this PC and wanted.
+fn tabs() -> Vec<usize> { let vpn = cfg().on("mullvad") && sys::mullvad::now().is_some(); (0..TABS.len()).filter(|n| *n != VPNS || vpn).collect() }
+fn place(tab: usize) -> f32 { tabs().iter().position(|t| *t == tab).unwrap_or(0) as f32 }
+/// Where the page Mullvad has its search and its list.
+const FIND: Rect = Rect { x: 322.0, y: 68.0, w: 386.0, h: 32.0 };
+const LIST: Rect = Rect { x: 312.0, y: 108.0, w: 406.0, h: 214.0 };
 const LIGHTS: u32 = win::APP + 67; // w: Box<Vec<Light>>
 /// Everything that can lie on the page Quick: id, sign, name, and where it leads if that is an address. The first twelve are there as long as nobody has chosen others.
 const QUICK: &[(&str, &str, &str, &str)] = &[
@@ -34,10 +44,10 @@ type Tile = &'static (&'static str, &'static str, &'static str, &'static str);
 fn tiles() -> Vec<Tile> { let c = cfg(); (0..TILES).map(|n| c.quick.get(n).and_then(|id| QUICK.iter().find(|q| q.0 == id)).unwrap_or(&QUICK[n])).collect() }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** The page for the music alone, and back. */ Large, /** Of a monitor. */ Light(usize), Word(usize), Next2(usize), Spice }
+enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** Mullvad on or off, and another server in the same place. */ Connect, Other, /** The page for the music alone, and back. */ Large, /** Of a monitor. */ Light(usize), Word(usize), Next2(usize), Spice }
 
 struct Pages {
-    me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
+    me: HWND, screen: Screen, surface: Surface, blind: hang::Blind, places: super::vpn::Places, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
     cpu: Glide, gpu: Glide, ram: Glide, history: Vec<f32>, stepped: Instant, hard: Option<Hardware>, watch: Option<Arc<AtomicBool>>, name: String, voices: Vec<Voice>, player: String, level: Option<(f32, bool)>, cover: Option<Rc<Image>>, before: Option<Rc<Image>>, turned: Instant,
     mixer: Option<live::Mixer>, /** How loud each line of the mixer is, coming down softly. */ loud: Vec<f32>, down: Glide, side_view: u8, /** The line of the words that was sung last, and how far the next one still has to come up. */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** How far the people of each call are down, when there are several. */ rolls: [Glide; live::COLUMNS], /** A button of Discord was pressed at this time. */ pressed: Option<Instant>,
     /** The monitors whose brightness can be set. */ lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** The piece of the page the bars stand on, without them. */ ground: Surface, large: bool, danced: Instant, /** The window stands where it belongs. */ placed: bool,
@@ -56,15 +66,18 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut p = fresh(screen);
     let long_ago = Instant::now().checked_sub(std::time::Duration::from_secs(5))?;
     (p.tab, p.dot, p.entered, p.turned, p.shown, p.level, p.cover) = (MUSIC, Glide::at(MUSIC as f32), long_ago, long_ago, Glide::at(1.0), Some((0.6, false)), sh(|s| s.cover.clone()));
-    p.surface.size((W * screen.scale) as i32, (H * screen.scale) as i32);
+    let (w, h) = measure(screen.scale);
+    p.surface.size(w, h);
     p.show.bars = (0..62).map(|i| { let x = i as f32 / 62.0; ((x * 9.0).sin() * 0.25 + (x * 31.0).sin() * 0.2 + 0.5) * (1.1 - x * 0.75) }).collect();
     p.paint();
     let at = p.stands();
+    let left = at.x + (SIDE * screen.scale).round() as i32;
+    hang::tell(HWND::default(), hang::edge(&screen).map(|_| (left, left + (W * screen.scale).round() as i32)));
     Some((p.surface, at))
 }
 fn fresh(screen: Screen) -> Pages {
     let (n, z) = (Instant::now(), Glide::at(0.0));
-    Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
+    Pages { me: HWND::default(), screen, surface: Surface::default(), blind: Default::default(), places: super::vpn::Places::new(LIST.h), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
 }
 fn ms_since(t: Instant) -> f32 { t.elapsed().as_secs_f32() * 1000.0 }
 /// 0 to 1, fast first and soft at the end.
@@ -123,19 +136,18 @@ impl Pages {
     fn begin(&mut self) {
         self.open = true;
         self.screen = win::screen_at(win::pointer());
-        self.surface.size((W * self.screen.scale) as i32, (H * self.screen.scale) as i32);
+        let (w, h) = measure(self.screen.scale);
+        self.surface.size(w, h);
         (self.month, self.hover, self.focus, self.side, self.entered) = (0, None, None, 0.0, Instant::now());
-        self.dot.jump(self.tab as f32);
+        if !tabs().contains(&self.tab) { self.tab = SYSTEM; }
+        self.dot.jump(place(self.tab));
         self.enter();
         self.step();
         (self.placed, self.large) = (false, false);
         self.shown.go(1.0, 264.0);
         self.paint();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
-        // Under the bar, so that it comes out from behind it
-        let above = sh(|s| s.bars.first().copied()).unwrap_or(HWND_TOPMOST);
-        win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE);
-        win::place(self.me, RECT::default(), above, SWP_NOMOVE | SWP_NOSIZE);
+        hang::below_bar(self.me);
         win::focus(self.me);
         super::tell_all(super::REDRAW); // the bar comes along, also over a film
         win::timer(self.me, BEAT, 1000);
@@ -150,6 +162,7 @@ impl Pages {
         if self.tab == MIXER { live::collect(self.me, MIXED); self.looked = Instant::now(); win::timer(self.me, METER, 50); }
         if self.tab == QUICKS && !crate::DRY { let me = self.me.0 as isize; std::thread::spawn(move || win::post(HWND(me as _), LIGHTS, Box::into_raw(Box::new(sys::bright::all())) as usize, 0)); }
         if self.tab == CALL { super::calls(true, true); }
+        if self.tab == VPNS { self.places = super::vpn::Places::new(LIST.h); self.places.begin(self.me); crate::ui::field::Field::beat(self.me, true); }
         if self.tab == MUSIC {
             (self.spice, self.step, self.line) = (spicetify::state(), spicetify::step(), None);
             bridge::words(self.side_view == 1); self.sound(); (self.cover, self.before) = (sh(|s| s.cover.clone()), None); }
@@ -158,6 +171,7 @@ impl Pages {
     fn leave(&mut self) {
         win::stop(self.me, METER);
         win::stop(self.me, VERSE);
+        crate::ui::field::Field::beat(self.me, false);
         self.mixer = None;
         self.loud.clear();
         self.ear = None;
@@ -168,19 +182,25 @@ impl Pages {
     fn sound(&mut self) {
         let p = sh(|s| s.song.player.clone());
         if p != self.player || self.voices.is_empty() { self.voices = audio::voices(&p); self.player = p; }
-        self.level = audio::player_level(&self.voices);
+        self.level = self.loudness();
     }
+    /// The volume of the music: Spotify's own slider if its extension is there, else that of the program.
+    fn own_volume(&self) -> Option<(f32, bool)> { if self.player == "Spotify" { bridge::now().volume } else { None } }
+    fn loudness(&self) -> Option<(f32, bool)> { self.own_volume().or_else(|| audio::player_level(&self.voices)) }
+    fn louder(&mut self, to: f32) { let to = to.clamp(0.0, 1.0); if self.own_volume().is_some() { bridge::volume(to); } else { audio::player_set(&self.voices, to); } self.level = Some((to, false)); }
     fn go(&mut self, tab: usize) {
         if tab == SETTINGS { self.end(); return sys::ourselves("--settings"); }
         if tab == self.tab { return; }
         self.leave();
         self.side = if tab > self.tab { 1.0 } else { -1.0 };
         (self.tab, self.entered, self.hover) = (tab, Instant::now(), None);
-        self.dot.go(tab as f32, 260.0);
+        self.dot.go(place(tab), 260.0);
         self.enter();
         self.paint();
         win::animate(self.me);
     }
+    /// The page beside this one. The settings are another window, so they are left out.
+    fn next_to(&mut self, by: isize) { let l = tabs(); let at = l.iter().position(|t| *t == self.tab).unwrap_or(0) as isize + by; if let Some(t) = usize::try_from(at).ok().and_then(|n| l.get(n)).filter(|t| **t != SETTINGS) { self.go(*t); } }
     /// New numbers, once a second.
     fn step(&mut self) {
         let l = sh(|s| s.load);
@@ -189,41 +209,39 @@ impl Pages {
         if let Some(g) = self.hard.and_then(|h| h.gpu).or(l.gpu) { self.gpu.go(g, 320.0); }
         self.stepped = Instant::now();
     }
-    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.dot.moving() || self.tab == SYSTEM && (self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0) || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() }
+    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.dot.moving() || self.tab == SYSTEM && (self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0) || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() || self.tab == VPNS && self.places.moving() }
 
     fn paint(&mut self) {
         if self.surface.w == 0 { return; }
         let t = theme();
-        let mut hots = vec![];
+        let (mut hots, mut places) = (vec![], vec![]);
         self.surface.at.set(Some(self.stands()));
-        self.surface.draw(self.screen.scale, |c| {
+        let at = self.stands();
+        self.surface.draw(self.screen.scale, |c| { hang::body(c, &t, rect(SIDE, 0.0, W, H), 24.0 * t.corner / 14.0, &self.screen, at.x); c.moved(SIDE, 0.0, || {
             let k = Kit { c, t, p: self, hots: Default::default() };
-            // The upper corners are above the edge, so only the lower ones show
-            let sheet = rect(0.0, -40.0, W, H + 40.0);
-            let (i, a, b) = if t.dark { (0xFFFFFF, 0.12, 0.40) } else { (0x000000, 0.15, 0.25) };
-            t.ground(c, sheet, k.round(24.0));
-            c.lit(sheet, k.round(24.0), &[(0.0, Color(i, a)), (1.0, Color(i, b))]);
             c.round(bx(18.0, 13.0, 46.0, 41.0), k.round(9.0), t.strong);
             c.glyph(TABS[self.tab].0, bx(18.0, 13.0, 46.0, 41.0), 14.0, t.back.a(1.0));
             let title = width(TABS[self.tab].1, semi(15.0)).ceil();
             k.say(TABS[self.tab].1, bx(56.0, 13.0, 62.0 + title, 41.0), semi(15.0), t.strong, Align::Left);
             c.fill(rect(70.0 + title, 19.0, 1.0, 16.0), t.raised);
             k.say(&bar::date_text(w!("dddd, d MMM")), bx(84.0 + title, 13.0, 420.0, 41.0), text(13.0), t.ash, Align::Left);
-            match self.tab { 0 => self.home(&k), SYSTEM => self.system(&k), MUSIC => self.music(&k), MIXER => self.mix(&k), CALL => self.call(&k), _ => self.quick(&k) }
+            match self.tab { 0 => self.home(&k), SYSTEM => self.system(&k), MUSIC => self.music(&k), MIXER => self.mix(&k), CALL => self.call(&k), VPNS => self.vpn(&k, &mut places), _ => self.quick(&k) }
             // The pages
             let (step, y) = (44.0, 344.0);
-            let wide = TABS.len() as f32 * step + 8.0;
+            let tabs = tabs();
+            let wide = tabs.len() as f32 * step + 8.0;
             let left = (W - wide) / 2.0;
             c.round(rect(left, y, wide, 46.0), k.round(23.0), t.fold);
             let at = |n: f32| left + 4.0 + step / 2.0 + step * n;
-            for n in 0..TABS.len() { k.press(rect(at(n as f32) - 18.0, y + 5.0, 36.0, 36.0), Hit::Tab(n), k.round(18.0), None); }
+            for (n, tab) in tabs.iter().enumerate() { k.press(rect(at(n as f32) - 18.0, y + 5.0, 36.0, 36.0), Hit::Tab(*tab), k.round(18.0), None); }
             let dot = at(self.dot.now());
             c.round(rect(dot - 18.0, y + 5.0, 36.0, 36.0), k.round(18.0), t.accent);
-            for (n, tab) in TABS.iter().enumerate() { let x = at(n as f32); c.glyph(tab.0, rect(x - 18.0, y + 5.0, 36.0, 36.0), 15.0, if (x - dot).abs() < 16.0 { t.on_accent } else { t.text }); }
+            for (n, tab) in tabs.iter().enumerate() { let x = at(n as f32); c.glyph(TABS[*tab].0, rect(x - 18.0, y + 5.0, 36.0, 36.0), 15.0, if (x - dot).abs() < 16.0 { t.on_accent } else { t.text }); }
             k.button(W - 36.0, 27.0, 30.0, "\u{E8BB}", Hit::Close, 10.0);
             hots = k.hots.take();
-        });
+        }); });
         self.hots = hots;
+        self.places.take_hots(places);
         self.set();
         self.put();
     }
@@ -405,6 +423,29 @@ impl Pages {
         self.volume(k, color);
     }
 
+    /// How it stands on the left, the places on the right.
+    fn vpn(&self, k: &Kit, places: &mut Vec<(Rect, super::vpn::Hit)>) {
+        use sys::mullvad::Stand;
+        let (c, t) = (k.c, k.t);
+        let s = sys::mullvad::now().unwrap_or_default();
+        let on = matches!(s.stand, Stand::On | Stand::Busy);
+        k.arrive(0, || {
+            k.card(bx(20.0, 56.0, 300.0, 330.0));
+            let (x, w) = (20.0, 280.0);
+            c.round(rect(x + w / 2.0 - 34.0, 80.0, 68.0, 68.0), 34.0, if s.stand == Stand::On { t.accent } else { t.fold });
+            c.glyph(super::vpn::lock(s.stand), rect(x + w / 2.0 - 34.0, 80.0, 68.0, 68.0), 27.0, match s.stand { Stand::On => t.on_accent, Stand::Blocked => t.warn, _ => t.ash });
+            let (title, about, bad) = self.places.words();
+            k.say(&title, rect(x + 12.0, 162.0, w - 24.0, 26.0), semi(17.0), t.strong, Align::Center);
+            k.say(&about, rect(x + 12.0, 188.0, w - 24.0, 20.0), text(13.0), if bad { t.warn } else { t.ash }, Align::Center);
+            if s.stand == Stand::On { k.say(&s.host, rect(x + 12.0, 208.0, w - 24.0, 18.0), mono(11.5), t.ash, Align::Center); }
+            let b = rect(x + 24.0, 240.0, w - 48.0, 36.0);
+            let hot = k.press(b, Hit::Connect, k.round(18.0), Some(if on { t.fold } else { t.accent }));
+            k.say(if on { "Disconnect" } else { "Connect" }, b, medium(13.5), if on || hot { t.strong } else { t.on_accent }, Align::Center);
+            if s.stand == Stand::On { let b = rect(x + 24.0, 284.0, w - 48.0, 30.0); k.press(b, Hit::Other, k.round(15.0), None); k.say("Another server here", b, text(12.5), t.text, Align::Center); }
+        });
+        k.arrive(1, || { k.card(bx(310.0, 56.0, 720.0, 330.0)); self.places.draw_list(c, &t, FIND, LIST, places); });
+    }
+
     fn quick(&self, k: &Kit) {
         let w = (W - 40.0 - 30.0) / 4.0;
         let lights = &self.lights;
@@ -445,22 +486,22 @@ impl Pages {
         if n != self.line { if self.line.is_some() && n > self.line { self.lift.jump(1.0); self.lift.go(0.0, 320.0); } self.line = n; win::animate(self.me); self.paint(); }
         if playing && let Some(next) = l.iter().find(|x| x.0 > at + 0.15) { win::timer(self.me, VERSE, ((next.0 - at - 0.12) * 1000.0).clamp(20.0, 30_000.0) as u32); }
     }
-    fn put(&self) {
-        let at = self.stands();
-        self.surface.show(self.me, at.x, at.y - (self.surface.h as f32 * (1.0 - self.shown.now())) as i32, 1.0);
-    }
+    fn put(&mut self) { let at = self.stands(); self.blind.show(&self.surface, self.me, at, self.shown.now(), rect(SIDE, 0.0, W, H), self.screen.scale); }
     fn stands(&self) -> POINT {
         let s = self.screen;
-        let top = if cfg().on("bar") && cfg().get("bar_edge") == "top" { sh(|x| x.bars.first().map(|b| win::rect_of(*b).bottom)).unwrap_or(s.all.top + (cfg().num("bar_height") * s.scale).round() as i32) } else { s.all.top };
+        let bar = if cfg().on("bar") && cfg().get("bar_edge") == "top" { (cfg().num("bar_height") * s.scale).round() as i32 } else { 0 };
+        let top = hang::edge(&s).unwrap_or(s.all.top + bar);
         POINT { x: (s.all.left + s.all.right - self.surface.w) / 2, y: top }
     }
-    fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
+    /// Where the pointer is on the page.
+    fn spot(&self, l: LPARAM) -> (f32, f32) { let (x, y) = win::spot(l, self.screen.scale); (x - SIDE, y) }
+    fn hit(&self, l: LPARAM) -> Option<Hit> { let p = self.spot(l); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn pull(&mut self, id: Hit, l: LPARAM) {
-        let x = win::spot(l, self.screen.scale).0;
+        let x = self.spot(l).0;
         if let Some((r, _)) = self.hots.iter().find(|h| h.1 == id) { self.drag = Some((id, ((x - r.x) / r.w).clamp(0.0, 1.0))); }
         if let Some((Hit::Level(n), v)) = self.drag && let Some(m) = &self.mixer { m.set(n, v); }
         if let Some((Hit::Light(n), v)) = self.drag && let Some(l) = self.lights.get_mut(n) { l.now = v; sys::bright::set(l, v); }
-        if let Some((Hit::Volume, v)) = self.drag { audio::player_set(&self.voices, v); self.level = Some((v, false)); }
+        if let Some((Hit::Volume, v)) = self.drag { self.louder(v); }
         self.paint();
     }
     fn act(&mut self, h: Hit) {
@@ -476,7 +517,7 @@ impl Pages {
             Hit::Play => { sh(|s| { s.song.at = s.song.position(); s.song.seen = Some(Instant::now()); s.song.playing ^= true; }); media(Do::Toggle); self.tune(); win::animate(self.me); }
             Hit::Shuffle => if let Some(on) = sh(|s| { let o = s.song.shuffle; s.song.shuffle = o.map(|v| !v); o }) { media(Do::Shuffle(!on)); },
             Hit::Repeat => if let Some(n) = sh(|s| { let o = s.song.repeat; s.song.repeat = o.map(next); o }) { media(Do::Repeat(next(n))); },
-            Hit::Mute => { let m = self.level.is_some_and(|l| l.1); audio::player_mute(&self.voices, !m); self.level = audio::player_level(&self.voices); }
+            Hit::Mute => { let m = self.level.is_some_and(|l| l.1); if self.own_volume().is_some() { bridge::mute(!m); } else { audio::player_mute(&self.voices, !m); } self.level = self.loudness(); }
             Hit::Quick(n) => {
                 let q = tiles()[n];
                 let hub = sh(|s| s.hub);
@@ -502,6 +543,8 @@ impl Pages {
                 }
                 return;
             }
+            Hit::Connect => self.places.turn(),
+            Hit::Other => self.places.other(),
             Hit::Large => { self.large ^= true; (self.entered, self.side) = (Instant::now(), 0.0); if self.large { self.side_view = 0; } bridge::words(self.large || self.side_view == 1); self.show.bars.clear(); win::animate(self.me); }
             Hit::Seek | Hit::Volume | Hit::Level(_) | Hit::Light(_) => {}
             h => self.live(h),
@@ -522,7 +565,14 @@ fn next(n: u8) -> u8 { match n { 0 => 2, 2 => 1, _ => 0 } }
 
 impl View for Pages {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        if self.open && self.tab == VPNS {
+            let (at, k) = (self.spot(l), self.screen.scale);
+            // The wheel says where it is on the screen, and beside the list it changes the page
+            let ours = m != WM_MOUSEWHEEL || { let p = win::pointer(); let o = win::rect_of(self.me); LIST.has(((p.x - o.left) as f32 / k - SIDE, (p.y - o.top) as f32 / k)) };
+            if ours && self.places.hear(m, w, l, at, k).is_some() { self.paint(); if !matches!(m, WM_MOUSEMOVE | win::LEFT) { return DONE; } }
+        }
         match m {
+            super::VPN => if self.open { self.paint() },
             super::PANEL => if self.open { self.end() } else if self.closed.is_none_or(|t| t.elapsed().as_millis() > 200) { self.begin() },
             REDRAW if w.0 == 7 => self.paint(),
             REDRAW => if self.open && self.tab == MUSIC && self.drag.is_none() {
@@ -533,7 +583,7 @@ impl View for Pages {
                 if c.as_ref().map(Rc::as_ptr) != self.cover.as_ref().map(Rc::as_ptr) { self.before = std::mem::replace(&mut self.cover, c); self.turned = Instant::now(); win::animate(self.me); }
                 self.paint();
             },
-            super::LINK => if self.open && self.tab == MUSIC { (self.spice, self.step) = (spicetify::state(), spicetify::step()); self.tune(); self.verse(); self.paint(); win::animate(self.me); },
+            super::LINK => if self.open && self.tab == MUSIC { (self.spice, self.step) = (spicetify::state(), spicetify::step()); if self.drag.is_none() { self.level = self.loudness(); } self.tune(); self.verse(); self.paint(); win::animate(self.me); },
             super::FRONT => { self.pressed = None; self.end(); }
             super::CALL => if self.open && self.tab == CALL && self.drag.is_none() { if self.roll(0.0, 0.0) { win::animate(self.me); } self.paint(); },
             MIXED => if w.0 == 0 { live::collect(self.me, MIXED); } else { let m = *unsafe { Box::from_raw(w.0 as *mut live::Mixer) }; if self.open && self.tab == MIXER && self.drag.is_none() { self.mixer = Some(m); self.paint(); } },
@@ -571,29 +621,29 @@ impl View for Pages {
                 unsafe { let _ = windows::Win32::Graphics::Gdi::ScreenToClient(self.me, &mut p); }
                 let over = self.hit(LPARAM((p.x as u16 as isize) | (p.y as u16 as isize) << 16));
                 if let (Some(Hit::Level(n) | Hit::Hush(n)), Some(m)) = (over, &self.mixer) { m.set(n, m.level(n).0 + win::wheel(w) * 0.04); self.paint(); return DONE; }
-                if self.tab == CALL && self.roll(p.x as f32 / self.screen.scale, -win::wheel(w) * 68.0) { win::animate(self.me); return DONE; }
+                if self.tab == CALL && self.roll(p.x as f32 / self.screen.scale - SIDE, -win::wheel(w) * 68.0) { win::animate(self.me); return DONE; }
                 if self.deepest() > 0.0 && (self.tab != MUSIC || matches!(over, Some(Hit::Next2(_)))) { let to = (self.down.to - win::wheel(w) * 68.0).clamp(0.0, self.deepest()); self.down.go(to, 140.0); win::animate(self.me); return DONE; }
-                if self.tab == MUSIC { let v = self.level.map_or(0.0, |v| v.0) + win::wheel(w) * 0.04; audio::player_set(&self.voices, v); self.level = audio::player_level(&self.voices); self.paint(); } else { let n = self.tab as isize - win::wheel(w).signum() as isize; if (0..SETTINGS as isize).contains(&n) { self.go(n as usize); } } }
+                if self.tab == MUSIC { let v = self.level.map_or(0.0, |v| v.0) + win::wheel(w) * 0.04; self.louder(v); self.paint(); } else { self.next_to(-win::wheel(w).signum() as isize); } }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
                 VK_ESCAPE => if self.large && self.tab == MUSIC { self.act(Hit::Large) } else { self.end() },
                 VK_M | VK_D if self.tab == CALL => if let Some(c) = self.meant() { self.act(if w.0 as u16 == VK_M.0 { Hit::Mic(c) } else { Hit::Deaf(c) }); },
-                VK_LEFT => if self.tab > 0 { self.go(self.tab - 1) }, VK_RIGHT => if self.tab + 1 < SETTINGS { self.go(self.tab + 1) },
+                VK_LEFT => self.next_to(-1), VK_RIGHT => self.next_to(1),
                 VK_TAB => { let n = self.hots.len(); if n > 0 { self.focus = Some(self.focus.map_or(0, |f| (f + if win::held(VK_SHIFT) { n - 1 } else { 1 }) % n)); self.paint(); } }
                 VK_RETURN | VK_SPACE => match self.focus.and_then(|f| self.hots.get(f)) { Some(h) => { let h = h.1; self.act(h) } None if self.tab == MUSIC => self.act(Hit::Play), _ => {} },
                 _ => return None,
             },
             WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !menu::is_open() { if super::by_discord(self.pressed) { win::timer(self.me, AGAIN, 40); } else { self.end(); } } return None; }
-            WM_DESTROY => { self.leave(); return None; }
+            WM_DESTROY => { self.leave(); hang::tell(self.me, None); return None; }
             _ => return None,
         }
         DONE
     }
-    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.hit(l).is_some()) }
+    fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.places.hit(self.spot(l)).filter(|_| self.tab == VPNS) { Some(super::vpn::Hit::Field) => IDC_IBEAM, Some(_) => IDC_HAND, None => win::hand(self.hit(l).is_some()) } }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool {
         let moves = self.open && self.moving();
         if moves { self.paint(); } else if self.shown.moving() || !self.placed { self.put(); self.placed = !self.shown.moving(); }
-        if !self.open && !self.shown.moving() { win::hide(self.me); self.surface.free(); self.ground.free(); (self.cover, self.before, self.hard) = (None, None, None); crate::trim(); return false; }
+        if !self.open && !self.shown.moving() { win::hide(self.me); hang::tell(self.me, None); self.surface.free(); self.ground.free(); (self.cover, self.before, self.hard) = (None, None, None); crate::trim(); return false; }
         let dances = self.open && self.dance(moves);
         self.shown.moving() || moves || dances
     }
@@ -606,7 +656,7 @@ pub(super) fn for_the_readme(s: Screen) {
     let with = |f: &mut dyn FnMut(&mut Pages)| { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Pages) }) };
     with(&mut |p| p.begin());
     for (tab, n) in [(CALL, "call"), (MUSIC, "music"), (SYSTEM, "system")] {
-        with(&mut |p| { p.screen = s; p.surface.size((W * s.scale) as i32, (H * s.scale) as i32); p.go(tab); p.spice = spicetify::State::On; });
+        with(&mut |p| { p.screen = s; let (w, h) = measure(s.scale); p.surface.size(w, h); p.go(tab); p.spice = spicetify::State::On; });
         crate::monkey::pump(900);
         with(&mut |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.turned = p.entered; p.shown.jump(1.0); p.dot.jump(tab as f32); p.show.bars = (0..62).map(|i| { let x = i as f32 / 62.0; ((x * 9.0).sin() * 0.25 + (x * 31.0).sin() * 0.2 + 0.5) * (1.1 - x * 0.75) }).collect(); p.paint(); p.surface.save(&format!("readme-page-{n}.bmp")); });
     }
@@ -663,6 +713,43 @@ mod tests {
         });
         win::close(h);
     }
+    /// Mullvad has its own page if it is here, and none if not. Typing goes to its search, the arrows and the wheel stay with the pages.
+    #[test]
+    fn mullvad_in_the_panel() {
+        use crate::sys::mullvad::{self, Stand, State};
+        let (_one, _s) = mullvad::tests::stand_in(true);
+        monkey::apart("pagesvpn");
+        for theme in ["dark", "light"] {
+            let s = monkey::furnish(true, theme);
+            mullvad::set_for_test(None);
+            assert!(!tabs().contains(&VPNS));
+            let h = open(s).unwrap();
+            with(h, |p| p.begin());
+            for (stand, n) in [(Stand::On, "on"), (Stand::Off, "off"), (Stand::Blocked, "blocked")] {
+                mullvad::set_for_test(Some(State { stand, country: "Sweden".into(), city: "Malmö".into(), host: "se-mma-wg-001".into() }));
+                crate::config::change(|c| c.vpn_last = vec!["de ber".into(), "jp tyo".into()]);
+                with(h, |p| {
+                    p.go(CALL); p.next_to(1);
+                    assert_eq!(p.tab, VPNS);
+                    p.places.fill_for_test();
+                    p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(VPNS)); p.shown.jump(1.0);
+                    p.paint();
+                    p.surface.save(&format!("page-vpn-{theme}-{n}.bmp"));
+                    for (r, id) in &p.hots { assert!(r.x >= 0.0 && r.right() <= W && r.bottom() <= H, "{id:?} {r:?}"); }
+                    for c in "malmo".encode_utf16() { p.message(WM_CHAR, WPARAM(c as usize), LPARAM(0)); }
+                    assert_eq!(p.places.lines.len(), 1);
+                    p.message(WM_KEYDOWN, WPARAM(VK_RETURN.0 as usize), LPARAM(0));
+                    assert_eq!(cfg().vpn_last[0], "se mma");
+                    p.message(WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
+                    assert!(p.open && p.places.query.is_empty(), "the first Esc clears the search");
+                    p.message(WM_KEYDOWN, WPARAM(VK_RIGHT.0 as usize), LPARAM(0));
+                    assert_eq!(p.tab, QUICKS);
+                });
+            }
+            win::close(h);
+        }
+        mullvad::set_for_test(None);
+    }
     #[test]
     #[ignore = "only draws, for a look"]
     fn look() {
@@ -679,7 +766,7 @@ let one = Call { window: 1, client: "Discord Canary".into(), name: "Lounge".into
             s.calls = Seen { ready: true, clients: vec!["Discord".into(), "Discord Canary".into()], calls: vec![one.clone(), Call { window: 2, client: "Discord".into(), name: "Games".into(), fresh: false, mute: true, ..one }] };
         });
         let words = ["When the evening light is low", "I count the windows as we go", "", "And every street that I have known", "Is leading me the long way home", "The long way home", "Oh, the long way home"];
-        bridge::set_for_test(Link { on: true, shown: true, uri: "u".into(), liked: Some(true), next: [("Northern road", "The Examples"), ("Paper boats", "Somebody Else"), ("Glass", "Anna Example"), ("A title that is much longer than the place there is for it here", "Many People, More People"), ("Five", "Six")].map(|(a, b)| Track { title: a.into(), by: b.into(), ..Default::default() }).to_vec(), words: Some(("u".into(), words.iter().enumerate().map(|(n, w)| (30.0 + n as f64 * 5.0, w.to_string())).collect())) });
+        bridge::set_for_test(Link { on: true, shown: true, volume: Some((0.7, false)), uri: "u".into(), liked: Some(true), next: [("Northern road", "The Examples"), ("Paper boats", "Somebody Else"), ("Glass", "Anna Example"), ("A title that is much longer than the place there is for it here", "Many People, More People"), ("Five", "Six")].map(|(a, b)| Track { title: a.into(), by: b.into(), ..Default::default() }).to_vec(), words: Some(("u".into(), words.iter().enumerate().map(|(n, w)| (30.0 + n as f64 * 5.0, w.to_string())).collect())) });
         let h = open(s).unwrap();
         with(h, |p| { p.begin(); p.spice = spicetify::State::On; });
         let save = |n: &str| { monkey::pump(150); with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.turned = p.entered; p.shown.jump(1.0); p.verse(); p.lift.jump(0.0); p.paint(); p.surface.save(&format!("panel-{n}.bmp")); }) };
