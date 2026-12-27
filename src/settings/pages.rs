@@ -214,6 +214,9 @@ impl Settings {
         k.picks(x + w, y, &LEVELS.map(|(l, _)| (level_name(l), level == Some(l), Act::Level(l))));
         y += 50.0;
         if level == Some(Level::XLite) { self.red(k, "X-Lite also turns off protection and pauses updates. Take out what you want to keep, or confirm it on the next page.", x + 2.0, y - 4.0, w); y += 26.0; }
+        let wait = self.waiting(&self.started);
+        if !wait.is_empty() { y = self.notice(k, x, y, w, &format!("{} for a restart: {}", if wait.len() == 1 { "1 change waits".into() } else { format!("{} changes wait", wait.len()) }, wait.iter().map(|e| e.title.as_str()).collect::<Vec<_>>().join(", ")), ("Restart the PC", Act::Pc)); }
+        if self.still_on(level == Some(Level::XLite)) { y = self.notice(k, x, y, w, "Microsoft Defender is still on and its processes keep running. Tamper Protection locks it, and only you can turn that off. Recommended: leave it on.", ("Windows Security", Act::Tamper)); }
         let q = self.find.to_lowercase();
         for (n, g) in CATALOG.groups.iter().enumerate() {
             let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {} {}", e.title, e.about, e.loss, e.danger, g.title).to_lowercase().contains(&q))).collect();
@@ -241,6 +244,14 @@ impl Settings {
             if open { for e in done { y += self.entry(k, e, x, y, w) + 6.0; } }
         }
         if q.is_empty() { self.hand_on(k, x, y + 14.0, w) } else { y }
+    }
+    /// A line above the entries with something to press
+    fn notice(&self, k: &Kit, x: f32, y: f32, w: f32, s: &str, (name, act): (&str, Act)) -> f32 {
+        let h = height(s, text(13.0), w - 190.0).clamp(18.0, 54.0);
+        k.c.glyph(sign::WARNING, rect(x, y + 6.0, 16.0, 18.0), 12.0, k.t.warn);
+        k.c.lines(s, rect(x + 22.0, y + 6.0, w - 190.0, h), text(13.0), k.t.text);
+        k.button(name, x + w, y, false, act);
+        y + h.max(26.0) + 14.0
     }
     /// Red warning text
     fn red(&self, k: &Kit, s: &str, x: f32, y: f32, w: f32) { k.c.glyph(sign::WARNING, rect(x - 2.0, y, 16.0, 17.0), 11.5, k.t.bad); k.c.lines(s, rect(x + 20.0, y, w - 20.0, 100.0), medium(12.5), k.t.bad); }

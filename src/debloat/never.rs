@@ -7,18 +7,18 @@ pub const SERVICES: &[&str] = &[
     "WinDefend", "WdNisSvc", "Sense", "SecurityHealthService", "wscsvc", "mpssvc", "BFE", "webthreatdefsvc",
     "RpcSs", "RpcEptMapper", "DcomLaunch", "LSM", "Schedule", "EventLog", "EventSystem", "PlugPlay", "Power", "Winmgmt", "SystemEventsBroker", "TimeBrokerSvc", "BrokerInfrastructure", "CoreMessagingRegistrar", "Themes", "FontCache", "W32Time", "sppsvc",
     "Dhcp", "Dnscache", "nsi", "NlaSvc", "netprofm", "WlanSvc", "Wcmsvc", "LanmanWorkstation", "WinHttpAutoProxySvc", "bthserv", "BTAGService", "DeviceAssociationService",
-    "Audiosrv", "AudioEndpointBuilder", "DispBrokerDesktopSvc", "hidserv", "TabletInputService", "TextInputManagementService", "vgc", "EasyAntiCheat", "BEService", "GamingServices", "GamingServicesNet",
+    "Audiosrv", "AudioEndpointBuilder", "DispBrokerDesktopSvc", "hidserv", "TabletInputService", "TextInputManagementService", "vgc", "EasyAntiCheat", "BEService",
 ];
 
 /// Package name prefixes
 pub const APPS: &[&str] = &[
     "Microsoft.StorePurchaseApp", "Microsoft.DesktopAppInstaller", "Microsoft.Services.Store", "Microsoft.SecHealthUI", "Microsoft.VCLibs", "Microsoft.UI.Xaml", "Microsoft.NET.Native", "Microsoft.WindowsAppRuntime", "MicrosoftCorporationII.WinAppRuntime",
     "Microsoft.HEIFImageExtension", "Microsoft.HEVCVideoExtension", "Microsoft.AV1VideoExtension", "Microsoft.VP9VideoExtensions", "Microsoft.WebMediaExtensions", "Microsoft.WebpImageExtension", "Microsoft.RawImageExtension", "Microsoft.MPEG2VideoExtension", "Microsoft.AVCEncoderVideoExtension",
-    "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "MicrosoftWindows.Client.CBS", "MicrosoftWindows.Client.Core", "MicrosoftWindows.Client.FileExp", "Microsoft.Windows.CloudExperienceHost", "Microsoft.AAD.BrokerPlugin", "Microsoft.AccountsControl", "Microsoft.LockApp", "Microsoft.CredDialogHost", "windows.immersivecontrolpanel", "Microsoft.Win32WebViewHost", "Microsoft.MicrosoftEdge", "Microsoft.LanguageExperiencePack", "Microsoft.GamingServices",
+    "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "MicrosoftWindows.Client.CBS", "MicrosoftWindows.Client.Core", "MicrosoftWindows.Client.FileExp", "Microsoft.Windows.CloudExperienceHost", "Microsoft.AAD.BrokerPlugin", "Microsoft.AccountsControl", "Microsoft.LockApp", "Microsoft.CredDialogHost", "windows.immersivecontrolpanel", "Microsoft.Win32WebViewHost", "Microsoft.MicrosoftEdge", "Microsoft.LanguageExperiencePack",
 ];
 
 /// Apps that others depend on. Separate entries, not in any list of apps.
-pub const LAST: &[&str] = &["Microsoft.WindowsStore", "Microsoft.WindowsTerminal", "Microsoft.XboxIdentityProvider", "Microsoft.Xbox.TCUI"];
+pub const LAST: &[&str] = &["Microsoft.WindowsStore", "Microsoft.WindowsTerminal", "Microsoft.XboxIdentityProvider", "Microsoft.Xbox.TCUI", "Microsoft.GamingServices"];
 
 /// Lower case
 pub const KEYS: &[&str] = &[

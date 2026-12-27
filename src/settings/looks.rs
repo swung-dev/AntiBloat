@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E9D9}", "The debloater tells you what is left", "Changes that wait for a restart, and Defender when Tamper Protection keeps it on. Gaming Services can go, too.", "page:debloat"),
     ("\u{E945}", "Uses much less", "The desktop, the sound bars and the animated wallpaper need a fraction of the processor time. Task Manager explains what Windows' own processes do.", "page:system"),
     ("\u{E91B}", "A gallery of wallpapers", "Browse by category, search, keep favourites. Categories are exact now, and Wallpaper Engine's videos and scenes show up, too.", "page:wall"),
     ("\u{E753}", "Pictures come alive", "Depth that follows the pointer, and rain, snow, petals or stars to match the picture. Under Wallpaper, Animated.", "wall_live"),

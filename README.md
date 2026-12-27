@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.19.0.zip
+Get-FileHash .\AntiBloat-1.19.1.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -76,7 +76,7 @@ There are [262 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 | Recommended | Also AI, widgets and preinstalled apps hardly anyone opens |
 | Strong | Also background services and features some people use |
 | Maximum | Also apps and conveniences you might miss |
-| X-Lite | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates. Not recommended for most people |
+| X-Lite | What Windows X-Lite removes: also Edge, the built-in apps, Gaming Services, indexing, Defender, SmartScreen, UAC and updates. Not recommended for most people |
 
 - Every entry says what you lose. Entries that can break something are red and need a second confirmation. Only X-Lite includes them.
 - The previous value of each setting is saved, and undo restores exactly that value.

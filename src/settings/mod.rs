@@ -8,7 +8,7 @@ mod pages;
 
 use crate::{
     config::{self, OPTIONS, cfg},
-    debloat::{catalog::{CATALOG, Entry, Level, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
+    debloat::{catalog::{CATALOG, Entry, Level, Restart, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
     sys::{self, reg::{self, Raw, Root}},
     ui::{Glide, draw::*, theme, win::{self, DONE, View}},
 };
@@ -60,7 +60,7 @@ struct Work { running: Option<Running>, total: usize, done: usize, now: String, 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, gallery: gallery::Gallery, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
-    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
+    facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
@@ -114,7 +114,7 @@ impl Settings {
         let mut v = Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
-            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
+            facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
@@ -169,6 +169,10 @@ impl Settings {
     }
     fn to_make(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e)).collect() }
     fn to_undo(&self) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| !self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Ours | State::Part)).collect() }
+    /// Entries that were changed after Windows started and need a restart
+    fn waiting(&self, started: &str) -> Vec<&'static Entry> { CATALOG.entries.iter().filter(|e| e.restart == Restart::Pc && self.records.iter().any(|r| r.entry == e.id && r.run.as_str() > started)).collect() }
+    /// Defender stays on although other protection is off or about to be
+    fn still_on(&self, all: bool) -> bool { CATALOG.get("security.defender").is_some_and(|e| self.blocked(e)) && (all || CATALOG.entries.iter().any(|e| e.guarded() && matches!(self.state(&e.id), State::Ours | State::Part))) }
     fn taken(&self, e: &Entry) -> bool { CATALOG.entries.iter().any(|o| o.against(e) && self.pick.contains(o.id.as_str())) }
     fn left(&self, l: Level) -> usize { CATALOG.entries.iter().filter(|e| e.level <= l && matches!(self.state(&e.id), State::Open | State::Part) && self.may(e) && self.kept(e).is_none() && !self.taken(e)).count() }
 
@@ -669,6 +673,20 @@ mod monkey {
                 v.paint();
                 assert!(v.hots.iter().any(|h| h.1 == Act::Tamper) && !v.hots.iter().any(|h| h.1 == Act::Pick("security.defender".into())));
                 v.surface.save(&format!("security-{theme}-locked.bmp"));
+                // Says so above the entries, but only to somebody who turned other protection off
+                assert!(!v.still_on(false) && v.still_on(true) && v.waiting("").is_empty());
+                v.states.insert("security.uac", State::Ours);
+                let e = CATALOG.get("services.split").unwrap();
+                v.records = vec![Record { n: 1, run: "2026-12-27 15:23:13".into(), entry: e.id.clone(), step: e.steps[0].clone(), was: steps::Was::Reg { value: None, made: None } }];
+                (v.started, v.find) = ("2026-12-22 06:33:28".into(), Field::default());
+                v.paint();
+                assert!(v.still_on(false) && [Act::Pc, Act::Tamper].iter().all(|a| v.hots.iter().any(|h| h.1 == *a)));
+                v.surface.save(&format!("notices-{theme}.bmp"));
+                v.started = "2026-12-27 18:00:00".into();
+                assert!(v.waiting(&v.started).is_empty(), "restarted since");
+                v.records.clear();
+                v.states.insert("security.uac", State::Open);
+                v.find.put("Recommended: keep");
                 v.facts.insert("tamper", false);
                 v.act(Act::Pick("security.defender".into()));
                 assert_eq!(guarded(&v), 4);

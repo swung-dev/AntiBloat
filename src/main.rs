@@ -25,8 +25,19 @@ pub fn log(line: &str) {
     if p.metadata().is_ok_and(|m| m.len() > 256 << 10) { let _ = std::fs::rename(&p, p.with_extension("old.txt")); }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{} {line}", stamp()); }
 }
-pub fn stamp() -> String {
-    let t = unsafe { ::windows::Win32::System::SystemInformation::GetLocalTime() };
+pub fn stamp() -> String { written(unsafe { ::windows::Win32::System::SystemInformation::GetLocalTime() }) }
+/// When Windows started, written like `stamp`
+pub fn started() -> String {
+    use ::windows::Win32::{Foundation::*, System::{SystemInformation::*, Time::*}};
+    let (mut f, mut t) = (FILETIME::default(), SYSTEMTIME::default());
+    unsafe {
+        if SystemTimeToFileTime(&GetLocalTime(), &mut f).is_err() { return String::new(); }
+        let at = ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64).saturating_sub(GetTickCount64() * 10_000);
+        let _ = FileTimeToSystemTime(&FILETIME { dwLowDateTime: at as u32, dwHighDateTime: (at >> 32) as u32 }, &mut t);
+    }
+    written(t)
+}
+fn written(t: ::windows::Win32::Foundation::SYSTEMTIME) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 

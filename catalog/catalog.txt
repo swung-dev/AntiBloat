@@ -1338,6 +1338,15 @@ svc XboxNetApiSvc manual
 svc XboxGipSvc manual
 task \Microsoft\XblGameSave\XblGameSaveTask
 
+# games.helpers | Gaming Services | xlite
+> The package behind Game Pass, and the two input services it installs. All of them start with Windows, also without a single Xbox game. The input services stay, but start only when something asks for them.
+!! Game Pass and games from the Xbox app no longer start. A few new games may not see a controller. The Store has the package under "Gaming Services".
+? keep xbox
+svc XboxService manual
+svc GameInputRedistService manual
+app Microsoft.GamingServices
+end GameInputRawInputProxy.exe
+
 # games.mouse | Mouse acceleration | hand
 > Turns it off, so the pointer moves exactly as far as your hand. Many players want this.
 reg HKCU\Control Panel\Mouse :: MouseSpeed = sz:0

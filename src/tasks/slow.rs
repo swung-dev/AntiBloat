@@ -17,9 +17,11 @@ pub fn purpose(exe: &str) -> Option<&'static str> {
     Some(match exe.to_lowercase().as_str() {
         "dwm.exe" => "Draws every window on the screen. It works as much as things move: videos, animated wallpapers, meters, games in a window, a fast screen. Windows cannot run without it",
         "csrss.exe" | "smss.exe" | "wininit.exe" => "A core part of Windows. The PC stops without it", "winlogon.exe" | "logonui.exe" => "Signing in and the lock screen", "lsass.exe" => "Checks passwords and rights", "services.exe" => "Starts and stops the services of Windows",
-        "svchost.exe" => "A shell for services of Windows. Which ones are listed below", "audiodg.exe" => "Works on all sound. Sound effects and virtual mixers make it busy", "msmpeng.exe" => "Windows Defender, checks files for viruses", "wmiprvse.exe" => "Answers other programs that ask about this PC",
+        "svchost.exe" => "A shell for services of Windows. Which ones are listed below", "audiodg.exe" => "Works on all sound. Sound effects and virtual mixers make it busy", "msmpeng.exe" => "Windows Defender, checks files for viruses. Windows protects this process, it also stays when the protection is off", "wmiprvse.exe" => "Answers other programs that ask about this PC",
         "searchindexer.exe" | "searchprotocolhost.exe" | "searchfilterhost.exe" => "Reads files so that Windows Search finds them", "system" => "Windows itself and its drivers", "registry" => "Keeps the registry in memory", "memory compression" => "Squeezes memory that is not in use right now. Large numbers are normal",
         "explorer.exe" => "The desktop and the folders of Windows", "ctfmon.exe" => "Keyboard layouts and input", "sihost.exe" | "shellhost.exe" => "Holds parts of the desktop together", "fontdrvhost.exe" => "Draws fonts, kept apart for safety", "conhost.exe" => "The window of a command line program", "spoolsv.exe" => "Printing",
+        "defendersessionhelper.exe" | "defenderaiplatformhost.exe" | "mpdefendercoreservice.exe" | "nissrv.exe" => "A part of Windows Defender. Windows starts and protects it", "securityhealthservice.exe" | "securityhealthsystray.exe" => "The page and the icon of Windows Security",
+        "gamingservices.exe" | "gamingservicesnet.exe" => "For Game Pass and games from the Xbox app. The debloater can remove it", "xboxservice.exe" | "gameinputredistservice.exe" | "gameinputrawinputproxy.exe" => "Controllers and other input for newer games. It came with Gaming Services, and the debloater can stop it",
         "runtimebroker.exe" => "Watches what Store apps may do", "tiworker.exe" | "trustedinstaller.exe" => "Installs updates of Windows", "taskhostw.exe" => "Runs planned tasks of Windows", "dllhost.exe" => "Runs parts of other programs, for example previews",
         _ => return None,
     })
@@ -96,7 +98,7 @@ mod tests {
         Arc::get_mut(&mut own.facts).unwrap().command = "AntiBloat.exe --wallpaper".into();
         s.procs.push(own);
         assert!(all(&s, 0.1, 0.0, 0.0, 0.08)[0].text.contains("animated wallpaper of AntiBloat"), "it also says so when it is us");
-        assert!(purpose("DWM.exe").is_some() && purpose("svchost.exe").is_some() && purpose("chrome.exe").is_none());
+        assert!(purpose("XboxService.exe").is_some() && purpose("DWM.exe").is_some() && purpose("svchost.exe").is_some() && purpose("chrome.exe").is_none());
     }
     #[test]
     fn says_what_the_numbers_show() {

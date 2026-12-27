@@ -45,5 +45,7 @@ mod tests {
         for k in super::KNOWN { assert!(f.contains_key(k.0)); }
         println!("{f:?} build {}", super::exact_build());
         assert!(super::build() >= 22000);
+        let (a, b) = (crate::started(), crate::stamp());
+        assert!(a.len() == b.len() && a < b, "{a} {b}");
     }
 }

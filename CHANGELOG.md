@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.1
+
+**Debloater**
+- New: "Gaming Services", part of the X-Lite level. It removes the package behind Game Pass and stops the two input services it installs. Until now they kept running although everything else of Xbox was switched off.
+- Says at the top when changes still wait for a restart, and which ones
+- Says at the top when Defender is still on because Tamper Protection locks it, if other protection is off. Before, X-Lite left it out without a word.
+
+**Task Manager**
+- "What it is" for the processes of Defender, Windows Security, Gaming Services and GameInput
+
 ## 1.19.0
 
 **Uses less of everything**

@@ -2,7 +2,7 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-262 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+263 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
@@ -10,10 +10,10 @@
 | Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
 | Strong | 28 | Also background services and features that some people use |
 | Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
-| X-Lite | 17 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
+| X-Lite | 18 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
 | By hand | 92 | Your choice, never part of a level |
 
-🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 21 of them.
+🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 22 of them.
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -268,6 +268,7 @@ Nothing here touches the games themselves.
 | Game Bar | Strong | Removes the overlay on Win + G, and the message that asks for it when a game starts. | The overlay, its screenshots and recordings. |
 | Xbox app | Maximum | Removes the app. You can still sign in to games. | Game Pass on this PC. |
 | Xbox services | Strong | They start only when a game asks for them. |  |
+| Gaming Services | X-Lite | The package behind Game Pass, and the two input services it installs. All of them start with Windows, also without a single Xbox game. The input services stay, but start only when something asks for them. | 🔴 Game Pass and games from the Xbox app no longer start. A few new games may not see a controller. The Store has the package under "Gaming Services". |
 | Mouse acceleration | By hand | Turns it off, so the pointer moves exactly as far as your hand. Many players want this. |  |
 | Memory integrity | By hand | Takes away a shield around the core of Windows. Microsoft names it as a way to get more frames in games. | 🔴 A bad driver can take over the whole PC. Some games with anti-cheat and some work PCs ask for this shield and refuse to start without it. |
 
