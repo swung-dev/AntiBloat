@@ -128,6 +128,7 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "files_ext", "File extensions", "Like .png in photo.png", Toggle, "on"),
     o("files", "files_hidden", "Hidden files", "", Toggle, "off"),
     o("files", "files_peek", "Space shows a file", "A picture, a text or what is in a folder, without opening it", Toggle, "on"),
+    o("files", "files_colors", "Colours for folders", "In the menu of a folder. File Explorer shows them as well", Toggle, "off"),
     o("files", "files_details", "Details pane", "Larger preview, size and date of the selected file", Toggle, "off"),
     o("launcher", "launcher_place", "Place", "", Choice(&[("middle", "Middle of the screen"), ("dock", "Above the dock")]), "middle"),
     o("launcher", "find_files", "Find files", "Searches your own folders. Uses Everything if it is running", Toggle, "on"),
@@ -245,6 +246,8 @@ pub struct Config {
     pub rules: Vec<crate::shell::scenes::Rule>,
     /// The day on which was asked last whether AntiBloat may stay.
     pub asked_keep: String,
+    /// Widths of size, type and date in Files, where the user has dragged them.
+    pub columns: Option<[u32; 3]>,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.

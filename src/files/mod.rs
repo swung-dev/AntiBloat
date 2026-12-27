@@ -1,5 +1,10 @@
 //! Files: a file manager in the look of everything else. Reading folders, copying and searching happen on other threads, so the window never waits.
 mod lay;
+mod many;
+mod over;
+mod space;
+pub mod tint;
+mod twice;
 pub mod list;
 pub mod ops;
 mod paint;
@@ -35,11 +40,14 @@ const OPEN: usize = 0x4642; // WM_COPYDATA: a path from a second start
 /// A new version is about to be put in place: note the tabs and go.
 pub const RENEW: u32 = win::APP + 108;
 const PEEKED: u32 = win::APP + 109; // w: Box<peek::Arrived>
+const TWICE: u32 = win::APP + 110; // w: Box<twice::News>
+const SPACE: u32 = win::APP + 111; // w: Box<space::Node>
 const TOAST: usize = 31;
+const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name }
+enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, /** Something in what stands in place of the list. */ Over(usize), /** The other folder, and one of its files. */ Beside(Option<usize>), /** Between two columns: the width of this one. */ Edge(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
@@ -53,7 +61,7 @@ struct Files {
     /** Path, name, sign, and the group it stands in. */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, /** In groups. */ apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** The ending of a name that is being changed, when it is not shown. */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
     /** Where the left button went down, and on what. */ press: Option<((f32, f32), Option<usize>)>, /** The frame that chooses files, in the list. */ frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
-    drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** What Space shows. */ peeks: Option<peek::Peek>, /** The list comes in with a small step. */ come: Glide,
+    drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** In place of the list. */ over: Option<over::Over>, /** A second folder beside this one: its tab, and whether it is the left one. */ beside: Option<usize>, right: bool, /** A column that is being made wider, and where that began. */ edge: Option<(usize, f32, f32)>, /** What Space shows. */ peeks: Option<peek::Peek>, /** The list comes in with a small step. */ come: Glide,
 }
 
 static TURN: AtomicU64 = AtomicU64::new(0);
@@ -175,7 +183,7 @@ impl Files {
         Files {
             me: HWND::default(), scale: 1.0, w: 0.0, h: 0.0, surface: Surface::default(), tabs: vec![], tab: 0, hots: vec![], hover: None, side: vec![], drives: vec![],
             view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
-            press: None, frame: None, before: HashSet::new(), bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, peeks: None, come: Glide::at(1.0),
+            press: None, frame: None, before: HashSet::new(), bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
         }
     }
     fn tab(&self) -> &Tab { &self.tabs[self.tab] }
@@ -197,6 +205,7 @@ impl Files {
         self.scale = win::scale(self.me);
         (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
         self.surface.size(r.right, r.bottom);
+        self.space_lay();
     }
     /// The usual folders, what the user has pinned, and the drives, which can take a moment.
     fn sidebar(&mut self) {
@@ -213,15 +222,19 @@ impl Files {
     // ---- tabs and places
     /// A path in a new tab. If it is a file, that one is chosen in its folder.
     fn visit(&mut self, s: &str) {
+        // From the settings: the map of a folder at once
+        if let Some(p) = s.strip_prefix("space:").map(PathBuf::from) && p.is_dir() { self.open_tab(Place::Dir(p.clone())); return self.space_begin(p); }
         self.open_tab(place_of(s, Path::new("")));
         let f = path_of(s, Path::new(""));
         if f.is_file() { self.tab_mut().then = Some((vec![f], false)); }
     }
     fn open_tab(&mut self, p: Place) {
         let t = Tab { place: p, all: vec![], items: vec![], chosen: HashSet::new(), at: 0, anchor: 0, scroll: Glide::at(0.0), groups: vec![], back: vec![], forward: vec![], turn: 0, waits: None, error: None, find: String::new(), then: None, watch: None };
+        self.over = None;
         self.leave();
         let n = if self.tabs.is_empty() { 0 } else { self.tab + 1 };
         self.tabs.insert(n, t);
+        if let Some(b) = &mut self.beside && *b >= n { *b += 1; }
         self.tab = n;
         self.arrive();
         self.load();
@@ -230,11 +243,13 @@ impl Files {
         if self.tabs.len() == 1 { return win::post(self.me, WM_CLOSE, 0, 0); }
         self.leave();
         self.tabs.remove(n);
+        self.beside = self.beside.filter(|b| *b != n).map(|b| if b > n { b - 1 } else { b });
         if self.tab > n || self.tab >= self.tabs.len() { self.tab -= 1; }
+        if self.beside == Some(self.tab) { self.beside = None; }
         self.arrive();
         self.paint();
     }
-    fn show_tab(&mut self, n: usize) { if n < self.tabs.len() && n != self.tab { self.leave(); self.tab = n; self.arrive(); self.reload(); self.paint(); } }
+    fn show_tab(&mut self, n: usize) { if n < self.tabs.len() && n != self.tab { self.over = None; self.leave(); if self.beside == Some(n) { self.beside = Some(self.tab); self.right ^= true; } self.tab = n; self.arrive(); self.reload(); self.paint(); } }
     fn usual(&self) -> list::Shown { list::usually(&self.tab().place, See::of(cfg().get("files_view")).unwrap_or(See::Details)) }
     /// Another view or order. The folder keeps it, as in File Explorer.
     fn show_as(&mut self, now: list::Shown) {
@@ -266,6 +281,7 @@ impl Files {
         unsafe { let _ = SetWindowTextW(self.me, &HSTRING::from(format!("{t} - Files"))); }
     }
     fn go(&mut self, p: Place) {
+        self.over = None;
         if p == self.tab().place { return self.reload(); }
         let t = self.tab_mut();
         let was = std::mem::replace(&mut t.place, p);
@@ -274,6 +290,7 @@ impl Files {
         self.fresh();
     }
     fn step(&mut self, back: bool) {
+        if self.over.is_some() { return self.over_end(); }
         let t = self.tab_mut();
         let Some(p) = (if back { t.back.pop() } else { t.forward.pop() }) else { return };
         let was = std::mem::replace(&mut t.place, p);
@@ -353,7 +370,11 @@ impl Files {
         let t = &mut self.tabs[n];
         t.waits = None;
         match r { Ok(l) => (t.all, t.error) = (l.into_iter().map(Rc::new).collect(), None), Err(e) => (t.all, t.error) = (vec![], Some(e)) }
-        if n != self.tab { return; }
+        if n != self.tab {
+            // The folder beside this one: by name, as nobody has asked for anything else there
+            if self.beside == Some(n) { let hidden = cfg().on("files_hidden"); let t = &mut self.tabs[n]; t.items = t.all.iter().filter(|i| hidden || !i.hidden).cloned().collect(); list::sort(&mut t.items, By::Name, false); self.paint(); }
+            return;
+        }
         if self.tabs[n].items.is_empty() { self.come = Glide::at(0.0); self.come.go(1.0, 190.0); win::animate(self.me); }
         self.arrange();
         // Files that were just made are chosen, and named at once if they are new
@@ -465,8 +486,9 @@ impl Files {
     }
     fn write_in(&mut self, f: &'static str) { self.typing = f; Field::beat(self.me, !f.is_empty()); }
     fn stop_typing(&mut self) { self.naming = None; self.write_in(""); }
-    fn line(&mut self) -> &mut Field { match self.typing { "address" => &mut self.address, "name" => &mut self.name, _ => &mut self.find } }
-    fn edited(&mut self, d: Did) { if d == Did::Changed && self.typing == "find" { self.tab_mut().scroll.jump(0.0); self.arrange(); self.pill(); }
+    fn line(&mut self) -> &mut Field { match self.typing { "address" => &mut self.address, "name" => &mut self.name, t if t.starts_with("many") => match &mut self.over { Some(over::Over::Many(m)) => &mut m.fields[t.as_bytes()[4] as usize - 48], _ => &mut self.find }, _ => &mut self.find } }
+    fn edited(&mut self, d: Did) { if d == Did::Changed && self.typing.starts_with("many") { self.many_typed(); }
+        if d == Did::Changed && self.typing == "find" { self.tab_mut().scroll.jump(0.0); self.arrange(); self.pill(); }
         if d != Did::No { self.paint(); } }
     fn write_address(&mut self) {
         let s = match &self.tab().place { Place::Dir(p) | Place::Find(p, _) => p.to_string_lossy().to_string(), Place::Bin => "Recycle Bin".into(), Place::Home => String::new() };
@@ -531,7 +553,9 @@ impl Files {
                 Act::Open => self.open_chosen(false), Act::Copy => self.copy(false), Act::Cut => self.copy(true), Act::Rename => self.rename(), Act::Delete => self.delete(false), Act::Menu => self.menu_items(),
                 Act::Restore => { let l = self.chosen(); self.job(Job::Restore(l)); } Act::Empty => self.job(Job::Empty),
             },
-            Hit::Item(_) | Hit::Bar | Hit::Find | Hit::Name => {}
+            Hit::Over(n) => self.over_act(n),
+            Hit::Beside(n) => if let Some(b) = self.beside { self.show_tab(b); if let Some(n) = n { self.choose(n, false, false); } self.paint(); },
+            Hit::Item(_) | Hit::Bar | Hit::Find | Hit::Name | Hit::Edge(_) => {}
         }
     }
     fn side_place(&self, n: usize) -> Option<Place> {
@@ -579,6 +603,11 @@ impl Files {
             l.push(item("\u{E756}", "Terminal here", move || terminal(&p)));
             l.push(self.pin_entry(d));
             let p = d.clone();
+            l.push(self.entry("\u{E9F9}", "What takes space here", move |f| f.space_begin(p)));
+            let p = d.clone();
+            l.push(self.entry("\u{E8C8}", "What is there twice", move |f| f.twice_begin(p)));
+            l.push(self.entry(if self.beside.is_some() { sign::CHECK } else { "\u{E89F}" }, "Two folders side by side", |f| f.side_by_side()));
+            let p = d.clone();
             l.push(item(sign::OPEN, "Open in File Explorer", move || sys::start("explorer.exe", &format!("\"{}\"", p.display()))));
             l.push(line());
         }
@@ -606,12 +635,14 @@ impl Files {
         if one && (first.dir || crate::viewer::kind(&first.path) == Some(crate::viewer::Kind::Picture)) { let p = first.path.to_string_lossy().to_string(); if cfg().get("w_photo") == p { m.push(self.entry("\u{E91B}", "Take it off the wallpaper", |f| f.set("w_photo", ""))); } else if p.chars().count() <= 260 { m.push(self.entry("\u{E91B}", if first.dir { "Show its photos on the wallpaper" } else { "Show it on the wallpaper" }, move |f| f.set("w_photo", &p))); } }
         m.push(self.entry("\u{E71B}", "Copy path", |f| { let t = f.chosen().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\r\n"); crate::ui::field::copy(f.me, &t); f.say("Path copied"); }));
         m.push(line());
-        if one { m.push(self.entry("\u{E8AC}", "Rename", |f| f.rename())); }
+        if one { m.push(self.entry("\u{E8AC}", "Rename", |f| f.rename())); } else if matches!(self.tab().place, Place::Dir(_)) { m.push(self.entry("\u{E8AC}", "Rename all of them", |f| f.many_begin())); }
+        if self.beside_dir().is_some() { m.push(self.entry("\u{E8C8}", "Copy to the other side", |f| f.across(false))); m.push(self.entry("\u{E8C6}", "Move to the other side", |f| f.across(true))); }
         m.push(self.entry(sign::BIN, "Delete", |f| f.delete(false)));
         m.push(line());
         // A long list leaves no free place to click on
         if matches!(self.tab().place, Place::Dir(_)) { m.extend(self.entries_new()); m.push(line()); }
         if one && first.dir && cfg().on("dock") { let id = format!("dir:{}", first.path.display()); let on = cfg().pins.iter().flatten().any(|p| *p == id); m.push(self.entry("\u{E90E}", if on { "Take it out of the dock" } else { "Put it in the dock" }, move |_| { config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(win::hub(), crate::shell::RELOAD, 0, 0); })); }
+        if one && first.dir { let p = first.path.clone(); m.push(self.entry("\u{E9F9}", "What takes space", move |f| f.space_begin(p))); if cfg().on("files_colors") { let p = first.path.clone(); m.push(self.entry("\u{E790}", "Colour", move |f| f.menu_colors(p))); } }
         if one && first.dir { m.push(self.pin_entry(&first.path)); let p = first.path.clone(); m.push(item("\u{E756}", "Terminal here", move || terminal(&p))); }
         if one && matches!(first.ext().as_str(), "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "iso") { let p = first.path.clone(); m.push(self.entry("\u{F012}", "Extract", move |f| f.job(Job::Unzip(p)))); }
         let paths = self.chosen();
@@ -628,7 +659,9 @@ impl Files {
     /// The folder that something falls into here.
     fn fall(&self, at: (f32, f32)) -> Option<PathBuf> {
         let here = if let Place::Dir(p) = &self.tab().place { Some(p.clone()) } else { None };
+        if self.over.is_some() { return None; }
         match self.hit(at) {
+            Some(Hit::Beside(n)) => n.and_then(|n| self.tabs[self.beside?].items.get(n).filter(|i| i.dir).map(|i| i.path.clone())).or_else(|| self.beside_dir()),
             Some(Hit::Item(n)) => self.tab().items.get(n).filter(|i| i.dir).map(|i| i.path.clone()).or(here),
             Some(Hit::Side(n)) => self.side_place(n).and_then(|p| if let Place::Dir(d) = p { Some(d) } else { None }),
             Some(Hit::Crumb(p) | Hit::Card(p)) => Some(p).filter(|p| p.is_dir()),
@@ -655,7 +688,8 @@ impl Files {
     }
     fn button_down(&mut self, at: (f32, f32), double: bool) {
         let hit = self.hit(at);
-        let field = match &hit { Some(Hit::Find) => "find", Some(Hit::Name) => "name", Some(Hit::Address) if self.typing == "address" => "address", _ => "" };
+        if let Some(Hit::Edge(n)) = hit { if double { config::change(|c| c.columns = None); return self.paint(); } self.edge = Some((n, at.0, self.columns()[n])); unsafe { SetCapture(self.me); } return; }
+        let field = match &hit { Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(n) => many::FIELDS[*n - 20], Some(Hit::Find) => "find", Some(Hit::Name) => "name", Some(Hit::Address) if self.typing == "address" => "address", _ => "" };
         if !field.is_empty() { if self.typing != field { if self.typing == "name" { self.renamed(); } self.write_in(field); } self.line().down(at.0, double); unsafe { SetCapture(self.me); } return self.paint(); }
         if self.typing == "name" { self.renamed(); } else if !self.typing.is_empty() && hit != Some(Hit::FindClear) { self.write_in(""); }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
@@ -680,6 +714,7 @@ impl Files {
     }
     fn moved(&mut self, at: (f32, f32)) {
         if self.line().dragging() { self.line().drag(at.0); return self.paint(); }
+        if let Some((n, from, was)) = self.edge { let mut l = self.columns(); l[n] = (was + from - at.0).clamp(50.0, 320.0); config::wear({ let mut c = (*cfg()).clone(); c.columns = Some(l.map(|v| v as u32)); c }); return self.paint(); }
         if let Some(was) = self.bar { let (all, room) = self.span(); let p = if self.lay.side { at.0 } else { at.1 }; let s = (self.tab().scroll.to + (p - was) * all / room).clamp(0.0, (all - room).max(0.0)); self.bar = Some(p); self.tab_mut().scroll.jump(s); return self.paint(); }
         if let Some((from, what)) = self.press && win::pressed() {
             let far = (at.0 - from.0).hypot(at.1 - from.1) > 5.0;
@@ -697,6 +732,7 @@ impl Files {
     fn button_up(&mut self, at: (f32, f32)) {
         unsafe { let _ = ReleaseCapture(); }
         if self.line().dragging() { return self.line().up(); }
+        if self.edge.take().is_some() { let l = cfg().columns; config::change(|c| c.columns = l); return self.paint(); }
         if self.bar.take().is_some() || self.frame.take().is_some() { self.press = None; self.weigh(); return self.paint(); }
         let Some((from, what)) = self.press.take() else { return };
         let hit = self.hit(at);
@@ -708,9 +744,43 @@ impl Files {
         }
     }
 
+    // ---- two folders side by side
+    /// The folder on the other side, if it is one.
+    fn beside_dir(&self) -> Option<PathBuf> { match &self.tabs.get(self.beside?)?.place { Place::Dir(p) => Some(p.clone()), _ => None } }
+    fn load_beside(&mut self) { if let Some(b) = self.beside { let was = std::mem::replace(&mut self.tab, b); self.load(); self.tab = was; } }
+    fn side_by_side(&mut self) {
+        if self.beside.take().is_none() {
+            // The tab beside this one, or the same folder once more
+            let n = if self.tabs.len() > 1 { if self.tab + 1 < self.tabs.len() { self.tab + 1 } else { self.tab - 1 } } else { let (p, was) = (self.tab().place.clone(), self.tab); self.open_tab(p); self.show_tab(was); was + 1 };
+            (self.beside, self.right) = (Some(n), n < self.tab);
+            self.load_beside();
+        }
+        self.arrange();
+        self.paint();
+    }
+    /// What is chosen goes to the other side.
+    fn across(&mut self, moves: bool) {
+        let (l, Some(to)) = (self.chosen(), self.beside_dir()) else { return };
+        if l.is_empty() || self.tab().place == Place::Bin { return self.say("Choose something first"); }
+        if self.tab().place.dir() == Some(&to) { return self.say("Both sides show the same folder"); }
+        self.job(if moves { Job::Move(l, to) } else { Job::Copy(l, to) });
+    }
+    fn beside_scroll(&mut self, by: f32) { let Some(r) = self.beside_room() else { return }; if let Some(t) = self.beside.and_then(|b| self.tabs.get_mut(b)) { let most = (t.items.len() as f32 * paint::row() - r.h + 40.0).max(0.0); let to = (t.scroll.to - by * 3.0 * paint::row()).clamp(0.0, most); t.scroll.jump(to); } self.paint(); }
+    fn pointer(&self) -> (f32, f32) { let mut p = win::pointer(); unsafe { let _ = ScreenToClient(self.me, &mut p); } (p.x as f32 / self.scale, p.y as f32 / self.scale) }
+    /// Widths of size, type and date.
+    fn columns(&self) -> [f32; 3] { cfg().columns.map_or([70.0, 122.0, 124.0], |l| l.map(|v| v as f32)) }
+    fn menu_colors(&mut self, p: PathBuf) {
+        let now = tint::of(&p);
+        let mut l: Vec<Entry> = tint::COLORS.iter().enumerate().map(|(n, c)| { let p = p.clone(); let px = (16.0 * self.scale).round() as u32; let i = tint::picture(n, px); Entry { image: Some(Rc::new(Image::new(i.w, i.h, i.data))), ..self.entry("", c.0, move |f| f.tint(&p, Some(n))) } }).collect();
+        if now.is_some() { l.push(line()); l.push(self.entry("\u{E7A7}", "As usual", move |f| f.tint(&p, None))); }
+        menu::show(l, win::pointer(), false);
+    }
+    fn tint(&mut self, p: &Path, n: Option<usize>) { match tint::set(p, n) { Ok(()) => self.reload(), Err(e) => self.say(e) } }
+
     // ---- keys
     fn key(&mut self, k: VIRTUAL_KEY, alt: bool) -> bool {
         let (ctrl, shift) = (win::held(VK_CONTROL) && !alt, win::held(VK_SHIFT));
+        if self.over.is_some() && !alt && !ctrl && self.over_key(k) { return true; }
         if !self.typing.is_empty() && !alt {
             match k {
                 VK_ESCAPE => { if self.typing == "find" { self.find.clear(); self.arrange(); } self.stop_typing(); self.paint(); return true; }
@@ -748,8 +818,11 @@ impl Files {
             VK_N if ctrl && shift => self.make("New folder", true),
             VK_A if ctrl => self.all(), VK_C if ctrl => self.copy(false), VK_X if ctrl => self.copy(true), VK_V if ctrl => self.paste(None), VK_Z if ctrl => self.undo(),
             VK_H if ctrl => { let v = if cfg().on("files_hidden") { "off" } else { "on" }; self.set("files_hidden", v); }
-            VK_R if ctrl => self.reload(), VK_F5 => { self.sidebar(); self.reload(); }
+            VK_R if ctrl => self.reload(), VK_F5 if self.beside_dir().is_some() => self.across(false), VK_F6 if self.beside_dir().is_some() => self.across(true), VK_F8 => self.side_by_side(),
+            VK_TAB if !ctrl && self.beside.is_some() => if let Some(b) = self.beside { self.show_tab(b); },
+            VK_F5 => { self.sidebar(); self.reload(); }
             VK_F11 => self.whole_screen(),
+            VK_F2 if self.tab().chosen.len() > 1 && matches!(self.tab().place, Place::Dir(_)) => self.many_begin(),
             VK_F2 => self.rename(), VK_DELETE => self.delete(shift),
             VK_RETURN => self.open_chosen(ctrl), VK_BACK => self.step(true),
             VK_ESCAPE if self.full.is_some() && self.tab().chosen.is_empty() => self.whole_screen(),
@@ -885,8 +958,9 @@ impl View for Files {
                 win::post(self.me, WM_CLOSE, 0, 0);
             }
             WM_DEVICECHANGE => { self.sidebar(); return None; }
-            WM_TIMER => match w.0 { BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
+            WM_TIMER => match w.0 { BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, SCANS => if matches!(&self.over, Some(over::Over::Space(s)) if s.root.is_none()) { self.paint() } else { win::stop(self.me, SCANS) }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
             READ => { let a = *unsafe { Box::from_raw(w.0 as *mut Answer) }; self.arrived(a); }
+            CHANGED if self.beside.is_some_and(|b| self.tabs[b].turn == w.0 as u64) => self.load_beside(),
             CHANGED => if self.tab().turn == w.0 as u64 && self.naming.is_none() { self.reload(); },
             PEEKED => { let a = *unsafe { Box::from_raw(w.0 as *mut peek::Arrived) }; self.peeked(a); }
             SIDE => { let d = *unsafe { Box::from_raw(w.0 as *mut Vec<Drive>) }; if d != self.drives { self.drives = d; self.paint(); } }
@@ -898,7 +972,10 @@ impl View for Files {
                 if !d.new.is_empty() { self.tab_mut().then = Some((d.new, false)); }
                 if let Some(e) = d.error { let here = self.tab().place.dir().is_some_and(ops::guarded); self.say(if here { "Windows Security blocked this. Allow AntiBloat under Ransomware protection.".to_string() } else { e }); }
                 self.reload();
+                self.load_beside();
             }
+            TWICE => { let n = *unsafe { Box::from_raw(w.0 as *mut twice::News) }; self.twice_news(n); }
+            SPACE => { let n = *unsafe { Box::from_raw(w.0 as *mut space::Node) }; self.space_done(n); }
             shell::ICON => { shell::icon_arrived(w); self.paint(); }
             WM_COPYDATA => return self.copied(l),
             WM_MOUSEMOVE => self.moved(at),
@@ -907,6 +984,8 @@ impl View for Files {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.button_down(at, m == WM_LBUTTONDBLCLK),
             WM_LBUTTONUP => self.button_up(at),
             WM_MBUTTONUP => match self.hit(at) { Some(Hit::Tab(n) | Hit::TabClose(n)) => self.close_tab(n), Some(Hit::Item(n)) => if let Some(i) = self.tab().items.get(n).cloned() && i.dir { self.open(&i.path, true); self.paint(); }, Some(h @ (Hit::Side(_) | Hit::Crumb(_) | Hit::Card(_))) => self.act(h, true), _ => {} },
+            WM_RBUTTONUP if self.over.is_some() => if let Some(Hit::Over(n)) = self.hit(at) { self.space_menu(n); },
+            WM_RBUTTONUP if matches!(self.hit(at), Some(Hit::Beside(_))) => if let Some(h) = self.hit(at) { self.act(h, false); if !self.tab().chosen.is_empty() { self.menu_items(); } },
             WM_RBUTTONUP => match self.hit(at) {
                 Some(Hit::Item(n)) => { if self.tab().items.get(n).is_some_and(|i| !self.tab().chosen.contains(&i.path)) { self.choose(n, false, false); self.paint(); } self.menu_items(); }
                 Some(Hit::Find | Hit::Name) => { let me = self.me; self.line().menu(me, win::pointer()); }
@@ -915,6 +994,8 @@ impl View for Files {
                 _ if self.body.has(at) => { self.none(); self.paint(); self.menu_place(); }
                 _ => return None,
             },
+            WM_MOUSEWHEEL if self.over.is_some() => self.over_wheel(win::wheel(w)),
+            WM_MOUSEWHEEL if self.beside_room().is_some_and(|r| r.has(self.pointer())) => self.beside_scroll(win::wheel(w)),
             // The two buttons at the thumb
             WM_XBUTTONUP => { self.step((w.0 >> 16) as u16 == 1); return Some(LRESULT(1)); }
             WM_MOUSEWHEEL => {
@@ -932,7 +1013,7 @@ impl View for Files {
         }
         DONE
     }
-    fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_)) => IDC_ARROW, _ => IDC_HAND } }
+    fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, Some(Hit::Edge(_)) => IDC_SIZEWE, Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(&n) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_) | Hit::Beside(_)) => IDC_ARROW, _ => IDC_HAND } }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool { self.paint(); self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
 }
@@ -942,7 +1023,7 @@ impl Files {
         let q = p.clone();
         let mut l = vec![self.entry(sign::APPS, "Open in a new tab", move |f| { f.open_tab(q); f.paint(); })];
         if p == Place::Bin { l.push(self.entry(sign::BIN, "Empty the bin", |f| f.job(Job::Empty))); }
-        if let Place::Dir(d) = &p { if cfg().places.iter().any(|x| Path::new(x) == d) { l.push(self.pin_entry(d)); } let d = d.clone(); l.push(self.entry("\u{E946}", "Properties", move |f| ops::properties(f.me, &[d]))); }
+        if let Place::Dir(d) = &p { let q = d.clone(); l.push(self.entry("\u{E9F9}", "What takes space", move |f| f.space_begin(q))); if cfg().places.iter().any(|x| Path::new(x) == d) { l.push(self.pin_entry(d)); } let d = d.clone(); l.push(self.entry("\u{E946}", "Properties", move |f| ops::properties(f.me, &[d]))); }
         menu::show(l, win::pointer(), false);
     }
 }
@@ -1007,6 +1088,77 @@ mod tests {
     }
     /// Waits for the answers of the other threads.
     fn pump(ms: u64) { let t = Instant::now(); while t.elapsed().as_millis() < ms as u128 { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } } std::thread::sleep(std::time::Duration::from_millis(5)); } }
+    /// The tools of Files on files that were made for this: many names at once, two folders, doubles, the map, colours, columns.
+    #[test]
+    fn tools_at_work() {
+        unsafe { let _ = OleInitialize(None); }
+        for (k, v) in [("design", "linux"), ("theme", std::env::var("AB_THEME").as_deref().unwrap_or("dark")), ("files_view", "list"), ("files_colors", "on")] { config::set_for_test(k, v); }
+        let d = std::env::temp_dir().join(format!("antibloat-tools-{}", std::process::id()));
+        let (a, b) = (d.join("Photos"), d.join("Backup"));
+        for p in [&a.join("Alps"), &b] { std::fs::create_dir_all(p).unwrap(); }
+        for (n, s) in [("IMG_1.jpg", 900_000), ("IMG_2.jpg", 1_400_000), ("IMG_3.jpg", 700_000), ("notes.txt", 3_000), ("clip.mp4", 6_000_000), ("song.mp3", 2_500_000), ("Alps/IMG_9.jpg", 2_000_000), ("Alps/map.pdf", 800_000)] { std::fs::write(a.join(n), vec![s as u8; s]).unwrap(); }
+        std::fs::copy(a.join("IMG_1.jpg"), b.join("IMG_1 copy.jpg")).unwrap();
+        let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 980, bottom: 620 }, owner: None };
+        let (h, v) = win::open(Files::new(), style).unwrap();
+        { let mut f = v.borrow_mut(); f.me = h; sh(|s| s.hub = h); f.resize(); f.scale = 1.0; f.sidebar(); f.open_tab(Place::Dir(a.clone())); }
+        let until = |what: &str, ok: &dyn Fn(&Files) -> bool| { for _ in 0..200 { if ok(&v.borrow()) { return; } pump(25); } panic!("never: {what}") };
+        let key = |k: VIRTUAL_KEY| { v.borrow_mut().message(WM_KEYDOWN, WPARAM(k.0 as usize), LPARAM(0)); };
+        let shot = |n: &str| { let mut f = v.borrow_mut(); f.paint(); f.surface.save(&format!("files-{n}.bmp")); };
+        let names = |p: &Path| { let mut l: Vec<String> = std::fs::read_dir(p).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect(); l.sort(); l };
+        until("the folder", &|f| f.tab().items.len() == 7);
+        // Many at once, also into each other's names
+        { let mut f = v.borrow_mut(); let l: Vec<PathBuf> = ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg"].map(|n| a.join(n)).to_vec(); f.tab_mut().chosen = l.into_iter().collect(); }
+        key(VK_F2);
+        { let mut f = v.borrow_mut(); assert!(matches!(f.over, Some(over::Over::Many(_))) && f.typing == "many0"); f.line().put("Trip {nn}"); f.many_typed(); }
+        shot("many");
+        { let mut f = v.borrow_mut(); if let Some(over::Over::Many(m)) = &mut f.over { m.fields[0].put("{name}"); m.fields[1].put("IMG_(\\d)"); m.pattern = true; m.fields[2].put("Photo $1"); } f.many_typed(); }
+        key(VK_RETURN);
+        until("the new names", &|f| f.over.is_none() && f.busy == 0 && f.tab().items.iter().any(|i| i.name == "Photo 3.jpg"));
+        assert!(names(&a).starts_with(&["Alps", "Photo 1.jpg", "Photo 2.jpg", "Photo 3.jpg"].map(String::from)));
+        { let mut f = v.borrow_mut(); f.job(Job::Many(vec![(a.join("Photo 1.jpg"), "Photo 2.jpg".into()), (a.join("Photo 2.jpg"), "Photo 1.jpg".into())])); }
+        until("the exchange", &|f| f.busy == 0);
+        assert_eq!((std::fs::metadata(a.join("Photo 1.jpg")).unwrap().len(), std::fs::metadata(a.join("Photo 2.jpg")).unwrap().len()), (1_400_000, 900_000));
+        { let mut f = v.borrow_mut(); f.undo(); }
+        until("the way back", &|f| f.busy == 0);
+        assert_eq!(std::fs::metadata(a.join("Photo 1.jpg")).unwrap().len(), 900_000, "one undo for both");
+        // The other folder beside this one, and something goes across
+        { let mut f = v.borrow_mut(); f.open_tab(Place::Dir(b.clone())); f.show_tab(0); }
+        key(VK_F8);
+        until("both folders", &|f| f.beside == Some(1) && f.tabs[1].items.len() == 1 && f.tab().items.len() == 7);
+        { let mut f = v.borrow_mut(); let n = f.tab().items.iter().position(|i| i.name == "notes.txt").unwrap(); f.choose(n, false, false); }
+        shot("two");
+        key(VK_F5);
+        until("the copy", &|f| f.busy == 0 && f.tabs[1].items.len() == 2);
+        assert_eq!(names(&b), ["IMG_1 copy.jpg", "notes.txt"]);
+        key(VK_TAB);
+        assert_eq!({ let f = v.borrow(); (f.tab, f.beside, f.right) }, (1, Some(0), true), "the pane stays where it is, only the hand goes over");
+        key(VK_F8);
+        // What is there twice, and the bin takes only what was marked
+        { let mut f = v.borrow_mut(); f.twice_begin(d.clone()); }
+        until("the doubles", &|f| matches!(&f.over, Some(over::Over::Twice(w)) if w.done));
+        { let mut f = v.borrow_mut(); if let Some(over::Over::Twice(w)) = &f.over { assert_eq!(w.list.len(), 2, "the photo and the note"); } f.over_act(1); }
+        shot("twice");
+        key(VK_ESCAPE);
+        // The map
+        { let mut f = v.borrow_mut(); assert!(f.over.is_none()); f.space_begin(d.clone()); }
+        until("the map", &|f| matches!(&f.over, Some(over::Over::Space(s)) if s.root.is_some()));
+        { let mut f = v.borrow_mut(); f.paint(); let (r, _) = f.hots.iter().filter(|h| matches!(h.1, Hit::Over(n) if n >= 1000)).min_by(|a, b| (a.0.w * a.0.h).total_cmp(&(b.0.w * b.0.h))).unwrap().clone(); let at = (r.x + r.w / 2.0, r.y + r.h / 2.0); f.hover = f.hit(at); }
+        shot("space");
+        { let mut f = v.borrow_mut(); f.over_act(1000); if let Some(over::Over::Space(s)) = &f.over { assert_eq!(s.path(), a, "into the largest one"); } }
+        key(VK_BACK); key(VK_ESCAPE);
+        assert!(v.borrow().over.is_none());
+        // A colour for a folder shows at once
+        { let mut f = v.borrow_mut(); f.go(Place::Dir(d.clone())); }
+        until("both folders again", &|f| f.tab().items.len() == 2);
+        { let mut f = v.borrow_mut(); f.tint(&a, Some(5)); }
+        until("the colour", &|f| f.tab().items.iter().any(|i| i.tint == 6));
+        { let mut f = v.borrow_mut(); f.edge = Some((0, 500.0, 70.0)); f.moved((450.0, 80.0)); assert_eq!(f.columns()[0], 120.0); f.edge = None; }
+        shot("colour");
+        win::close(h);
+        let _ = tint::set(&a, None);
+        let _ = std::process::Command::new("cmd").args(["/c", "rmdir", "/s", "/q"]).arg(&d).status();
+        assert!(!d.exists());
+    }
     /// Goes through a folder of its own as somebody would, with keys and mouse. The window is never shown.
     #[test]
     fn a_walk() {

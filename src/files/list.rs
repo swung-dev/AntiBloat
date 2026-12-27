@@ -18,7 +18,7 @@ impl Place {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Item { pub name: String, pub path: PathBuf, pub dir: bool, pub size: u64, /** Last change, or when it was deleted. */ pub time: u64, pub hidden: bool, /** Where it was before it was deleted, or the folder it was found in. */ pub from: String }
+pub struct Item { pub name: String, pub path: PathBuf, pub dir: bool, pub size: u64, /** Last change, or when it was deleted. */ pub time: u64, pub hidden: bool, /** Where it was before it was deleted, or the folder it was found in. */ pub from: String, /** One of `tint::COLORS`, and one more. */ pub tint: u8 }
 impl Item {
     pub fn ext(&self) -> String { if self.dir { String::new() } else { self.path.extension().or(Path::new(&self.name).extension()).map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() } }
     /// A shortcut. Its ending says nothing to anybody, so it is never shown, as in File Explorer.
@@ -28,7 +28,7 @@ impl Item {
     fn of(path: PathBuf, name: String, m: &std::fs::Metadata) -> Item {
         let a = m.file_attributes();
         // A link to a folder counts as a folder
-        Item { dir: a & FILE_ATTRIBUTE_DIRECTORY.0 != 0, hidden: a & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0, size: m.file_size(), time: m.last_write_time(), name, path, from: String::new() }
+        Item { dir: a & FILE_ATTRIBUTE_DIRECTORY.0 != 0, hidden: a & (FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0, size: m.file_size(), time: m.last_write_time(), tint: if a & FILE_ATTRIBUTE_DIRECTORY.0 != 0 && a & FILE_ATTRIBUTE_READONLY.0 != 0 { super::tint::of(&path).map_or(0, |n| n + 1) } else { 0 }, name, path, from: String::new() }
     }
 }
 
@@ -141,7 +141,7 @@ pub fn bin() -> Vec<Item> {
                 let Ok(i) = i.cast::<IShellItem2>() else { continue };
                 let t = i.GetFileTime(&WHEN).unwrap_or_default();
                 let path = PathBuf::from(take(i.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)));
-                l.push(Item { name: take(i.GetDisplayName(SIGDN_NORMALDISPLAY)), dir: path.is_dir(), size: i.GetUInt64(&PKEY_Size).unwrap_or(0), time: (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64, hidden: false, from: take(i.GetString(&FROM)), path });
+                l.push(Item { tint: 0, name: take(i.GetDisplayName(SIGDN_NORMALDISPLAY)), dir: path.is_dir(), size: i.GetUInt64(&PKEY_Size).unwrap_or(0), time: (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64, hidden: false, from: take(i.GetString(&FROM)), path });
             }
         }
     }
@@ -175,6 +175,18 @@ pub fn usual() -> Vec<(PathBuf, &'static str, u8)> {
 }
 /// Where a link leads.
 pub fn target(p: &Path) -> Option<PathBuf> { let t = take(unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(p), None).and_then(|i| i.GetString(&PKEY_Link_TargetParsingPath)) }); (!t.is_empty()).then(|| t.into()) }
+/// The day a photo was taken, as 2026-12-27.
+pub fn taken(p: &Path) -> Option<String> {
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Photo_DateTaken;
+    unsafe {
+        let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(p), None).ok()?;
+        let f = i.GetFileTime(&PKEY_Photo_DateTaken).ok()?;
+        let (mut u, mut s) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+        FileTimeToSystemTime(&f, &mut u).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &u, &mut s).ok()?;
+        Some(format!("{:04}-{:02}-{:02}", s.wYear, s.wMonth, s.wDay))
+    }
+}
 pub fn size_text(n: u64) -> String {
     let mut v = n as f64;
     for u in ["bytes", "KB", "MB", "GB", "TB"] { if v < 1000.0 || u == "TB" { return if u == "bytes" { format!("{n} bytes") } else if v < 10.0 { format!("{v:.1} {u}") } else { format!("{v:.0} {u}") }; } v /= 1024.0; }

@@ -17,9 +17,10 @@ const B: f32 = 26.0; // a button
 pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
 impl Kit<'_> {
     pub(super) fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
-    fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
-    fn over(&self, h: &Hit) -> bool { self.hover.as_ref() == Some(h) }
-    fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
+    pub(super) fn hot_now(&self) -> &Option<Hit> { &self.hover }
+    pub(super) fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
+    pub(super) fn over(&self, h: &Hit) -> bool { self.hover.as_ref() == Some(h) }
+    pub(super) fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
     /// A sign that can be clicked. `on`: it does something right now.
     fn button(&self, s: &str, r: Rect, size: f32, on: bool, lit: bool, h: Hit) {
         let over = on && self.over(&h);
@@ -30,11 +31,44 @@ impl Kit<'_> {
 }
 
 impl Files {
-    fn pane(&self) -> f32 { if cfg().on("files_details") && self.w > 760.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
+    fn pane(&self) -> f32 { if cfg().on("files_details") && self.over.is_none() && self.w > 760.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
+    /// Everything beside the sidebar and below the buttons.
+    pub(super) fn whole(&self) -> Rect { rect(WIDE + 2.0, TOP + TOOLS, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - FOOT) }
+    /// One half of it. `other`: the one with the other folder.
+    fn half(&self, other: bool) -> Rect { let a = self.whole(); let w = (a.w - 9.0) / 2.0; Rect { x: if self.right != other { a.x + w + 9.0 } else { a.x }, w, ..a } }
+    pub(super) fn beside_room(&self) -> Option<Rect> { self.beside.filter(|_| self.over.is_none()).map(|_| self.half(true)) }
     /// Where the files are.
     pub(super) fn room(&self) -> Rect {
         let head = if self.view == See::Details && self.tab().place != Place::Home { HEAD } else { 0.0 };
-        rect(WIDE + 2.0, TOP + TOOLS + head, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - head - FOOT)
+        let a = if self.beside.is_some() { self.half(false) } else { self.whole() };
+        rect(a.x, a.y + head, a.w, a.h - head)
+    }
+    /// The other folder: names, sizes, and nothing that anybody could change by mistake.
+    fn paint_beside(&self, k: &Kit) {
+        let (Some(b), Some(tab)) = (self.beside_room(), self.beside.and_then(|b| self.tabs.get(b))) else { return };
+        let (c, t) = (k.c, k.t);
+        let x = if self.right { b.right() + 4.0 } else { b.x - 5.0 };
+        c.fill(rect(x, b.y + 4.0, 1.0, b.h - 8.0), t.line);
+        k.hot(b, Hit::Beside(None));
+        let falls = self.drop.is_some() && self.drop.as_deref() == tab.place.dir();
+        if falls { c.edge(b.inset(1.0), k.round(9.0), t.accent, 1.5); }
+        c.glyph(if tab.place == Place::Home { sign::HOME } else { sign::FOLDER }, rect(b.x + 4.0, b.y, 22.0, HEAD), 11.0, t.ash);
+        k.say(&tab.place.title(), rect(b.x + 28.0, b.y, b.w - 60.0, HEAD - 2.0), medium(12.0), t.ash);
+        let ext = cfg().on("files_ext");
+        let body = rect(b.x, b.y + HEAD, b.w, b.h - HEAD);
+        if tab.items.is_empty() { let s = tab.error.as_deref().unwrap_or(if tab.waits.is_some() { "" } else { "Nothing in here" }); c.text(s, body, text(12.5), t.ash, Align::Center); }
+        c.clipped(body, || for (n, i) in tab.items.iter().enumerate() {
+            let y = body.y + n as f32 * row() - tab.scroll.now();
+            if y + row() < body.y { continue; }
+            if y > body.bottom() { break; }
+            let r = rect(b.x, y, b.w - 6.0, row());
+            let id = Hit::Beside(Some(n));
+            if k.over(&id) || self.drop.as_ref() == Some(&i.path) { c.round(r, k.round(6.0), t.fold); }
+            self.draw_icon(k, i, rect(r.x + 7.0, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0), true);
+            k.say(i.shown(ext), rect(r.x + 29.0, r.y, r.w - 110.0, r.h), text(12.5), if i.hidden { t.ash } else { t.text });
+            if !i.dir { c.text(&list::size_text(i.size), rect(r.right() - 80.0, r.y, 74.0, r.h), text(12.0), t.ash, Align::Right); }
+            k.hot(r, id);
+        });
     }
     pub(super) fn paint(&mut self) {
         if self.surface.w == 0 || self.tabs.is_empty() { return; }
@@ -50,9 +84,10 @@ impl Files {
             c.moved(0.0, (1.0 - come) * 9.0, || match self.tab().place { Place::Home => self.paint_home(&k), _ if matches!(self.view, See::Small | See::Tiles | See::List) => self.paint_tiles(&k), _ if self.grid() => self.paint_grid(&k), _ => self.paint_list(&k) });
             c.fade.set(1.0);
             self.paint_empty(&k);
+            self.paint_beside(&k);
             if pane > 0.0 { self.paint_pane(&k, rect(w - pane + 2.0, TOP + TOOLS, pane - 8.0, h - TOP - TOOLS - 6.0)); }
             self.paint_foot(&k, w - pane);
-            self.paint_pill(&k);
+            if self.over.is_none() { self.paint_pill(&k); } else { k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Side(_))); self.paint_over(&k); }
             self.paint_tools(&k);
             self.paint_tabs(&k);
             self.paint_peek(&k);
@@ -190,7 +225,7 @@ impl Files {
         let inside = view && matches!(e.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "heif" | "avif" | "jfif" | "jpe" | "jxl" | "svg" | "ico" | "psd" | "tga" | "dds" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" | "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" | "mpg" | "mpeg" | "3gp" | "flv" | "ts" | "m2ts" | "pdf" | "epub" | "ttf" | "otf" | "mp3" | "flac" | "m4a" | "wma" | "pptx" | "docx" | "xlsx");
         // With the time of the last change, so that a picture that was worked on is fetched again
         if inside { let a = format!("view:{:x}:{p}", i.time); if !crate::shell::bare(&a, px) { return icon(&a, px); } }
-        if i.dir { return icon("own:folder", px); }
+        if i.dir { return if i.tint > 0 { icon(&format!("own:folder-{}", i.tint - 1), px) } else { icon("own:folder", px) }; }
         // Programs and links have pictures of their own. Everything else shares one for each ending
         if e.is_empty() || matches!(e.as_str(), "exe" | "lnk" | "ico" | "url" | "msi" | "scr" | "cur" | "appref-ms") { return icon(&p, px); }
         thread_local!(static ONE: RefCell<std::collections::HashMap<String, String>> = RefCell::default());
@@ -224,9 +259,9 @@ impl Files {
         let (c, t, b, tab) = (k.c, k.t, self.body, self.tab());
         let (bin, found) = (tab.place == Place::Bin, matches!(tab.place, Place::Find(..)));
         // Columns from the right: name of the column, width, by what it sorts
-        let mut cols: Vec<(&str, f32, Option<By>)> = vec![("Size", 70.0, Some(By::Size))];
-        if (bin || found) && b.w > 480.0 { cols.push((if bin { "Was in" } else { "Folder" }, (b.w * 0.3).min(260.0), None)); } else if b.w > 540.0 { cols.push(("Type", 122.0, Some(By::Kind))); }
-        if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, 124.0, Some(By::Time))); }
+        let mut cols: Vec<(&str, f32, Option<By>)> = vec![("Size", self.columns()[0], Some(By::Size))];
+        if (bin || found) && b.w > 480.0 { cols.push((if bin { "Was in" } else { "Folder" }, (b.w * 0.3).min(260.0), None)); } else if b.w > 540.0 { cols.push(("Type", self.columns()[1], Some(By::Kind))); }
+        if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, self.columns()[2], Some(By::Time))); }
         let y = b.y - HEAD;
         let ends: f32 = cols.iter().map(|c| c.1).sum();
         let name = b.w - ends - 12.0;
@@ -241,7 +276,7 @@ impl Files {
         };
         head(b.x, name, "Name", Some(By::Name), false);
         let mut x = b.right() - 8.0;
-        for (s, w, by) in &cols { x -= w; head(x, *w, s, *by, *s == "Size"); }
+        for (s, w, by) in &cols { x -= w; head(x, *w, s, *by, *s == "Size"); if let Some(n) = match by { Some(By::Size) => Some(0), Some(By::Kind) => Some(1), Some(By::Time) => Some(2), _ => None } { let e = Hit::Edge(n); if k.over(&e) { c.fill(rect(x, y + 3.0, 1.0, 14.0), t.ash); } k.hot(rect(x - 3.0, y, 7.0, 20.0), e); } }
         let ext = cfg().on("files_ext");
         c.clipped(b, || {
             self.paint_heads(k);

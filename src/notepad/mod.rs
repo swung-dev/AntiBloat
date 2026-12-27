@@ -2,7 +2,7 @@
 mod code;
 mod doc;
 mod file;
-mod find;
+pub mod find;
 mod keep;
 mod paint;
 mod text;

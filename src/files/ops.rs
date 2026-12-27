@@ -7,9 +7,9 @@ use windows::{
 
 /// How to take back what was done last.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Undo { /** Where it is, where it was. */ Back(Vec<(PathBuf, PathBuf)>), /** Made anew: into the bin with it. */ Made(Vec<PathBuf>), /** Lies in the bin under this name. */ Gone(Vec<PathBuf>) }
+pub enum Undo { /** Where it is, where it was. */ Back(Vec<(PathBuf, PathBuf)>), /** Made anew: into the bin with it. */ Made(Vec<PathBuf>), /** Lies in the bin under this name. */ Gone(Vec<PathBuf>), /** Under another name, with the one it had. */ Named(Vec<(PathBuf, String)>) }
 #[derive(Clone, Debug)]
-pub enum Job { Copy(Vec<PathBuf>, PathBuf), Move(Vec<PathBuf>, PathBuf), Delete(Vec<PathBuf>, bool), Rename(PathBuf, String), Undo(Undo), Restore(Vec<PathBuf>), Empty, Zip(Vec<PathBuf>, PathBuf), Unzip(PathBuf) }
+pub enum Job { Copy(Vec<PathBuf>, PathBuf), Move(Vec<PathBuf>, PathBuf), Delete(Vec<PathBuf>, bool), Rename(PathBuf, String), /** Many at once. They may take each other's names. */ Many(Vec<(PathBuf, String)>), Undo(Undo), Restore(Vec<PathBuf>), Empty, Zip(Vec<PathBuf>, PathBuf), Unzip(PathBuf) }
 /// What came of it: a way back, and files to mark.
 #[derive(Default, Debug)]
 pub struct Done { pub undo: Option<Undo>, pub new: Vec<PathBuf>, pub error: Option<String> }
@@ -62,7 +62,7 @@ pub fn run(j: &Job, owner: HWND) -> Done {
     #[cfg(test)]
     {
         let own = |p: &Path| p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("antibloat-");
-        let ok = match j { Job::Copy(l, t) | Job::Move(l, t) | Job::Zip(l, t) => own(t) && l.iter().all(|p| own(p)), Job::Delete(l, forever) => !forever && l.iter().all(|p| own(p)), Job::Rename(p, _) | Job::Unzip(p) => own(p), Job::Undo(Undo::Back(l)) => l.iter().all(|p| own(&p.0) && own(&p.1)), Job::Undo(Undo::Made(l)) => l.iter().all(|p| own(p)), Job::Undo(Undo::Gone(_)) | Job::Restore(_) => true, Job::Empty => false };
+        let ok = match j { Job::Copy(l, t) | Job::Move(l, t) | Job::Zip(l, t) => own(t) && l.iter().all(|p| own(p)), Job::Delete(l, forever) => !forever && l.iter().all(|p| own(p)), Job::Rename(p, _) | Job::Unzip(p) => own(p), Job::Many(l) | Job::Undo(Undo::Named(l)) => l.iter().all(|x| own(&x.0)), Job::Undo(Undo::Back(l)) => l.iter().all(|p| own(&p.0) && own(&p.1)), Job::Undo(Undo::Made(l)) => l.iter().all(|p| own(p)), Job::Undo(Undo::Gone(_)) | Job::Restore(_) => true, Job::Empty => false };
         if !ok { return Done { error: Some("not in a test".into()), ..Default::default() }; }
     }
     let notes = Arc::new(Mutex::new(Notes::default()));
@@ -88,6 +88,19 @@ pub fn run(j: &Job, owner: HWND) -> Done {
         Job::Move(l, to) => work(false, &|o| unsafe { let d = item(to)?; for p in l.iter().filter(|p| p.parent() != Some(to)) { o.MoveItem(&item(p)?, &d, None, None)?; } Ok(()) }),
         // Into the bin without a question, for good only with one
         Job::Delete(l, forever) => work(!forever, &|o| unsafe { if *forever { o.SetOperationFlags(FILEOPERATION_FLAGS(FOFX_SHOWELEVATIONPROMPT.0))?; } else { o.SetOperationFlags(FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_WANTNUKEWARNING.0 | FOFX_SHOWELEVATIONPROMPT.0 | FOFX_RECYCLEONDELETE.0 | FOFX_ADDUNDORECORD.0))?; } for p in l { o.DeleteItem(&item(p)?, None)?; } Ok(()) }),
+        Job::Many(l) | Job::Undo(Undo::Named(l)) => {
+            let old: std::collections::HashSet<String> = l.iter().filter_map(|x| x.0.file_name()).map(|n| n.to_string_lossy().to_lowercase()).collect();
+            // Whoever goes to a name that is still taken steps aside first
+            let (wait, now): (Vec<_>, Vec<_>) = l.iter().partition(|x| old.contains(&x.1.to_lowercase()));
+            let aside = |n: usize| format!("~antibloat {} {n}", std::process::id());
+            let mut r = Ok(());
+            if !wait.is_empty() { r = work(true, &|o| unsafe { for (n, x) in wait.iter().enumerate() { o.RenameItem(&item(&x.0)?, &HSTRING::from(aside(n)), None)?; } Ok(()) }); }
+            if r.is_ok() && !now.is_empty() { r = work(false, &|o| unsafe { for x in &now { o.RenameItem(&item(&x.0)?, &HSTRING::from(&x.1), None)?; } Ok(()) }); }
+            if r.is_ok() && !wait.is_empty() { r = work(false, &|o| unsafe { for (n, x) in wait.iter().enumerate() { let p = x.0.with_file_name(aside(n)); o.RenameItem(&item(&p)?, &HSTRING::from(&x.1), None)?; } Ok(()) }); }
+            // Nobody may be left with a name that only stood for a moment
+            if !matches!(r, Ok(())) { for (n, x) in wait.iter().enumerate() { let p = x.0.with_file_name(aside(n)); if p.exists() && !x.0.exists() { let _ = std::fs::rename(&p, &x.0); } } }
+            r
+        }
         Job::Rename(p, n) => work(false, &|o| unsafe { o.RenameItem(&item(p)?, &HSTRING::from(n), None) }),
         Job::Undo(Undo::Back(l)) => work(false, &|o| unsafe { for (now, was) in l.iter().rev() { let (Some(d), Some(n)) = (was.parent(), was.file_name()) else { continue }; o.MoveItem(&item(now)?, &item(d)?, &HSTRING::from(n), None)?; } Ok(()) }),
         Job::Undo(Undo::Made(l)) => work(true, &|o| unsafe { for p in l { o.DeleteItem(&item(p)?, None)?; } Ok(()) }),
@@ -100,7 +113,10 @@ pub fn run(j: &Job, owner: HWND) -> Done {
     AT_WORK.set(None);
     let n = std::mem::take(&mut *notes.lock().unwrap_or_else(|e| e.into_inner()));
     let new: Vec<PathBuf> = n.made.iter().cloned().chain(n.back.iter().map(|b| b.0.clone())).collect();
-    let undo = if matches!(j, Job::Undo(_)) { None } else if !n.back.is_empty() { Some(Undo::Back(n.back)) } else if !n.made.is_empty() { Some(Undo::Made(n.made)) } else if !n.gone.is_empty() { Some(Undo::Gone(n.gone)) } else { None };
+    let undo = if matches!(j, Job::Undo(_)) { None } else if let Job::Many(l) = j {
+        // What really has its new name. The steps in between are nobody's business
+        Some(Undo::Named(l.iter().filter(|x| r.is_ok() || new.contains(&x.0.with_file_name(&x.1))).filter_map(|x| Some((x.0.with_file_name(&x.1), x.0.file_name()?.to_string_lossy().to_string()))).collect()))
+    } else if !n.back.is_empty() { Some(Undo::Back(n.back)) } else if !n.made.is_empty() { Some(Undo::Made(n.made)) } else if !n.gone.is_empty() { Some(Undo::Gone(n.gone)) } else { None };
     // Somebody pressed Cancel: nothing to report
     let error = r.err().filter(|e| ![ERROR_CANCELLED.to_hresult(), E_ABORT, HRESULT(0x80270000u32 as i32)].contains(&e.code())).map(|e| e.message().trim().to_string());
     Done { undo, new, error }

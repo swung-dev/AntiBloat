@@ -89,6 +89,7 @@ pub fn name_of(exe: &str) -> String {
 
 /// Our own pictures, drawn for each size by assets/icons.py.
 fn own(name: &str, size: i32) -> Option<Pixels> {
+    if let Some(n) = name.strip_prefix("folder-").and_then(|n| n.parse().ok()) { return Some(crate::files::tint::picture(n, size.clamp(8, 256) as u32)); }
     let b: &[u8] = match name { "files" => include_bytes!("../../assets/files.ico"), "folder" => include_bytes!("../../assets/folder.ico"), "view" => include_bytes!("../../assets/view.ico"), "tasks" => include_bytes!("../../assets/tasks.ico"), "notepad" => include_bytes!("../../assets/notepad.ico"), _ => return None };
     let number = |at: usize, n: usize| b[at..at + n].iter().rev().fold(0, |a, v| a << 8 | *v as usize);
     // The smallest one that is large enough. 256 is written as 0
