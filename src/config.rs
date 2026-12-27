@@ -160,6 +160,7 @@ pub const OPTIONS: &[Opt] = &[
     o("system", "updates", "Tell me about new versions", "Asks api.github.com once a day and sends nothing about you. You decide whether to install", Toggle, "off"),
     o("system", "history", "Count how long apps are used", "For App history in Task Manager. Stays on this PC, for 31 days", Toggle, "on"),
     o("system", "watch_start", "Tell me when a program enters itself into autostart", "In the live spot, with a switch to turn it off again", Toggle, "off"),
+    o("system", "meter", "Small meter that stays on top", "Processor, graphics card, memory and temperature, also over games in a window. Drag it where you like", Toggle, "off"),
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
 ];
 

@@ -59,7 +59,7 @@ pub(super) struct Device { sign: &'static str, name: String, sub: String, value:
 impl Tasks {
     fn rail(&self) -> f32 { if self.w < 820.0 { 46.0 } else { 156.0 } }
     fn pane(&self) -> f32 { if !cfg().tasks.pane && self.w > 860.0 && matches!(self.sel, Some(Key::Group(_) | Key::Proc(..) | Key::Service(_))) { PANE } else { 0.0 } }
-    fn head(&self) -> f32 { match self.page { 1 => 0.0, 0 | 4 => TILE + 6.0, 2 => HEAD + 36.0, _ => HEAD + 4.0 } }
+    fn head(&self) -> f32 { match self.page { 1 | 7 => 0.0, 0 | 4 => TILE + 6.0, 2 => HEAD + 36.0, _ => HEAD + 4.0 } }
     /// Where the lines are.
     pub fn room(&self) -> Rect { let (x, y) = (self.rail(), TOP + self.head()); rect(x, y, (self.w - x - self.pane()).max(10.0), (self.h - y).max(10.0)) }
     fn past(&self, k: &str) -> &[f32] { self.past.get(k).map_or(&[], |l| l) }
@@ -71,7 +71,7 @@ impl Tasks {
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
-            if self.page == 1 { self.paint_devices(&k); } else {
+            if self.page == 1 { self.paint_devices(&k); } else if self.page == 7 { self.paint_said(&k); } else {
                 self.paint_lines(&k);
                 self.paint_head(&k);
                 if self.pane() > 0.0 { self.paint_pane(&k); }
@@ -149,10 +149,10 @@ impl Tasks {
         let tw = width(title, Font(Face::Text, 15.0, 600)).ceil();
         k.say(title, rect(x, y, tw + 4.0, B), Font(Face::Text, 15.0, 600), ink);
         let mut left = x + tw + 12.0;
-        let n = match self.page { 0 | 5 => self.snap.pc.processes as usize, 1 => 0, _ => self.lines.len() };
+        let n = match self.page { 0 | 5 => self.snap.pc.processes as usize, 1 | 7 | 8 => 0, _ => self.lines.len() };
         if n > 0 { let s = n.to_string(); k.say(&s, rect(left - 3.0, y, 40.0, B), text(12.0), t.ash); left += width(&s, text(12.0)) + 10.0; }
         if self.admin { c.glyph(sign::SHIELD, rect(left, y, 18.0, B), 12.0, t.ash); left += 24.0; }
-        if self.page == 1 { return; }
+        if matches!(self.page, 1 | 7) { return; }
         let fw = (r - left).min(230.0);
         if fw < 90.0 { return; }
         let f = rect(r - fw, y, fw, B);
@@ -231,6 +231,25 @@ impl Tasks {
         }
         if !tiles { c.fill(rect(r.x + 14.0, r.y - 3.0, r.w - 28.0, 1.0), t.line); }
     }
+    /// Sentences instead of a table.
+    fn paint_said(&self, k: &Kit) {
+        let (c, t, r) = (k.c, k.t, self.room());
+        let w = (r.w - 28.0).min(820.0);
+        let mut y = r.y + 6.0;
+        if self.ticks < 3 && !crate::DRY { return c.text("Looking for a few seconds", rect(r.x, r.y + 60.0, r.w, 24.0), text(13.0), t.ash, Align::Center); }
+        for (n, s) in self.said.iter().enumerate() {
+            let b = rect(r.x + 14.0, y, w, 74.0);
+            if b.bottom() > self.h { break; }
+            k.card(b);
+            let ink = match s.how { slow::How::Bad => t.bad, slow::How::Warn => t.warn, slow::How::Fine => t.good };
+            c.glyph(s.sign, rect(b.x + 10.0, b.y, 40.0, b.h), 18.0, ink);
+            let (name, ways) = match &s.then { slow::Then::Show(_) => ("Show it", 84.0), slow::Then::Clean => ("Clean up", 92.0), slow::Then::Place(_) => ("What takes space", 142.0), slow::Then::None => ("", 0.0) };
+            k.say(&s.title, rect(b.x + 60.0, b.y + 11.0, w - 80.0 - ways, 22.0), medium(14.0), t.strong);
+            c.lines(&s.text, rect(b.x + 60.0, b.y + 34.0, w - 80.0 - ways, 36.0), text(12.0), t.ash);
+            if ways > 0.0 { let q = rect(b.right() - ways - 6.0, b.y + 22.0, ways - 6.0, 30.0); c.round(q, k.round(8.0), if k.over(Hit::Then(n)) { t.over() } else { t.fold }); c.text(name, q, medium(12.5), t.strong, Align::Center); k.hot(q, Hit::Then(n)); }
+            y += 82.0;
+        }
+    }
     fn paint_lines(&self, k: &Kit) {
         let (c, t, r) = (k.c, k.t, self.room());
         if self.lines.is_empty() {
@@ -261,6 +280,7 @@ impl Tasks {
             match (&l.key, l.icon.as_str()) {
                 (Key::Service(_), _) => c.round(rect(x + 5.0, y + 10.0, 6.0, 6.0), 3.0, if l.asleep { t.faint } else { t.good }),
                 (Key::Person(_), _) => c.glyph("\u{E77B}", i, 13.0, t.strong),
+                (Key::Link(..), _) => c.glyph(if l.note.is_empty() && l.name.starts_with("Any") { "\u{E717}" } else { "\u{E774}" }, i, 11.0, t.ash),
                 (_, "") => c.glyph("\u{E713}", i, 12.0, t.ash),
                 (_, a) => match shell::icon(a, px) { Some(p) => c.image(&p, i, 0.0, quiet), None if shell::bare(a, px) => c.glyph("\u{E7AC}", i, 12.0, t.ash), None => {} },
             }

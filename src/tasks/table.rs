@@ -4,7 +4,7 @@ use crate::{debloat::startup, files::list::size_text};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Key { /** A heading. */ Head(&'static str), /** All processes of one app. */ Group(String), Proc(u32, i64), Person(u32), Used(String), Start(usize), Service(String) }
+pub enum Key { /** A heading. */ Head(&'static str), /** All processes of one app. */ Group(String), Proc(u32, i64), Person(u32), Used(String), Start(usize), Service(String), /** A connection of a group. */ Link(String, usize) }
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Cell { pub text: String, /** How much of the PC that is, 0 to 1. */ pub heat: f32 }
 #[derive(Clone, PartialEq, Debug)]
@@ -12,7 +12,7 @@ pub struct Line {
     pub key: Key, pub name: String, /** In grey behind the name. */ pub note: String, /** Address of its picture. */ pub icon: String, pub depth: u8, /** Can be unfolded, and is or is not. */ pub fold: Option<bool>, pub cells: Vec<Cell>,
     pub eased: bool, pub asleep: bool, pub hung: bool, /** Its switch. */ pub on: Option<bool>,
 }
-impl Line { fn new(key: Key, name: &str) -> Line { Line { key, name: name.into(), note: String::new(), icon: String::new(), depth: 0, fold: None, cells: vec![], eased: false, asleep: false, hung: false, on: None } } }
+impl Line { pub fn new(key: Key, name: &str) -> Line { Line { key, name: name.into(), note: String::new(), icon: String::new(), depth: 0, fold: None, cells: vec![], eased: false, asleep: false, hung: false, on: None } } }
 pub struct Column { pub name: &'static str, pub wide: f32, pub right: bool }
 const fn c(name: &'static str, wide: f32, right: bool) -> Column { Column { name, wide, right } }
 

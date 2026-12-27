@@ -15,6 +15,7 @@ mod land;
 mod launcher;
 mod live;
 pub mod menu;
+mod meter;
 mod overview;
 mod pages;
 mod panel;
@@ -303,12 +304,13 @@ impl Hub {
         if cfg().on("bar") { let f = unsafe { GetForegroundWindow() }; if open::is_window(f) { open::uncover(f); } }
         self.ticks += 1;
         if self.ticks < 4 || self.ticks % 2 == 1 || win::visible(sh(|s| s.panel)) {
-            let load = if cfg().on("bar_stats") || win::visible(sh(|s| s.panel)) { self.meter.read() } else { Load::default() };
+            let load = if cfg().on("bar_stats") || cfg().on("meter") || win::visible(sh(|s| s.panel)) { self.meter.read() } else { Load::default() };
             let volume = audio::level();
             sh(|s| (s.load, s.volume) = (load, volume));
             win::post(sh(|s| s.panel), LOAD, 0, 0);
         }
         tell_all(REDRAW);
+        meter::tell();
     }
     fn slow(&mut self) {
         let b = stats::battery();
@@ -374,7 +376,7 @@ impl Hub {
         let hear = !covered && !self.dark && song.playing && c.on("bar") && c.on("bar_media") && c.on("bar_moves");
         audio::listen(hear, &song.player, sh(|s| s.bars.iter().map(|b| b.0 as isize).collect()), SOUND);
         // A timer that is set again begins anew. This runs with every word from the player, so the clock must be left alone while it goes at the right pace
-        let pace = if covered || self.dark { 0 } else if self.ticks < 3 { 350 } else { 1000 };
+        let pace = if covered && !c.on("meter") || self.dark { 0 } else if self.ticks < 3 { 350 } else { 1000 };
         if pace == self.pace { return; }
         self.pace = pace;
         if pace == 0 { win::stop(self.me, TICK); win::stop(self.me, SLOW); } else { win::timer(self.me, TICK, pace); if sh(|s| s.battery.is_some()) { win::timer(self.me, SLOW, 30000); } }
@@ -504,6 +506,7 @@ impl Hub {
         let does = format!("{}{:?}", hot::KEYS.map(|k| c.get(k)).join(" "), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
         widgets::build(main);
+        meter::build(main);
         for b in sh(|s| s.bars.clone()) { shelf::accept(b, c.on("shelf")); }
         self.weather();
         own::want(if c.on("bar") { c.get("own_text") } else { "" }, c.num("own_every") as u64, self.me, OWN);
@@ -811,6 +814,7 @@ pub fn run(tries: u32) {
         calls(false, false);
         mullvad::want(false, h, VPN);
         clips::want(false, h);
+        meter::end();
         watch::privacy(false, h, USES);
         watch::autostart(false, h, STARTS);
         crate::sys::discord::rest();

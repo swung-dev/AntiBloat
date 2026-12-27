@@ -3,8 +3,10 @@ mod act;
 mod data;
 pub mod history;
 mod machine;
+mod online;
 mod paint;
 mod services;
+mod slow;
 mod table;
 
 use crate::{
@@ -30,19 +32,19 @@ const TOAST: usize = 1;
 /// How many values a graph remembers.
 const PAST: usize = 61;
 
-pub const PAGES: [(&str, &str, &str); 7] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}")];
+pub const PAGES: [(&str, &str, &str); 9] = [("processes", "Processes", "\u{E71D}"), ("performance", "Performance", "\u{E9D9}"), ("history", "App history", "\u{E81C}"), ("startup", "Startup apps", "\u{E7B5}"), ("users", "Users", "\u{E716}"), ("details", "Details", "\u{E8FD}"), ("services", "Services", "\u{EA86}"), ("slow", "What is slow", "\u{E9D2}"), ("online", "Who is online", "\u{E774}")];
 const SPANS: [(&str, usize); 3] = [("Today", 1), ("7 days", 7), ("30 days", 30)];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Page(usize), Vital(usize), Find, FindClear, New, End, More, Row(usize), Fold(usize), Switch(usize), Sort(usize), Bar, Device(usize), Cores, Span(usize), Forget, Rest, Ease, Place, Menu, Serve(u8), Yes, No, Admin, Core(usize), AllCores, Order, Fix, Sheet }
+enum Hit { Min, Max, Close, Page(usize), Vital(usize), Find, FindClear, New, End, More, Row(usize), Fold(usize), Switch(usize), Sort(usize), Bar, Device(usize), Cores, Span(usize), Forget, Rest, Ease, Place, Menu, Serve(u8), Yes, No, /** What a sentence leads to. */ Then(usize), Admin, Core(usize), AllCores, Order, Fix, Sheet }
 /// A question in the middle of the window.
 enum Sheet { Ask { title: String, text: String, yes: &'static str, what: Box<dyn FnOnce(&mut Tasks)> }, /** A new program. */ Run { admin: bool }, /** The cores a process may use, and those there are. */ Cores { who: Who, name: String, mask: usize, all: usize } }
 
 struct Tasks {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, sampler: Option<Sampler>,
-    page: usize, snap: Snap, lines: Vec<Line>, /** Column and direction for each page. */ sort: [(usize, bool); 7], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
+    page: usize, snap: Snap, lines: Vec<Line>, /** Column and direction for each page. */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
     /** Values of the last minute by name. */ past: HashMap<String, Vec<f32>>, /** The same for each process: load and memory. */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
-    device: usize, span: usize, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
+    device: usize, span: usize, /** What is slow, and who is connected where. */ said: Vec<slow::Said>, links: Vec<online::Link>, drives: Vec<crate::files::list::Drive>, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
     sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool,
 }
 
@@ -74,9 +76,9 @@ fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<Re
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
     let v = Tasks {
         me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, sampler: None,
-        page: page.unwrap_or(c.tasks.page.min(6)), snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
+        page: page.unwrap_or(c.tasks.page.min(8)), snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false), (0, false), (1, true)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
         past: HashMap::new(), each: HashMap::new(), ticks: 0, stepped: Instant::now(),
-        device: 0, span: 0, startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
+        device: 0, span: 0, said: vec![], links: vec![], drives: vec![], startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
         sheet: None, toast: None, admin: act::elevated(),
     };
     let style = win::Style { class: "AntiBloat.Tasks", title: "Task Manager", style: WS_OVERLAPPEDWINDOW, ex: if c.tasks.top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -133,7 +135,7 @@ impl Tasks {
     }
     fn go(&mut self, page: usize) {
         if page == self.page && page != 2 { return; }
-        self.page = page.min(6);
+        self.page = page.min(8);
         (self.sel, self.hover) = (None, None);
         self.lines.clear();
         self.scroll.jump(0.0);
@@ -155,8 +157,18 @@ impl Tasks {
             3 => self.startup = startup::list(),
             4 => { self.people = people(); if self.open.is_empty() { for p in &self.people { self.open.insert(format!("session {}", p.0)); } } }
             6 => self.serve(),
+            7 => { self.drives = crate::files::list::drives(); self.judge(); }
+            8 => { self.links = online::links(); if self.open.is_empty() { self.sort[8] = (1, true); } }
             _ => {}
         }
+    }
+    /// The sentences for how things are now.
+    fn judge(&mut self) {
+        let m = |k: &str| slow::mean(self.past.get(k).map_or(&[], |l| &l[..]), 8);
+        let each = |id: u32, born: i64| self.each.get(&(id, born)).map_or(0.0, |l| slow::mean(&l.iter().map(|x| x.0).collect::<Vec<_>>(), 8));
+        let base = sys::reg::dword(sys::reg::Root::Machine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz").unwrap_or(0) as f32;
+        let l = slow::look(&self.snap, &slow::Past { cpu: m("cpu"), disk: m("disk"), gpu: m("gpu"), each: &each }, &self.drives, base);
+        self.said = l;
     }
     fn serve(&mut self) {
         if self.serving.is_some_and(|t| t.elapsed().as_millis() < 1800) { return; }
@@ -164,15 +176,16 @@ impl Tasks {
         let (me, last) = (self.me.0 as isize, self.services.clone());
         std::thread::spawn(move || win::post(HWND(me as _), SERVED, Box::into_raw(Box::new(services::all(&last))) as usize, 0));
     }
-    fn columns(&self) -> &'static [Column] { match self.page { 0 | 4 => &table::LOAD, 2 => &table::USED, 3 => &table::START, 5 => &table::DETAILS, 6 => &table::SERVICES, _ => &[] } }
+    fn columns(&self) -> &'static [Column] { match self.page { 0 | 4 => &table::LOAD, 2 => &table::USED, 3 => &table::START, 5 => &table::DETAILS, 6 => &table::SERVICES, 8 => &online::ONLINE, _ => &[] } }
     /// Fills the table anew.
     fn arrange(&mut self) {
-        let hold = matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && matches!(self.page, 0 | 4 | 5);
+        let hold = matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && matches!(self.page, 0 | 4 | 5 | 8);
         let old = std::mem::take(&mut self.lines);
         let w = Wish { find: self.find.trim(), by: self.sort[self.page].0, down: self.sort[self.page].1, open: &self.open, hold: hold.then_some(&old[..]) };
         let (l, total) = (&self.snap.procs, self.snap.pc.memory.total);
         self.lines = match self.page {
             0 => table::processes(l, total, &w), 5 => table::details(l, total, &w), 4 => table::users(l, &self.people, total, &w), 6 => table::services(&self.services, &w),
+            8 => online::lines(&self.links, l, &w),
             2 => table::used(&self.used, &|p| about(p, "name"), &w), 3 => table::startup(&self.startup, &|c| about(&expand(&crate::settings::split(c).0), "CompanyName"), &w),
             _ => vec![],
         };
@@ -198,7 +211,9 @@ impl Tasks {
         self.stepped = Instant::now();
         if self.page == 6 { self.serve(); }
         if self.page == 4 { self.people = people(); }
-        if matches!(self.page, 0 | 4 | 5) { self.arrange(); }
+        if self.page == 7 && self.ticks % 2 == 0 { self.judge(); }
+        if self.page == 8 { self.links = online::links(); }
+        if matches!(self.page, 0 | 4 | 5 | 8) { self.arrange(); }
         self.paint();
     }
     fn say(&mut self, s: impl Into<String>, fix: bool) { self.toast = Some((s.into(), fix)); win::timer(self.me, TOAST, if fix { 7000 } else { 2600 }); self.paint(); }
@@ -322,6 +337,7 @@ impl Tasks {
         l.push(act(if t.top { "\u{E73E}" } else { "" }, "Always on top", |v| { keep(|t| t.top ^= true); win::place(v.me, RECT::default(), if cfg().tasks.top { HWND_TOPMOST } else { HWND_NOTOPMOST }, SWP_NOMOVE | SWP_NOSIZE); }));
         l.push(act(if t.pane { "" } else { "\u{E73E}" }, "Details beside the table", |v| { keep(|t| t.pane ^= true); v.paint(); }));
         l.push(line());
+        l.push(act(if cfg().on("meter") { "\u{E73E}" } else { "" }, "Small meter that stays on top", |_| { let to = if cfg().on("meter") { "off" } else { "on" }; config::change(|c| c.set("meter", to)); win::post(win::hub(), shell::RELOAD, 0, 0); }));
         l.push(item("\u{E9D9}", "Windows' own Task Manager", || sys::start("taskmgr.exe", "")));
         menu::show(l, win::pointer(), false);
     }
@@ -382,6 +398,7 @@ impl Tasks {
             Hit::Admin => if let Some(Sheet::Run { admin }) = &mut self.sheet { *admin ^= true; },
             Hit::Core(n) => if let Some(Sheet::Cores { mask, .. }) = &mut self.sheet && *mask != 1 << n { *mask ^= 1 << n; },
             Hit::AllCores => if let Some(Sheet::Cores { mask, all, .. }) = &mut self.sheet { *mask = *all; },
+            Hit::Then(n) => if let Some(s) = self.said.get(n) { match s.then.clone() { slow::Then::Show(g) => return self.find_in(0, Key::Group(g)), slow::Then::Clean => sys::ourselves("--settings clean"), slow::Then::Place(p) => sys::ourselves(&format!("--files \"space:{p}\"")), slow::Then::None => {} } },
             Hit::No => { self.sheet = None; self.type_in(false); }
             Hit::Yes => match self.sheet.take() {
                 Some(Sheet::Ask { what, .. }) => what(self),
@@ -402,8 +419,8 @@ impl Tasks {
             return true;
         }
         match k {
-            VK_TAB if ctrl => self.go((self.page + if shift { 6 } else { 1 }) % 7),
-            VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 if ctrl => self.go((k.0 - VK_1.0) as usize),
+            VK_TAB if ctrl => self.go((self.page + if shift { 8 } else { 1 }) % 9),
+            VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 | VK_8 | VK_9 if ctrl => self.go((k.0 - VK_1.0) as usize),
             VK_F if ctrl => { self.type_in(true); self.find.all(); self.paint(); } VK_N if ctrl => self.act(Hit::New), VK_W if ctrl => self.act(Hit::Close),
             VK_DOWN => self.step(1), VK_UP => self.step(-1), VK_NEXT => self.step(12), VK_PRIOR => self.step(-12),
             VK_ESCAPE if self.typing || !self.find.is_empty() => { self.find.clear(); self.type_in(false); self.arrange(); self.paint(); }
@@ -463,7 +480,7 @@ impl View for Tasks {
             SNAP => { let s = *unsafe { Box::from_raw(w.0 as *mut Snap) }; self.heard(s); }
             SERVED => { self.services = *unsafe { Box::from_raw(w.0 as *mut Vec<Service>) }; if self.page == 6 { self.arrange(); self.paint(); } }
             SAID => match *unsafe { Box::from_raw(w.0 as *mut Result<String, No>) } { Ok(s) => { self.serving = None; self.say(s, false) } Err(e) => self.told(Err(e), "") },
-            m if m == SAID + 1 => self.go(w.0.min(6)),
+            m if m == SAID + 1 => self.go(w.0.min(8)),
             WM_TIMER => match w.0 { BLINK => if self.typing { self.paint() } else { Field::beat(self.me, false) }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
             WM_MOUSEMOVE => {
                 if let Some(off) = self.drag { let r = self.room(); let all = self.lines.len() as f32 * paint::ROW + 6.0; self.scroll.jump(((at.1 - off - r.y) / r.h * all).clamp(0.0, self.most())); self.paint(); return DONE; }
@@ -559,6 +576,42 @@ mod tests {
         let n = v.borrow().ticks;
         monkey::pump(2300);
         assert_eq!(v.borrow().ticks, n, "it works while nobody looks");
+        win::close(h);
+    }
+    /// The two pages that speak: what is slow, and who is connected where. With made-up programs.
+    #[test]
+    fn what_is_slow_and_who_is_online() {
+        use machine::*;
+        monkey::apart("tasksaid");
+        monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+        let (h, v) = window(1.0, Some(7)).unwrap();
+        v.borrow_mut().sampler = None;
+        monkey::pump(600);
+        let mut v = v.borrow_mut();
+        (v.past, v.each) = Default::default();
+        let gb = |n: f64| (n * 1073741824.0) as u64;
+        let p = |id: u32, n: &str, title: &str, cpu: f32, memory: f64, hung: bool| Proc { raw: Raw { id, name: n.into(), memory: gb(memory), ..Default::default() }, facts: std::sync::Arc::new(data::Facts { title: title.into(), path: format!(r"C:\Apps\{n}"), ..Default::default() }), cpu, hung, windows: vec![(1, title.into())], ..Default::default() };
+        for _ in 0..12 {
+            let pc = Machine { cpu: 0.93, mhz: 4200.0, processes: 120, memory: Memory { total: gb(16.0), used: gb(15.0), ..Default::default() }, cards: vec![Card { heat: 60, ..Default::default() }], ..Default::default() };
+            v.heard(Snap { procs: vec![p(5, "browser.exe", "Example Browser", 0.12, 4.1, false), p(6, "render.exe", "Example Renderer", 0.71, 6.2, false), p(7, "old.exe", "Old Editor", 0.0, 0.3, true)], pc });
+        }
+        v.drives = vec![crate::files::list::Drive { path: "C:\\".into(), name: "Windows (C:)".into(), free: 1_500_000_000, all: 500_000_000_000, stick: false }];
+        v.judge();
+        v.hover = None;
+        v.paint();
+        v.surface.save("tasks-slow.bmp");
+        assert_eq!(v.said.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Old Editor does not answer", "The processor is at its limit", "Windows (C:) is nearly full", "The memory is nearly full"]);
+        v.act(Hit::Then(1));
+        assert!(v.page == 0 && matches!(&v.sel, Some(Key::Group(g)) if g.contains("render")));
+        v.go(8);
+        let l = |id: u32, a: &str, port: u16| online::Link { id, to: Some((a.parse().unwrap(), port)), own: 50_000, state: 5 };
+        v.links = vec![l(5, "203.0.113.7", 443), l(5, "203.0.113.7", 443), l(5, "198.51.100.20", 443), l(5, "192.168.0.2", 445), l(6, "203.0.113.99", 8883), online::Link { id: 7, to: None, own: 8080, state: 2 }];
+        v.open.insert(r"c:\apps\browser.exe".into());
+        v.arrange();
+        assert_eq!(v.lines.len(), 6);
+        v.paint();
+        v.surface.save("tasks-online.bmp");
+        drop(v);
         win::close(h);
     }
     #[test]
