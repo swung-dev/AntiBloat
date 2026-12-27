@@ -5,7 +5,7 @@ pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
     let rest = url.strip_prefix("https://").ok_or("not https")?;
     let (host, path) = rest.split_once('/').ok_or("no path")?;
     if !hosts.contains(&host) { return Err("another host".into()); }
-    if crate::DRY { return Err("not in a test".into()); }
+    if crate::DRY && !allowed() { return Err("not in a test".into()); }
     struct H(*mut core::ffi::c_void);
     impl Drop for H { fn drop(&mut self) { if !self.0.is_null() { unsafe { let _ = WinHttpCloseHandle(self.0); } } } }
     let bad = |s: &str| format!("{s}: {}", windows::core::Error::from_thread().message());
@@ -31,6 +31,15 @@ pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
             if out.len() > most { return Err("more than expected".into()); }
         }
     }
+}
+/// Only for the few tests that ask a real server, and are never run by themselves.
+#[cfg(test)]
+pub static REAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn allowed() -> bool {
+    #[cfg(test)]
+    { return REAL.load(std::sync::atomic::Ordering::SeqCst); }
+    #[cfg(not(test))]
+    true
 }
 #[cfg(test)]
 mod tests { #[test] fn only_where_it_may() { for bad in ["http://github.com/x", "https://example.com/x", "file:///c:/x", "https://github.com", "https://github.com.example.com/x", "https://github.com@example.com/x"] { let e = super::get(bad, &["github.com"], 10).unwrap_err(); assert_ne!(e, "not in a test", "{bad}"); } assert_eq!(super::get("https://github.com/x", &["github.com"], 10).unwrap_err(), "not in a test"); } }

@@ -39,7 +39,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
         if super::timers::running() && score("Stop the timer", q) > 0 { l.push(line(900, "\u{E916}", "Stop the timer", "Command", Deed::EndTimer)); }
         for (name, words, s, d) in COMMANDS {
             let n = score(name, q).max(if q.len() > 2 && words.split(' ').any(|w| w.starts_with(q)) { 300 } else { 0 });
-            if n > 0 && !(matches!(d, Deed::Wall) && c.get("wall") == "own") { l.push(line(n.saturating_sub(70), s, *name, "Command", d.clone())); }
+            if n > 0 && !(matches!(d, Deed::Wall) && c.get("wall") == "own" && !c.on("wall_auto")) { l.push(line(n.saturating_sub(70), s, *name, "Command", d.clone())); }
         }
         if let Some(s) = raw.trim().get(..5).filter(|p| p.eq_ignore_ascii_case("note ")).map(|_| raw.trim()[5..].trim()) && !s.is_empty() { l.push(line(2800, "\u{E70B}", s, "Enter keeps it as a note", Deed::Note(s.into()))); }
         for (n, name, more, d) in super::scenes::deeds(q) { l.push(line(n, "\u{E81E}", name, more, d)); }
@@ -148,6 +148,7 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Desk(n) => desktops::go(n),
         Deed::Bin => empty_bin(me),
         Deed::Desktop => show_desktop(),
+        Deed::Wall if cfg().on("wall_auto") => win::post(hub, super::WALLS, 1, 0),
         Deed::Wall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); win::post(hub, super::RELOAD, 0, 0); }
         Deed::Awake => super::timers::awake(None),
         Deed::Overview => win::post(hub, super::OVERVIEW, super::overview::TOGGLE, 0),

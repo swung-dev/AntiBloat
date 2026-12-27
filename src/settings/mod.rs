@@ -43,7 +43,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), /** Of Mullvad: on or off, another server, a place, and what is in it. */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** With what a program left behind. */ Leave(usize), /** Which right, and whose. */ May(usize, usize), /** A setup for another PC. */ Along(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, /** Of the picture AntiBloat has chosen: never again, the page it is from, and a copy to keep. */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** With what a program left behind. */ Leave(usize), /** Which right, and whose. */ May(usize, usize), /** A setup for another PC. */ Along(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -61,7 +61,7 @@ pub struct Settings {
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
-    places: crate::shell::vpn::Places,
+    places: crate::shell::vpn::Places, /** The wallpaper as it is now, small. */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
 /// Pages of the left side: id, name, sign.
@@ -94,6 +94,7 @@ pub fn run(page: &str) {
         let mut v = v.borrow_mut();
         v.me = h;
         v.listen();
+        if v.page == "wall" { v.look_at_wall(); }
         v.frame_colors();
         v.resize();
         v.paint();
@@ -108,7 +109,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            places: crate::shell::vpn::Places::new(1e6), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), shown: None, follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
@@ -234,7 +235,7 @@ impl Settings {
         self.note = None;
         if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
         if page == "new" { config::change(|c| c.seen_news = env!("CARGO_PKG_VERSION").into()); }
-        match page { "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
+        match page { "wall" => { sys::walls::again(); self.look_at_wall(); } "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
     }
     fn set(&mut self, key: &'static str, v: &str) {
         if key == "autostart" { autostart(v == "on"); }
@@ -306,7 +307,7 @@ impl Settings {
             },
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
-            a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
+            a @ (Act::NextWall | Act::NeverWall | Act::WallPage | Act::KeepWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Leave(n) => self.act_leaving(n), Act::May(i, n) => self.act_may(i, n), Act::Along(n) => self.act_along(n),
             Act::Space => sys::ourselves(&format!("--files \"space:{}\\\"", std::env::var("SystemDrive").unwrap_or("C:".into()))),
             Act::Step(n) => { self.step = n; self.scroll.jump(0.0); }
@@ -384,7 +385,7 @@ impl View for Settings {
             ASKED => { self.fresh = Some(*unsafe { Box::from_raw(w.0 as *mut Result<Option<sys::fresh::News>, String>) }); self.paint(); }
             HAVE if self.getting.is_none() && self.wish.is_empty() && !cfg().fetch_left.is_empty() => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; let c = cfg(); self.wish = more::apps().iter().enumerate().filter(|(_, a)| c.fetch_left.iter().any(|l| l == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect(); self.note = (!self.wish.is_empty()).then(|| "Some programs were still to come the last time. They are ticked again".into()); self.paint(); }
             HAVE => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; self.paint(); }
-            RENEW => { config::reload(); self.frame_colors(); self.paint(); }
+            RENEW => { config::reload(); if self.page == "wall" { sys::walls::again(); self.note = None; self.look_at_wall(); } self.frame_colors(); self.paint(); }
             CARE => { let n = *unsafe { Box::from_raw(w.0 as *mut care::News) }; self.care_news(n); }
             PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
@@ -563,6 +564,34 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    #[test]
+    fn chooses_the_wallpaper() {
+        use sys::walls;
+        crate::monkey::apart("settingswall");
+        for theme in ["dark", "light"] {
+            crate::monkey::furnish(true, theme);
+            for auto in ["on", "off"] {
+                config::set_for_test("wall_auto", auto);
+                let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::themes::find("plain").inks[(theme == "light") as usize]);
+                walls::put_for_test(&p, theme == "dark", "wall_k_space", "https://wallhaven.cc/w/abc123");
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+                let (me, v) = win::open(Settings::new("wall", 1.0), style).unwrap();
+                let mut v = v.borrow_mut();
+                v.me = me;
+                v.look_at_wall();
+                v.resize();
+                v.paint();
+                v.surface.save(&format!("settings-wall-{theme}-{auto}.bmp"));
+                let has = |v: &Settings, a: Act| v.hots.iter().any(|h| h.1 == a);
+                assert_eq!([Act::NeverWall, Act::WallPage, Act::KeepWall, Act::Opt("wall_k_cars", "on".into())].map(|a| has(&v, a)), [auto == "on"; 4]);
+                assert!(has(&v, Act::Opt("wall_auto", if auto == "on" { "off" } else { "on" }.into())));
+                if auto == "on" { v.act(Act::NextWall); assert_eq!(v.note.as_deref(), Some("Looking for another one")); v.act(Act::Opt("wall_k_cars", "on".into())); assert!(cfg().on("wall_k_cars")); config::set_for_test("wall_k_cars", "off"); }
+                drop(v);
+                win::close(me);
+            }
+        }
+        walls::again();
     }
     #[test]
     fn places_of_mullvad() {

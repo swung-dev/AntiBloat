@@ -694,60 +694,65 @@ impl Settings {
     }
     /// The options of a page, one below the other. Returns where they end.
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
-        let (c, t, cf) = (k.c, k.t, cfg());
+        let cf = cfg();
         for o in options(page) {
-            if matches!(o.key, "design" | "colors" | "wall") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") && o.key != "wall_day" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Only what does something at the moment
             if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
-            // Said before the switch is used, not after
-            static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
-            let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
-            let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
-            k.card(rect(x, y, w, h));
-            if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, w - 330.0, h), medium(13.5), t.strong, Align::Left); } else {
-                c.text(o.title, rect(x + 18.0, y + 10.0, w - 330.0, 21.0), medium(13.5), t.strong, Align::Left);
-                c.text(o.about, rect(x + 18.0, y + 32.0, w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 }, 18.0), text(12.0), t.ash, Align::Left);
-                if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
-            }
-            let v = cf.get(o.key);
-            let mid = y + h / 2.0;
-            match o.kind {
-                Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
-                Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
-                Kind::Range(a, b, _, unit) => {
-                    let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
-                    let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);
-                    let p = (n - a as f32) / (b - a) as f32;
-                    let line = rect(r.x + 8.0, mid - 2.0, r.w - 16.0, 4.0);
-                    c.round(line, 2.0, t.faint);
-                    c.round(rect(line.x, line.y, line.w * p, 4.0), 2.0, t.accent);
-                    c.round(rect(line.x + line.w * p - 7.0, mid - 7.0, 14.0, 14.0), 7.0, t.strong);
-                    c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, h), medium(12.5), t.text, Align::Right);
-                    k.hot(r, Act::Slide(o.key));
-                }
-                Kind::Words(hint, _) => {
-                    let mut shown = Field::default();
-                    shown.put(v);
-                    k.field(rect(x + w - 318.0, mid - 16.0, 300.0, 32.0), o.key, if self.typing == o.key { &self.words } else { &shown }, hint);
-                }
-                Kind::Color => {
-                    let mut xx = x + w - 18.0 - 92.0;
-                    let mut shown = Field::default();
-                    shown.put(v);
-                    k.field(rect(xx, mid - 15.0, 92.0, 30.0), "hex", if self.typing == "hex" { &self.hex } else { &shown }, "RRGGBB");
-                    for h in ["FFFFFF", "4C8DFF", "4CC38A", "F2A33A", "F2686B", "B07CFF"].iter().rev() {
-                        xx -= 32.0;
-                        let r = rect(xx, mid - 11.0, 22.0, 22.0);
-                        c.round(r, 11.0, Color(u32::from_str_radix(h, 16).unwrap_or(0), 1.0));
-                        if *h == v { c.edge(r.inset(-3.5), 14.5, t.strong, 1.5); } else { c.edge(r, 11.0, t.faint, 1.0); }
-                        k.hot(r.inset(-4.0), Act::Opt(o.key, h.to_string()));
-                    }
-                }
-            }
-            y += h + 6.0;
+            y = self.option(k, x, y, w, o);
             if o.key == "bar_stats" { y = self.arrange_bar(k, x, y, w); }
         }
         y
+    }
+    /// One option with what sets it. Returns where it ends.
+    pub(super) fn option(&self, k: &Kit, x: f32, y: f32, w: f32, o: &'static crate::config::Opt) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
+        // Said before the switch is used, not after
+        static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
+        let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
+        let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
+        k.card(rect(x, y, w, h));
+        if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, w - 330.0, h), medium(13.5), t.strong, Align::Left); } else {
+            c.text(o.title, rect(x + 18.0, y + 10.0, w - 330.0, 21.0), medium(13.5), t.strong, Align::Left);
+            c.text(o.about, rect(x + 18.0, y + 32.0, w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 }, 18.0), text(12.0), t.ash, Align::Left);
+            if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
+        }
+        let v = cf.get(o.key);
+        let mid = y + h / 2.0;
+        match o.kind {
+            Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
+            Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
+            Kind::Range(a, b, _, unit) => {
+                let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
+                let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);
+                let p = (n - a as f32) / (b - a) as f32;
+                let line = rect(r.x + 8.0, mid - 2.0, r.w - 16.0, 4.0);
+                c.round(line, 2.0, t.faint);
+                c.round(rect(line.x, line.y, line.w * p, 4.0), 2.0, t.accent);
+                c.round(rect(line.x + line.w * p - 7.0, mid - 7.0, 14.0, 14.0), 7.0, t.strong);
+                c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, h), medium(12.5), t.text, Align::Right);
+                k.hot(r, Act::Slide(o.key));
+            }
+            Kind::Words(hint, _) => {
+                let mut shown = Field::default();
+                shown.put(v);
+                k.field(rect(x + w - 318.0, mid - 16.0, 300.0, 32.0), o.key, if self.typing == o.key { &self.words } else { &shown }, hint);
+            }
+            Kind::Color => {
+                let mut xx = x + w - 18.0 - 92.0;
+                let mut shown = Field::default();
+                shown.put(v);
+                k.field(rect(xx, mid - 15.0, 92.0, 30.0), "hex", if self.typing == "hex" { &self.hex } else { &shown }, "RRGGBB");
+                for h in ["FFFFFF", "4C8DFF", "4CC38A", "F2A33A", "F2686B", "B07CFF"].iter().rev() {
+                    xx -= 32.0;
+                    let r = rect(xx, mid - 11.0, 22.0, 22.0);
+                    c.round(r, 11.0, Color(u32::from_str_radix(h, 16).unwrap_or(0), 1.0));
+                    if *h == v { c.edge(r.inset(-3.5), 14.5, t.strong, 1.5); } else { c.edge(r, 11.0, t.faint, 1.0); }
+                    k.hot(r.inset(-4.0), Act::Opt(o.key, h.to_string()));
+                }
+            }
+        }
+        y + h + 6.0
     }
     /// The right side of the bar as it stands there. The parts are dragged past each other.
     fn arrange_bar(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {

@@ -15,6 +15,7 @@ pub mod kinds;
 pub mod look;
 pub mod media;
 pub mod mullvad;
+pub mod walls;
 pub mod net;
 pub mod own;
 pub mod procs;

@@ -32,10 +32,11 @@ pub fn apply() {
     let c = cfg();
     let (theme, apps, picture) = (c.get("theme").to_string(), c.on("look_apps"), c.on("look_wallpaper"));
     let dark = crate::ui::dark();
-    let paint = (c.get("wall") != "own").then(|| {
+    let auto = super::walls::on().then(|| super::walls::files(dark));
+    let paint = (c.get("wall") != "own" || auto.is_some()).then(|| {
         let i = crate::ui::themes::find(c.get("colors")).inks[!dark as usize];
         let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32;
-        (c.get("wall").to_string(), c.wall_seed, if c.on("wall_day") { i.lit(crate::ui::wall::light_at(hour)) } else { i })
+        (if auto.is_some() { "planet".to_string() } else { c.get("wall").to_string() }, c.wall_seed, if c.on("wall_day") { i.lit(crate::ui::wall::light_at(hour)) } else { i })
     });
     std::thread::spawn(move || {
         let _one = ONE.lock();
@@ -44,12 +45,12 @@ pub fn apply() {
         let light = match theme.as_str() { "light" | "dark" | "time" => Some(!dark), _ => None };
         let mut b = load();
         match light.filter(|_| apps) { Some(l) => colours(&mut b, l), None => colours_back(&mut b) }
-        let r = if let Some((kind, seed, inks)) = paint { painted(&mut b, &kind, seed, inks) } else {
+        let r = if let Some(files) = auto.filter(|f| !f.is_empty()) { put(&mut b, &mut |n, _, _| Ok(files[n % files.len()].clone())) } else if let Some((kind, seed, inks)) = paint { painted(&mut b, &kind, seed, inks) } else {
             // A painted one gives the place back first, then the user's own can be turned
             let first = if painted_now() { pictures_back(&mut b) } else { Ok(()) };
             first.and_then(|_| if light == Some(true) && picture { flip(&mut b) } else { pictures_back(&mut b) })
         };
-        if let Err(e) = r { crate::log(&format!("wallpaper: {e}")); }
+        if let Err(e) = r { crate::log(&format!("wallpaper: {e}")); } else { super::walls::tidy(); }
         unsafe { CoUninitialize(); }
     });
 }
@@ -114,30 +115,37 @@ fn source(now: &str, id: &str, one: bool) -> std::io::Result<String> {
 /// A slide show or Windows Spotlight: a picture of ours would end them for good.
 pub fn moving_pictures() -> bool { matches!(reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType"), Some(2 | 3)) }
 const PAINTED: &str = "painted-";
-fn is_painted(p: &str) -> bool { ours(p) && Path::new(p).file_name().is_some_and(|n| n.to_string_lossy().starts_with(PAINTED)) }
+fn is_painted(p: &str) -> bool { ours(p) && Path::new(p).file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with(PAINTED) || n.starts_with(super::walls::PICKED) }) }
 fn painted_now() -> bool { unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) }.is_ok_and(|d| screens(&d).iter().any(|s| is_painted(&s.1))) }
 /// A picture we have worked out ourselves, for each screen in its own size.
 fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -> windows::core::Result<()> {
-    if moving_pictures() { return Ok(()); }
     let mut keep = vec![];
+    put(b, &mut |_, w, h| {
+        let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{:06x}{:06x}.jpg", inks.high, inks.low, inks.land));
+        if !to.exists() { let p = crate::ui::wall::paint(kind, w, h, seed, inks); let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
+        keep.push(to.clone());
+        Ok(to)
+    })?;
+    for old in std::fs::read_dir(config::home()).into_iter().flatten().flatten() { let p = old.path(); if old.file_name().to_string_lossy().starts_with(PAINTED) && !keep.contains(&p) { let _ = std::fs::remove_file(p); } }
+    crate::trim();
+    Ok(())
+}
+/// Puts a file of ours on each screen: `file` gets the number of the screen and its size. What the user has chosen is noted before it goes.
+fn put(b: &mut Before, file: &mut dyn FnMut(usize, u32, u32) -> windows::core::Result<PathBuf>) -> windows::core::Result<()> {
+    if moving_pictures() { return Ok(()); }
     unsafe {
         let d: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
         let all = screens(&d);
         let one = all.iter().all(|s| s.1 == all[0].1);
-        for (id, now) in &all {
+        for (n, (id, now)) in all.iter().enumerate() {
             let r = d.GetMonitorRECT(&HSTRING::from(id))?;
-            let (w, h) = ((r.right - r.left).clamp(1, 7680) as u32, (r.bottom - r.top).clamp(1, 4320) as u32);
-            let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{:06x}{:06x}.jpg", inks.high, inks.low, inks.land));
-            keep.push(to.clone());
+            let to = file(n, (r.right - r.left).clamp(1, 7680) as u32, (r.bottom - r.top).clamp(1, 4320) as u32)?;
             if Path::new(now) == to { continue; }
-            // What the user has chosen is noted before it goes. One that was turned for the light theme is noted already
+            // One that was turned for the light theme is noted already
             if !ours(now) { let own = if now.is_empty() || !Path::new(now).exists() { String::new() } else { source(now, id, one)? }; b.pictures.insert(id.clone(), own); if !save(b) { return Err(E_FAIL.into()); } }
-            if !to.exists() { let p = crate::ui::wall::paint(kind, w, h, seed, inks); let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
             d.SetWallpaper(&HSTRING::from(id), &HSTRING::from(to.as_os_str()))?;
         }
     }
-    for old in std::fs::read_dir(config::home()).into_iter().flatten().flatten() { let p = old.path(); if is_painted(&p.to_string_lossy()) && !keep.contains(&p) { let _ = std::fs::remove_file(p); } }
-    crate::trim();
     Ok(())
 }
 /// The file on the first screen.

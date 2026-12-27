@@ -70,9 +70,76 @@ impl Settings {
         }
         y + 30.0
     }
+    /// Reads the wallpaper of the first screen, small.
+    pub(super) fn look_at_wall(&mut self) {
+        let own = sys::walls::on().then(|| sys::walls::files(crate::ui::dark()).into_iter().next()).flatten().map(|f| f.to_string_lossy().to_string());
+        let Some(f) = own.or_else(|| (!crate::DRY).then(sys::look::path_of_main).flatten()) else { return self.shown = None };
+        if self.shown.as_ref().is_some_and(|s| s.0 == f) { return; }
+        let small = crate::viewer::picture::read(std::path::Path::new(&f)).ok().and_then(|r| r.film.into_iter().next()).and_then(|p| { let p = p.0; let k = 640.0 / p.w.max(1) as f32; crate::viewer::picture::smaller((p.w, p.h, &p.data), 640, ((p.h as f32 * k) as u32).max(1)) });
+        self.shown = small.map(|p| (f, std::rc::Rc::new(Image::new(p.w, p.h, p.data))));
+    }
+    /// What AntiBloat has chosen for the first screen.
+    fn chosen(&self) -> Option<sys::walls::Pick> { sys::walls::on().then(|| sys::walls::state().of(crate::ui::dark()).first().cloned()).flatten() }
+    /// The switch, the picture of now, and what may be shown.
+    fn chooser(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        use sys::walls;
+        let (c, t, cf) = (k.c, k.t, cfg());
+        let on = cf.on("wall_auto");
+        let (pw, ph) = (352.0, 198.0);
+        let r = rect(x, y, w, ph + 28.0);
+        k.card(r);
+        let p = rect(x + 14.0, y + 14.0, pw, ph);
+        let round = t.corner.min(10.0);
+        c.round(p, round, t.fold);
+        match &self.shown { Some((_, i)) => { let high = i.h as f32 * pw / i.w as f32; if high >= ph { c.clipped(p, || c.image(i, rect(p.x, p.y - (high - ph) / 2.0, pw, high), 0.0, 1.0)); } else { let wide = i.w as f32 * ph / i.h as f32; c.clipped(p, || c.image(i, rect(p.x - (wide - pw) / 2.0, p.y, wide, ph), 0.0, 1.0)); } } None => c.glyph("\u{E91B}", p, 28.0, t.ash) }
+        c.edge(p, round, t.line, 1.0);
+        let (lx, lw) = (p.right() + 24.0, r.right() - p.right() - 44.0);
+        k.switch(r.right() - 58.0, y + 20.0, on, true, Act::Opt("wall_auto", if on { "off" } else { "on" }.into()));
+        c.lines("Let AntiBloat choose your wallpaper", rect(lx, y + 16.0, lw - 60.0, 44.0), bold(15.0), t.strong);
+        let pick = self.chosen();
+        let kind = |p: &walls::Pick| walls::KINDS.iter().find(|k| k.key == p.kind).map_or("Painted by AntiBloat".to_string(), |k| format!("{}, from wallhaven.cc", k.name));
+        let about = match (&self.note, &pick, on) { (Some(n), ..) => n.clone(), (_, Some(p), _) => kind(p), (_, None, true) => "Looking for the first one".into(), _ => "All black in the dark theme, all white in the light one. Your own picture comes back when you switch it off.".into() };
+        c.lines(&about, rect(lx, y + 64.0, lw, 60.0), text(12.5), t.ash);
+        if on {
+            let top = r.bottom() - 90.0;
+            let main = width("Another one", medium(13.0)) + 30.0;
+            k.button("Another one", lx + main, top, true, Act::NextWall);
+            if let Some(p) = &pick {
+                let never = width("Never this one", medium(13.0)) + 30.0;
+                k.button("Never this one", lx + main + 8.0 + never, top, false, Act::NeverWall);
+                let keep = width("Keep a copy", medium(13.0)) + 30.0;
+                k.button("Keep a copy", lx + keep, top + 40.0, false, Act::KeepWall);
+                if !p.page.is_empty() { let from = width("Where it is from", medium(13.0)) + 30.0; k.button("Where it is from", lx + keep + 8.0 + from, top + 40.0, false, Act::WallPage); }
+            }
+        }
+        y = r.bottom() + 16.0;
+        if !on { return y; }
+        k.say("What it may show", x, y, w, bold(14.0), t.strong);
+        y += 28.0;
+        let mut xx = x;
+        for (key, name) in walls::KINDS.iter().map(|k| (k.key, k.name)).filter(|_| cf.on("wall_web")).chain([(walls::PAINTED, "Painted by AntiBloat")]) {
+            let on = cf.on(key) || !cf.on("wall_web");
+            let cw = width(name, medium(13.0)) + 28.0;
+            if xx + cw > x + w { xx = x; y += 40.0; }
+            let (b, a) = (rect(xx, y, cw, 32.0), Act::Opt(key, if on { "off" } else { "on" }.into()));
+            c.round(b, t.corner.min(16.0), if on { t.accent } else if k.over(&a) { t.over() } else { t.fold });
+            c.text(name, b, medium(13.0), if on { t.on_accent } else { t.text }, Align::Center);
+            if cf.on("wall_web") { k.hot(b, a); }
+            xx += cw + 8.0;
+        }
+        y += 48.0;
+        for o in super::options("wall").filter(|o| matches!(o.key, "wall_every" | "wall_tone" | "wall_each" | "wall_web")) { y = self.option(k, x, y, w, o); }
+        y + 20.0
+    }
     pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
-        y = self.head(k, x, y, w, "Wallpaper", "Pictures AntiBloat paints for your screen, in the colours of your theme. Your own comes back exactly when you choose it again.");
+        y = self.head(k, x, y, w, "Wallpaper", "Your own picture is noted and comes back exactly as it was.");
+        if sys::look::moving_pictures() && (cf.on("wall_auto") || cf.get("wall") != "own") { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
+        y = self.chooser(k, x, y, w);
+        if cf.on("wall_auto") { return y + 20.0; }
+        k.say("Or choose one yourself", x, y + 4.0, w, bold(15.0), t.strong);
+        k.say("Painted for your screen, in the colours of your theme.", x, y + 27.0, w, text(12.5), t.ash);
+        y += 56.0;
         let inks = themes::find(cf.get("colors")).inks[!t.dark as usize];
         let (n, gap) = (3usize, 14.0);
         let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
@@ -96,7 +163,6 @@ impl Settings {
         c.text("Others of each", rect(r.x, r.y + r.h / 2.0 + 14.0, r.w, 20.0), medium(12.5), t.text, Align::Center);
         k.hot(r, a);
         y += (i / n + 1) as f32 * high + 4.0;
-        if cf.get("wall") != "own" && sys::look::moving_pictures() { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
         self.table(k, x, y, w, "wall") + 40.0
     }
 
@@ -135,6 +201,12 @@ impl Settings {
     pub(super) fn act_look(&mut self, a: Act) {
         self.note = None;
         match a {
+            Act::NextWall | Act::NeverWall if cfg().on("wall_auto") => { self.note = Some("Looking for another one".into()); if !crate::DRY { crate::ui::win::post(crate::ui::win::hub(), crate::shell::WALLS, if a == Act::NeverWall { 2 } else { 1 }, 0); } }
+            Act::WallPage => if let Some(p) = self.chosen().filter(|p| p.page.starts_with("https://wallhaven.cc/w/")) { sys::start(&p.page, ""); },
+            Act::KeepWall => if let Some(f) = sys::walls::files(crate::ui::dark()).into_iter().next() && let Some(d) = pictures() {
+                let to = crate::files::ops::free(&d.join(f.file_name().map(|n| n.to_string_lossy().replace("picked-", "wallpaper ")).unwrap_or_default()));
+                self.note = Some(match std::fs::create_dir_all(&d).and_then(|_| std::fs::copy(&f, &to)) { Ok(_) => "A copy is in Pictures, AntiBloat".into(), Err(e) => format!("It could not be copied: {e}") });
+            },
             Act::NextWall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); self.announce(); }
             Act::CopyLook => { let ok = field::copy(self.me, &cfg().look_code()); self.note = Some(if ok { "Copied. Paste it anywhere".into() } else { "The clipboard is in use, try again".into() }); }
             Act::PasteLook => match field::pasted(self.me).ok_or("Copy a look first, it begins with AB1-".to_string()).and_then(|s| config::read_look(&s)) { Ok(l) => self.offered = Some(l), Err(e) => self.note = Some(e) },
@@ -157,6 +229,12 @@ impl Settings {
         self.announce();
         self.frame_colors();
     }
+}
+/// Our folder in the pictures of the user.
+fn pictures() -> Option<std::path::PathBuf> {
+    if crate::DRY { return None; }
+    use windows::Win32::UI::Shell::*;
+    unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); Some(std::path::PathBuf::from(s?).join("AntiBloat")) }
 }
 /// Into the folder Downloads, under a name that is still free.
 fn keep(p: &crate::sys::media::Pixels) -> Option<std::path::PathBuf> {

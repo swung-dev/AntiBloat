@@ -92,6 +92,7 @@ pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and
 pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
 pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
+pub const WALLS: u32 = APP + 44; // the wallpaper that AntiBloat chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there
 pub const SCENE: u32 = APP + 43; // see `scenes::tell`
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
@@ -462,8 +463,19 @@ impl Hub {
     }
     /// Files and the others are programs of their own.
     fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
+    /// Asks for another wallpaper if it is time, or if somebody wants one.
+    fn walls(&mut self, how: usize) {
+        use crate::sys::walls;
+        if !walls::on() || crate::DRY { return; }
+        let dark = self.theme.dark;
+        if how == 100 { self.build(false); scenes::renew(); return; }
+        // Nobody sees it behind a game, and a dark screen needs none
+        if how == 0 && (self.dark || self.screens.first().is_some_and(win::covered) || !walls::due(dark, self.screens.len())) { return; }
+        walls::choose(dark, self.screens.iter().map(|s| ((s.all.right - s.all.left) as u32, (s.all.bottom - s.all.top) as u32)).collect(), how == 2, self.me, WALLS);
+        scenes::renew();
+    }
     /// Which wallpaper is painted, and in which light.
-    fn picture(&self) -> String { let c = cfg(); if c.get("wall") == "own" { return String::new(); } let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32; format!("{}{}{}{}", c.get("wall"), c.wall_seed, c.get("colors"), if c.on("wall_day") { crate::ui::wall::light_at(hour) } else { 9 }) }
+    fn picture(&self) -> String { let c = cfg(); if c.on("wall_auto") { return format!("{:?}", crate::sys::walls::files(self.theme.dark)); } if c.get("wall") == "own" { return String::new(); } let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32; format!("{}{}{}{}", c.get("wall"), c.wall_seed, c.get("colors"), if c.on("wall_day") { crate::ui::wall::light_at(hour) } else { 9 }) }
     /// Makes the glass again if something needs it and the wallpaper or the screens have changed.
     fn glass(&mut self) {
         let c = cfg();
@@ -566,7 +578,7 @@ impl View for HubView {
             }
             return DONE;
         }
-        if m == me.changed { config::reload(); me.build(false); return DONE; }
+        if m == me.changed { config::reload(); me.build(false); me.walls(0); return DONE; }
         match m {
             WM_TIMER => match w.0 {
                 TICK => { me.tick(); if me.ticks == 3 { me.rest(); } }
@@ -587,7 +599,7 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during a game, when everything else rests
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
@@ -663,6 +675,7 @@ impl View for HubView {
             OVERVIEW => overview::tell(w.0),
             // Start needs a moment to fade away, or it would be in the picture
             CAPTURE => win::timer(me.me, SHOTS + w.0.min(4), if l.0 == 1 { 1 } else { 220 }),
+            WALLS => me.walls(w.0),
             VPN => { me.vpn_news(); tell_all(REDRAW); vpn::heard(); }
             GLASS => {
                 let (l, tint) = *unsafe { Box::from_raw(w.0 as *mut Glass) };
@@ -703,7 +716,7 @@ impl View for HubView {
             RETURNED => { config::change(|c| c.seen_build = crate::debloat::facts::exact_build()); sh(|s| s.returned = w.0); tell_all(REDRAW); }
             LAUNCHER => win::post(sh(|s| s.launcher), LAUNCHER, w.0, 0),
             PANEL => panel::toggle(),
-            RELOAD => me.build(false),
+            RELOAD => { me.build(false); me.walls(0); }
             QUIT | WM_CLOSE => unsafe { PostQuitMessage(0) },
             // Windows shuts down or signs out: the taskbar has to be back before that
             WM_ENDSESSION => if w.0 != 0 { taskbar::restore(); },
@@ -714,7 +727,7 @@ impl View for HubView {
             }
             WM_SETTINGCHANGE => {
                 let what = if l.0 != 0 { unsafe { windows::core::PCWSTR(l.0 as _).to_string().unwrap_or_default() } } else { String::new() };
-                if what == "ImmersiveColorSet" && crate::ui::theme() != me.theme { me.build(false); }
+                if what == "ImmersiveColorSet" && crate::ui::theme() != me.theme { me.build(false); me.walls(0); }
                 // Another wallpaper
                 if w.0 as u32 == SPI_SETDESKWALLPAPER.0 && !me.glass.is_empty() { win::timer(me.me, WALL, 700); }
             }
@@ -841,6 +854,7 @@ pub fn run(tries: u32) {
         crate::debloat::watch::after_update(h);
         crate::sys::discord::mend();
         win::timer(h, MINUTE, 60_000);
+        win::post(h, WALLS, (cfg().get("wall_every") == "start") as usize, 0);
         if cfg().on("updates") { win::timer(h, FRESH, 45_000); }
         win::run(|m| shelf::drag(m) || jot::key(m));
         calls(false, false);

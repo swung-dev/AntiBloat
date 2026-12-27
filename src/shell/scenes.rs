@@ -90,7 +90,7 @@ fn said(s: &str, sign: &'static str) {
     renew();
 }
 /// The settings show it as well.
-fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crate::DRY && let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Settings"), None) } { win::post(h, crate::settings::RENEW, 0, 0); } }
+pub fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crate::DRY && let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Settings"), None) } { win::post(h, crate::settings::RENEW, 0, 0); } }
 /// From the settings, which are another program: what is open and how loud it is is known here. `w`: 0 begin, 1 leave, 2 and more: a part turned over. `l`: which scene.
 pub fn tell(w: usize, l: isize) {
     config::reload();

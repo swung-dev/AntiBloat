@@ -47,7 +47,22 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "density", "Density", "Space between the lines of menus, lists and Files", Choice(&[("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")]), "compact"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
-    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist")]), "own"),
+    o("wall", "wall_auto", "Let AntiBloat choose your wallpaper", "All black in the dark theme, all white in the light one", Toggle, "off"),
+    o("wall", "wall_every", "Another one", "", Choice(&[("stay", "When I ask"), ("15", "15 min"), ("60", "1 hour"), ("180", "3 hours"), ("day", "1 day"), ("start", "At each start")]), "180"),
+    o("wall", "wall_tone", "How strict", "", Choice(&[("all", "All black or white"), ("dark", "Dark or light"), ("any", "Any colour")]), "all"),
+    o("wall", "wall_each", "A different one on each screen", "", Toggle, "off"),
+    o("wall", "wall_web", "Pictures from wallhaven.cc", "It learns what you search for and your address, as every website does. Off: only painted ones", Toggle, "on"),
+    o("wall", "wall_k_anime", "Anime", "", Toggle, "on"),
+    o("wall", "wall_k_nature", "Nature", "", Toggle, "on"),
+    o("wall", "wall_k_space", "Space", "", Toggle, "on"),
+    o("wall", "wall_k_city", "Cities", "", Toggle, "on"),
+    o("wall", "wall_k_minimal", "Minimal", "", Toggle, "on"),
+    o("wall", "wall_k_art", "Art", "", Toggle, "on"),
+    o("wall", "wall_k_animals", "Animals", "", Toggle, "on"),
+    o("wall", "wall_k_cars", "Cars", "", Toggle, "off"),
+    o("wall", "wall_k_games", "Games", "", Toggle, "off"),
+    o("wall", "wall_k_drawn", "Painted by AntiBloat", "", Toggle, "on"),
+    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist"), ("planet", "Planet"), ("moon", "Moon"), ("silk", "Silk"), ("dunes", "Dunes"), ("heights", "Heights"), ("city", "City"), ("orbits", "Orbits")]), "own"),
     o("wall", "wall_day", "Follows the time of day", "The same picture in the light of morning, day, evening and night", Toggle, "off"),
     o("desk", "w_clock", "Clock on the wallpaper", "Below all windows. Clicks go through it", Choice(&[("off", "Off"), ("large", "Large"), ("stack", "Stacked"), ("words", "In words"), ("line", "One line"), ("hands", "With hands")]), "off"),
     o("desk", "w_song", "The song that plays", "", Toggle, "off"),
@@ -334,7 +349,7 @@ impl Config {
 }
 
 /// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key") && !matches!(o.kind, Words(..)) }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web") && !matches!(o.kind, Words(..)) }
 /// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }
