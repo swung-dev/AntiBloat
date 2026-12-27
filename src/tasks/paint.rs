@@ -479,9 +479,11 @@ impl Tasks {
         }
         // Large numbers at the left, what does not change at the right
         let y = g.bottom() + 14.0;
+        // In a narrow window there is only room for the numbers
+        if r.w < 440.0 { facts.clear(); }
         let fw = if facts.is_empty() { 0.0 } else { (r.w * 0.36).clamp(150.0, 260.0) };
-        let across = if facts.is_empty() { 4 } else { 3 };
-        let step = ((r.w - fw - 12.0) / across as f32).max(90.0);
+        let across = if !facts.is_empty() || r.w < 440.0 { 3 } else { 4 };
+        let step = (r.w - fw - 12.0) / across as f32;
         for (n, (a, b)) in big.iter().enumerate() {
             let q = rect(r.x + (n % across) as f32 * step, y + (n / across) as f32 * 54.0, step - 6.0, 50.0);
             k.say(a, rect(q.x, q.y, q.w, 17.0), text(11.5), t.ash);

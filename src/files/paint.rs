@@ -109,10 +109,9 @@ impl Files {
             c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
             k.hot(r, h);
         }
-        let room = w - 6.0 - 42.0 * 3.0 - 44.0;
-        let wide = (room / self.tabs.len() as f32).min(160.0);
+        let (first, many, wide) = crate::ui::strip(self.tabs.len(), self.tab, w - 6.0 - 42.0 * 3.0 - 70.0, 74.0, 160.0);
         let mut x = 5.0;
-        for (n, tab) in self.tabs.iter().enumerate() {
+        for (n, tab) in self.tabs.iter().enumerate().skip(first).take(many) {
             let r = rect(x, 4.0, wide - 2.0, 25.0);
             let (on, over) = (n == self.tab, k.over(&Hit::Tab(n)) || k.over(&Hit::TabClose(n)));
             if on { c.round(r, k.round(8.0), t.raised); } else if over { c.round(r, k.round(8.0), t.fold); }
@@ -126,6 +125,8 @@ impl Files {
             x += wide;
         }
         k.button("\u{E710}", rect(x, 4.0, 25.0, 25.0), 10.0, true, false, Hit::NewTab);
+        // The others are in a menu
+        if many < self.tabs.len() { k.button(sign::DOWN, rect(x + 25.0, 4.0, 25.0, 25.0), 9.0, true, false, Hit::AllTabs); }
     }
 
     fn paint_tools(&self, k: &Kit) {

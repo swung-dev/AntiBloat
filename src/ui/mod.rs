@@ -111,6 +111,12 @@ impl Theme {
 
 /// More height for a line in a list, for those who want that.
 pub fn air() -> f32 { match cfg().get("density") { "normal" => 4.0, "roomy" => 10.0, _ => 0.0 } }
+/// Which tabs a strip shows when there are more than fit: those around the one in front. First, how many, and how wide each is.
+pub fn strip(n: usize, at: usize, room: f32, least: f32, most: f32) -> (usize, usize, f32) {
+    let fit = ((room / least) as usize).clamp(1, n.max(1));
+    let first = if n > fit { at.saturating_sub(fit / 2).min(n - fit) } else { 0 };
+    (first, fit.min(n), (room / fit.min(n).max(1) as f32).min(most))
+}
 /// How long a movement takes, after what the user has chosen. 0: none.
 pub fn ms(full: f32) -> f32 {
     // Until somebody chooses, the switch "Animation effects" of Windows counts

@@ -615,6 +615,26 @@ mod tests {
         win::close(h);
     }
     #[test]
+    fn nothing_overlaps() {
+        monkey::apart("tasksfull");
+        let mut wrong = vec![];
+        for (linux, theme, w, h) in [(true, "dark", 560, 400), (false, "light", 760, 500), (true, "dark", 1880, 1000)] {
+            monkey::furnish(linux, theme);
+            for (page, name) in PAGES.iter().enumerate() {
+                let (me, v) = window(1.0, Some(page)).unwrap();
+                unsafe { let _ = SetWindowPos(me, None, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE); }
+                ready(&v);
+                let mut v = v.borrow_mut();
+                for c in monkey::smudges(|| v.paint()) { wrong.push(format!("{} {w}: {c}", name.0)); }
+                for (r, x) in v.hots.iter().filter(|h| !matches!(h.1, Hit::Row(_) | Hit::Fold(_) | Hit::Switch(_) | Hit::Then(_))) { if r.x < -0.6 || r.right() > v.w + 0.6 || r.bottom() > v.h + 0.6 { wrong.push(format!("{} {w}: {x:?} is outside, {r:?}", name.0)); } }
+                for c in monkey::collisions(&v.hots, |a, b| matches!((a, b), (Hit::Row(_), Hit::Fold(_) | Hit::Switch(_) | Hit::Then(_)) | (Hit::Find, Hit::FindClear))) { wrong.push(format!("{} {w}: {c}", name.0)); }
+                v.surface.save(&format!("tasksfull-{}-{w}.bmp", name.0));
+                win::close(me);
+            }
+        }
+        assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(50).cloned().collect::<Vec<_>>().join("\n"));
+    }
+    #[test]
     #[ignore = "clicks and types at random, only when asked for"]
     fn tasks_hold() {
         monkey::apart("taskshold");

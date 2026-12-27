@@ -230,6 +230,32 @@ fn knows_whose_files_are_whose() {
 }
 
 /// Somebody who clicks and types whatever comes to mind.
+/// Many files, a narrow window, the folder at the side, the search and the map: nothing lies over anything else.
+#[test]
+fn nothing_overlaps() {
+    apart("notepadfull");
+    let d = folder("notepad-full");
+    let l: Vec<PathBuf> = (0..34).map(|n| { let p = d.join(format!("A file with quite a long name, number {n}.rs")); fs::write(&p, "fn main() { let x = 1; } // a line that is longer than the window is wide, so that it has to end somewhere at the right or go on below\n".repeat(60)).unwrap(); p }).collect();
+    let mut wrong = vec![];
+    for (linux, theme, w, h, many) in [(true, "dark", 480, 300, 34), (false, "light", 760, 480, 34), (true, "dark", 1300, 800, 34), (true, "light", 760, 480, 2)] {
+        furnish(linux, theme);
+        keep::clear();
+        let (me, v) = begin("the last file", &l[..many]);
+        unsafe { let _ = SetWindowPos(me, None, 0, 0, w, h, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
+        for s in [None, Some(Strip::Find), Some(Strip::Replace), Some(Strip::Go)] {
+            let mut n = v.borrow_mut();
+            if let Some(s) = s { n.strip_open(s); }
+            for c in crate::monkey::smudges(|| n.paint()) { wrong.push(format!("{w}x{h} {many} {}: {c}", s.is_some())); }
+            for (r, x) in &n.hots { if r.x < -0.6 || r.right() > n.w + 0.6 || r.bottom() > n.h + 0.6 { wrong.push(format!("{w}x{h} {many}: {x:?} is outside, {r:?}")); } }
+            for c in crate::monkey::collisions(&n.hots, |a, b| matches!((a, b), (Hit::Tab(_), Hit::TabClose(_)))) { wrong.push(format!("{w}x{h} {many}: {c}")); }
+            assert_eq!(n.hots.iter().any(|h| h.1 == Hit::AllTabs), many == 34 && w < 3000, "the menu of the others");
+            if s.is_some() { n.surface.save(&format!("notepadfull-{w}-{many}.bmp")); }
+        }
+        win::close(me);
+    }
+    keep::clear();
+    assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(50).cloned().collect::<Vec<_>>().join("\n"));
+}
 #[test]
 #[ignore = "clicks and types at random, only when asked for"]
 fn notepad_holds() {

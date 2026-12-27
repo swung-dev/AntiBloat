@@ -116,6 +116,28 @@ impl Album {
     }
 }
 impl Drop for Album { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+/// Paints, and says which texts were drawn over each other. A sign made of two signs is fine.
+pub fn smudges(paint: impl FnOnce()) -> Vec<String> {
+    use crate::ui::draw::TEXTS;
+    TEXTS.with_borrow_mut(|t| *t = Some(vec![]));
+    paint();
+    let l = TEXTS.with_borrow_mut(|t| t.take()).unwrap_or_default();
+    let mut out = vec![];
+    for (n, a) in l.iter().enumerate() { for b in &l[n + 1..] {
+        let (w, h) = (a.0.right().min(b.0.right()) - a.0.x.max(b.0.x), a.0.bottom().min(b.0.bottom()) - a.0.y.max(b.0.y));
+        if w > 2.0 && h > 2.0 && !(a.1 && b.1) { out.push(format!("\"{}\" and \"{}\": {w:.0} x {h:.0} at {:.0}, {:.0}", a.2.chars().take(30).collect::<String>(), b.2.chars().take(30).collect::<String>(), b.0.x, b.0.y)); }
+    } }
+    out
+}
+/// Which clickable places lie over each other, where they should not. `may`: pairs where one belongs into the other.
+pub fn collisions<T: std::fmt::Debug + PartialEq>(l: &[(crate::ui::draw::Rect, T)], may: impl Fn(&T, &T) -> bool) -> Vec<String> {
+    let mut out = vec![];
+    for (n, a) in l.iter().enumerate() { for b in &l[n + 1..] {
+        let (w, h) = (a.0.right().min(b.0.right()) - a.0.x.max(b.0.x), a.0.bottom().min(b.0.bottom()) - a.0.y.max(b.0.y));
+        if w > 1.0 && h > 1.0 && a.1 != b.1 && !may(&a.1, &b.1) && !may(&b.1, &a.1) { out.push(format!("{:?} and {:?}: {w:.0} x {h:.0}", a.1, b.1)); }
+    } }
+    out
+}
 /// What a floating window shows right now.
 pub fn seen(h: HWND) -> Image { crate::ui::draw::SHOWN.with_borrow(|s| s.as_ref().and_then(|s| s.get(&(h.0 as isize))).map(|(w, h, p)| Image::new(*w as u32, *h as u32, p.clone()))).expect("nothing shown") }
 

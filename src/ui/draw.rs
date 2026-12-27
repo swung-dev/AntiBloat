@@ -533,6 +533,8 @@ impl Canvas<'_> {
         unsafe {
             let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = l.SetTextAlignment(match a { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING });
+            #[cfg(test)]
+            { let mut m = DWRITE_TEXT_METRICS::default(); let _ = l.GetMetrics(&mut m); self.note(s, rect(r.x + m.left, r.y + r.h / 2.0 - f.1 * 0.36, m.width, f.1 * 0.72), f, c); }
             self.on.DrawTextLayout(Vector2 { x: r.x, y: r.y }, &l, self.paint(c), if f.0 == Face::Icon { D2D1_DRAW_TEXT_OPTIONS_NONE } else { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT });
         }
     }
@@ -543,6 +545,8 @@ impl Canvas<'_> {
             let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut m);
+            #[cfg(test)]
+            self.note(s, rect(r.x, r.y + f.1 * 0.3, m.width, (m.height.min(r.h) - f.1 * 0.6).max(1.0)), f, c);
             self.on.DrawTextLayout(Vector2 { x: r.x, y: r.y }, &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             m.height.min(r.h)
         }
@@ -598,7 +602,23 @@ impl Canvas<'_> {
             if let Ok(b) = self.on.CreateBitmapBrush(&b, Some(&how), Some(&D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: Matrix3x2 { m11: size, m12: 0.0, m21: 0.0, m22: size, m31: r.x, m32: r.y } })) { self.on.FillRectangle(&r.d2d(), &b); }
         }
     }
-    pub fn clipped(&self, r: Rect, f: impl FnOnce()) { unsafe { self.on.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); f(); self.on.PopAxisAlignedClip(); } }
+    pub fn clipped(&self, r: Rect, f: impl FnOnce()) {
+        #[cfg(test)]
+        CLIPS.with_borrow_mut(|l| l.push(self.absolute(r)));
+        unsafe { self.on.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); f(); self.on.PopAxisAlignedClip(); }
+        #[cfg(test)]
+        CLIPS.with_borrow_mut(|l| l.pop());
+    }
+    /// Where it is on the surface, whatever it was moved by.
+    #[cfg(test)]
+    fn absolute(&self, r: Rect) -> Rect { let mut m = Matrix3x2::default(); unsafe { self.on.GetTransform(&mut m); } rect(r.x + m.m31 / m.m11, r.y + m.m32 / m.m22, r.w, r.h) }
+    #[cfg(test)]
+    fn note(&self, s: &str, r: Rect, f: Font, c: Color) {
+        if c.1 * self.fade.get() < 0.06 || s.trim().is_empty() { return; }
+        let mut r = self.absolute(r);
+        CLIPS.with_borrow(|l| for k in l { let (x, y) = (r.x.max(k.x), r.y.max(k.y)); r = rect(x, y, r.right().min(k.right()) - x, r.bottom().min(k.bottom()) - y); });
+        if r.w > 0.5 && r.h > 0.5 { TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.push((r, f.0 == Face::Icon, s.to_string())); }); }
+    }
     /// Draws `f` in another place.
     pub fn moved(&self, x: f32, y: f32, f: impl FnOnce()) {
         unsafe {
@@ -612,9 +632,9 @@ impl Canvas<'_> {
     }
 }
 
-// What each floating window has shown last, once a test wants to know.
+// What each floating window has shown last, and every text that was drawn with whether it is a sign, once a test wants to know.
 #[cfg(test)]
-thread_local!(pub static SHOWN: RefCell<Option<std::collections::HashMap<isize, (i32, i32, Vec<u8>)>>> = const { RefCell::new(None) });
+thread_local!(static CLIPS: RefCell<Vec<Rect>> = const { RefCell::new(vec![]) }; pub static TEXTS: RefCell<Option<Vec<(Rect, bool, String)>>> = const { RefCell::new(None) }; pub static SHOWN: RefCell<Option<std::collections::HashMap<isize, (i32, i32, Vec<u8>)>>> = const { RefCell::new(None) });
 /// The picture of one window.
 #[derive(Default)]
 pub struct Surface { dc: HDC, bitmap: HBITMAP, /** Where its dots are in memory. */ bits: Cell<usize>, pub w: i32, pub h: i32, /** Its place on the screen, for what shows the wallpaper behind it. */ pub at: Cell<Option<POINT>> }

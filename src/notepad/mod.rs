@@ -63,7 +63,7 @@ type Saved = (u64, u64, Result<Stamp, String>);
 type Inked = (u64, u64, usize, Vec<code::State>);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** The field of the command list, one of its rows, and the places that close it or not. */ Palette, Pick(usize), PaletteShut, PaletteStay, /** The folder at the side. */ Tree, Node(usize), TreeAgain, TreeOther, /** A line of the page beside the text. */ PageLine(usize), Take(usize), CompareShut, Map }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** The field of the command list, one of its rows, and the places that close it or not. */ Palette, Pick(usize), PaletteShut, PaletteStay, /** The folder at the side. */ Tree, Node(usize), TreeAgain, TreeOther, /** A line of the page beside the text. */ PageLine(usize), Take(usize), CompareShut, Map }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Strip { Find, Replace, Go }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -751,6 +751,7 @@ impl Notepad {
             Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
             Hit::Close => win::post(self.me, WM_CLOSE, 0, 0),
             Hit::Tab(n) => self.show(n), Hit::TabClose(n) => self.close_tab(n), Hit::NewTab => { self.blank(); self.paint(); }
+            Hit::AllTabs => { let l = self.sheets.iter().enumerate().map(|(k, s)| { let id = s.id; self.entry(if k == self.at { sign::CHECK } else { "" }, s.title.clone(), "", move |n| if let Some(k) = n.find_id(id) { n.show(k) }) }).collect(); menu::show(l, win::pointer(), false); }
             Hit::File => self.menu_file(), Hit::Edit => self.menu_edit(self.below(Hit::Edit, false), true), Hit::View => self.menu_view(),
             Hit::Case | Hit::Whole | Hit::Pattern => { self.keep(|c| match h { Hit::Case => c.case ^= true, Hit::Whole => c.whole ^= true, _ => c.pattern ^= true }); self.seek(); self.want = Some(Want::From(self.begun)); self.paint(); }
             Hit::Before => self.step(false), Hit::Next => self.step(true), Hit::One => self.replace(false), Hit::All => self.replace(true), Hit::Shut => self.strip_shut(),
@@ -1029,6 +1030,8 @@ impl View for Notepad {
             WM_LBUTTONUP => self.button_up(at),
             WM_MBUTTONUP => if let Some(Hit::Tab(n) | Hit::TabClose(n)) = self.hit(at) { self.close_tab(n) },
             WM_RBUTTONUP => self.right(at),
+            // Over the tabs it goes from one to the next
+            WM_MOUSEWHEEL if self.palette.is_none() && self.pointer.1 < paint::TOP => { let to = self.at as isize - win::wheel(w).signum() as isize; if to >= 0 { self.show(to as usize); } }
             WM_MOUSEWHEEL if self.palette.is_some() => self.palette_wheel(win::wheel(w)),
             WM_MOUSEWHEEL if self.compare.is_some() => self.compare_wheel(win::wheel(w)),
             WM_MOUSEWHEEL if self.tree.is_some() && self.pointer.0 < tree::WIDE && self.pointer.1 > paint::TOP => self.tree_wheel(win::wheel(w)),

@@ -61,7 +61,7 @@ pub struct Settings {
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
-    places: crate::shell::vpn::Places, /** The wallpaper as it is now, small. */ shown: Option<(String, std::rc::Rc<Image>)>,
+    places: crate::shell::vpn::Places, /** The pages at the left: how far they are scrolled, and how far they can be. */ side: Glide, side_most: std::cell::Cell<f32>, /** The wallpaper as it is now, small. */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
 /// Pages of the left side: id, name, sign.
@@ -109,7 +109,7 @@ pub fn run(page: &str) {
 impl Settings {
     fn new(page: &'static str, scale: f32) -> Settings {
         let mut v = Settings {
-            places: crate::shell::vpn::Places::new(1e6), shown: None, follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
+            places: crate::shell::vpn::Places::new(1e6), shown: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
             now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
@@ -127,6 +127,7 @@ impl Settings {
         unsafe { let _ = GetClientRect(self.me, &mut r); }
         self.scale = win::scale(self.me);
         (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
+        self.side_to();
         self.surface.size(r.right, r.bottom);
     }
     /// Reads how everything stands. Takes some tens of milliseconds.
@@ -223,11 +224,22 @@ impl Settings {
         let me = self.me.0 as isize;
         std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); });
     }
+    /// How high a page is in the list at the left. A low window has all of them closer together.
+    fn side_step(&self) -> f32 { ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.iter().filter(|p| there(p.0)).count() - 1) as f32).clamp(24.0, 37.0) }
+    /// Scrolls the list so that the page in use is on it.
+    fn side_to(&mut self) {
+        let Some(n) = PAGES.iter().filter(|p| there(p.0)).position(|p| p.0 == self.page) else { return };
+        let head = PAGES.iter().position(|p| p.0.is_empty()).unwrap_or(0);
+        let (step, room) = (self.side_step(), self.h - 100.0);
+        let y = 4.0 + if n > head { 36.0 + (n - 1) as f32 * step } else { n as f32 * step };
+        self.side.jump(self.side.now().clamp((y + step - room).clamp(0.0, y), y));
+    }
     /// Mullvad is only listened to while its page is open.
     fn listen(&mut self) { let on = self.page == "vpn"; sys::mullvad::want(on, self.me, crate::shell::VPN); if on { self.places = crate::shell::vpn::Places::new(1e6); self.places.begin(self.me); } }
     fn go(&mut self, page: &'static str) {
         self.page = page;
         self.listen();
+        self.side_to();
         self.review = false;
         self.find.clear();
         self.write_in("");
@@ -421,6 +433,7 @@ impl View for Settings {
                 else { let a = self.hit(l).map(|n| self.hots[n].1.clone()); match a { Some(a) if self.pressed.as_ref() == Some(&a) => self.act(a), _ => self.paint() } }
                 self.pressed = None;
             }
+            WM_MOUSEWHEEL if self.side_most.get() > 0.0 && { let (p, r) = (win::pointer(), win::rect_of(self.me)); ((p.x - r.left) as f32) < NAV * self.scale } => { let to = (self.side.to - win::wheel(w) * 90.0).clamp(0.0, self.side_most.get()); self.side.go(to, 150.0); win::animate(self.me); }
             WM_MOUSEWHEEL => self.scroll_by(-win::wheel(w) * 110.0),
             WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && matches!(self.page, "debloat" | "apps") && !self.review && self.work.is_none() { self.write_in("find"); }
                 if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); }
@@ -428,7 +441,7 @@ impl View for Settings {
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
                 VK_TAB => {
                     let n = self.hots.len();
-                    if n > 0 { let step = if win::held(VK_SHIFT) { n - 1 } else { 1 }; let mut at = self.focus.map_or(if step == 1 { 0 } else { n - 1 }, |f| (f + step) % n); for _ in 0..n { if self.hots[at].1 != Act::Nothing { break; } at = (at + step) % n; } self.focus = Some(at); let r = self.hots[at].0; if r.x > NAV && r.bottom() > self.h - 80.0 { self.scroll_by(160.0) } else if r.x > NAV && r.y < 60.0 { self.scroll_by(-160.0) } }
+                    if n > 0 { let step = if win::held(VK_SHIFT) { n - 1 } else { 1 }; let mut at = self.focus.map_or(if step == 1 { 0 } else { n - 1 }, |f| (f + step) % n); for _ in 0..n { if self.hots[at].1 != Act::Nothing { break; } at = (at + step) % n; } self.focus = Some(at); let r = self.hots[at].0; if r.x < NAV && self.side_most.get() > 0.0 { let to = if r.bottom() > self.h - 80.0 { 60.0 } else if r.y < 90.0 { -60.0 } else { 0.0 }; let to = (self.side.to + to).clamp(0.0, self.side_most.get()); self.side.go(to, 120.0); win::animate(self.me); } if r.x > NAV && r.bottom() > self.h - 80.0 { self.scroll_by(160.0) } else if r.x > NAV && r.y < 60.0 { self.scroll_by(-160.0) } }
                     self.write_in("");
                     self.paint();
                 }
@@ -450,7 +463,7 @@ impl View for Settings {
     }
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { match self.hit(l).map(|n| &self.hots[n].1) { Some(Act::Type(_)) => IDC_IBEAM, a => win::hand(a.is_some_and(|a| *a != Act::Nothing)) } }
     fn touched(&mut self) { self.paint(); }
-    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() }
+    fn frame(&mut self) -> bool { self.paint(); self.scroll.moving() || self.side.moving() }
 }
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -564,6 +577,34 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    #[test]
+    fn no_text_over_another() {
+        crate::monkey::apart("settingstexts");
+        let mut wrong = vec![];
+        for (theme, colors, w, h) in [("dark", "plain", 860, 520), ("light", "nord", 1080, 740), ("dark", "plain", 1900, 1000)] {
+            crate::monkey::furnish(true, theme);
+            config::set_for_test("colors", colors);
+            for (k, v) in [("weather", "on"), ("own_text", "x"), ("dock_screens", "all"), ("theme", if theme == "dark" { "dark" } else { "light" }), ("mullvad_bar", "on")] { config::set_for_test(k, v); }
+            for p in PAGES.iter().filter(|p| !p.0.is_empty()).map(|p| p.0).chain(["hello"]) { for auto in ["off", "on"] {
+                if auto == "on" && p != "wall" { continue; }
+                config::set_for_test("wall_auto", auto);
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let (me, v) = win::open(Settings::new(p, 1.0), style).unwrap();
+                let mut v = v.borrow_mut();
+                v.me = me;
+                v.resize();
+                v.paint();
+                // The whole page at once
+                let tall = v.tall.max(h as f32);
+                v.h = tall;
+                v.surface.size(w, tall as i32);
+                for c in crate::monkey::smudges(|| v.paint()) { wrong.push(format!("{p} {w}: {c}")); }
+                drop(v);
+                win::close(me);
+            } }
+        }
+        assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
     }
     #[test]
     fn chooses_the_wallpaper() {

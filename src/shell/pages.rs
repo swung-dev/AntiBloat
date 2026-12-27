@@ -678,7 +678,7 @@ mod tests {
         for tab in 0..SETTINGS {
             with(h, |p| p.go(tab));
             monkey::pump(if tab == MIXER { 400 } else { 30 });
-            with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.paint(); assert!(p.hots.len() > 8, "page {tab}"); for (r, id) in &p.hots { assert!(r.x >= -0.1 && r.right() <= W + 0.1 && r.bottom() <= H + 0.1, "{tab}: {id:?} {r:?}"); } });
+            with(h, |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.dot.jump(place(tab)); let l = monkey::smudges(|| p.paint()); assert!(l.is_empty(), "page {tab}: {l:?}"); assert!(p.hots.len() > 8, "page {tab}"); for (r, id) in &p.hots { assert!(r.x >= -0.1 && r.right() <= W + 0.1 && r.bottom() <= H + 0.1, "{tab}: {id:?} {r:?}"); } });
         }
         // A button of the call keeps the panel open, although Discord takes the keyboard for a moment. Any other loss closes it
         with(h, |p| {

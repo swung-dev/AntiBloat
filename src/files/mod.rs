@@ -47,7 +47,7 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, /** Something in what stands in place of the list. */ Over(usize), /** The other folder, and one of its files. */ Beside(Option<usize>), /** Between two columns: the width of this one. */ Edge(usize) }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, /** Something in what stands in place of the list. */ Over(usize), /** The other folder, and one of its files. */ Beside(Option<usize>), /** Between two columns: the width of this one. */ Edge(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
@@ -538,6 +538,7 @@ impl Files {
     fn act(&mut self, h: Hit, new_tab: bool) {
         match h {
             Hit::Tab(n) => self.show_tab(n), Hit::TabClose(n) => self.close_tab(n), Hit::NewTab => { self.open_tab(Place::Home); self.paint(); }
+Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(if n == self.tab { sign::CHECK } else { "" }, &t.place.title(), move |f| { f.show_tab(n); f.paint(); })).collect(), win::pointer(), false),
             Hit::Min => unsafe { let _ = ShowWindow(self.me, SW_MINIMIZE); },
             Hit::Max if self.full.is_some() => self.whole_screen(),
             Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
@@ -996,6 +997,8 @@ impl View for Files {
                 _ if self.body.has(at) => { self.none(); self.paint(); self.menu_place(); }
                 _ => return None,
             },
+            // Over the tabs it goes from one to the next
+            WM_MOUSEWHEEL if self.pointer().1 < paint::TOP => { let to = self.tab as isize - win::wheel(w).signum() as isize; if to >= 0 { self.show_tab(to as usize); self.paint(); } }
             WM_MOUSEWHEEL if self.over.is_some() => self.over_wheel(win::wheel(w)),
             WM_MOUSEWHEEL if self.beside_room().is_some_and(|r| r.has(self.pointer())) => self.beside_scroll(win::wheel(w)),
             // The two buttons at the thumb
@@ -1241,6 +1244,39 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
     /// Somebody who clicks and types whatever comes to mind, in a folder that was made for it.
+    /// Thirty tabs with long names in a small window, two folders, the search, a menu of the list: nothing lies over anything else.
+    #[test]
+    fn nothing_overlaps() {
+        crate::monkey::apart("filesfull");
+        let d = std::env::temp_dir().join(format!("antibloat-full-{}", std::process::id()));
+        let deep = d.join("A folder with a name that is much longer than a tab").join("Another one that is just as long as the first").join("And a third one");
+        std::fs::create_dir_all(&deep).unwrap();
+        for n in 0..70 { std::fs::write(deep.join(format!("{}{n}.{}", crate::monkey::ODD[n % 9].trim(), ["txt", "png", "zip"][n % 3])), vec![b'x'; n * 999]).unwrap(); }
+        let mut wrong = vec![];
+        for (linux, theme) in [(true, "dark"), (false, "light")] { for (w, h) in [(600, 340), (760, 480), (1180, 760), (1900, 1000)] { for scale in [1.0f32, 1.5] { for tabs in [1, 9, 30] {
+            crate::monkey::furnish(linux, theme);
+            let (w, h) = ((w as f32 * scale) as i32, (h as f32 * scale) as i32);
+            let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let (me, v) = win::open(Files::new(), style).unwrap();
+            { let mut f = v.borrow_mut(); f.me = me; sh(|s| s.hub = me); f.resize(); f.scale = scale; f.w = w as f32 / scale; f.h = h as f32 / scale; f.sidebar(); for _ in 0..tabs { f.open_tab(Place::Dir(deep.clone())); } }
+            pump(90);
+            for (how, details) in [("details", "on"), ("list", "on"), ("grid", "off"), ("details", "off")] {
+                config::set_for_test("files_details", details);
+                let mut f = v.borrow_mut();
+                f.show_as((match how { "details" => See::Details, "list" => See::List, _ => See::Medium }, By::Name, false, false));
+                f.tab_mut().at = 3;
+                for c in crate::monkey::smudges(|| f.paint()) { wrong.push(format!("{w}x{h}@{scale} {tabs} tabs {how} {details}: {c}")); }
+                let (fw, fh) = (f.w, f.h);
+                for (r, x) in f.hots.iter().filter(|h| !matches!(h.1, Hit::Item(_))) { if r.x < -0.6 || r.right() > fw + 0.6 || r.y < -0.6 || r.bottom() > fh + 0.6 { wrong.push(format!("{w}x{h}@{scale} {tabs} tabs {how}: {x:?} is outside, {r:?}")); } }
+                let inside = |a: &Hit, b: &Hit| matches!((a, b), (Hit::Tab(_), Hit::TabClose(_)) | (Hit::Address, Hit::Crumb(_)) | (Hit::Find, Hit::FindClear) | (Hit::Head(_), Hit::Edge(_)) | (Hit::Item(_), Hit::Bar));
+                for c in crate::monkey::collisions(&f.hots, inside) { wrong.push(format!("{w}x{h}@{scale} {tabs} tabs {how} {details}: {c}")); }
+                if tabs == 30 && scale == 1.0 && linux { f.surface.save(&format!("filesfull-{w}-{how}-{details}.bmp")); }
+            }
+            win::close(me);
+        } } } }
+        std::fs::remove_dir_all(d).unwrap();
+        assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(50).cloned().collect::<Vec<_>>().join("\n"));
+    }
     #[test]
     #[ignore = "clicks and types at random, only when asked for"]
     fn files_hold() {

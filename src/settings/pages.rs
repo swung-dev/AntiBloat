@@ -106,9 +106,15 @@ impl Settings {
         c.fill(rect(NAV - 1.0, 0.0, 1.0, self.h), t.line);
         c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
         c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
-        // A low window has all of them as well, closer together
-        let step = ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.iter().filter(|p| super::there(p.0)).count() - 1) as f32).clamp(24.0, 37.0);
-        let mut y = 64.0;
+        let step = self.side_step();
+        // Lower still, they scroll
+        let end = self.h - 40.0;
+        let all = 36.0 + step * (PAGES.iter().filter(|p| super::there(p.0)).count() - 1) as f32;
+        self.side_most.set((all - (end - 60.0)).max(0.0));
+        let off = self.side.now().min(self.side_most.get());
+        k.view.set(rect(0.0, 60.0, NAV, end - 60.0));
+        c.clipped(rect(0.0, 60.0, NAV - 1.0, end - 60.0), || {
+        let mut y = 64.0 - off;
         for p in PAGES.iter().filter(|p| super::there(p.0)) {
             if p.0.is_empty() { c.text(p.1, rect(22.0, y + 10.0, 160.0, 20.0), medium(11.5), t.ash, Align::Left); y += 36.0; continue; }
             let r = rect(10.0, y, NAV - 21.0, step - 3.0);
@@ -123,6 +129,10 @@ impl Settings {
             k.hot(r, a);
             y += step;
         }
+        });
+        k.view.set(rect(0.0, 0.0, self.w, self.h));
+        if off > 0.0 { c.glyph(sign::UP, rect(NAV - 28.0, 44.0, 20.0, 14.0), 8.0, t.ash); }
+        if off < self.side_most.get() - 1.0 { c.glyph(sign::DOWN, rect(NAV - 28.0, end, 20.0, 14.0), 8.0, t.ash); }
         c.text(concat!("Version ", env!("CARGO_PKG_VERSION")), rect(22.0, self.h - 34.0, 160.0, 20.0), text(11.5), t.ash, Align::Left);
     }
     pub(super) fn head(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str) -> f32 {

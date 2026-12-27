@@ -8,7 +8,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, Weather, /** The text of the user's own command. */ Own, /** An app in the bar, and which of its windows. */ App(usize, usize) }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, Weather, /** The text of the user's own command. */ Own, /** An app in the bar, and which of its windows. */ App(usize, usize), /** The apps that found no place. */ More }
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
@@ -191,10 +191,135 @@ impl Bar {
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
 
+            let names = c.get("bar_windows") == "names";
+            let cells: Vec<(usize, usize, Option<isize>)> = self.apps.as_ref().map_or(vec![], |d| d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect());
+            let n = desktops::places();
+            let dots = if c.on("bar_desks") && n > 1 { n as f32 * 17.0 + 36.0 } else { 14.0 };
+            // The right may come this far. Eight apps are always to be seen, the others give way on a small screen
+            let floor = dots + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
+
+            // Right, from the edge inwards. What finds no place is left out
+            let mut x = wide - if t.linux { 19.0 } else { 16.0 };
+            for part in c.bar_order() { match part {
+                "clock" => {
+                    let time = time_text(false);
+                    let tw = width(&time, strong);
+                    let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
+                    let date = if x - tw - width(&date, f) - 26.0 < floor { String::new() } else { date };
+                    let dw = if date.is_empty() { 0.0 } else { width(&date, f) + 10.0 };
+                    hot(&mut hots, x - tw - dw - 8.0, tw + dw + 16.0, Hit::Clock);
+                    g.text(&time, rect(x - tw, 0.0, tw + 2.0, h - 1.0), strong, t.strong, Align::Left);
+                    g.text(&date, rect(x - tw - dw, 0.0, dw, h - 1.0), f, t.ash, Align::Left);
+                    x -= tw + dw + 16.0;
+                }
+                "awake" => {
+                    if super::timers::is_awake() && x - 28.0 >= floor { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
+                }
+                "shelf" => {
+                    let n = super::shelf::count();
+                    if n > 0 { let s = n.to_string(); let w = 30.0 + width(&s, m); if x - w < floor { continue; } x -= w; hot(&mut hots, x, w, Hit::Shelf); g.glyph("\u{E8F1}", rect(x + 2.0, 0.0, 24.0, h - 1.0), 13.5, t.strong); g.text(&s, rect(x + 25.0, 0.0, w - 24.0, h - 1.0), m, t.strong, Align::Left); x -= 4.0; }
+                }
+                "uses" => {
+                    let uses = sh(|s| s.uses.clone());
+                    if c.on("live_privacy") && !uses.is_empty() {
+                        let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
+                        let w = 14.0 + 11.0 * both.len() as f32;
+                        if x - w < floor { continue; }
+                        x -= w;
+                        hot(&mut hots, x, w, Hit::Uses);
+                        for (n, k) in both.iter().enumerate() { g.round(rect(x + 9.0 + n as f32 * 11.0, mid - 4.5, 7.0, 7.0), 3.5, if *k == 0 { Color(0xFF9F2E, 1.0) } else { Color(0x34C759, 1.0) }); }
+                        x -= 4.0;
+                    }
+                }
+                "status" => {
+                    if c.on("bar_status") {
+                        let (net, battery, volume) = sh(|s| (s.net, s.battery, s.volume));
+                        if x - 62.0 - if battery.is_some() { 28.0 } else { 0.0 } < floor { continue; }
+                        if let Some((p, plugged)) = battery {
+                            x -= 28.0;
+                            hot(&mut hots, x, 28.0, Hit::Battery);
+                            let sign = char::from_u32((if plugged { sign::CHARGING } else { sign::BATTERY }) + p as u32 / 10).unwrap_or(' ').to_string();
+                            g.glyph(&sign, rect(x, 0.0, 28.0, h - 1.0), 16.0, if p <= 15 && !plugged { t.bad } else { t.strong });
+                        }
+                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Sound); g.glyph(sound_sign(volume), rect(x, 0.0, 28.0, h - 1.0), 14.5 * t.give(hover == Some(Hit::Sound)), t.strong);
+                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Net); g.glyph(net_sign(net), rect(x, 0.0, 28.0, h - 1.0), 14.0 * t.give(hover == Some(Hit::Net)), t.strong);
+                        x -= 6.0;
+                    }
+                }
+                "vpn" => {
+                    if c.on("mullvad") && c.on("mullvad_bar") && let Some(v) = mullvad::now() {
+                        let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
+                        let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
+                        let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };
+                        let w = if x - w - 34.0 < floor { 0.0 } else { w };
+                        if x - 34.0 < floor { continue; }
+                        x -= w + 28.0;
+                        hot(&mut hots, x, w + 28.0, Hit::Vpn);
+                        g.glyph(super::vpn::lock(v.stand), rect(x, 0.0, 28.0, h - 1.0), 13.0 * t.give(hover == Some(Hit::Vpn)), ink);
+                        if w > 0.0 { g.text(name, rect(x + 26.0, 0.0, w - 5.0, h - 1.0), f, ink, Align::Left); }
+                        x -= 6.0;
+                    }
+                }
+                "weather" => {
+                    if c.on("weather") && let Some(w) = super::weather_now() {
+                        let s = weather::degrees(w.now, c.get("weather_unit") == "f");
+                        let sw = width(&s, m);
+                        if x - sw - 40.0 < floor { continue; }
+                        x -= sw + 34.0;
+                        hot(&mut hots, x, sw + 34.0, Hit::Weather);
+                        sky(g, rect(x + 3.0, 0.0, 26.0, h - 1.0), w.sky, w.night, 14.5, t.strong);
+                        g.text(&s, rect(x + 30.0, 0.0, sw + 2.0, h - 1.0), m, t.strong, Align::Left);
+                        x -= 6.0;
+                    }
+                }
+                "own" => {
+                    let s = super::own_now();
+                    let w = width(&s, f).min(260.0).min(x - floor - 20.0);
+                    if !s.is_empty() && w > 40.0 { x -= w + 16.0; hot(&mut hots, x, w + 16.0, Hit::Own); g.text(&s, rect(x + 8.0, 0.0, w + 1.0, h - 1.0), f, t.text, Align::Left); x -= 4.0; }
+                }
+                "shield" => {
+                    if sh(|s| s.returned) > 0 && x - 34.0 >= floor { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Shield); g.glyph(sign::SHIELD, rect(x, 0.0, 28.0, h - 1.0), 14.5, t.warn); x -= 6.0; }
+                }
+                "stats" => {
+                    if c.on("bar_stats") {
+                        let l = sh(|s| s.load);
+                        let num = width(if [l.cpu, l.ram, l.gpu.unwrap_or(0.0)].iter().any(|v| *v > 0.994) { "100%" } else { "00%" }, m);
+                        let mut parts: Vec<(&str, f32)> = [("RAM", Some(l.ram)), ("GPU", l.gpu), ("CPU", Some(l.cpu))].into_iter().filter_map(|(n, v)| Some((n, v?))).collect();
+                        let long = |l: &[(&str, f32)]| l.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
+                        while !parts.is_empty() && x - 16.0 - long(&parts) < floor { parts.remove(0); }
+                        if parts.is_empty() { continue; }
+                        g.fill(rect(x, mid - 7.0, 1.0, 14.0), t.faint);
+                        let end = x - 6.0;
+                        x -= 14.0;
+                        let total: f32 = parts.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
+                        hot(&mut hots, x - total + 8.0, end - x + total - 8.0, Hit::Stats);
+                        for (name, v) in parts {
+                            let nw = width(name, f);
+                            x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
+                            x -= 7.0 + nw; g.text(name, rect(x, 0.0, nw + 1.0, h - 1.0), f, t.ash, Align::Left);
+                            x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.strong } else if v > 0.9 { t.warn } else { t.accent });
+                            x -= 21.0;
+                        }
+                        x -= 2.0;
+                    }
+                }
+                "tray" => {
+                    let trays = if c.get("bar_tray") == "off" { vec![] } else { tray::list() };
+                    if !trays.is_empty() {
+                        let show = c.get("bar_tray") == "show" || unfolded;
+                        if show { for n in trays.iter().rev() { if x - 52.0 < floor { break; } x -= 26.0; hot(&mut hots, x, 26.0, Hit::Tray(*n)); if let Some(i) = sh(|s| s.tray.get(*n).and_then(|i| i.image.clone())) { g.image(&i, rect(x + 5.0, mid - 8.5, 16.0, 16.0), 0.0, 1.0); } } }
+                        if c.get("bar_tray") == "fold" && x - 24.0 >= floor { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
+                    }
+                }
+                _ => {}
+            } }
+
+            found.push(piece(x - 8.0, wide - 8.0));
+            let edge = x - 14.0;
+
             // Left: the desktops, and the window in front
             let begin = if t.linux { 18.0 } else { 14.0 };
             let mut x = begin;
-            let n = desktops::places();
             if c.on("bar_desks") && n > 1 {
                 for i in 0..n {
                     let near = (1.0 - (i as f32 - dot).abs()).clamp(0.0, 1.0);
@@ -208,22 +333,28 @@ impl Bar {
             }
             // Apps in the bar. With names each window has its own place, and all get narrower when there are many
             if let Some(d) = &self.apps {
-                let names = c.get("bar_windows") == "names";
                 if x > begin { x += 2.0; } else { x = 6.0; }
-                let one = (h - 4.0).min(44.0);
-                let cells: Vec<(usize, usize, Option<isize>)> = d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect();
                 let open = cells.iter().filter(|c| names && c.2.is_some()).count();
-                let room = wide - x - 430.0 - (cells.len() - open) as f32 * one;
-                let long = (room / open.max(1) as f32).clamp(one, 184.0);
+                let most = edge - x;
+                // First the names get shorter, then everything moves together, and what still has no place goes behind an arrow
+                let one = ((most - open as f32 * 60.0) / (cells.len() - open).max(1) as f32).clamp(TIGHT, (h - 4.0).min(44.0));
+                let song = if names { 430.0 } else { 0.0 };
+                let long = ((most - song - (cells.len() - open) as f32 * one).max(0.0) / open.max(1) as f32).clamp(TIGHT, 184.0);
+                let wide_of = |w: &Option<isize>| if names && w.is_some() { long } else { one };
+                let all: f32 = cells.iter().map(|c| wide_of(&c.2)).sum::<f32>() + 6.0;
+                let mut left = if all > most { most - 26.0 } else { most };
                 seats = vec![POINT::default(); d.list.len()];
                 let front = sh(|s| s.front);
-                let icon = (h * 0.52).clamp(16.0, 24.0).round();
+                let icon = (h * 0.52).clamp(16.0, 24.0).min(one - 4.0).round();
                 let mut last = false;
-                for (n, i, w) in cells {
+                for (n, i, w) in cells.iter().copied() {
                     let e = &d.list[n];
-                    if last && !e.pinned { x += 6.0; }
+                    let gap = if last && !e.pinned { 6.0 } else { 0.0 };
+                    if left < wide_of(&w) + gap { hot(&mut hots, x, 24.0, Hit::More); g.glyph(sign::RIGHT, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); x += 24.0; break; }
+                    left -= wide_of(&w) + gap;
+                    x += gap;
                     last = e.pinned;
-                    let wd = if names && w.is_some() { long } else { one };
+                    let wd = wide_of(&w);
                     let id = Hit::App(n, i);
                     let r = rect(x, 3.0, wd - 2.0, h - 6.0);
                     let lit = w.is_some() && if names { w == Some(front) } else { e.windows.contains(&front) };
@@ -242,137 +373,36 @@ impl Bar {
                 }
                 x += 10.0;
             }
-            if x > begin { found.push(piece(8.0, x + 4.0)); }
-            if c.on("bar_title") { let s = win::title_of(HWND(sh(|s| s.front) as _)); g.text(&s, rect(x, 0.0, (wide / 2.0 - 330.0 - x).max(0.0), h - 1.0), f, t.ash, Align::Left); }
+            if x > begin { found.push(piece(8.0, (x + 4.0).min(edge - 4.0))); }
+            let end = if x > begin { x + 10.0 } else { 8.0 };
+            // Where the middle begins
+            let mut middle = edge;
 
-            // Right, from the edge inwards
-            let mut x = wide - if t.linux { 19.0 } else { 16.0 };
-            for part in c.bar_order() { match part {
-                "clock" => {
-                    let time = time_text(false);
-                    let tw = width(&time, strong);
-                    let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
-                    let dw = if date.is_empty() { 0.0 } else { width(&date, f) + 10.0 };
-                    hot(&mut hots, x - tw - dw - 8.0, tw + dw + 16.0, Hit::Clock);
-                    g.text(&time, rect(x - tw, 0.0, tw + 2.0, h - 1.0), strong, t.strong, Align::Left);
-                    g.text(&date, rect(x - tw - dw, 0.0, dw, h - 1.0), f, t.ash, Align::Left);
-                    x -= tw + dw + 16.0;
-                }
-                "awake" => {
-                    if super::timers::is_awake() { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
-                }
-                "shelf" => {
-                    let n = super::shelf::count();
-                    if n > 0 { let s = n.to_string(); let w = 30.0 + width(&s, m); x -= w; hot(&mut hots, x, w, Hit::Shelf); g.glyph("\u{E8F1}", rect(x + 2.0, 0.0, 24.0, h - 1.0), 13.5, t.strong); g.text(&s, rect(x + 25.0, 0.0, w - 24.0, h - 1.0), m, t.strong, Align::Left); x -= 4.0; }
-                }
-                "uses" => {
-                    let uses = sh(|s| s.uses.clone());
-                    if c.on("live_privacy") && !uses.is_empty() {
-                        let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
-                        let w = 14.0 + 11.0 * both.len() as f32;
-                        x -= w;
-                        hot(&mut hots, x, w, Hit::Uses);
-                        for (n, k) in both.iter().enumerate() { g.round(rect(x + 9.0 + n as f32 * 11.0, mid - 4.5, 7.0, 7.0), 3.5, if *k == 0 { Color(0xFF9F2E, 1.0) } else { Color(0x34C759, 1.0) }); }
-                        x -= 4.0;
-                    }
-                }
-                "status" => {
-                    if c.on("bar_status") {
-                        let (net, battery, volume) = sh(|s| (s.net, s.battery, s.volume));
-                        if let Some((p, plugged)) = battery {
-                            x -= 28.0;
-                            hot(&mut hots, x, 28.0, Hit::Battery);
-                            let sign = char::from_u32((if plugged { sign::CHARGING } else { sign::BATTERY }) + p as u32 / 10).unwrap_or(' ').to_string();
-                            g.glyph(&sign, rect(x, 0.0, 28.0, h - 1.0), 16.0, if p <= 15 && !plugged { t.bad } else { t.strong });
-                        }
-                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Sound); g.glyph(sound_sign(volume), rect(x, 0.0, 28.0, h - 1.0), 14.5 * t.give(hover == Some(Hit::Sound)), t.strong);
-                        x -= 28.0; hot(&mut hots, x, 28.0, Hit::Net); g.glyph(net_sign(net), rect(x, 0.0, 28.0, h - 1.0), 14.0 * t.give(hover == Some(Hit::Net)), t.strong);
-                        x -= 6.0;
-                    }
-                }
-                "vpn" => {
-                    if c.on("mullvad") && c.on("mullvad_bar") && let Some(v) = mullvad::now() {
-                        let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
-                        let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
-                        let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };
-                        x -= w + 28.0;
-                        hot(&mut hots, x, w + 28.0, Hit::Vpn);
-                        g.glyph(super::vpn::lock(v.stand), rect(x, 0.0, 28.0, h - 1.0), 13.0 * t.give(hover == Some(Hit::Vpn)), ink);
-                        if w > 0.0 { g.text(name, rect(x + 26.0, 0.0, w - 5.0, h - 1.0), f, ink, Align::Left); }
-                        x -= 6.0;
-                    }
-                }
-                "weather" => {
-                    if c.on("weather") && let Some(w) = super::weather_now() {
-                        let s = weather::degrees(w.now, c.get("weather_unit") == "f");
-                        let sw = width(&s, m);
-                        x -= sw + 34.0;
-                        hot(&mut hots, x, sw + 34.0, Hit::Weather);
-                        sky(g, rect(x + 3.0, 0.0, 26.0, h - 1.0), w.sky, w.night, 14.5, t.strong);
-                        g.text(&s, rect(x + 30.0, 0.0, sw + 2.0, h - 1.0), m, t.strong, Align::Left);
-                        x -= 6.0;
-                    }
-                }
-                "own" => {
-                    let s = super::own_now();
-                    if !s.is_empty() { let w = width(&s, f).min(260.0); x -= w + 16.0; hot(&mut hots, x, w + 16.0, Hit::Own); g.text(&s, rect(x + 8.0, 0.0, w + 1.0, h - 1.0), f, t.text, Align::Left); x -= 4.0; }
-                }
-                "shield" => {
-                    if sh(|s| s.returned) > 0 { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Shield); g.glyph(sign::SHIELD, rect(x, 0.0, 28.0, h - 1.0), 14.5, t.warn); x -= 6.0; }
-                }
-                "stats" => {
-                    if c.on("bar_stats") {
-                        g.fill(rect(x, mid - 7.0, 1.0, 14.0), t.faint);
-                        let l = sh(|s| s.load);
-                        let end = x - 6.0;
-                        x -= 14.0;
-                        let num = width("00%", m);
-                        let parts: Vec<(&str, f32)> = [("RAM", Some(l.ram)), ("GPU", l.gpu), ("CPU", Some(l.cpu))].into_iter().filter_map(|(n, v)| Some((n, v?))).collect();
-                        let total: f32 = parts.iter().map(|p| num + width(p.0, f) + 42.0).sum::<f32>();
-                        hot(&mut hots, x - total + 8.0, end - x + total - 8.0, Hit::Stats);
-                        for (name, v) in parts {
-                            let nw = width(name, f);
-                            x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
-                            x -= 7.0 + nw; g.text(name, rect(x, 0.0, nw + 1.0, h - 1.0), f, t.ash, Align::Left);
-                            x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.strong } else if v > 0.9 { t.warn } else { t.accent });
-                            x -= 21.0;
-                        }
-                        x -= 2.0;
-                    }
-                }
-                "tray" => {
-                    let trays = if c.get("bar_tray") == "off" { vec![] } else { tray::list() };
-                    if !trays.is_empty() {
-                        let show = c.get("bar_tray") == "show" || unfolded;
-                        if show { for n in trays.iter().rev() { x -= 26.0; hot(&mut hots, x, 26.0, Hit::Tray(*n)); if let Some(i) = sh(|s| s.tray.get(*n).and_then(|i| i.image.clone())) { g.image(&i, rect(x + 5.0, mid - 8.5, 16.0, 16.0), 0.0, 1.0); } } }
-                        if c.get("bar_tray") == "fold" { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
-                    }
-                }
-                _ => {}
-            } }
-
-            found.push(piece(x - 8.0, wide - 8.0));
             // Middle: the song. Line and buttons keep their place, the title grows to the left
             bars = Rect::default();
             let song = sh(|s| s.song.clone());
             if let Some(n) = &spot {
                 // One thing that is going on takes the place of the song
-                let tw = width(&n.text, m).min(320.0);
-                let line = if n.part.is_some() { 74.0 } else { 0.0 };
+                let line = if n.part.is_some() && edge - end > 200.0 { 74.0 } else { 0.0 };
+                let tw = width(&n.text, m).min(320.0).min(edge - end - line - 50.0).max(0.0);
                 let w = 34.0 + tw + line + 16.0;
-                let r = rect((wide - w) / 2.0, 4.0, w, h - 9.0);
+                // In the middle of the screen, or of the room there is
+                let r = rect(((wide - w) / 2.0).min(edge - w).max(end), 4.0, w, h - 9.0);
+                middle = r.x;
                 let ink = match n.ink { live::Ink::Plain => t.strong, live::Ink::Good => t.good, live::Ink::Warn => t.warn, live::Ink::Bad => t.bad };
                 if !pieces { g.round(r, t.corner.min(r.h / 2.0), if hover == Some(Hit::Live) { t.over() } else { t.fold }); }
                 found.push(piece(r.x - 4.0, r.right() + 4.0));
                 hots.push((rect(r.x, 0.0, r.w, h), Hit::Live));
                 g.glyph(n.sign, rect(r.x + 6.0, 0.0, 26.0, h - 1.0), 13.0, ink);
                 g.text(&n.text, rect(r.x + 34.0, 0.0, tw + 2.0, h - 1.0), m, t.strong, Align::Left);
-                if let Some(p) = n.part { let l = rect(r.x + 34.0 + tw + 12.0, mid - 2.0, 62.0, 3.0); g.round(l, 1.5, t.faint); if p > 0.01 { g.round(Rect { w: l.w * p.clamp(0.0, 1.0), ..l }, 1.5, if t.linux { t.strong } else { t.accent }); } }
-            } else if c.on("bar_media") && self.apps.is_none() && !song.title.is_empty() && x > wide / 2.0 + 200.0 {
-                let fixed = wide / 2.0;
+                if let Some(p) = n.part.filter(|_| line > 0.0) { let l = rect(r.x + 34.0 + tw + 12.0, mid - 2.0, 62.0, 3.0); g.round(l, 1.5, t.faint); if p > 0.01 { g.round(Rect { w: l.w * p.clamp(0.0, 1.0), ..l }, 1.5, if t.linux { t.strong } else { t.accent }); } }
+            } else if c.on("bar_media") && self.apps.is_none() && !song.title.is_empty() && let fixed = (wide / 2.0).min(edge - 204.0) && fixed - end > 130.0 {
+                let sticks = if c.on("bar_moves") { 40.0 } else { 0.0 };
+                let room = fixed - end - 58.0 - sticks;
                 let words = sung();
-                let (tw, aw) = match &words { Some(l) => (width(l, m).min(390.0), 0.0), None => (width(&song.title, m).min(230.0), width(&song.artist, f).min(150.0)) };
+                let (tw, aw) = match &words { Some(l) => (width(l, m).min(390.0).min(room), 0.0), None => { let tw = width(&song.title, m).min(230.0).min(room); (tw, Some(width(&song.artist, f).min(150.0).min(room - tw - 10.0)).filter(|w| *w > 60.0).unwrap_or(0.0)) } };
                 let mut x = fixed - 14.0 - tw - if aw > 0.0 { aw + 10.0 } else { 0.0 } - 32.0;
+                middle = x - 6.0 - sticks;
                 found.push(piece(x - if c.on("bar_moves") { 46.0 } else { 14.0 }, fixed + 119.0 + 75.0 + 10.0));
                 hots.push((rect(x - 6.0, 0.0, fixed - x, h), Hit::Track));
                 if c.on("bar_moves") { let whole = |v: f32| (v * sc).round() / sc; bars = rect(whole(x - 33.0), whole(mid - 9.0), 23.0, 17.0); hots.push((rect(x - 39.0, 0.0, 33.0, h), Hit::Track)); if flat { sound(g, bars, &level, t.sound.a(if song.playing { 1.0 } else { 0.5 })); } }
@@ -391,6 +421,7 @@ impl Bar {
                 let mut x = fixed + 119.0;
                 for (s, id) in [(sign::BACK, Hit::Back), (if song.playing { sign::PAUSE } else { sign::PLAY }, Hit::Play), (sign::NEXT, Hit::Next)] { hot(&mut hots, x, 25.0, id); g.glyph(s, rect(x, 0.0, 25.0, h - 1.0), 11.5 * t.give(hover == Some(id)), t.strong); x += 25.0; }
             }
+            if c.on("bar_title") && middle - end > 60.0 { let s = win::title_of(HWND(sh(|s| s.front) as _)); g.text(&s, rect(end, 0.0, (middle - end - 16.0).min(420.0), h - 1.0), f, t.ash, Align::Left); }
         });
         }
         if let Some(d) = &mut self.apps { d.seats = Some((seats, low)); }
@@ -464,6 +495,18 @@ impl Bar {
         }
         let under = || { let r = self.hots.iter().find(|x| x.1 == h).map_or(Rect::default(), |x| x.0); POINT { x: self.place.left + ((r.x + r.w / 2.0) * self.screen.scale) as i32, y: if self.low() { self.place.top } else { self.place.bottom } } };
         let at_under = under();
+        if h == Hit::More {
+            let Some(d) = &self.apps else { return };
+            let seen = |n: usize, i: usize| self.hots.iter().any(|x| x.1 == Hit::App(n, i));
+            let names = cfg().get("bar_windows") == "names";
+            let mut l: Vec<menu::Item> = vec![];
+            for (n, e) in d.list.iter().enumerate().filter(|(_, e)| !e.id.starts_with("gap:")) {
+                let image = super::icon(&super::dock::address(&e.id), (16.0 * self.screen.scale).round() as i32);
+                if e.windows.is_empty() { if !seen(n, 0) { let id = e.id.clone(); l.push(menu::Item { image, ..menu::item("", e.name.clone(), move || super::launch(&id)) }); } continue; }
+                for (i, w) in e.windows.iter().enumerate().filter(|(i, _)| !seen(n, if names { *i } else { 0 })) { let (w, _) = (*w, i); l.push(menu::Item { image: image.clone(), ..menu::item(sign::SCREEN, win::title_of(HWND(w as _)), move || sys::windows::toggle(HWND(w as _))) }); }
+            }
+            return menu::show(l, at_under, self.low());
+        }
         if h == Hit::Vpn { return if button == WM_RBUTTONUP { super::vpn::options(under(), self.low()) } else { super::vpn::toggle(under()) }; }
         if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, self.low()); }
         match h {
@@ -499,11 +542,13 @@ impl Bar {
             Hit::Shelf => super::shelf::open(at_under, true),
             Hit::Weather => weather_menu(at_under, self.low()),
             Hit::Own => sys::ourselves("--settings bar"),
-            Hit::Seek | Hit::Vpn | Hit::App(..) => {}
+            Hit::Seek | Hit::Vpn | Hit::More | Hit::App(..) => {}
         }
     }
 }
 
+/// The narrowest an app in the bar can get.
+const TIGHT: f32 = 26.0;
 const STEPS: i32 = 24; // heights a bar can have
 fn stick(g: &Canvas, x: f32, y: f32, level: f32, c: Color) { let h = 2.5 + level * 11.5; g.round(rect(x, y + 15.0 - h, 2.5, h), 1.2, c); }
 fn sound(g: &Canvas, r: Rect, level: &[f32; 6], c: Color) { for (i, l) in level.iter().enumerate() { stick(g, r.x + i as f32 * 4.0, r.y, *l, c); } }
@@ -678,5 +723,47 @@ mod tests {
             assert!(b.cursor(at) == IDC_HAND, "{id:?}");
             if id == Hit::Next { b.surface.save("bar.bmp"); }
         }
+    }
+    /// Everything at once, on small and large screens and in every template: nothing lies over anything else, and nothing leaves the bar.
+    #[test]
+    fn a_full_bar_has_room_for_everything() {
+        use crate::{config::{self, TEMPLATES}, monkey};
+        monkey::apart("fullbar");
+        let (_one, _s) = mullvad::tests::stand_in(true);
+        mullvad::set_for_test(Some(mullvad::State { stand: mullvad::Stand::On, country: "United Kingdom".into(), city: "A town with a very long name".into(), host: "gb-lon-wg-001".into() }));
+        super::super::postcard::pretend(true);
+        let mut wrong = vec![];
+        for (design, ..) in TEMPLATES { for busy in [false, true] {
+            let first = monkey::furnish(*design == "linux", "dark");
+            config::set_for_test("design", design);
+            let l: &[(&str, &str)] = if busy { &[("bar", "on"), ("bar_title", "on"), ("bar_moves", "on"), ("weather", "on"), ("own_text", "x"), ("bar_tray", "show"), ("bar_status", "on"), ("mullvad", "on"), ("mullvad_bar", "on"), ("shelf", "on"), ("live_privacy", "on"), ("bar_stats", "on")] } else { &[("bar", "on"), ("bar_media", "on"), ("bar_stats", "on")] };
+            for (k, v) in l { config::set_for_test(k, v); }
+            for apps in ["off", "icons", "names"] {
+                config::set_for_test("bar_windows", apps);
+                sh(|s| {
+                    s.tray = if busy { [tray::some(), tray::some(), tray::some()].into_iter().flatten().collect() } else { vec![] };
+                    s.windows = (0..if busy { 30 } else { 3 }).map(|n| crate::sys::windows::Window { h: n + 1, title: format!("Window {n} with a long title"), app: format!("test.app{}", n * 3), exe: String::new() }).collect();
+                    (s.load.cpu, s.load.ram, s.load.gpu) = (1.0, 1.0, Some(1.0));
+                    s.uses = if busy { (0..2).map(|k| crate::sys::watch::Use { kind: k, name: "A program".into(), now: true, last: 0 }).collect() } else { vec![] };
+                });
+                for wide in [1024, 1280, 1366, 1600, 1920, 2560, 3840] { for scale in [1.0f32, 1.5] {
+                    let screen = Screen { all: RECT { left: 0, top: 0, right: wide, bottom: wide * 9 / 16 }, scale, ..first };
+                    let mut b = fresh(screen);
+                    b.place = RECT { bottom: (b.high() * scale) as i32, ..screen.all };
+                    b.surface.size(wide, b.place.bottom);
+                    b.seat();
+                    // In pieces it is painted twice
+                    let s = if *design == "islands" { b.paint(); vec![] } else { monkey::smudges(|| b.paint()) };
+                    let w = wide as f32 / scale;
+                    for c in s { wrong.push(format!("{design} {apps} busy {busy} {w}: {c}")); }
+                    for (r, h) in &b.hots { if r.x < -0.5 || r.right() > w + 0.5 { wrong.push(format!("{design} {apps} busy {busy} {w}: {h:?} leaves the bar at {:.0}", r.x)); } }
+                    for c in monkey::collisions(&b.hots, |a, b| matches!((a, b), (Hit::Track, Hit::Track))) { wrong.push(format!("{design} {apps} busy {busy} {w}: {c}")); }
+                    if scale == 1.0 && matches!(wide, 1366 | 1920) { b.surface.save(&format!("fullbar-{design}-{apps}-{busy}-{wide}.bmp")); }
+                } }
+            }
+        } }
+        super::super::postcard::pretend(false);
+        mullvad::set_for_test(None);
+        assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
     }
 }

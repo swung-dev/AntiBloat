@@ -8,6 +8,8 @@ const H: i32 = 1080;
 thread_local!(static DRAWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 /// A picture to hand on is being made on this thread. Everything personal has to be an example then: notes, photos, places, days, the text of a command.
 pub fn drawing() -> bool { DRAWING.get() }
+#[cfg(test)]
+pub fn pretend(on: bool) { DRAWING.set(on); }
 /// On a thread of its own, with a desktop of its own inside: what is really open stays out of it. `wall`: `None` takes the one in use. `windows`: apps that are shown as open.
 pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, scale: f32) -> Option<Pixels> {
     let mut worn = (*cfg()).clone();

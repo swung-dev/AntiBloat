@@ -8,7 +8,7 @@ const FOOT: f32 = 22.0;
 const BAR: f32 = 34.0; // searching, one row of it
 const NEWS: f32 = 30.0;
 const SCROLL: f32 = 12.0;
-const TAB: f32 = 56.0; // no tab is narrower
+const TAB: f32 = 74.0; // no tab is narrower
 const MAP: f32 = 92.0;
 const STEP: f32 = 2.5; // one line on the map
 
@@ -288,13 +288,8 @@ impl Notepad {
         let mut x = 5.0;
         for (s, h) in [("File", Hit::File), ("Edit", Hit::Edit), ("View", Hit::View)] { x += k.word(s, x, 4.0, 25.0, medium(12.0), h); }
         x += 5.0;
-        let room = w - x - 42.0 * 3.0 - 44.0;
-        // More than there is room for: those around the one in front
-        let n = self.sheets.len();
-        let most = ((room / TAB) as usize).max(1);
-        let first = if n > most { self.at.saturating_sub(most / 2).min(n - most) } else { 0 };
-        let wide = (room / n.min(most) as f32).min(170.0);
-        for (n, s) in self.sheets.iter().enumerate().skip(first).take(most) {
+        let (first, many, wide) = crate::ui::strip(self.sheets.len(), self.at, w - x - 42.0 * 3.0 - 70.0, TAB, 170.0);
+        for (n, s) in self.sheets.iter().enumerate().skip(first).take(many) {
             let r = rect(x, 4.0, wide - 2.0, 25.0);
             let (on, over) = (n == self.at, k.over(Hit::Tab(n)) || k.over(Hit::TabClose(n)));
             if on { c.round(r, k.round(8.0), t.raised); } else if over { c.round(r, k.round(8.0), t.fold); }
@@ -309,6 +304,8 @@ impl Notepad {
             x += wide;
         }
         k.button("\u{E710}", rect(x, 4.0, 25.0, 25.0), icon(10.0), false, Hit::NewTab);
+        // The others are in a menu
+        if many < self.sheets.len() { k.button(sign::DOWN, rect(x + 25.0, 4.0, 25.0, 25.0), icon(9.0), false, Hit::AllTabs); }
     }
     fn paint_strip(&self, k: &Kit) {
         let Some(s) = self.strip else { return };
