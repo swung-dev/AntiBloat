@@ -2,15 +2,15 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-235 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+250 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
-| Light | 31 | Ads, suggestions, telemetry. Nothing you use stops working |
-| Recommended | 53 | Also AI, widgets and preinstalled apps that few people open |
-| Strong | 24 | Also background services and features that some people use |
-| Maximum | 26 | Also apps and comforts you may miss. Nothing breaks |
-| By hand | 101 | Your choice, never part of a level |
+| Light | 36 | Ads, suggestions, telemetry. Nothing you use stops working |
+| Recommended | 57 | Also AI, widgets and preinstalled apps that few people open |
+| Strong | 27 | Also background services and features that some people use |
+| Maximum | 28 | Also apps and comforts you may miss. Nothing breaks |
+| By hand | 102 | Your choice, never part of a level |
 
 🔴 marks what can break something for people who do not expect it. No level contains such an entry, and AntiBloat asks once more before it touches one. There are 17 of them.
 
@@ -74,6 +74,21 @@ What Windows tells Microsoft, and apps tell each other.
 | Customer Experience Program | Light | Windows takes no part in Microsoft's program that measures how people use it. |  |
 | Reports of the Malicious Software Removal Tool | Recommended | The tool still cleans. It no longer tells Microsoft what it found. |  |
 | Joining open hotspots | Light | Windows no longer connects by itself to open networks that it finds nearby. |  |
+| More of the diagnostic data | Light | Leaves the name of this PC out of diagnostic data, stops the download of new telemetry settings, and keeps telemetry from using your sign-in for a proxy. |  |
+| Tasks that count what you use | Light | Windows no longer counts in the background which of its features you use, how much energy that takes, and what this PC is made of. |  |
+| Tips and ratings in help and settings | Light | The Settings app loads no tips from Microsoft, and help does not report what you read. |  |
+| Updates for speech recognition | Light | Windows no longer downloads new speech models by itself. |  |
+| Map data in the background | Light | Offline maps are not updated by themselves, and their page in the settings asks nobody. |  |
+| Licence reports | Recommended | Windows stops sending reports about its activation. It stays activated. |  |
+| Fonts from the internet | Recommended | Windows no longer asks a server for fonts it does not have. | Text in a font you have not installed shows in another one. |
+| Apps sent to this PC from elsewhere | Recommended | Nobody can start an installation on this PC from the Store's website or another device. | Installing an app here from the website of the Store. |
+| Repairs that Microsoft suggests | Recommended | Windows no longer looks in the background for problems that Microsoft knows, and does not report them. | Windows does not repair known problems by itself. You can still start the troubleshooters. |
+| Check of your programs for large updates | Strong | The service that makes a list of your programs and devices for Microsoft stays off. | Windows warns you no longer before a large update that a program will not work with it. |
+| Windows Ink Workspace | Strong | The panel for the pen goes, and with it its suggested apps. The pen itself keeps working. | The button for the pen on the taskbar. |
+| Backup of your apps and settings to Microsoft | Strong | Windows no longer keeps a list of your apps and settings in your Microsoft account. | A new PC does not offer you the apps and settings of this one. |
+| Family safety in the background | Maximum | The tasks that report to the family of a Microsoft account stay off. | Parental controls on this PC. |
+| Energy reports | Maximum | Windows no longer examines the energy use of this PC when it is idle. | The report that Windows makes by itself. You can still make one with powercfg. |
+| Windows Health and Optimized Experiences | By hand | A newer service that watches this PC "for a better user experience". Microsoft does not say what it reports. | Nobody has described what else it does. If something feels odd afterwards, take this back first. |
 | Text messages in the cloud | Light | Windows stores no text messages on Microsoft's servers. |  |
 | Listening for a wake word | Recommended | No app listens to your microphone while it waits for its name. | Starting an assistant by voice, such as "Hey Copilot". |
 | Steps Recorder | Recommended | Takes away the old tool that records your clicks and screens for support. | Steps Recorder. |

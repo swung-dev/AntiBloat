@@ -6,7 +6,7 @@
 //                     one NAME: only one of the entries with this name can be chosen. Their titles are "What: Choice", and they stand next to each other
 // gone KEY: the key is taken away     feature NAME: an optional part of Windows is switched on     off NAME: it is switched off
 // ~CV = Software\Microsoft\Windows\CurrentVersion, ~POL = Software\Policies\Microsoft
-// Values follow Microsoft's documentation of its policies. Compared with Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI and CrapFixer (MIT), and with what privacy.sexy, Winhance, Optimizer, Atlas and ReviOS change.
+// Values follow Microsoft's documentation of its policies. Compared with Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI and CrapFixer (MIT), and with what privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and X-Lite change.
 
 == ads | Ads and suggestions | Windows recommending things you did not ask for.
 
@@ -213,6 +213,94 @@ reg HKLM\~POL\MRT :: DontReportInfectionInformation = dword:1
 # privacy.hotspots | Joining open hotspots | light
 > Windows no longer connects by itself to open networks that it finds nearby.
 reg HKLM\Software\Microsoft\WcmSvc\wifinetworkmanager\config :: AutoConnectAllowedOEM = dword:0
+
+# privacy.deep | More of the diagnostic data | light
+> Leaves the name of this PC out of diagnostic data, stops the download of new telemetry settings, and keeps telemetry from using your sign-in for a proxy.
+reg HKLM\~POL\Windows\DataCollection :: AllowDeviceNameInTelemetry = dword:0
+reg HKLM\~POL\Windows\DataCollection :: DisableOneSettingsDownloads = dword:1
+reg HKLM\~POL\Windows\DataCollection :: DisableTelemetryOptInChangeNotification = dword:1
+reg HKLM\~POL\Windows\DataCollection :: DisableEnterpriseAuthProxy = dword:1
+
+# privacy.usage | Tasks that count what you use | light
+> Windows no longer counts in the background which of its features you use, how much energy that takes, and what this PC is made of.
+task \Microsoft\Windows\Flighting\FeatureConfig\UsageDataFlushing
+task \Microsoft\Windows\Flighting\FeatureConfig\UsageDataReceiver
+task \Microsoft\Windows\Flighting\FeatureConfig\BootstrapUsageDataReporting
+task \Microsoft\Windows\Flighting\FeatureConfig\GovernedFeatureUsageProcessing
+task \Microsoft\Windows\Sustainability\SustainabilityTelemetry
+task \Microsoft\Windows\PerformanceTrace\ShowFeedbackToast
+task \Microsoft\Windows\DiskFootprint\Diagnostics
+task \Microsoft\Windows\Device Information\Device
+task \Microsoft\Windows\Device Information\Device User
+
+# privacy.helpdata | Tips and ratings in help and settings | light
+> The Settings app loads no tips from Microsoft, and help does not report what you read.
+reg HKLM\~CV\Policies\Explorer :: AllowOnlineTips = dword:0
+reg HKCU\~POL\Assistance\Client\1.0 :: NoImplicitFeedback = dword:1
+reg HKCU\~POL\Assistance\Client\1.0 :: NoExplicitFeedback = dword:1
+
+# privacy.speechmodel | Updates for speech recognition | light
+> Windows no longer downloads new speech models by itself.
+reg HKLM\~POL\Speech :: AllowSpeechModelUpdate = dword:0
+
+# privacy.mapdata | Map data in the background | light
+> Offline maps are not updated by themselves, and their page in the settings asks nobody.
+reg HKLM\~POL\Windows\Maps :: AutoDownloadAndUpdateMapData = dword:0
+reg HKLM\~POL\Windows\Maps :: AllowUntriggeredNetworkTrafficOnSettingsPage = dword:0
+
+# privacy.licence | Licence reports | recommended
+> Windows stops sending reports about its activation. It stays activated.
+reg HKLM\~POL\Windows NT\CurrentVersion\Software Protection Platform :: NoGenTicket = dword:1
+
+# privacy.fonts | Fonts from the internet | recommended
+> Windows no longer asks a server for fonts it does not have.
+! Text in a font you have not installed shows in another one.
+reg HKLM\~POL\Windows\System :: EnableFontProviders = dword:0
+
+# privacy.push | Apps sent to this PC from elsewhere | recommended
+> Nobody can start an installation on this PC from the Store's website or another device.
+! Installing an app here from the website of the Store.
+reg HKLM\~POL\PushToInstall :: DisablePushToInstall = dword:1
+svc PushToInstall disabled
+
+# privacy.repair | Repairs that Microsoft suggests | recommended
+> Windows no longer looks in the background for problems that Microsoft knows, and does not report them.
+! Windows does not repair known problems by itself. You can still start the troubleshooters.
+reg HKLM\~POL\Windows\Troubleshooting\AllowRecommendations :: TroubleshootingAllowRecommendations = dword:0
+svc TroubleshootingSvc disabled
+task \Microsoft\Windows\Diagnosis\RecommendedTroubleshootingScanner
+
+# privacy.appraisal | Check of your programs for large updates | strong
+> The service that makes a list of your programs and devices for Microsoft stays off.
+! Windows warns you no longer before a large update that a program will not work with it.
+svc InventorySvc disabled
+
+# privacy.ink | Windows Ink Workspace | strong
+> The panel for the pen goes, and with it its suggested apps. The pen itself keeps working.
+! The button for the pen on the taskbar.
+reg HKLM\~POL\WindowsInkWorkspace :: AllowWindowsInkWorkspace = dword:0
+reg HKLM\~POL\WindowsInkWorkspace :: AllowSuggestedAppsInWindowsInkWorkspace = dword:0
+
+# privacy.cloudbackup | Backup of your apps and settings to Microsoft | strong
+> Windows no longer keeps a list of your apps and settings in your Microsoft account.
+! A new PC does not offer you the apps and settings of this one.
+task \Microsoft\Windows\CloudRestore\Backup
+
+# privacy.family | Family safety in the background | max
+> The tasks that report to the family of a Microsoft account stay off.
+! Parental controls on this PC.
+task \Microsoft\Windows\Shell\FamilySafetyMonitor
+task \Microsoft\Windows\Shell\FamilySafetyRefreshTask
+
+# privacy.energy | Energy reports | max
+> Windows no longer examines the energy use of this PC when it is idle.
+! The report that Windows makes by itself. You can still make one with powercfg.
+task \Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem
+
+# privacy.health | Windows Health and Optimized Experiences | hand
+> A newer service that watches this PC "for a better user experience". Microsoft does not say what it reports.
+! Nobody has described what else it does. If something feels odd afterwards, take this back first.
+svc whesvc disabled
 
 # privacy.messages | Text messages in the cloud | light
 > Windows stores no text messages on Microsoft's servers.
