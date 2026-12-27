@@ -18,6 +18,9 @@ const EDGE: f32 = 18.0; // room for the shadow
 struct Menu { me: HWND, items: Vec<Item>, at: Option<usize>, surface: Surface, scale: f32, x: i32, y: i32, shown: Glide, up: bool, /** The height of a line, and where its text begins. */ row: f32, lead: f32, /** The volume that is being pulled. */ drag: Option<usize>, done: Option<Box<dyn FnOnce()>>, /** A menu longer than the screen: how far it is scrolled, and how far it can be. */ off: f32, most: f32 }
 
 fn tall(i: &Item, row: f32) -> f32 { match i.live { Some((Live::Slide(..), _)) => row + 16.0, _ if !i.can() && i.text.is_empty() => 9.0, _ => row } }
+thread_local!(/** The next one opens beside its point: 1 to the right, -1 to the left. For a dock at the side of the screen. */ static BESIDE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
+pub fn beside(n: i32) { BESIDE.set(n); }
+pub fn take_beside() -> i32 { BESIDE.take() }
 thread_local!(static OPEN: std::cell::Cell<isize> = const { std::cell::Cell::new(0) });
 /// A menu is on the screen, so the part it belongs to should stay.
 pub fn is_open() -> bool { let h = OPEN.get(); h != 0 && win::visible(HWND(h as _)) }
@@ -38,6 +41,8 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     let edge = (EDGE * s.scale) as i32;
     let x = (at.x - pw / 2).clamp(s.all.left - edge + 6, (s.all.right - pw + edge - 6).max(s.all.left));
     let y = if up { at.y - ph + edge } else { at.y - edge }.clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top));
+    let b = take_beside();
+    let (x, y) = if b == 0 { (x, y) } else { (if b > 0 { at.x - edge } else { at.x - pw + edge }, (at.y - ph / 2).clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top))) };
     let mut surface = Surface::default();
     surface.size(pw, ph);
     let mut style = win::floating("AntiBloat.Menu");

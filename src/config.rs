@@ -90,6 +90,8 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "clock24", "Clock", "", Choice(&[("system", "Windows"), ("24", "24 hours"), ("12", "12 hours")]), "system"),
     o("bar", "clock_date", "Date next to the clock", "", Toggle, "on"),
     o("dock", "dock", "Dock", "Without it and without apps in the bar, the Windows taskbar stays", Toggle, "on"),
+    o("dock", "dock_edge", "Place", "", Choice(&[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")]), "bottom"),
+    o("dock", "dock_align", "Begins", "", Choice(&[("middle", "In the middle"), ("start", "At the corner")]), "middle"),
     o("dock", "dock_hide", "Hide", "", Choice(&[("auto", "When not in use"), ("cover", "When a window needs the space"), ("never", "Never")]), "auto"),
     o("dock", "dock_size", "Icon size", "", Range(24, 64, 4, " px"), "36"),
     o("dock", "dock_start", "Start button", "", Toggle, "on"),

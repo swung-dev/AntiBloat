@@ -61,6 +61,8 @@ fn show(under: POINT, keys: bool, from: Option<(PathBuf, Vec<PathBuf>, usize)>, 
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if keys { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE };
     let w = ((W + 2.0 * EDGE) * s.scale) as i32;
     let edge = (EDGE * s.scale) as i32;
+    let b = menu::take_beside();
+    let (under, up) = if b == 0 { (under, up) } else { (POINT { x: under.x + b * (w / 2 - edge), y: (under.y - (60.0 * s.scale) as i32).max(s.all.top) }, false) };
     let v = Shelf { from, up: up.then_some(under.y), me: HWND::default(), scale: s.scale, x: (under.x - w / 2).clamp(s.all.left - edge + 8, s.all.right - w + edge - 8), y: under.y - edge + (6.0 * s.scale) as i32, surface: Surface::default(), shown: Glide::at(0.0), hover: None, press: None, going: false, hots: vec![] };
     let Ok((h, v)) = win::open(v, style) else { return };
     OPEN.set(h.0 as isize);
