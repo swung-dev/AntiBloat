@@ -72,7 +72,7 @@ You can also build with `cargo build --release`. The program is then in `target\
 [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
 
 ```powershell
-Get-FileHash .\AntiBloat-1.8.3.zip
+Get-FileHash .\AntiBloat-1.8.4.zip
 ```
 
 AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
@@ -106,6 +106,7 @@ AntiBloat has [235 entries](docs/DEBLOAT.md), from ads and telemetry to apps, se
 
 - **Two looks.** *Clean* is the default. *Linux* has a small dock that grows out of the edge of the screen and a panel that drops from the top bar. You can change each part of both.
 - **Start in groups.** Chat, Games, Internet, Music and more. Start leaves out uninstallers, manuals and links; the search finds them.
+- **Right click an app.** You get what the app itself offers, like *New private window* in your browser.
 - **Panel.** Time, load, music, a mixer for each app, and your calls.
 - **Light and dark.** AntiBloat switches Windows and your apps too. Light turns the brightness of your wallpaper round and keeps its colours.
 

@@ -294,8 +294,11 @@ impl Dock {
         let (id, wins, pinned) = (e.id.clone(), e.windows.clone(), e.pinned);
         let mut l: Vec<menu::Item> = wins.iter().take(8).map(|h| { let h = *h; item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect();
         if !l.is_empty() { l.push(line()); }
-        // Our own windows open from the files they show, and Task Manager is there once
-        if !id.starts_with("own:") || wins.is_empty() { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let id = id.clone(); move || super::launch(&id) })); }
+        let own = super::offers(&id, &wins, self.screen.scale, || {});
+        // Most browsers have a line for this themselves. Our own windows open from the files they show, and Task Manager is there once
+        let twice = !wins.is_empty() && (id.starts_with("own:") || own.iter().any(|i| i.text.to_lowercase().contains("new window")));
+        if !own.is_empty() { l.extend(own); l.push(line()); }
+        if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let id = id.clone(); move || super::launch(&id) })); }
         if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
         if !wins.is_empty() {
             l.push(line());

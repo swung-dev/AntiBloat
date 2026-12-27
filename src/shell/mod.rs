@@ -16,7 +16,7 @@ pub use dock::start_mark;
 pub use menu::item;
 use crate::{
     config::{self, cfg},
-    sys::{guest, apps, bridge, discord, kinds, audio, desktops, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
+    sys::{guest, apps, bridge, discord, jump, kinds, audio, desktops, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
     ui::{draw::Image, win::{self, APP, DONE, View}},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::mpsc::{Sender, channel}, time::Duration};
@@ -204,6 +204,16 @@ pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } els
 pub fn launch(id: &str) {
     let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
     match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} "own:notepad" => crate::sys::ourselves("--edit"), _ if notepad(id) => crate::sys::ourselves("--edit"), _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
+}
+/// What an app offers by itself, like "New private window". A window can have an id of its own, as those of a second profile in a browser do. `after`: once one was chosen.
+fn offers(id: &str, windows: &[isize], scale: f32, after: impl Fn() + Clone + 'static) -> Vec<menu::Item> {
+    let mut ids: Vec<String> = sh(|s| s.windows.iter().filter(|w| windows.contains(&w.h) && !w.app.is_empty()).map(|w| w.app.clone()).collect());
+    ids.push(id.into());
+    let own = ids.iter().map(|i| jump::tasks(i)).find(|l| !l.is_empty()).unwrap_or_default();
+    own.into_iter().take(10).map(|t| {
+        let (image, after) = (t.picture((16.0 * scale).round() as i32).map(|p| Rc::new(Image::new(p.w, p.h, p.data))), after.clone());
+        menu::Item { image, ..item(crate::ui::sign::OPEN, t.name.clone(), move || { after(); t.start(); }) }
+    }).collect()
 }
 /// Forgets every picture.
 pub fn forget_all() { sh(|s| { s.icons.clear(); s.bare.clear(); s.views = Default::default(); }); }
@@ -575,6 +585,35 @@ mod tests {
         let list = apps::all();
         for w in open::Watcher::default().list() { println!("told {:40} exe {:80} -> {}", w.app, w.exe, app_id(&w, &list)); }
         for a in list.iter().filter(|a| a.name.contains("iscord")) { println!("{a:?}"); }
+    }
+    /// A right click on an app shows what the app itself offers, and "New window" once. Needs a browser on this PC, otherwise there is nothing to see.
+    #[test]
+    fn apps_bring_their_own_lines() {
+        crate::monkey::apart("lines");
+        let list = apps::all();
+        let Some(a) = list.iter().find(|a| jump::tasks(&a.id).iter().any(|t| t.name == "New window")) else { return println!("no browser") };
+        for (linux, theme) in [(true, "dark"), (false, "light")] {
+            let s = crate::monkey::furnish(linux, theme);
+            config::change(|c| { c.pins = Some(vec![a.id.clone()]); c.start = c.pins.clone(); });
+            for (k, v) in [("dock_hide", "never"), ("dock_start", "off")] { config::set_for_test(k, v); }
+            sh(|x| x.apps = Rc::new(vec![a.clone()]));
+            for open in [false, true] {
+                let w = Window { h: 1, title: "A page - Browser".into(), app: a.id.clone(), exe: a.target.clone() };
+                sh(|x| x.windows = if open { vec![w] } else { vec![] });
+                let d = dock::open(s).unwrap();
+                unsafe { SendMessageW(d, SHOW, Some(WPARAM(1)), Some(LPARAM(0))); }
+                for _ in 0..60 { crate::monkey::pump(5); if let Some(v) = win::find(d) { v.borrow_mut().message(REDRAW, WPARAM(0), LPARAM(0)); v.borrow_mut().frame(); } }
+                let r = win::rect_of(d);
+                let at = ((r.right - r.left) / 2) as isize | (((r.bottom - r.top) * 7 / 10) as isize) << 16;
+                unsafe { SendMessageW(d, WM_RBUTTONUP, Some(WPARAM(0)), Some(LPARAM(at))); }
+                let l = menu::lines();
+                assert!(l.iter().map(|t| t.to_lowercase()).any(|t| t.contains("private") || t.contains("incognito")), "{l:?}");
+                assert_eq!(l.iter().filter(|t| t.to_lowercase().contains("new window")).count(), 1, "{l:?}");
+                assert_eq!(l.contains(&"Open".to_string()), !open, "{l:?}");
+                crate::monkey::menu(&format!("browser-{theme}-{open}"));
+                win::close(d);
+            }
+        }
     }
     /// The bar goes when something has the screen to itself, and only then.
     #[test]

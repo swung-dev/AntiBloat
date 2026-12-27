@@ -57,6 +57,14 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     win::animate(h);
 }
 
+/// For tests: what stands in the open menu.
+#[cfg(test)]
+pub fn lines() -> Vec<String> {
+    let Some(v) = is_open().then(|| win::find(HWND(OPEN.get() as _))).flatten() else { return vec![] };
+    let mut v = v.borrow_mut();
+    let m = unsafe { &mut *(&mut *v as *mut dyn View as *mut Menu) };
+    m.items.iter().map(|i| i.text.clone()).collect()
+}
 /// How things stand now, for the menu that is open. A volume somebody is pulling is left alone.
 pub fn renew(now: &[(String, Live)]) {
     let Some(v) = is_open().then(|| win::find(HWND(OPEN.get() as _))).flatten() else { return };

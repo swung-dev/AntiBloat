@@ -1,5 +1,10 @@
 # Changes
 
+## 1.8.4
+
+- A right click on an app, in the dock or in Start, shows what the app itself offers, as the taskbar of Windows does: *New window* and *New private window* in Brave, Chrome, Edge and Firefox, *New Window* in VS Code, and so on. With its own icons, and in the language of the app.
+- What you opened lately in an app is not shown there.
+
 ## 1.8.3
 
 - The top bar goes away when something is full screen: a video, a game, or a browser after F11. Until now it stayed on top when the window was in front already. It comes back when you leave full screen, change to another window, or open Start or the panel.

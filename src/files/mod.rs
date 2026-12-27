@@ -983,7 +983,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("where.vbs"), "Set f = CreateObject(\"Scripting.FileSystemObject\")\nf.CreateTextFile(\"where.txt\").Write CreateObject(\"WScript.Shell\").CurrentDirectory").unwrap();
         let (exe, args) = program("wscript where.vbs").unwrap();
-        sys::start_now(&exe.to_string_lossy(), &args, Some(&d));
+        sys::start_now(&exe.to_string_lossy(), &args, Some(&d), false);
         for _ in 0..100 { if std::fs::read(d.join("where.txt")).is_ok_and(|t| !t.is_empty()) { break; } std::thread::sleep(std::time::Duration::from_millis(50)); }
         assert_eq!(PathBuf::from(std::fs::read_to_string(d.join("where.txt")).unwrap()), std::path::absolute(&d).unwrap());
         // It holds the folder until it is over

@@ -65,6 +65,10 @@ AntiBloat hides the Windows taskbar and reserves the space of its own bar. The g
 
 The bar hides while something is full screen, and its space stays reserved. AntiBloat checks this by itself (`taken` in `src/shell/mod.rs`): Explorer has a message for it, but does not send it each time. A hook on the thread of the window in front reports when that window grows, as it does after F11 in a browser.
 
+## What apps offer by themselves
+
+"New private window" in the menu of a browser comes from the browser. Every program can leave such lines with Windows, which keeps them in `%APPDATA%\Microsoft\Windows\Recent\CustomDestinations`, one file for each app id. `src/sys/jump.rs` reads the tasks in it when you right-click the app, and skips what was opened lately. Only shortcuts are loaded from the file. Lines of apps from the Store are left out: they name no program that could be started.
+
 ## Discord
 
 AntiBloat has no access to your account. `src/sys/discord.rs` reads the window through UI Automation, the interface for screen readers, and only while you look at the call.

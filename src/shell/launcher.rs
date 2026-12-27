@@ -376,7 +376,7 @@ impl Launcher {
         self.end();
         if let What::App(id) = &r.what { let id = id.clone(); crate::config::change(|c| { c.recent.retain(|x| *x != id); c.recent.insert(0, id); c.recent.truncate(9); }); }
         match r.what {
-            What::App(id) if admin && !crate::DRY && !id.starts_with("own:") => { let a = apps::address(&id); std::thread::spawn(move || unsafe { use windows::Win32::{System::Com::*, UI::Shell::ShellExecuteW}; let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); ShellExecuteW(None, windows::core::w!("runas"), &hs(&a), None, None, SW_SHOWNORMAL); }); }
+            What::App(id) if admin && !id.starts_with("own:") => sys::start_as(&apps::address(&id), "", None, true),
             What::App(id) => super::launch(&id),
             What::Setting(u) | What::File(u) => sys::start(&u, ""),
         }
@@ -390,6 +390,8 @@ impl Launcher {
         let mut l = vec![item(sign::OPEN, "Open", { let r = r.clone(); move || with(HWND(me as _), |l| l.start(r, false)) })];
         match &r.what {
             What::App(id) => {
+                let own = super::offers(id, &[], self.screen.scale, gone);
+                if !own.is_empty() { l.push(menu::line()); l.extend(own); l.push(menu::line()); }
                 let on = dock::pinned(id);
                 l.push(item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from dock" } else { "Pin to dock" }, { let id = id.clone(); move || dock::pin(&id, !on) }));
                 if self.linux {
