@@ -82,7 +82,7 @@ pub fn elevated() -> bool { Open(unsafe { GetCurrentProcess() }).user().1 }
 mod tests {
     use super::*;
     use crate::sys::procs;
-    fn stand_in() -> std::process::Child { std::process::Command::new(r"C:\Windows\System32\ping.exe").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap() }
+    fn stand_in() -> std::process::Child { use std::os::windows::process::CommandExt; std::process::Command::new(r"C:\Windows\System32\ping.exe").creation_flags(0x0800_0000).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap() }
     fn who(id: u32) -> Who { procs::Lister::default().read().iter().find(|p| p.id == id).map(|p| (p.id, p.born)).unwrap() }
     /// Uses only processes started by the test
     #[test]

@@ -172,7 +172,7 @@ mod tests {
         assert!(go(&known("Twin 1.0", "", None), &[known("Twin 2.0", "", None)]).is_empty() && go(&known("Twin 1.0", "", None), &[]).len() == 1);
         // 10: a link to someone else's folder
         let link = p("Program Files/Linked");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(p("Users/me/Documents")).output().is_ok_and(|o| o.status.success());
+        let made = crate::monkey::hidden("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(p("Users/me/Documents")).output().is_ok_and(|o| o.status.success());
         assert!(made && go(&known("Linked", "", Some(&link)), &[]).is_empty());
         let _ = std::fs::remove_dir(&link);
         // Two levels below the drive is fine, one isn't

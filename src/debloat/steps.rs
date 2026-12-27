@@ -1,5 +1,5 @@
 //! Single steps: state, apply, revert.
-use super::{catalog::Step, never, packages::{self, Found}, special};
+use super::{catalog::Step, never, packages::{self, Found}, quiet, special};
 use crate::sys::reg::{self, Raw, Root};
 use serde::{Deserialize, Serialize};
 use windows::{
@@ -29,6 +29,9 @@ impl Drop for Service { fn drop(&mut self) { unsafe { let _ = CloseServiceHandle
 fn service(name: &str, rights: u32) -> windows::core::Result<Service> {
     unsafe { let m = Service(OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?); Ok(Service(OpenServiceW(m.0, &HSTRING::from(name), rights)?)) }
 }
+const SERVICES: &str = r"SYSTEM\CurrentControlSet\Services";
+/// Windows makes a copy of these for each user who signs in
+fn template(kind: u32) -> bool { kind & 0x40 != 0 && kind & 0x80 == 0 }
 fn service_now(name: &str) -> Option<(u32, bool, bool)> {
     let s = service(name, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS).ok()?;
     unsafe {
@@ -36,14 +39,18 @@ fn service_now(name: &str) -> Option<(u32, bool, bool)> {
         let _ = QueryServiceConfigW(s.0, None, 0, &mut size);
         let mut b = vec![0u64; size as usize / 8 + 1];
         QueryServiceConfigW(s.0, Some(b.as_mut_ptr() as _), size, &mut size).ok()?;
-        let start = (*(b.as_ptr() as *const QUERY_SERVICE_CONFIGW)).dwStartType.0;
+        let c = &*(b.as_ptr() as *const QUERY_SERVICE_CONFIGW);
+        let start = if template(c.dwServiceType.0) { reg::dword(Root::Machine, &format!(r"{SERVICES}\{name}"), "Start").unwrap_or(c.dwStartType.0) } else { c.dwStartType.0 };
         let mut st = SERVICE_STATUS::default();
         let _ = QueryServiceStatus(s.0, &mut st);
-        let delayed = reg::dword(Root::Machine, &format!(r"SYSTEM\CurrentControlSet\Services\{name}"), "DelayedAutostart") == Some(1);
+        let delayed = reg::dword(Root::Machine, &format!(r"{SERVICES}\{name}"), "DelayedAutostart") == Some(1);
         Some((start, delayed, st.dwCurrentState == SERVICE_RUNNING))
     }
 }
 fn service_set(name: &str, start: u32, delayed: bool) -> windows::core::Result<()> {
+    // The service manager doesn't change templates, only the registry does
+    let key = format!(r"{SERVICES}\{name}");
+    if template(reg::dword(Root::Machine, &key, "Type").unwrap_or(0)) { return reg::write(Root::Machine, &key, "Start", &Raw::dword(start)).map(|_| ()); }
     let s = service(name, SERVICE_CHANGE_CONFIG)?;
     unsafe {
         ChangeServiceConfigW(s.0, ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE), SERVICE_START_TYPE(start), SERVICE_ERROR(SERVICE_NO_CHANGE), None, None, None, None, None, None, None)?;
@@ -51,12 +58,7 @@ fn service_set(name: &str, start: u32, delayed: bool) -> windows::core::Result<(
     }
     Ok(())
 }
-fn service_run(name: &str, run: bool) {
-    unsafe {
-        let mut st = SERVICE_STATUS::default();
-        if run { if let Ok(s) = service(name, SERVICE_START) { let _ = StartServiceW(s.0, None); } } else if let Ok(s) = service(name, SERVICE_STOP) { let _ = ControlService(s.0, SERVICE_CONTROL_STOP, &mut st); }
-    }
-}
+fn service_start(name: &str) { unsafe { if let Ok(s) = service(name, SERVICE_START) { let _ = StartServiceW(s.0, None); } } }
 
 
 fn task(path: &str) -> windows::core::Result<IRegisteredTask> {
@@ -104,9 +106,9 @@ pub fn make(s: &Step, whom: &Whom, was: &Was) -> Result<Option<String>, String> 
             let (r, p) = whom.place(*user, path);
             match to { Some(v) => made = reg::write(r, &p, name, v).map_err(text)?, None => reg::remove(r, &p, name).map_err(text)? }
         }
-        (Step::Service { name, start }, _) => { if never::service(name) { return Err("protected".into()); } service_set(name, *start, false).map_err(text)?; if *start == 4 { service_run(name, false); } }
-        (Step::Task(p), _) => unsafe { task(p).and_then(|t| t.SetEnabled(VARIANT_FALSE)).map_err(text)? },
-        (Step::App(_), Was::App { list }) => { for f in list { packages::remove_everywhere(f)?; } return Ok(None); }
+        (Step::Service { name, start }, _) => { if never::service(name) { return Err("protected".into()); } service_set(name, *start, false).map_err(text)?; quiet::service(name); }
+        (Step::Task(p), _) => unsafe { task(p).and_then(|t| { t.SetEnabled(VARIANT_FALSE)?; let _ = t.Stop(0); Ok(()) }).map_err(text)? },
+        (Step::App(_), Was::App { list }) => { for f in list { packages::remove_everywhere(f)?; quiet::package(&f.full); } return Ok(None); }
         (Step::Gone(path), Was::Key { values }) => {
             if never::key(path, "") { return Err("protected".into()); }
             for (n, _) in values { reg::remove(Root::Machine, path, n).map_err(text)?; }
@@ -130,7 +132,7 @@ pub fn undo(s: &Step, whom: &Whom, was: &Was) -> Result<Back, String> {
             match value { Some(v) => { reg::write(r, &p, name, v).map_err(text)?; } None => { reg::remove(r, &p, name).map_err(text)?; if let Some(top) = made { reg::remove_empty(r, &p, top); } } }
             if reg::read(r, &p, name) != *value { return Err("Windows did not keep the old value".into()); }
         }
-        (Step::Service { name, .. }, Was::Service { start, delayed, ran }) => { service_set(name, *start, *delayed).map_err(text)?; if *ran { service_run(name, true); } }
+        (Step::Service { name, .. }, Was::Service { start, delayed, ran }) => { service_set(name, *start, *delayed).map_err(text)?; if *ran { service_start(name); } }
         (Step::Task(p), Was::Task { on }) => if *on { unsafe { task(p).and_then(|t| t.SetEnabled(VARIANT_TRUE)).map_err(text)? } },
         (Step::App(_), Was::App { list }) => { let left = list.iter().find(|f| packages::bring_back(&f.family).is_err() && !(f.name == "Microsoft.WindowsStore" && special::store_back())); if let Some(f) = left { return Ok(Back::Store(f.family.clone())); } }
         (Step::Gone(path), Was::Key { values }) => for (n, v) in values { reg::write(Root::Machine, path, n, v).map_err(text)?; },

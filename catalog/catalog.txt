@@ -115,6 +115,7 @@ task \Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataColle
 task \Microsoft\Windows\Feedback\Siuf\DmClient
 task \Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload
 task \Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting
+end CompatTelRunner.exe
 
 # privacy.adid | Advertising ID | light
 > Apps no longer get a number that follows you from one to the next.
@@ -172,6 +173,7 @@ reg HKCU\Control Panel\International\User Profile :: HttpAcceptLanguageOptOut = 
 reg HKLM\Software\Microsoft\Windows\Windows Error Reporting :: Disabled = dword:1
 task \Microsoft\Windows\Windows Error Reporting\QueueReporting
 svc WerSvc disabled
+end wermgr.exe
 
 # privacy.inventory | App inventory | light
 > Windows no longer compiles a list of your programs for Microsoft.
@@ -354,6 +356,9 @@ reg HKLM\~POL\Windows\SettingSync :: DisableSettingSyncUserOverride = dword:1
 ! Phone Link, sharing with nearby PCs, and opening a page from your phone.
 reg HKLM\~POL\Windows\System :: EnableCdp = dword:0
 reg HKLM\~POL\Windows\System :: EnableMmx = dword:0
+reg HKCU\~CV\CrossDeviceResume\Configuration :: IsResumeAllowed = dword:0
+reg HKCU\~CV\CrossDeviceResume\Configuration :: IsOneDriveResumeAllowed = dword:0
+end CrossDeviceResume.exe
 
 # privacy.recent | Recent files in Start and in the dock's menus | max
 > Windows no longer lists what you opened last.
@@ -624,6 +629,8 @@ app Microsoft.ZuneMusic
 ? restart explorer
 reg HKCU\~CV\Run :: OneDrive = -
 reg HKLM\~POL\Windows\OneDrive :: DisableFileSyncNGSC = dword:1
+end OneDrive.exe
+end FileCoAuth.exe
 
 # apps.onedrive.remove | The OneDrive program | hand
 > Runs OneDrive's own uninstaller. Files that are on this PC stay.
@@ -705,6 +712,7 @@ app Microsoft.WindowsStore
 ? needs edge
 ? keep onlyedge
 special edge
+end MicrosoftEdgeUpdate.exe
 
 == maker | Apps from the maker of your PC | Only what is installed here shows up.
 
@@ -800,6 +808,7 @@ reg HKLM\~POL\Windows\Windows Search :: CortanaConsent = dword:0
 reg HKLM\~POL\Windows\Windows Search :: ConnectedSearchUseWeb = dword:0
 reg HKLM\~POL\Windows\Windows Search :: DisableWebSearch = dword:1
 reg HKLM\~POL\Windows\Windows Search :: AllowSearchToUseLocation = dword:0
+end SearchHost.exe
 
 # start.highlights | Pictures and events in search | light
 > A plain search window without daily pictures.
@@ -981,6 +990,7 @@ special storesearch
 ! Pictures and web content in that window.
 ? restart pc
 reg HKLM\System\CurrentControlSet\Control\FeatureManagement\Overrides\8\1694661260 :: EnabledState = dword:1
+end SearchHost.exe
 
 == snap | Windows side by side | Snapping windows and switching between them.
 
@@ -1161,6 +1171,7 @@ reg HKCU\~CV\Explorer\Advanced :: AutoCheckSelect = dword:0
 ? needs edge
 reg HKLM\~POL\Edge :: StartupBoostEnabled = dword:0
 reg HKLM\~POL\Edge :: BackgroundModeEnabled = dword:0
+end msedge.exe
 
 # edge.ads | Ads and shopping in Edge | recommended
 > No shopping offers, rewards, news or "make Edge your default".
@@ -1309,6 +1320,8 @@ reg HKLM\Software\Classes\ms-gamebarservices :: @ = sz:URL:ms-gamebarservices
 reg HKLM\Software\Classes\ms-gamebarservices :: URL Protocol = sz:
 reg HKLM\Software\Classes\ms-gamebarservices :: NoOpenWith = sz:
 reg HKLM\Software\Classes\ms-gamebarservices\shell\open\command :: @ = sz:%SystemRoot%/System32/systray.exe
+end GameBarPresenceWriter.exe
+end GameBarFTServer.exe
 
 # games.xbox | Xbox app | max
 > Removes the app. You can still sign in to games.
@@ -1372,6 +1385,30 @@ svc TrkWks manual
 ! The prompt that asks whether an old program was installed correctly.
 svc PcaSvc manual
 
+# services.split | One process for each service | strong
+> Windows gives every service a process of its own. This puts them together again, which saves 30 to 60 processes. The services stay the same.
+! If one service crashes, others in the same process stop with it.
+? restart pc
+reg HKLM\System\CurrentControlSet\Control :: SvcHostSplitThresholdInKB = dword:4294967295
+
+# services.datause | Counting data per app | max
+> Windows no longer counts how much each app sends and receives.
+! The page "Data usage" in the settings, and data limits.
+svc DusmSvc disabled
+
+# services.discovery | Looking for devices on the network | max
+> No search for TVs, media servers and similar devices in the background.
+! Casting to a TV from Windows, and routers that open ports for games by UPnP.
+svc SSDPSRV disabled
+svc upnphost disabled
+
+# services.intel | Intel's helper services | max
+> Three small programs that come with Intel's drivers. The drivers work without them.
+! Messages from Intel's storage and management tools.
+svc WMIRegistrationService disabled
+svc RstMwService disabled
+svc jhi_service manual
+
 # services.parental | Parental controls | strong
 > The service behind Family Safety.
 ! Time limits for children's accounts.
@@ -1387,6 +1424,7 @@ svc Spooler disabled
 > No indexing in the background.
 !! The Windows search gets slow and misses files. Outlook no longer finds old mail.
 svc WSearch disabled
+end SearchHost.exe
 
 # services.sysmain | Preloading apps (SysMain) | hand
 > Helps PCs with a hard disk. With an SSD it changes little either way.
@@ -1513,6 +1551,7 @@ reg HKCU\~CV\PushNotifications :: ToastEnabled = dword:0
 > The PC starts with the password at once.
 ! The picture before it. The password stays.
 reg HKLM\~POL\Windows\Personalization :: NoLockScreen = dword:1
+end LockApp.exe
 
 # system.settings | Home page of the Settings app | hand
 > Settings opens with "System".
@@ -1699,6 +1738,9 @@ reg HKLM\~POL\Windows\System :: EnableSmartScreen = dword:0
 reg HKLM\~CV\Explorer :: SmartScreenEnabled = sz:Off
 reg HKLM\~POL\Edge :: SmartScreenEnabled = dword:0
 reg HKCU\~CV\AppHost :: EnableWebContentEvaluation = dword:0
+end smartscreen.exe
+svc webthreatdefsvc disabled
+svc webthreatdefusersvc disabled
 
 # security.uac | Prompts for administrator rights (UAC) | xlite
 > Programs that ask for administrator rights get them without a prompt, like "Never notify" in Windows. This frees no process.

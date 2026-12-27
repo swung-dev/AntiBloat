@@ -14,6 +14,8 @@ pub fn apart(name: &str) {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
 }
+/// Without a console window, which would flash up on the real desktop
+pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command { use std::os::windows::process::CommandExt; let mut c = std::process::Command::new(program); c.creation_flags(0x0800_0000); c }
 /// Seeded random numbers
 pub struct Dice(pub u64);
 impl Dice {

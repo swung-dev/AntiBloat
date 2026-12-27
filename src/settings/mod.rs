@@ -51,7 +51,7 @@ pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere 
 pub struct Installed { title: String, maker: String, how: Remove }
 enum Remove { Package(String), Command(String) }
 
-struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, end: Option<News>, stores: Vec<String> }
+struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, /** Processes before and after */ count: Option<(usize, usize)>, end: Option<News>, stores: Vec<String> }
 
 pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
@@ -170,8 +170,8 @@ impl Settings {
 
     fn begin(&mut self, job: Job) {
         match Running::start(job) {
-            Ok(r) => { self.work = Some(Work { running: Some(r), total: 1, done: 0, now: "Starting".into(), said: vec![], freed: 0, end: None, stores: vec![] }); win::timer(self.me, WORK, 80); }
-            Err(e) => self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, end: Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }), stores: vec![] }),
+            Ok(r) => { self.work = Some(Work { running: Some(r), total: 1, done: 0, now: "Starting".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] }); win::timer(self.me, WORK, 80); }
+            Err(e) => self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, count: None, end: Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }), stores: vec![] }),
         }
         self.scroll.jump(0.0);
     }
@@ -187,6 +187,7 @@ impl Settings {
                 News::Said { good, text } => w.said.push((good, text)),
                 News::Store { family } => w.stores.push(family),
                 News::Freed { bytes } => w.freed += bytes,
+                News::Count { before, after } => w.count = Some((before, after)),
                 News::End { .. } => w.end = Some(n),
             }
         }
@@ -291,7 +292,7 @@ impl Settings {
                 if l.iter().any(|p| p.admin) { self.begin(Job { clean: l.iter().map(|p| p.id.to_string()).collect(), ..Default::default() }); } else {
                     // No elevation for files of this user
                     let (ids, me): (Vec<&'static str>, _) = (l.iter().map(|p| p.id).collect(), self.me.0 as isize);
-                    self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, end: None, stores: vec![] });
+                    self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
                     std::thread::spawn(move || { let n: u64 = ids.iter().map(|i| cleanup::clean(i)).sum(); win::post(HWND(me as _), CLEANED, n as usize, 0); });
                 }
             }
@@ -307,7 +308,7 @@ impl Settings {
             Act::Type(f) => self.write_in(f),
             Act::Clear => self.find.clear(),
             Act::Explorer => {
-                self.work = Some(Work { running: None, total: 1, done: 0, now: "Restarting Explorer".into(), said: vec![], freed: 0, end: None, stores: vec![] });
+                self.work = Some(Work { running: None, total: 1, done: 0, now: "Restarting Explorer".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
                 let me = self.me.0 as isize;
                 std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), BACK, ok as usize, 0); });
             }
@@ -316,7 +317,7 @@ impl Settings {
             Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
             Act::Close => self.work = None,
             // The installed copy opens a new window
-            Act::Install => match crate::install::install() { Ok(()) => unsafe { let _ = DestroyWindow(self.me); }, Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
+            Act::Install => match crate::install::install() { Ok(()) => unsafe { let _ = DestroyWindow(self.me); }, Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, count: None, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
             Act::Follow(n) => if let Some(a) = self.follow.get(n).cloned() && !self.asking {
                 (self.asking, self.told) = (true, None);
                 let me = self.me.0 as isize;
@@ -553,6 +554,28 @@ mod monkey {
         assert!(picked(&v).is_empty());
         v.choose(Level::Recommended);
         assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
+    }
+    /// What opening each page takes on the window's own thread, with the real data of this PC
+    #[test]
+    #[ignore = "measures"]
+    fn what_pages_take() {
+        crate::monkey::apart("settingstime");
+        crate::monkey::furnish(true, "dark");
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f32() * 1000.0;
+        let t = std::time::Instant::now();
+        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+        let s = Settings::new("bar", 1.0);
+        println!("{:7.1} ms reading everything", ms(t));
+        for (n, f) in [("facts", (|| { facts::look(); }) as fn()), ("packages", || { packages::of(""); }), ("numbers", || { measure::now(); }), ("startup", || { startup::list(); }), ("journal", || { journal::standing(); }), ("steps", || { for e in &CATALOG.entries { for s in &e.steps { std::hint::black_box(steps::how(s, &Whom(None), &[])); } } })] { let t = std::time::Instant::now(); f(); println!("{:7.1} ms of it: {n}", ms(t)); }
+        let (me, v) = win::open(s, style).unwrap();
+        { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); }
+        for p in PAGES.iter().map(|p| p.0).filter(|p| !p.is_empty()) {
+            let t = std::time::Instant::now(); v.borrow_mut().go(p); let a = ms(t);
+            let t = std::time::Instant::now(); v.borrow_mut().paint(); let b = ms(t);
+            let t = std::time::Instant::now(); v.borrow_mut().paint();
+            println!("{a:7.1} ms opening, {b:6.1} ms first picture, {:6.1} ms second  {p}", ms(t));
+        }
+        win::close(me);
     }
     /// Protection is only turned off after two confirmations, and never by a setup or a copied choice
     #[test]

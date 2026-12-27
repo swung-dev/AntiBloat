@@ -7,7 +7,7 @@ pub enum Level { Light, Recommended, Strong, /** Everything that can go without 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** Deletes a key below HKLM */ Gone(String) }
 #[derive(Debug)]
-pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, pub restart: Restart, pub steps: Vec<Step> }
+pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, pub restart: Restart, /** Programs that are still running afterwards and are ended */ pub ends: Vec<String>, pub steps: Vec<Step> }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Restart { No, Explorer, Pc }
 pub struct Group { pub id: String, pub title: String, pub about: String }
@@ -58,7 +58,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
         let [id, title, level] = p[..] else { return Err("needs three parts".into()) };
         let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "xlite" => Level::XLite, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
         let group = c.groups.len().checked_sub(1).ok_or("no group yet")?;
-        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, steps: vec![] });
+        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, ends: vec![], steps: vec![] });
         return Ok(());
     }
     let e = c.entries.last_mut().ok_or("no entry yet")?;
@@ -86,6 +86,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
         "svc" => { let (name, how) = rest.split_once(' ').ok_or("no start")?; e.steps.push(Step::Service { name: name.into(), start: match how { "manual" => 3, "disabled" => 4, _ => return Err("unknown start".into()) } }); }
         "task" if rest.starts_with('\\') => e.steps.push(Step::Task(rest.into())),
         "app" => e.steps.push(Step::App(rest.into())),
+        "end" if super::quiet::may(rest) => e.ends.push(rest.into()),
         "special" if super::special::NAMES.contains(&rest) => e.steps.push(Step::Special(rest.into())),
         "feature" if super::special::known(&format!("feature:{rest}")) => e.steps.push(Step::Special(format!("feature:{rest}"))),
         "off" if super::special::known(&format!("off:{rest}")) => e.steps.push(Step::Special(format!("off:{rest}"))),
@@ -135,7 +136,7 @@ mod tests {
     #[test]
     fn never_touches_what_is_protected() {
         for e in &CATALOG.entries { for s in &e.steps { match s {
-            Step::Service { name, .. } => assert!(!never::service(name), "{}: {name}", e.id),
+            Step::Service { name, .. } => assert!(!never::service(name) && (e.guarded() || !never::RISKY_SERVICES.contains(&name.as_str())), "{}: {name}", e.id),
             Step::App(name) => { assert!(!never::app(name), "{}: {name}", e.id); let p = name.trim_matches('*').to_lowercase(); if p.len() < name.len() { assert!(p.len() >= 7 && never::APPS.iter().chain(never::LAST).all(|a| !a.to_lowercase().contains(&p) && (name.starts_with('*') || !p.starts_with(&a.to_lowercase()))), "{}: {name} is too wide", e.id); } }
             Step::Gone(path) => assert!(!never::key(path, "") && path.matches('\\').count() > 5, "{}: {path}", e.id),
             Step::Reg { path, name, .. } => assert!(!never::key(path, name), "{}: {path} {name}", e.id),

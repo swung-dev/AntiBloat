@@ -234,7 +234,7 @@ mod tests {
         assert!(!b.join(r"AppData\Local\Packages").exists(), "nothing stays of what was made");
         let c = folder("c");
         std::fs::create_dir_all(c.join(r"AppData\Local")).unwrap();
-        assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(c.join(r"AppData\Local\Packages")).arg(a.join(r"AppData\Local\Packages")).output().unwrap().status.success());
+        assert!(crate::monkey::hidden("cmd").args(["/d", "/c", "mklink", "/J"]).arg(c.join(r"AppData\Local\Packages")).arg(a.join(r"AppData\Local\Packages")).output().unwrap().status.success());
         assert!(!straight(&c, PINS) && clear(std::slice::from_ref(&c)).is_err());
         assert_eq!(std::fs::read(&f).unwrap(), old);
         std::fs::remove_dir(c.join(r"AppData\Local\Packages")).unwrap();

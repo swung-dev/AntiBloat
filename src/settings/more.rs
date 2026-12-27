@@ -251,7 +251,7 @@ mod tests {
     /// Checks every id with winget. Needs internet and about a minute.
     #[test]
     #[ignore = "asks winget"]
-    fn winget_knows_them() { for a in apps() { assert!(std::process::Command::new("winget").args(["show", "--id", a.id, "-e", "--accept-source-agreements", "--disable-interactivity"]).output().unwrap().status.success(), "{}", a.id); } }
+    fn winget_knows_them() { for a in apps() { assert!(crate::monkey::hidden("winget").args(["show", "--id", a.id, "-e", "--accept-source-agreements", "--disable-interactivity"]).output().unwrap().status.success(), "{}", a.id); } }
     #[test]
     fn a_choice_travels() {
         let ids: Vec<&str> = CATALOG.entries.iter().take(60).map(|e| e.id.as_str()).collect();

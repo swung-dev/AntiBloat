@@ -809,6 +809,8 @@ pub fn read_apps(hub: isize) {
 
 pub fn run(tries: u32) {
     unsafe {
+        // Bar and Start have to answer when other programs use every core
+        { use windows::Win32::System::Threading::*; let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));

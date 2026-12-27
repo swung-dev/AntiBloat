@@ -1120,7 +1120,7 @@ mod tests {
         shot("colour");
         win::close(h);
         let _ = tint::set(&a, None);
-        let _ = std::process::Command::new("cmd").args(["/c", "rmdir", "/s", "/q"]).arg(&d).status();
+        let _ = crate::monkey::hidden("cmd").args(["/c", "rmdir", "/s", "/q"]).arg(&d).status();
         assert!(!d.exists());
     }
     #[test]

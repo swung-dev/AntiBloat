@@ -39,13 +39,16 @@ pub const RISKY: &[&str] = &[
     r"software\microsoft\windowsupdate\ux\settings|flightsettingsmaxpausedays", r"software\microsoft\windowsupdate\ux\settings|pauseupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pauseupdatesexpirytime", r"software\microsoft\windowsupdate\ux\settings|pausefeatureupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pausefeatureupdatesendtime", r"software\microsoft\windowsupdate\ux\settings|pausequalityupdatesstarttime", r"software\microsoft\windowsupdate\ux\settings|pausequalityupdatesendtime",
 ];
 
+/// Services of SmartScreen, only for the group "security"
+pub const RISKY_SERVICES: &[&str] = &["webthreatdefsvc", "webthreatdefusersvc"];
+
 /// Entries that touch these must carry a red warning
 #[cfg(test)]
 pub const CAREFUL: &[&str] = &[r"ux\settings|pause", r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
 #[cfg(test)]
 pub fn careful(what: &str) -> bool { let w = what.to_lowercase(); CAREFUL.iter().any(|c| w.contains(c)) }
 
-pub fn service(name: &str) -> bool { SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name)) }
+pub fn service(name: &str) -> bool { !RISKY_SERVICES.contains(&name) && SERVICES.iter().any(|s| s.eq_ignore_ascii_case(name)) }
 pub fn app(name: &str) -> bool { let n = name.to_lowercase(); APPS.iter().any(|a| n.starts_with(&a.to_lowercase())) }
 pub fn last(name: &str) -> bool { let n = name.to_lowercase(); LAST.iter().any(|a| n.starts_with(&a.to_lowercase())) }
 pub fn risky(path: &str, name: &str) -> bool { let k = format!("{path}|{name}").to_lowercase(); RISKY.contains(&k.as_str()) }

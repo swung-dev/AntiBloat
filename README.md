@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.15.1.zip
+Get-FileHash .\AntiBloat-1.16.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -68,7 +68,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [258 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [262 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -81,6 +81,7 @@ There are [258 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 - Every entry says what you lose. Entries that can break something are red and need a second confirmation. Only X-Lite includes them.
 - The previous value of each setting is saved, and undo restores exactly that value.
 - Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
+- What it switches off also stops right away: services, leftovers of removed apps and helper processes. Processes that Windows needs and programs with an open window are never ended.
 - Each change is read back after it was made. You get a list of what didn't work.
 - After a Windows update, AntiBloat tells you what came back.
 - The firewall and the update services are never touched. There's a test for that.

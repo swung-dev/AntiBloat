@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.0
+
+**Debloater**
+- Everything it switches off now stops at once: services set to "manual" too, leftovers of removed apps, running tasks, and helpers such as `CrossDeviceResume.exe` or the browser processes of Windows search. This includes what earlier runs left behind.
+- It never ends a process that Windows needs, or a program with an open window
+- The result shows how many processes ran before and after
+- New entries: one process for each service (saves 30 to 60 processes), counting data per app, looking for devices on the network, Intel's helper services. SmartScreen's two services now go with its entry. 262 in total.
+
+**Task Manager**
+- Fixed: it froze for up to two seconds when other programs used the whole processor. It now runs at high priority, like the one in Windows.
+- Fixed: the numbers stood still for up to three seconds under load, because it asked Windows for every network interface each second. The System page in the panel did the same.
+- The order of the list only holds still while you move the pointer to a row, not as long as the pointer rests on the list
+
 ## 1.15.1
 
 - If you had turned off some kinds of wallpapers, the new kinds from 1.15.0 stay off until you choose them

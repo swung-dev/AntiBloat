@@ -59,7 +59,7 @@ mod tests {
         std::fs::create_dir_all(d.join("outside")).unwrap();
         std::fs::write(d.join("outside/keep.txt"), "x").unwrap();
         std::fs::write(d.join("a/new.txt"), "x").unwrap();
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(d.join("a").join("link")).arg(d.join("outside")).output().unwrap().status.success();
+        let made = crate::monkey::hidden("cmd").args(["/c", "mklink", "/J"]).arg(d.join("a").join("link")).arg(d.join("outside")).output().unwrap().status.success();
         let mut seen = vec![];
         walk(&d.join("a"), None, "", &mut |p, _| seen.push(p.to_path_buf()));
         assert!(made && seen.len() == 1 && seen[0].ends_with("new.txt"), "{seen:?}");

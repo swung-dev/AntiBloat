@@ -2,14 +2,14 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-258 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+262 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
 | Light | 36 | Ads, suggestions, telemetry. Nothing you use stops working |
 | Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
-| Strong | 27 | Also background services and features that some people use |
-| Maximum | 28 | Also apps and comforts you may miss. Nothing breaks |
+| Strong | 28 | Also background services and features that some people use |
+| Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
 | X-Lite | 16 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
 | By hand | 93 | Your choice, never part of a level |
 
@@ -284,6 +284,10 @@ Nothing here touches the games themselves.
 | Wallet, NFC payment and phone service | Strong | Parts for tablets with a payment chip or a SIM card. | Paying by NFC and calls on such devices. |
 | Tracking moved files on a network | Strong | Keeps shortcuts working when files move between PCs in a company network. |  |
 | Compatibility assistant | Strong | Watches old programs and suggests fixes. | The prompt that asks whether an old program was installed correctly. |
+| One process for each service | Strong | Windows gives every service a process of its own. This puts them together again, which saves 30 to 60 processes. The services stay the same. | If one service crashes, others in the same process stop with it. |
+| Counting data per app | Maximum | Windows no longer counts how much each app sends and receives. | The page "Data usage" in the settings, and data limits. |
+| Looking for devices on the network | Maximum | No search for TVs, media servers and similar devices in the background. | Casting to a TV from Windows, and routers that open ports for games by UPnP. |
+| Intel's helper services | Maximum | Three small programs that come with Intel's drivers. The drivers work without them. | Messages from Intel's storage and management tools. |
 | Parental controls | Strong | The service behind Family Safety. | Time limits for children's accounts. |
 | Printing | By hand | Stops the print service, which several attacks have used. | 🔴 You cannot print any more, not even to a PDF file. |
 | Search index | X-Lite | No indexing in the background. | 🔴 The Windows search gets slow and misses files. Outlook no longer finds old mail. |

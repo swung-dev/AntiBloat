@@ -242,7 +242,7 @@ impl Settings {
         let (ha, hb) = (height(&e.about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
         let hr = if e.danger.is_empty() { 0.0 } else { height(&e.danger, medium(12.5), tw - 20.0) + 3.0 };
         let hb = hb + hr;
-        let h = 38.0 + ha + hb + if open { 16.0 + e.steps.len() as f32 * 19.0 } else { 0.0 } + 10.0;
+        let h = 38.0 + ha + hb + if open { 16.0 + (e.steps.len() + e.ends.len()) as f32 * 19.0 } else { 0.0 } + 10.0;
         if !k.seen(y, h) { return h; }
         let unfold = Act::Unfold(e.id.clone());
         c.round(rect(x, y, w, h), t.corner.min(12.0), t.card);
@@ -269,6 +269,7 @@ impl Settings {
                 c.text(&words(s), rect(x + 18.0, yy, w - 36.0 - ww, 18.0), Font(Face::Mono, 11.0, 400), t.text, Align::Left);
                 c.text(&was, rect(x + w - 18.0 - ww, yy, ww, 18.0), text(11.5), t.ash, Align::Right);
             }
+            for (n, s) in e.ends.iter().enumerate() { c.text(&format!("Ends {s}"), rect(x + 18.0, y + 50.0 + ha + hb + (e.steps.len() + n) as f32 * 19.0, w - 36.0, 18.0), Font(Face::Mono, 11.0, 400), t.text, Align::Left); }
         }
         h
     }
@@ -372,6 +373,7 @@ impl Settings {
         if *made > 0 { l.push(format!("{} made", many(*made, "change"))); }
         if *undone > 0 { l.push(format!("{undone} taken back")); }
         if j.freed > 0 { l.push(format!("{} freed", size(j.freed))); }
+        if let Some((a, b)) = j.count.filter(|c| c.0 > c.1) { l.push(format!("{a} processes before, {b} now")); }
         if *failed > 0 { l.push(format!("{failed} not possible")); }
         let nothing = l.is_empty();
         y = self.head(k, x, y, w, if nothing { "Nothing was changed" } else if *failed > 0 { "Done, with exceptions" } else { "Done" }, &if nothing { String::new() } else { format!("{}. Each change was read back from Windows to make sure.", l.join(", ")) });

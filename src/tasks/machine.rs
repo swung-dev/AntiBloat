@@ -1,8 +1,8 @@
 //! CPU, memory, disk, network and GPU counters.
-use crate::sys::{procs, stats};
+use crate::sys::{nets, procs, stats};
 use std::collections::HashMap;
 use windows::{
-    Win32::{Foundation::*, NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp}, Networking::WinSock::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Performance::*, ProcessStatus::*, SystemInformation::*, Threading::*}},
+    Win32::{NetworkManagement::IpHelper::IF_TYPE_IEEE80211, Storage::FileSystem::*, System::{IO::DeviceIoControl, Performance::*, ProcessStatus::*, SystemInformation::*, Threading::*}},
     core::{HSTRING, w},
 };
 
@@ -77,28 +77,6 @@ fn drives() -> Vec<Drive> {
     }).collect()
 }
 fn text(s: &[u16]) -> String { String::from_utf16_lossy(s.split(|c| *c == 0).next().unwrap_or(&[])) }
-fn addresses() -> HashMap<u64, Vec<String>> {
-    let mut l: HashMap<u64, Vec<String>> = HashMap::new();
-    let mut b = vec![0u64; 4 << 10];
-    let mut n = (b.len() * 8) as u32;
-    unsafe {
-        let ask = |b: &mut Vec<u64>, n: &mut u32| GetAdaptersAddresses(AF_UNSPEC.0 as u32, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, None, Some(b.as_mut_ptr() as _), n);
-        if ask(&mut b, &mut n) == ERROR_BUFFER_OVERFLOW.0 { b = vec![0; n as usize / 8 + 512]; n = (b.len() * 8) as u32; if ask(&mut b, &mut n) != 0 { return l; } }
-        let mut a = b.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
-        while !a.is_null() {
-            let mut u = (*a).FirstUnicastAddress;
-            while !u.is_null() {
-                let s = (*u).Address.lpSockaddr;
-                let s = match (*s).sa_family { AF_INET => std::net::Ipv4Addr::from((*(s as *const SOCKADDR_IN)).sin_addr.S_un.S_addr.to_ne_bytes()).to_string(), AF_INET6 => std::net::Ipv6Addr::from((*(s as *const SOCKADDR_IN6)).sin6_addr.u.Byte).to_string(), _ => String::new() };
-                if !s.is_empty() { l.entry((*a).Luid.Value).or_default().push(s); }
-                u = (*u).Next;
-            }
-            a = (*a).Next;
-        }
-    }
-    for v in l.values_mut() { v.sort_by_key(|s| s.contains(':')); }
-    l
-}
 
 impl Watch {
     /// `span`: seconds since the last sample
@@ -109,7 +87,7 @@ impl Watch {
             let mut new = drives();
             for d in &mut new { d.was = self.drives.iter().find(|o| o.disk.id == d.disk.id).and_then(|o| o.was); }
             self.drives = new;
-            self.address = addresses();
+            self.address = nets::adapters();
             if self.looks.is_multiple_of(60) {
                 self.cards = stats::all_cards();
                 self.engines = self.cards.iter().flat_map(|c| c.engines.iter().map(|e| (c.luid, e.0))).collect();
@@ -145,20 +123,13 @@ impl Watch {
             d.was = now;
             m.disks.push(x);
         }
-        unsafe {
-            let mut t = std::ptr::null_mut();
-            if GetIfTable2(&mut t).is_ok() {
-                for r in std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize) {
-                    // HardwareInterface flag, skips virtual adapters
-                    if r.InterfaceAndOperStatusFlags._bitfield & 1 == 0 || r.OperStatus != IfOperStatusUp { continue; }
-                    let id = r.InterfaceLuid.Value;
-                    let was = self.traffic.insert(id, (r.InOctets, r.OutOctets)).filter(|_| span.is_some());
-                    let each = |now: u64, was: Option<u64>| was.map_or(0.0, |w| now.saturating_sub(w) as f64 / s);
-                    m.nets.push(Net { id, name: text(&r.Alias), model: text(&r.Description), radio: r.Type == IF_TYPE_IEEE80211, speed: r.ReceiveLinkSpeed.max(r.TransmitLinkSpeed), down: each(r.InOctets, was.map(|w| w.0)), up: each(r.OutOctets, was.map(|w| w.1)), address: self.address.get(&id).cloned().unwrap_or_default() });
-                }
-                FreeMibTable(t as _);
-            }
+        for r in nets::rows(self.address.keys().copied()) {
+            let id = unsafe { r.InterfaceLuid.Value };
+            let was = self.traffic.insert(id, (r.InOctets, r.OutOctets)).filter(|_| span.is_some());
+            let each = |now: u64, was: Option<u64>| was.map_or(0.0, |w| now.saturating_sub(w) as f64 / s);
+            m.nets.push(Net { id, name: text(&r.Alias), model: text(&r.Description), radio: r.Type == IF_TYPE_IEEE80211, speed: r.ReceiveLinkSpeed.max(r.TransmitLinkSpeed), down: each(r.InOctets, was.map(|w| w.0)), up: each(r.OutOctets, was.map(|w| w.1)), address: self.address.get(&id).cloned().unwrap_or_default() });
         }
+        m.nets.sort_by_key(|n| n.id);
         // The busiest engine is the load of the GPU, as in Task Manager
         let ran: Vec<u64> = self.engines.iter().map(|e| stats::engine_ran(e.0, e.1, 0).unwrap_or(0)).collect();
         for c in &self.cards {

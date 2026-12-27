@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(of(&d), None);
         std::fs::write(d.join("desktop.ini"), "[.ShellClassInfo]\r\nIconResource=C:\\other.ico,0\r\n").ok();
         assert!(set(Path::new(r"C:\Windows"), Some(1)).is_err());
-        let _ = std::process::Command::new("attrib").args(["-r", "-s", "-h"]).arg(d.join("desktop.ini")).status();
+        let _ = crate::monkey::hidden("attrib").args(["-r", "-s", "-h"]).arg(d.join("desktop.ini")).status();
         std::fs::remove_dir_all(&d).unwrap();
         let _ = std::fs::remove_dir_all(home());
     }

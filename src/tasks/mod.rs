@@ -45,12 +45,13 @@ struct Tasks {
     page: usize, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, snap: Snap, lines: Vec<Line>, /** Column, descending, per page */ sort: [(usize, bool); 9], scroll: Glide, sel: Option<Key>, open: HashSet<String>, find: Field, order: Field, typing: bool, drag: Option<f32>,
     /** History by name */ past: HashMap<String, Vec<f32>>, /** History per process: CPU, memory */ each: HashMap<Who, Vec<(f32, f32)>>, ticks: usize, stepped: Instant,
     device: usize, span: usize, said: Vec<slow::Said>, links: Vec<online::Link>, drives: Vec<crate::files::list::Drive>, startup: Vec<Program>, services: Vec<Service>, serving: Option<Instant>, used: Vec<(String, history::Use)>, people: Vec<table::Person>, chip: Vec<(&'static str, String)>, modules: Vec<(&'static str, String)>, name: String,
-    sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool,
+    sheet: Option<Sheet>, toast: Option<(String, bool)>, admin: bool, /** Last movement of the pointer, and where it was */ moved: (Instant, LPARAM),
 }
 
 pub fn run(page: &str) {
     unsafe { let _ = OleInitialize(None); }
     let page = PAGES.iter().position(|p| p.0 == page);
+    first_in_line();
     // The elevated instance replaces the normal one
     let admin = act::elevated();
     if !crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok() {
@@ -64,6 +65,8 @@ pub fn run(page: &str) {
     shell::forget_all();
     win::forget();
 }
+/// Like the one of Windows: it has to answer when everything else is busy
+fn first_in_line() { use windows::Win32::System::Threading::*; unsafe { let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS); } }
 /// `scale`: only for tests, 0 uses the screen's
 fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<RefCell<Tasks>>)> {
     let mut s = win::screen_at(win::pointer());
@@ -79,7 +82,7 @@ fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<Re
         page: page.unwrap_or(c.tasks.page.min(8)), come: Glide::at(1.0), side_of: 1.0, snap: Snap { procs: vec![], pc: Default::default() }, lines: vec![], sort: [(1, true), (0, false), (1, true), (0, false), (1, true), (4, true), (0, false), (0, false), (1, true)], scroll: Glide::at(0.0), sel: None, open: HashSet::new(), find: Field::default(), order: Field::default(), typing: false, drag: None,
         past: HashMap::new(), each: HashMap::new(), ticks: 0, stepped: Instant::now(),
         device: 0, span: 0, said: vec![], links: vec![], drives: vec![], startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
-        sheet: None, toast: None, admin: act::elevated(),
+        sheet: None, toast: None, admin: act::elevated(), moved: (Instant::now(), LPARAM(0)),
     };
     let style = win::Style { class: "AntiBloat.Tasks", title: "Task Manager", style: WS_OVERLAPPEDWINDOW, ex: if c.tasks.top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(v, style)?;
@@ -175,8 +178,10 @@ impl Tasks {
         std::thread::spawn(move || win::post(HWND(me as _), SERVED, Box::into_raw(Box::new(services::all(&last))) as usize, 0));
     }
     fn columns(&self) -> &'static [Column] { match self.page { 0 | 4 => &table::LOAD, 2 => &table::USED, 3 => &table::START, 5 => &table::DETAILS, 6 => &table::SERVICES, 8 => &online::ONLINE, _ => &[] } }
+    /// The order stands still while the pointer is on its way to a row, or a menu is open for one
+    fn holds(&self) -> bool { matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && (self.moved.0.elapsed().as_millis() < 1500 || menu::is_open()) && matches!(self.page, 0 | 4 | 5 | 8) }
     fn arrange(&mut self) {
-        let hold = matches!(self.hover, Some(Hit::Row(_) | Hit::Fold(_))) && matches!(self.page, 0 | 4 | 5 | 8);
+        let hold = self.holds();
         let old = std::mem::take(&mut self.lines);
         let w = Wish { find: self.find.trim(), by: self.sort[self.page].0, down: self.sort[self.page].1, open: &self.open, hold: hold.then_some(&old[..]) };
         let (l, total) = (&self.snap.procs, self.snap.pc.memory.total);
@@ -473,6 +478,8 @@ impl View for Tasks {
             m if m == SAID + 1 => self.go(w.0.min(8)),
             WM_TIMER => match w.0 { BLINK => if self.typing { self.paint() } else { Field::beat(self.me, false) }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
             WM_MOUSEMOVE => {
+                // Windows also sends this without a movement
+                if l != self.moved.1 { self.moved = (Instant::now(), l); }
                 if let Some(off) = self.drag { let r = self.room(); let all = self.lines.len() as f32 * paint::ROW + 6.0; self.scroll.jump(((at.1 - off - r.y) / r.h * all).clamp(0.0, self.most())); self.paint(); return DONE; }
                 if self.typing && self.line().dragging() { self.line().drag(at.0); self.paint(); return DONE; }
                 let h = self.hit(at);
@@ -521,6 +528,86 @@ impl View for Tasks {
 mod tests {
     use super::*;
     use crate::monkey;
+    /// Only as a child process of the next test: all cores busy for eight seconds
+    #[test]
+    #[ignore = "burns the processor"]
+    fn burn() { if std::env::var_os("ANTIBLOAT_BURN").is_none() { return; } let t = Instant::now(); std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(8, |n| n.get()) * 3 { s.spawn(|| { let mut n = 1u64; while t.elapsed().as_secs() < 8 { for _ in 0..100_000 { n = std::hint::black_box(n.wrapping_mul(31) + 7); } } }); }); }
+    /// One sample may not wait for anything, however busy the PC is
+    #[test]
+    #[ignore = "burns the processor"]
+    fn samples_come_under_load() {
+        first_in_line();
+        let mut c = data::Collector::default(); c.look();
+        let mut b = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("ANTIBLOAT_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let l: Vec<f32> = (0..24).map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); let t = Instant::now(); c.look(); t.elapsed().as_secs_f32() * 1000.0 }).collect();
+        b.wait().unwrap();
+        println!("{l:.0?}");
+        assert!(l.iter().all(|t| *t < 400.0));
+    }
+    /// How late the window answers while other programs use every core
+    #[test]
+    #[ignore = "burns the processor"]
+    fn stays_awake_under_load() {
+        monkey::apart("tasksload");
+        monkey::furnish(true, "dark");
+        let mut late = vec![];
+        for high in [false, true] {
+            if high { first_in_line(); }
+            let (h, v) = window(1.0, Some(0)).unwrap();
+            ready(&v);
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("ANTIBLOAT_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            let (t, mut gaps, mut last, ticks) = (Instant::now(), vec![], Instant::now(), v.borrow().ticks);
+            while t.elapsed().as_secs_f32() < 5.0 { monkey::pump(5); v.borrow_mut().paint(); gaps.push(last.elapsed().as_secs_f32() * 1000.0); last = Instant::now(); }
+            gaps.sort_by(f32::total_cmp);
+            println!("{}: {} pictures in 5 s, middle {:.0} ms, slowest {:.0} ms, {} samples", if high { "high priority" } else { "normal priority" }, gaps.len(), gaps[gaps.len() / 2], gaps[gaps.len() - 1], v.borrow().ticks - ticks);
+            late.push(gaps[gaps.len() - 1]);
+            c.wait().unwrap();
+            win::close(h);
+        }
+        assert!(late[1] < 150.0, "{late:?}");
+    }
+    /// Times everything the window's thread does, with the real processes of this PC
+    #[test]
+    #[ignore = "measures"]
+    fn what_blocks_the_window() {
+        monkey::apart("tasksblock");
+        monkey::furnish(true, "dark");
+        let t = Instant::now();
+        let (h, v) = window(1.0, Some(0)).unwrap();
+        println!("{:7.1} ms  opening the window", t.elapsed().as_secs_f32() * 1000.0);
+        unsafe { let _ = SetWindowPos(h, None, 0, 0, 1920, 1040, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); let _ = ShowWindow(h, SW_SHOWNA); }
+        let began = Instant::now();
+        let mut worst: std::collections::BTreeMap<String, (f32, f32, u32)> = Default::default();
+        let mut note = |what: String, t: Instant| { let ms = t.elapsed().as_secs_f32() * 1000.0; let w = worst.entry(what).or_default(); w.0 = w.0.max(ms); w.1 += ms; w.2 += 1; if ms > 60.0 { println!("{ms:7.1} ms  at {:.1} s", began.elapsed().as_secs_f32()); } };
+        let run = |secs: f32, page: &str, note: &mut dyn FnMut(String, Instant)| {
+            let t = Instant::now();
+            while t.elapsed().as_secs_f32() < secs {
+                let mut m = MSG::default();
+                while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() { let t = Instant::now(); unsafe { DispatchMessageW(&m); } note(format!("{page}: message {}", match m.message { SNAP => "SNAP".into(), SERVED => "SERVED".into(), shell::ICON => "ICON".into(), WM_TIMER => "TIMER".into(), n => format!("{n:#x}") }), t); }
+                if v.borrow().come.moving() || v.borrow().scroll.moving() { let t = Instant::now(); v.borrow_mut().frame(); note(format!("{page}: frame"), t); }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        let t = Instant::now();
+        while v.borrow().ticks < 1 { run(0.01, "start", &mut note); }
+        println!("{:7.1} ms  until the first numbers", t.elapsed().as_secs_f32() * 1000.0);
+        run(3.0, "Processes", &mut note);
+        for p in [1usize, 2, 3, 4, 5, 6, 7, 8, 0] {
+            let name = PAGES[p].1;
+            let t = Instant::now(); v.borrow_mut().go(p); note(format!("{name}: OPENING"), t);
+            run(2.3, name, &mut note);
+            let t = Instant::now(); v.borrow_mut().message(WM_MOUSEWHEEL, WPARAM((-120i32 as usize) << 16), LPARAM(0)); note(format!("{name}: wheel"), t);
+            run(0.4, name, &mut note);
+        }
+        let mut l: Vec<_> = worst.into_iter().collect();
+        l.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+        for (n, w) in l.iter().take(34) { println!("{:7.1} ms worst, {:7.1} on average, {:4} times  {n}", w.0, w.1 / w.2 as f32, w.2); }
+        let mut c = data::Collector::default();
+        for n in 0..5 { let t = Instant::now(); let s = c.look(); println!("{:7.1} ms  sample {n}, {} processes", t.elapsed().as_secs_f32() * 1000.0, s.procs.len()); std::thread::sleep(std::time::Duration::from_millis(300)); }
+        win::close(h);
+    }
     fn ready(v: &Rc<RefCell<Tasks>>) { let t = Instant::now(); while v.borrow().ticks < 2 { assert!(t.elapsed().as_secs() < 10, "no numbers"); monkey::pump(20); } }
     #[test]
     fn every_page_works() {
@@ -542,6 +629,14 @@ mod tests {
         key(VK_DELETE);
         assert!(v.borrow().toast.is_some() || v.borrow().sheet.is_some());
         key(VK_ESCAPE);
+        {
+            let mut v = v.borrow_mut();
+            (v.hover, v.moved.0) = (Some(Hit::Row(1)), Instant::now());
+            assert!(v.holds(), "somebody aims at a row");
+            v.moved.0 = Instant::now().checked_sub(std::time::Duration::from_secs(2)).unwrap();
+            assert!(!v.holds(), "a pointer that only lies there doesn't freeze the list");
+            v.hover = None;
+        }
         for size in [(1500, 900), (560, 400), (1040, 660)] {
             unsafe { let _ = SetWindowPos(h, None, 0, 0, size.0, size.1, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
             for p in 0..7 {

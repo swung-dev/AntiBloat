@@ -66,7 +66,7 @@ mod tests {
         std::fs::create_dir_all(d.join("in").join("AntiBloat")).unwrap();
         std::fs::write(d.join("in").join("AntiBloat").join("AntiBloat.exe"), "not really").unwrap();
         let tar = r"C:\Windows\System32\tar.exe";
-        assert!(std::process::Command::new(tar).args(["-a", "-cf"]).arg(d.join("a.zip")).arg("-C").arg(d.join("in")).arg("AntiBloat").status().unwrap().success());
+        assert!(crate::monkey::hidden(tar).args(["-a", "-cf"]).arg(d.join("a.zip")).arg("-C").arg(d.join("in")).arg("AntiBloat").status().unwrap().success());
         std::fs::create_dir_all(d.join("out")).unwrap();
         unpack(&d.join("a.zip"), &d.join("out")).unwrap();
         assert!(find(&d.join("out"), 3).unwrap().ends_with(r"AntiBloat\AntiBloat.exe") && unpack(&d.join("none.zip"), &d).is_err());

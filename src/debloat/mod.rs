@@ -8,6 +8,7 @@ pub mod journal;
 pub mod measure;
 pub mod never;
 pub mod packages;
+pub mod quiet;
 pub mod rights;
 pub mod special;
 pub mod startup;

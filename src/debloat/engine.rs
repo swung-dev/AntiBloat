@@ -1,5 +1,5 @@
 //! Applies changes with administrator rights. It only accepts ids from the catalogue, never commands.
-use super::{catalog::{CATALOG, Restart}, cleanup, facts, journal, packages, startup, steps::{self, Back, How, Whom}};
+use super::{catalog::{CATALOG, Restart}, cleanup, facts, journal, packages, quiet, startup, steps::{self, Back, How, Whom}};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
 use windows::{
@@ -11,7 +11,7 @@ use windows::{
 #[serde(default)]
 pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, /** The user confirmed that protection may be turned off */ pub unprotect: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change> }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
+pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, /** Running processes before and after */ Count { before: usize, after: usize }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
 
 fn progress() -> PathBuf { journal::folder().join("progress.jsonl") }
 
@@ -117,6 +117,7 @@ pub fn work(job: &Job) {
     say(News::Begin { sign: job.sign.clone(), steps: count });
     if job.restore_point && !entries.is_empty() { match restore_point() { Ok(()) => told(true, "Restore point made"), Err(e) => told(false, format!("No restore point: {e}. The journal can undo everything by itself")) } }
     let run = crate::stamp();
+    let before = quiet::count();
     let (mut made, mut undone, mut failed, mut restart) = (0, 0, 0, Restart::No);
     // Undo first, so a new choice starts from the original state
     let mut last = String::new();
@@ -151,8 +152,18 @@ pub fn work(job: &Job) {
         }
         if changed { restart = restart.max(e.restart); told(true, e.title.clone()); }
     }
+    // Whatever belongs to entries that are switched off, also from earlier runs, ends now and not only after a restart
+    if made + undone > 0 {
+        let mut ids: Vec<String> = journal::standing().into_iter().map(|r| r.entry).collect();
+        ids.sort(); ids.dedup();
+        for e in ids.iter().filter_map(|i| CATALOG.get(i)) {
+            for s in &e.steps { if let super::catalog::Step::Service { name, .. } = s && steps::how(s, &whom, &[]) == How::Done { quiet::service(name); } }
+            quiet::programs(&e.ends);
+        }
+    }
     for c in &job.clean { let b = cleanup::clean(c); say(News::Freed { bytes: b }); say(News::Step); }
     for c in &job.startup { match startup::set(c, &whom) { Ok(()) => made += 1, Err(x) => { failed += 1; told(false, format!("{}: {x}", c.name)); } } say(News::Step); }
+    say(News::Count { before, after: quiet::count() });
     say(News::End { made, undone, failed, explorer: restart == Restart::Explorer, pc: restart == Restart::Pc });
 }
 

@@ -725,7 +725,10 @@ mod tests {
         b.level = steps.map(|s| s as f32 / (STEPS - 1) as f32);
         b.paint();
         b.surface.save("hum-drawn.bmp");
-        let most = b.surface.pixels().iter().zip(&copied).map(|(a, b)| a.abs_diff(*b)).max();
+        // Only the bars: the clock or another part may have changed in between
+        let (p, wide) = (b.around(b.bars), b.surface.w as usize * 4);
+        let now = b.surface.pixels();
+        let most = (p.top as usize..p.bottom as usize).flat_map(|y| y * wide + p.left as usize * 4..y * wide + p.right as usize * 4).map(|i| now[i].abs_diff(copied[i])).max();
         assert!(most.is_some_and(|m| m < 60), "{material}: {most:?}");
         }
     }

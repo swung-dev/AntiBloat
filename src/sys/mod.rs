@@ -17,6 +17,7 @@ pub mod media;
 pub mod mullvad;
 pub mod walls;
 pub mod net;
+pub mod nets;
 pub mod own;
 pub mod procs;
 pub mod reg;
