@@ -446,6 +446,7 @@ pub fn settings_menu(at: POINT, up: bool) {
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
         item(sign::GEAR, "Windows settings", || sys::start("ms-settings:", "")),
         item(sign::SCREEN, "Show the desktop", super::answers::show_desktop),
+        if super::widgets::wanted() { let on = super::widgets::is_moving(); item(if on { sign::CHECK } else { "\u{E7C2}" }, if on { "Done moving" } else { "Move things on the wallpaper" }, move || super::widgets::moving(!on)) } else { item("\u{E121}", "Put a clock on the wallpaper", || sys::ourselves("--settings desk")) },
         line(),
         item(sign::CLOSE, "Quit AntiBloat", || win::post(sh(|s| s.hub), super::QUIT, 0, 0)),
     ], at, up);

@@ -320,6 +320,7 @@ impl Dock {
         if !twice { l.push(item(sign::OPEN, if wins.is_empty() { "Open" } else { "New window" }, { let id = id.clone(); move || super::launch(&id) })); }
         if id == "own:view" {} else if pinned { l.push(item(sign::UNPIN, "Unpin from dock", { let id = id.clone(); move || pin(&id, false) })); } else { l.push(item(sign::PIN, "Pin to dock", { let id = id.clone(); move || pin(&id, true) })); }
         if !wins.is_empty() {
+            if wins.len() == 1 { let h = wins[0]; l.push(item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))); }
             l.push(line());
             l.push(item(sign::CLOSE, if wins.len() > 1 { "Close all windows" } else { "Close window" }, { let w = wins.clone(); move || for h in w { open::end(HWND(h as _)); } }));
             l.push(item(sign::POWER, "End task", move || { for h in wins.into_iter().filter(|_| !crate::DRY) { let id = open::process_of(HWND(h as _)); unsafe { use windows::Win32::System::Threading::*; if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); } } } }));
@@ -423,6 +424,16 @@ impl View for Dock {
                 else if let Some((n, _)) = p && self.at(l) == Some(n) { self.click(n, win::held(VK_SHIFT)); }
             }
             WM_MBUTTONUP => if let Some(n) = self.at(l) { self.click(n, true); },
+            WM_MOUSEWHEEL if cfg().on("dock_wheel") => if let Some(e) = self.hover.and_then(|n| self.list.get(n)) {
+                let exe = sh(|s| s.windows.iter().find(|x| e.windows.contains(&x.h)).map(|x| x.exe.clone())).unwrap_or_default();
+                let v = if exe.is_empty() { vec![] } else { sys::audio::voices(&sys::audio::player_name(exe.rsplit('\\').next().unwrap_or(""))) };
+                // Without a sound of its own there is nothing to turn
+                if !v.is_empty() && let Some((now, _)) = sys::audio::player_level(&v) {
+                    let to = (now + win::wheel(w) * 0.04).clamp(0.0, 1.0);
+                    sys::audio::player_set(&v, to);
+                    super::live::say(super::live::News { rank: 2, sign: sign::SOUND[3], text: format!("{}  {}", e.name, super::bar::percent(to)), ms: 1200, part: Some(to), ink: super::live::Ink::Plain, act: None });
+                }
+            },
             WM_RBUTTONUP => match self.at(l) { Some(n) => self.options(n), None => super::bar::settings_menu(win::pointer(), true) },
             WM_DESTROY => { if self.fixed != 0 { tray::ask(ABM_REMOVE, &mut self.data()); } win::post(self.edge, WM_CLOSE, 0, 0); return None; }
             _ => return None,

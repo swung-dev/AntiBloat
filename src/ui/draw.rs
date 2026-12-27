@@ -297,6 +297,11 @@ impl Canvas<'_> {
     /// Coloured light around a box, brightest next to it.
     pub fn glow(&self, r: Rect, radius: f32, reach: f32, c: Color) { let n = 8; for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(r.inset(-d), radius + d, c.a(1.0 / n as f32)); } }
     pub fn line(&self, a: (f32, f32), b: (f32, f32), c: Color, thick: f32) { unsafe { self.on.DrawLine(Vector2 { x: a.0, y: a.1 }, Vector2 { x: b.0, y: b.1 }, self.paint(c), thick, &self.t.round); } }
+    pub fn triangle(&self, a: (f32, f32), b: (f32, f32), d: (f32, f32), c: Color) {
+        let v = |p: (f32, f32)| Vector2 { x: p.0, y: p.1 };
+        let shape = || -> windows::core::Result<ID2D1PathGeometry> { unsafe { let g = self.t.d2d.CreatePathGeometry()?; let s = g.Open()?; s.BeginFigure(v(a), D2D1_FIGURE_BEGIN_FILLED); s.AddLine(v(b)); s.AddLine(v(d)); s.EndFigure(D2D1_FIGURE_END_CLOSED); s.Close()?; Ok(g) } };
+        if let Ok(g) = shape() { unsafe { self.on.FillGeometry(&g, self.paint(c), None); } }
+    }
     /// Lines through points, for graphs.
     pub fn path(&self, p: &[(f32, f32)], c: Color, thick: f32) { for q in p.windows(2) { self.line(q[0], q[1], c, thick); } }
     /// A ring that is full at 1.
@@ -529,6 +534,17 @@ impl Surface {
             if let Err(e) = t.dc.EndDraw(None, None) { t.bound.set((0, 0, 0)); crate::log(&format!("drawing: {e}")); }
         });
         PAINTING.set(false);
+    }
+    /// What is on the screen, from this place on.
+    pub fn from_screen(&self, x: i32, y: i32) {
+        unsafe {
+            let dc = GetDC(None);
+            let _ = BitBlt(self.dc, 0, 0, self.w, self.h, Some(dc), x, y, SRCCOPY | CAPTUREBLT);
+            ReleaseDC(None, dc);
+            let _ = GdiFlush();
+            // The screen says nothing about how solid it is
+            if self.bits.get() != 0 { for d in std::slice::from_raw_parts_mut(self.bits.get() as *mut u8, (self.w * self.h * 4) as usize).chunks_exact_mut(4) { d[3] = 255; } }
+        }
     }
     /// Many small upright bars with round ends, straight into the memory of the picture. Direct2D would wake a thread for each core for them, sixty times a second.
     pub fn sticks(&self, scale: f32, l: impl Iterator<Item = (Rect, Color)>) {

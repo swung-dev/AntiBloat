@@ -24,6 +24,7 @@ const fn o(page: &'static str, key: &'static str, title: &'static str, about: &'
 }
 
 use Kind::*;
+const CORNER: &[(&str, &str)] = &[("off", "Nothing"), ("overview", "Overview"), ("desktop", "Desktop"), ("start", "Start"), ("panel", "Panel"), ("lock", "Lock")];
 pub const OPTIONS: &[Opt] = &[
     o("look", "design", "Template", "", Choice(&[("clean", "Clean"), ("linux", "Linux"), ("islands", "Islands"), ("classic", "Classic"), ("bare", "Bare")]), "clean"),
     o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light"), ("time", "By time")]), "dark"),
@@ -45,6 +46,11 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
     o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist")]), "own"),
     o("wall", "wall_day", "Follows the time of day", "The same picture in the light of morning, day, evening and night", Toggle, "off"),
+    o("desk", "w_clock", "Clock on the wallpaper", "Below all windows. Clicks go through it", Choice(&[("off", "Off"), ("large", "Large"), ("stack", "Stacked"), ("words", "In words"), ("line", "One line"), ("hands", "With hands")]), "off"),
+    o("desk", "w_song", "The song that plays", "", Toggle, "off"),
+    o("desk", "w_month", "This month", "", Toggle, "off"),
+    o("desk", "w_load", "Processor, memory and graphics", "Also needs them in the top bar", Toggle, "off"),
+    o("desk", "w_size", "Size", "Of everything on the wallpaper", Range(50, 200, 10, "%"), "100"),
     o("bar", "bar", "Top bar", "Maximised windows stop below it", Toggle, "on"),
     o("bar", "bar_edge", "Place", "", Choice(&[("top", "Top"), ("bottom", "Bottom")]), "top"),
     o("bar", "bar_shape", "Shape", "In pieces, the space between them belongs to the window behind", Choice(&[("whole", "Whole"), ("pieces", "Pieces")]), "whole"),
@@ -74,11 +80,21 @@ pub const OPTIONS: &[Opt] = &[
     o("dock", "dock_zoom", "Icons grow under the pointer", "Their neighbours grow a little too", Toggle, "on"),
     o("dock", "dock_color", "Marks in the app's colour", "Off: accent colour", Toggle, "on"),
     o("dock", "dock_sort", "Group similar apps", "For open apps that are not pinned: chat next to chat", Toggle, "on"),
+    o("dock", "dock_wheel", "Wheel over an icon changes the volume of that app", "", Toggle, "off"),
     o("dock", "dock_labels", "Show names on hover", "", Toggle, "on"),
     o("dock", "dock_preview", "Show window previews on hover", "", Toggle, "on"),
     o("dock", "dock_corner", "Network and sound in the corner", "Beside the dock, with the app icons behind an arrow. Not in the Clean and Classic templates", Toggle, "on"),
     o("dock", "dock_float", "Distance from the edge", "At 0 the dock grows out of the edge of the screen", Range(0, 20, 2, " px"), "0"),
     o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "AntiBloat"), ("windows", "Windows Start")]), "ours"),
+    o("windows", "key_overview", "Overview", "All open windows at a glance, live. Type to filter", Choice(&[("off", "Off"), ("win_tab", "Win + Tab"), ("ctrl_alt_space", "Ctrl + Alt + Space")]), "off"),
+    o("windows", "alt_tab", "Alt + Tab shows ours", "Large live pictures. W closes a window. Over programs that run as administrator the one of Windows comes", Toggle, "off"),
+    o("windows", "zones", "Places for windows", "Hold Shift while you drag a window, and let go over one of them", Choice(&[("off", "Off"), ("two", "Halves"), ("three", "Thirds"), ("four", "Quarters"), ("wide", "Wide middle"), ("main", "One large")]), "off"),
+    o("windows", "arrange_auto", "Windows find their place again", "When a screen comes back, each window goes where it stood with these screens", Toggle, "off"),
+    o("windows", "corner_tl", "Upper left corner", "When the pointer rests there", Choice(CORNER), "off"),
+    o("windows", "corner_tr", "Upper right corner", "", Choice(CORNER), "off"),
+    o("windows", "corner_bl", "Lower left corner", "", Choice(CORNER), "off"),
+    o("windows", "corner_br", "Lower right corner", "", Choice(CORNER), "off"),
+    o("windows", "power_page", "Power as a page", "Five large signs over the dimmed desktop instead of the menu", Toggle, "off"),
     o("files", "files_dock", "Folder in the dock opens Files", "Off: it opens File Explorer", Toggle, "on"),
     o("files", "files_viewer", "Built-in viewer", "Opens pictures, videos and music here. Off: in the app Windows uses for them", Toggle, "on"),
     o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
@@ -104,6 +120,7 @@ pub const OPTIONS: &[Opt] = &[
     o("launcher", "find_settings", "Find Windows settings", "", Toggle, "on"),
     o("keys", "key_panel", "Quick panel", "", Choice(&[("alt_space", "Alt + Space"), ("win_a", "Win + A"), ("off", "Off")]), "alt_space"),
     o("keys", "key_find", "Find files", "Other programs no longer receive this shortcut", Choice(&[("ctrl_e", "Ctrl + E"), ("ctrl_shift_e", "Ctrl + Shift + E"), ("off", "Off")]), "off"),
+    o("keys", "key_print", "Print takes our picture of the screen", "Choose an area or a window, draw on it, copy, save or pin it. Off: the tool of Windows", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
     o("keys", "key_tasks", "Ctrl + Shift + Esc opens our Task Manager", "Off: the one of Windows", Toggle, "on"),
@@ -184,6 +201,10 @@ pub struct Config {
     /// The version whose news were looked at, and the one whose news were mentioned in the bar.
     pub seen_news: String,
     pub told_news: String,
+    /// Where the windows stood, for each set of screens.
+    pub arranged: BTreeMap<String, Vec<crate::shell::arrange::Spot>>,
+    /// Where the things on the wallpaper stand.
+    pub spots: crate::shell::widgets::Spots,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.
@@ -256,7 +277,7 @@ impl Config {
 }
 
 /// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key" | "own_text") }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key" | "own_text") }
 /// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }

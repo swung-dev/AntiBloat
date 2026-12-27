@@ -7,7 +7,7 @@ use windows::Win32::Foundation::HWND;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Deed {
     Copy(String), /** Put where the caret was. */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
-    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Timer(u64, String), EndTimer, Snippets,
+    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets,
 }
 /// A line, and how well it fits.
 type Line = (u32, Row);
@@ -16,7 +16,7 @@ fn line(points: u32, sign: &'static str, name: impl Into<String>, more: impl Int
 const COMMANDS: &[(&str, &str, &str, Deed)] = &[
     ("Lock", "lock pc screen", sign::LOCK, Deed::Power("lock")), ("Sleep", "standby suspend", sign::MOON, Deed::Power("sleep")), ("Restart the PC", "reboot", sign::RESTART, Deed::Power("restart")), ("Shut down", "power off", sign::POWER, Deed::Power("off")), ("Sign out", "log off leave", sign::LEAVE, Deed::Power("leave")),
     ("Play or pause", "music song", sign::PLAY, Deed::Media("toggle")), ("Next song", "skip music", sign::NEXT, Deed::Media("next")), ("Previous song", "back music", sign::BACK, Deed::Media("back")), ("Mute or unmute the PC", "sound volume silent", sign::MUTE, Deed::Mute),
-    ("Empty the Recycle Bin", "trash delete", sign::BIN, Deed::Bin), ("Show the desktop", "minimise all windows", sign::SCREEN, Deed::Desktop), ("Another wallpaper", "background next picture", "\u{E91B}", Deed::Wall), ("Keep the PC awake", "caffeine no sleep on off", "\u{E7E8}", Deed::Awake), ("Edit snippets", "texts templates", "\u{E70F}", Deed::Snippets),
+    ("Empty the Recycle Bin", "trash delete", sign::BIN, Deed::Bin), ("Show the desktop", "minimise all windows", sign::SCREEN, Deed::Desktop), ("Another wallpaper", "background next picture", "\u{E91B}", Deed::Wall), ("Keep the PC awake", "caffeine no sleep on off", "\u{E7E8}", Deed::Awake), ("Overview of all windows", "expose windows switch", "\u{E7C4}", Deed::Overview), ("Remember my windows", "arrangement layout save", "\u{E737}", Deed::Remember), ("Put my windows back", "arrangement layout restore", "\u{E737}", Deed::PutBack), ("Power page", "goodbye", sign::POWER, Deed::Goodbye), ("Picture of the screen", "screenshot capture snip", sign::SNIP, Deed::Capture("area")), ("Text from the screen", "ocr read copy words", "\u{E8C1}", Deed::Capture("words")), ("Pick a colour from the screen", "color picker eyedropper hex", "\u{EF3C}", Deed::Capture("color")), ("Edit snippets", "texts templates", "\u{E70F}", Deed::Snippets),
 ];
 /// Short forms for the web, and where they lead.
 const SITES: &[(&str, &str, &str)] = &[
@@ -74,7 +74,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
     l
 }
 /// The names of the pages, for a line that says where an option belongs.
-const PAGE: &[(&str, &str)] = &[("look", "Look"), ("wall", "Wallpaper"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Start"), ("files", "Files"), ("keys", "Keys"), ("link", "Music"), ("system", "AntiBloat")];
+const PAGE: &[(&str, &str)] = &[("look", "Look"), ("wall", "Wallpaper"), ("desk", "On the wallpaper"), ("windows", "Windows"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Start"), ("files", "Files"), ("keys", "Keys"), ("link", "Music"), ("system", "AntiBloat")];
 
 /// A list of its own that takes the place of the files: emoji, snippets, copied things. With its name.
 pub fn aside(raw: &str, clips_only: bool) -> Option<(&'static str, Vec<Row>)> {
@@ -145,6 +145,14 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Desktop => show_desktop(),
         Deed::Wall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); win::post(hub, super::RELOAD, 0, 0); }
         Deed::Awake => super::timers::awake(None),
+        Deed::Overview => win::post(hub, super::OVERVIEW, super::overview::TOGGLE, 0),
+        Deed::Goodbye => super::goodbye::open(),
+        Deed::Capture(w) => win::post(hub, super::CAPTURE, match w { "words" => 1, "color" => 2, _ => 0 }, 0),
+        Deed::Remember | Deed::PutBack => {
+            let (l, s) = (sh(|s| s.windows.clone()), super::arrange::screens(&win::screens()));
+            let text = if d == Deed::Remember { format!("{} windows remembered", super::arrange::remember(&l, &s)) } else { let n = super::arrange::noted(&s); if n.is_empty() { "Nothing remembered for these screens".into() } else { format!("{} windows put back", super::arrange::back(&l, &n)) } };
+            super::live::say(super::live::News { rank: 5, sign: "\u{E737}", text, ms: 2500, part: None, ink: super::live::Ink::Plain, act: None });
+        }
         Deed::Timer(n, name) => super::timers::begin(n, name),
         Deed::EndTimer => super::timers::end(),
         Deed::Snippets => if !crate::DRY { let f = snippet_file(); if !f.exists() { let _ = std::fs::create_dir_all(config::home()); let _ = std::fs::write(&f, FIRST); } sys::ourselves(&format!("--edit \"{}\"", f.display())); },
@@ -160,6 +168,7 @@ pub fn show_desktop() { unsafe { use windows::Win32::{System::Com::*, UI::Shell:
 pub fn options(d: &Deed) -> Vec<menu::Item> {
     match d.clone() {
         Deed::Clip(id) => { let on = clips::pinned(id); vec![menu::item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin" } else { "Pin" }, move || clips::pin(id, !on)), menu::item(sign::BIN, "Forget this", move || clips::forget(Some(id))), menu::item(sign::BIN, "Forget everything that is not pinned", || clips::forget(None))] }
+        Deed::Window(h) => vec![menu::item("\u{E7B3}", "Keep an eye on it", move || super::eye::begin(HWND(h as _)))],
         Deed::Url(u) => vec![menu::item("\u{E8C8}", "Copy the address", move || { crate::ui::field::copy(HWND::default(), &u); })],
         _ => vec![],
     }

@@ -34,8 +34,12 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
         let back = Image::new(back.w, back.h, back.data);
         let c = cfg();
         let mut layers: Vec<(Surface, POINT)> = vec![];
+        let things = widgets::picture(screen);
+        // With something on the wallpaper the panel would only be in the way
+        let bare = !things.is_empty();
+        layers.extend(things);
         if c.on("dock") { layers.extend(dock::picture(screen)); }
-        layers.extend(if c.linux() { pages::picture(screen) } else { panel::picture(screen) });
+        if !bare { layers.extend(if c.linux() { pages::picture(screen) } else { panel::picture(screen) }); }
         if c.on("bar") { layers.extend(bar::picture(screen)); }
         let layers: Vec<(Image, POINT)> = layers.into_iter().map(|(s, at)| (Image::new(s.w as u32, s.h as u32, s.pixels()), at)).collect();
         out.draw(1.0, |g| {

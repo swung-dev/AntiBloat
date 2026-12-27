@@ -479,6 +479,7 @@ fn move_menu(id: String, me: HWND) {
 /// The menu behind the power sign.
 pub fn power_menu(at: POINT, up: bool) {
     use menu::item;
+    if cfg().on("power_page") { return super::goodbye::open(); }
     menu::show(vec![
         item(sign::LOCK, "Lock", || super::power("lock")), item(sign::MOON, "Sleep", || super::power("sleep")), item(sign::LEAVE, "Sign out", || super::power("leave")),
         item(sign::RESTART, "Restart", || super::power("restart")), item(sign::POWER, "Shut down", || super::power("off")),
