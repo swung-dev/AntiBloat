@@ -193,7 +193,7 @@ pub fn run(area: RECT, scale: f32) {
         let r = record(area, &p, sound, &o);
         o.store(false, SeqCst);
         if let Err(e) = &r { crate::log(&format!("film: {}", e.message())); let _ = std::fs::remove_file(&p); }
-        crate::shell::filmed(r.is_ok().then_some(p));
+        crate::shell::saved(r.is_ok().then_some(p));
         unsafe { let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)); }
     });
     win::run(|_| false);

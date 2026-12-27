@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.1
+
+**Pictures of the screen are saved again**
+- After the debloater removed the Snipping Tool, Win + Shift + S only copied the picture and saved nothing. AntiBloat's own tool takes over now: choose an area, and the picture is in the clipboard and under Pictures, Screenshots. With the Snipping Tool on the PC, nothing changes.
+- AntiBloat's tool saves every picture at once. What you draw afterwards goes into the same file. "Pictures of the screen are saved at once" under Keys turns that off.
+- The debloater's entry for the Snipping Tool says what you lose
+
 ## 1.20.0
 
 **Colours go everywhere again**

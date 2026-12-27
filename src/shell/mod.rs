@@ -110,7 +110,7 @@ const DRAGS: usize = 11;
 const FINDS: usize = 12;
 const FRESH: usize = 13;
 const VERSE: usize = 14;
-const SHOTS: usize = 40; // and the four after it
+const SHOTS: usize = 40; // and the five after it
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
@@ -409,7 +409,10 @@ impl Hub {
         if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
         keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"), c.get("key_clips") == "win_v" && c.on("clips"), c.on("live") && c.on("live_volume") && c.on("bar"));
         keyboard::windows(c.get("key_overview") == "win_tab", c.on("alt_tab"), c.on("key_print"), c.get("key_note") == "win_n");
+        self.snip();
     }
+    /// Without the Snipping Tool, Windows only copies on Win + Shift + S and saves nothing. Then our tool takes over.
+    fn snip(&self) { keyboard::snip(cfg().on("key_snip") && sh(|s| !s.apps.is_empty() && !s.apps.iter().any(|a| a.id.starts_with("Microsoft.ScreenSketch")))); }
     /// Reminder for people who run it without installing, once a day
     fn keep(&self) {
         let c = cfg();
@@ -588,7 +591,7 @@ impl View for HubView {
                 COUNT => timers::count(),
                 VERSE => me.verse(),
                 DRAGS => zones::look(),
-                n if (SHOTS..SHOTS + 5).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film"][n - SHOTS]); }
+                n if (SHOTS..SHOTS + 6).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film", "snip"][n - SHOTS]); }
                 FINDS => { win::stop(me.me, FINDS); let s = arrange::screens(&me.screens); if let Some(l) = me.spots.get(&s) { arrange::back(&sh(|x| x.windows.clone()), l); } me.settled = s; }
                 NEWSOVER => { live::beat(); tell_all(REDRAW); }
                 PASTES => {
@@ -625,6 +628,7 @@ impl View for HubView {
                 if cfg().pins.is_none() { let pins = apps::windows_pins(&list); config::change(|c| c.pins = Some(pins)); }
                 if cfg().start.is_none() && !me.asked { me.asked = true; let (l, h) = (list.clone(), me.me.0 as isize); std::thread::spawn(move || if let Some(p) = apps::start_pins(&l) { win::post(HWND(h as _), START, Box::into_raw(Box::new(p)) as usize, 0); }); }
                 sh(|s| s.apps = Rc::new(list));
+                me.snip();
                 tell_all(REDRAW);
             }
             START => { let p = *unsafe { Box::from_raw(w.0 as *mut Vec<String>) }; config::change(|c| c.start = Some(p)); }
@@ -673,7 +677,7 @@ impl View for HubView {
             }
             OVERVIEW => overview::tell(w.0),
             // Wait for Start to fade out before taking the picture
-            CAPTURE => win::timer(me.me, SHOTS + w.0.min(4), if l.0 == 1 { 1 } else { 220 }),
+            CAPTURE => win::timer(me.me, SHOTS + w.0.min(5), if l.0 == 1 { 1 } else { 220 }),
             WALLS => me.walls(w.0),
             VPN => { me.vpn_news(); tell_all(REDRAW); vpn::heard(); }
             GLASS => {
@@ -691,9 +695,10 @@ impl View for HubView {
             WM_COPYDATA if unsafe { (*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT)).dwData } == FILM => {
                 let c = unsafe { &*(l.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
                 let s = if c.lpData.is_null() { String::new() } else { String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(c.lpData as *const u16, (c.cbData as usize / 2).min(2000)) }) };
-                // Any process can send this, so only open existing MP4 files
-                let bad = !(s.to_lowercase().ends_with(".mp4") && !s.contains('"') && std::path::Path::new(&s).is_file());
-                live::say(live::News { rank: 2, sign: "\u{E714}", text: if bad { "The film could not be made".into() } else { "Film saved. Press to see it".into() }, ms: 9000, part: None, ink: if bad { live::Ink::Bad } else { live::Ink::Good }, act: (!bad).then(|| -> Rc<dyn Fn()> { Rc::new(move || { live::dismiss("\u{E714}"); crate::sys::ourselves(&format!("--view \"{s}\"")); }) }) });
+                // Any process can send this, so only open existing films and pictures
+                let shot = s.to_lowercase().ends_with(".png");
+                let bad = !((shot || s.to_lowercase().ends_with(".mp4")) && !s.contains('"') && std::path::Path::new(&s).is_file());
+                live::say(live::News { rank: 2, sign: "\u{E714}", text: if bad { "The film could not be made".into() } else if shot { "Copied and saved. Press to see it".into() } else { "Film saved. Press to see it".into() }, ms: 9000, part: None, ink: if bad { live::Ink::Bad } else { live::Ink::Good }, act: (!bad).then(|| -> Rc<dyn Fn()> { Rc::new(move || { live::dismiss("\u{E714}"); crate::sys::ourselves(&format!("--view \"{s}\"")); }) }) });
                 return Some(LRESULT(1));
             }
             NOTE => jot::toggle(),
@@ -784,7 +789,8 @@ fn name_of(id: &str) -> String { sh(|s| s.apps.iter().find(|a| a.id == id).map(|
 /// From any thread
 fn live_says(s: String) { win::post(win::hub(), SAYS, Box::into_raw(Box::new(s)) as usize, 0); }
 /// From the recorder process
-pub fn filmed(p: Option<std::path::PathBuf>) { let h = win::hub(); if h.is_invalid() { return; } let s = p.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); let b: Vec<u16> = s.encode_utf16().collect(); let c = windows::Win32::System::DataExchange::COPYDATASTRUCT { dwData: FILM, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ }; unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); } }
+/// A film or a picture of the screen, from its own process. `None`: it failed.
+pub fn saved(p: Option<std::path::PathBuf>) { let h = win::hub(); if h.is_invalid() { return; } let s = p.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(); let b: Vec<u16> = s.encode_utf16().collect(); let c = windows::Win32::System::DataExchange::COPYDATASTRUCT { dwData: FILM, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ }; unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); } }
 const FILM: usize = 0x4631;
 /// Progress from Files, shown after one second
 fn job(w: usize, from: isize) {

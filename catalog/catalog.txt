@@ -644,8 +644,8 @@ special onedrive
 app Microsoft.Paint
 
 # apps.snip | Snipping Tool | xlite
-> Removes the app.
-! Screenshots with Win + Shift + S.
+> Removes the app. On Win + Shift + S AntiBloat's own tool takes over, which also copies and saves the picture.
+! The Snipping Tool with its editor and recorder. While AntiBloat's desktop is off, Win + Shift + S only copies.
 app Microsoft.ScreenSketch
 
 # apps.photos | Photos | xlite

@@ -150,7 +150,7 @@ Each can be installed again from the Store.
 | OneDrive | Maximum | Takes OneDrive out of autostart and stops it. The program stays, your files too. | Syncing, until you open OneDrive yourself. |
 | The OneDrive program | By hand | Runs OneDrive's own uninstaller. Files that are on this PC stay. | 🔴 Files that are only in the cloud vanish from this PC, and nothing backs up your folders any more. |
 | Paint | X-Lite | Removes the app. | Paint and its edits in Snipping Tool. |
-| Snipping Tool | X-Lite | Removes the app. | Screenshots with Win + Shift + S. |
+| Snipping Tool | X-Lite | Removes the app. On Win + Shift + S AntiBloat's own tool takes over, which also copies and saves the picture. | The Snipping Tool with its editor and recorder. While AntiBloat's desktop is off, Win + Shift + S only copies. |
 | Photos | X-Lite | Removes the app. | The viewer that pictures open in, unless you have set another one. |
 | Calculator | X-Lite | Removes the app. | The calculator, also on the key for it. |
 | Notepad | X-Lite | Removes the app. | The editor that text files open in, unless you have set another one. |

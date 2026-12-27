@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.20.0.zip
+Get-FileHash .\AntiBloat-1.20.1.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -214,6 +214,7 @@ The option *Windows' own parts as well* loads a DLL into Explorer to theme it. I
 | Ctrl + T | Files, unless the active program uses it |
 | Ctrl + E | Search (Linux layout) |
 | Shift + Left / Right | Switch desktop (Linux layout) |
+| Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
 | Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
 
 All of them can be changed in Settings > Keys.

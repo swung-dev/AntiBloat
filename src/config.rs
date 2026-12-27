@@ -183,6 +183,8 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "key_panel", "Quick panel", "", Choice(&[("alt_space", "Alt + Space"), ("win_a", "Win + A"), ("off", "Off")]), "alt_space"),
     o("keys", "key_find", "Find files", "Other programs no longer receive this shortcut", Choice(&[("ctrl_e", "Ctrl + E"), ("ctrl_shift_e", "Ctrl + Shift + E"), ("off", "Off")]), "off"),
     o("keys", "key_print", "Print takes our picture of the screen", "Choose an area or a window, draw on it, copy, save or pin it. Off: the tool of Windows", Toggle, "off"),
+    o("keys", "key_snip", "Win + Shift + S takes our picture of the screen", "Only without the Snipping Tool. Windows alone copies the picture and does not save it", Toggle, "on"),
+    o("keys", "shot_save", "Pictures of the screen are saved at once", "Under Pictures, Screenshots, and they are in the clipboard. Off: only when you press Save", Toggle, "on"),
     o("keys", "film_sound", "Films of the screen have sound", "What the PC plays. The microphone is never on them", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
     o("keys", "key_note", "Quick note", "A small sheet below the bar. Also in Start: note, and what you want to keep", Choice(&[("off", "Off"), ("ctrl_alt_n", "Ctrl + Alt + N"), ("win_n", "Win + N")]), "off"),

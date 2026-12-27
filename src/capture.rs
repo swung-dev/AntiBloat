@@ -25,13 +25,15 @@ struct Capture {
     me: HWND, origin: POINT, scale: f32, what: For, shot: Surface, /** Dimmed copy */ dim: Surface, out: Surface, dots: Vec<u8>,
     windows: Vec<RECT>, area: Option<RECT>, from: Option<At>, at: At, edit: bool,
     tool: Option<Tool>, ink: usize, marks: Vec<Mark>, draws: bool, text: Field, writing: Option<At>, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, busy: Option<&'static str>,
+    /** Closes as soon as an area is chosen, like the Snipping Tool */ quick: bool, /** Where this picture was saved, so changes go into the same file */ kept: Option<PathBuf>,
 }
 
 pub fn run(what: &str) {
     unsafe { let _ = OleInitialize(None); }
     if !crate::first("AntiBloat.Capture") { return; }
+    let quick = what == "snip";
     let what = match what { "words" => For::Words, "color" => For::Color, "ruler" => For::Ruler, "film" => For::Film, _ => For::Area };
-    let Ok(h) = window(what) else { return crate::log("no picture of the screen") };
+    let Ok(h) = window(what, quick) else { return crate::log("no picture of the screen") };
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
     win::focus(h);
     win::run(|_| false);
@@ -39,7 +41,7 @@ pub fn run(what: &str) {
     win::forget();
 }
 fn all_screens() -> RECT { unsafe { let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)); RECT { left: x, top: y, right: x + GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), bottom: y + GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1) } } }
-fn window(what: For) -> windows::core::Result<HWND> {
+fn window(what: For, quick: bool) -> windows::core::Result<HWND> {
     let r = all_screens();
     let mut shot = Surface::default();
     shot.size(r.right - r.left, r.bottom - r.top);
@@ -47,7 +49,7 @@ fn window(what: For) -> windows::core::Result<HWND> {
     let windows = open::Watcher::default().list().iter().map(|w| { let h = HWND(w.h as _); let mut e = RECT::default(); let ok = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut e as *mut _ as _, size_of::<RECT>() as u32) }.is_ok(); let e = if ok { e } else { win::rect_of(h) }; RECT { left: (e.left - r.left).max(0), top: (e.top - r.top).max(0), right: (e.right - r.left).min(shot.w), bottom: (e.bottom - r.top).min(shot.h) } }).filter(|r| r.right - r.left > 20 && r.bottom - r.top > 20).collect();
     let (h, v) = win::open(made(shot, windows, what, win::screen_at(win::pointer()).scale, POINT { x: r.left, y: r.top }), win::Style { class: "AntiBloat.Capture", title: "Picture of the screen", style: WS_POPUP, ex: WS_EX_TOPMOST | WS_EX_TOOLWINDOW, rect: r, owner: None })?;
     let mut c = v.borrow_mut();
-    c.me = h;
+    (c.me, c.quick) = (h, quick);
     let p = win::pointer();
     c.at = ((p.x - r.left) as f32, (p.y - r.top) as f32);
     c.paint();
@@ -62,7 +64,7 @@ fn made(shot: Surface, windows: Vec<RECT>, what: For, scale: f32, origin: POINT)
     dim.piece(&shot, a, b, w, h);
     if !matches!(what, For::Color | For::Ruler) { dim.touch(1.0, rect(0.0, 0.0, w as f32, h as f32), |c| c.fill(rect(0.0, 0.0, w as f32, h as f32), Color(0, 0.46))); }
     let dots = shot.pixels();
-    Capture { me: HWND::default(), origin, scale, what, shot, dim, out, dots, windows, area: None, from: None, at: (0.0, 0.0), edit: false, tool: None, ink: 0, marks: vec![], draws: false, text: Field::default(), writing: None, hots: vec![], hover: None, busy: None }
+    Capture { me: HWND::default(), origin, scale, what, shot, dim, out, dots, windows, area: None, from: None, at: (0.0, 0.0), edit: false, tool: None, ink: 0, marks: vec![], draws: false, text: Field::default(), writing: None, hots: vec![], hover: None, busy: None, quick: false, kept: None }
 }
 fn between(a: At, b: At) -> RECT { RECT { left: a.0.min(b.0) as i32, top: a.1.min(b.1) as i32, right: a.0.max(b.0) as i32 + 1, bottom: a.1.max(b.1) as i32 + 1 } }
 fn of(r: RECT) -> Rect { rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32) }
@@ -234,17 +236,38 @@ impl Capture {
             Hit::Tool(n) => self.tool = if self.tool == Some(TOOLS[n].0) { None } else { Some(TOOLS[n].0) },
             Hit::Ink(n) => self.ink = n,
             Hit::Undo => { self.marks.pop(); }
-            Hit::Copy => { let p = self.picture(); if postcard::to_clipboard(self.me, &p) { return self.leave(); } self.busy = Some("The clipboard is in use, try again"); }
+            Hit::Copy => { let p = self.picture(); if self.kept.is_some() && !self.marks.is_empty() && !self.store(&p) { return self.paint(); }
+                if postcard::to_clipboard(self.me, &p) { return self.leave(); }
+                self.busy = Some("The clipboard is in use, try again"); }
             Hit::Frame => { let p = framed(&self.picture(), self.scale); if postcard::to_clipboard(self.me, &p) { return self.leave(); } }
             Hit::Save => {
                 let p = self.picture();
-                match save(&p) { Ok(_) => return self.leave(), Err(guarded) => { postcard::to_clipboard(self.me, &p); self.busy = Some(if guarded { "Windows guards the folder Pictures. Allow AntiBloat under Ransomware protection. It is in the clipboard" } else { "Not saved, but it is in the clipboard" }); } }
+                if self.store(&p) { return self.leave(); }
             }
             Hit::Pin => { let r = self.wanted(); pin(self.picture(), POINT { x: r.left + self.origin.x, y: r.top + self.origin.y }); win::hide(self.me); win::close(self.me); return; }
             Hit::Words => return self.words(),
             Hit::Close => return self.leave(),
         }
         self.paint();
+    }
+    /// `false`: not saved. It is in the clipboard then, and `busy` says why.
+    fn store(&mut self, p: &Pixels) -> bool {
+        match save(p, self.kept.clone()) {
+            Ok(f) => { self.kept = Some(f); true }
+            Err(guarded) => { postcard::to_clipboard(self.me, p); self.busy = Some(if guarded { "Windows guards the folder Pictures. Allow AntiBloat under Ransomware protection. It is in the clipboard" } else { "Not saved, but it is in the clipboard" }); false }
+        }
+    }
+    /// Copies and saves without being asked. `true`: nothing left to do.
+    fn keep(&mut self) -> bool {
+        let saves = crate::config::cfg().on("shot_save");
+        if !saves && !self.quick { return false; }
+        let p = self.picture();
+        if self.quick { win::hide(self.me); }
+        let copied = postcard::to_clipboard(self.me, &p);
+        if saves && !self.store(&p) || !copied && !saves { if self.quick { unsafe { let _ = ShowWindow(self.me, SW_SHOW); } } return false; }
+        if self.quick { if let Some(f) = &self.kept { crate::shell::saved(Some(f.clone())); } return true; }
+        self.busy = Some(if copied { "Copied and saved. Draw on it, or leave with Esc" } else { "Saved. Draw on it, or leave with Esc" });
+        false
     }
     /// OCR with Windows.Media.Ocr, offline
     fn words(&mut self) {
@@ -270,6 +293,7 @@ impl Capture {
         if self.what == For::Words { return self.words(); }
         if self.what == For::Film { let o = self.origin; FILM.set(Some((RECT { left: r.left + o.x, top: r.top + o.y, right: r.right + o.x, bottom: r.bottom + o.y }, self.scale))); return self.leave(); }
         self.edit = true;
+        if self.keep() { return self.leave(); }
         self.paint();
     }
 }
@@ -290,10 +314,10 @@ fn framed(p: &Pixels, k: f32) -> Pixels {
     });
     Pixels { w, h, data: s.pixels() }
 }
-/// Saves to Pictures\Screenshots. The error says if controlled folder access blocked it.
-fn save(p: &Pixels) -> Result<PathBuf, bool> {
-    let d = if crate::DRY { std::env::temp_dir().join("antibloat-shots") } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
-    let to = ops::free(&d.join(format!("Screenshot {}.png", crate::stamp().replace(':', "-"))));
+/// Saves to Pictures\Screenshots, or again to `over`. The error says if controlled folder access blocked it.
+fn save(p: &Pixels, over: Option<PathBuf>) -> Result<PathBuf, bool> {
+    let d = if crate::DRY { std::env::temp_dir().join(format!("antibloat-shots-{}-{:?}", std::process::id(), std::thread::current().id())) } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
+    let to = over.unwrap_or_else(|| ops::free(&d.join(format!("Screenshot {}.png", crate::stamp().replace(':', "-")))));
     let done = std::fs::create_dir_all(&d).is_ok() && crate::viewer::picture::save((p.w, p.h, &p.data), &to).is_ok();
     if done { Ok(to) } else { Err(ops::guarded(&d)) }
 }
@@ -429,6 +453,7 @@ mod tests {
     fn every_dot_as_it_was() {
         crate::monkey::apart("capture");
         crate::monkey::furnish(true, "dark");
+        crate::config::set_for_test("shot_save", "off");
         for k in [1.0, 1.5, 1.75] {
             let s = scene(1280, 800);
             let all = s.pixels();
@@ -491,6 +516,33 @@ mod tests {
         let mut c = made(scene(640, 480), vec![], For::Color, 1.0, POINT::default());
         for (x, y) in [(0, 0), (639, 479), (320, 200)] { send(&mut c, WM_MOUSEMOVE, x, y); }
         c.out.save("capture-color.bmp");
+    }
+    /// Chosen is saved. What is drawn afterwards goes into the same file.
+    #[test]
+    fn every_picture_is_kept() {
+        crate::monkey::apart("kept");
+        crate::monkey::furnish(true, "dark");
+        let d = std::env::temp_dir().join(format!("antibloat-shots-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let files = || std::fs::read_dir(&d).map_or(0, |l| l.count());
+        let area = |quick: bool| { let mut c = made(scene(1280, 800), vec![], For::Area, 1.0, POINT::default()); c.quick = quick; send(&mut c, WM_LBUTTONDOWN, 100, 100); send(&mut c, WM_MOUSEMOVE, 500, 400); send(&mut c, WM_LBUTTONUP, 500, 400); c };
+        let mut c = area(false);
+        let f = c.kept.clone().expect("not saved");
+        let first = std::fs::read(&f).unwrap();
+        c.out.save("capture-kept.bmp");
+        assert!(c.edit && files() == 1 && first.starts_with(b"\x89PNG"));
+        c.act(Hit::Copy);
+        assert!(files() == 1 && std::fs::read(&f).unwrap() == first);
+        c.tool = Some(Tool::Box);
+        send(&mut c, WM_LBUTTONDOWN, 200, 200); send(&mut c, WM_MOUSEMOVE, 300, 300); send(&mut c, WM_LBUTTONUP, 300, 300);
+        c.act(Hit::Copy);
+        assert!(files() == 1 && std::fs::read(&f).unwrap() != first, "the drawing is missing in the file");
+        assert!(area(true).kept.is_some() && files() == 2, "Win + Shift + S");
+        crate::config::set_for_test("shot_save", "off");
+        let mut c = area(false);
+        assert!(c.kept.is_none() && area(true).kept.is_none() && files() == 2);
+        c.act(Hit::Save);
+        assert_eq!(files(), 3);
+        std::fs::remove_dir_all(&d).unwrap();
     }
     /// Needs an OCR language on this PC (English or German)
     #[test]
