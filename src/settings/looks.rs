@@ -1,0 +1,116 @@
+//! The page Wallpaper, and handing a look to somebody else.
+use super::{Act, Settings, kit::Kit, pages::small_desktop};
+use crate::{config::{self, cfg}, sys, ui::{draw::*, field, themes, wall}};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+/// A look somebody has sent, shown but not taken yet.
+pub type Offered = Vec<(&'static str, String)>;
+
+fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
+    type Key = (usize, u32, u32, u32);
+    thread_local!(static KEPT: RefCell<BTreeMap<Key, Rc<Image>>> = const { RefCell::new(BTreeMap::new()) });
+    KEPT.with_borrow_mut(|k| {
+        if k.len() > 60 { k.clear(); }
+        k.entry((kind, seed, i.high, i.low)).or_insert_with(|| { let p = wall::paint(wall::KINDS[kind].0, 400, 225, seed, i); Rc::new(Image::new(p.w, p.h, p.data)) }).clone()
+    })
+}
+
+impl Settings {
+    pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
+        y = self.head(k, x, y, w, "Wallpaper", "Pictures AntiBloat paints for your screen, in the colours of your theme. Your own comes back exactly when you choose it again.");
+        let inks = themes::find(cf.get("colors")).inks[!t.dark as usize];
+        let (n, gap) = (3usize, 14.0);
+        let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
+        let (ph, high) = (cw * 9.0 / 16.0, cw * 9.0 / 16.0 + 40.0);
+        let round = t.corner.min(12.0);
+        for (i, (id, name)) in [("own", "Yours")].iter().chain(wall::KINDS).enumerate() {
+            let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
+            if !k.seen(r.y, high) { continue; }
+            let (a, on) = (Act::Opt("wall", id.to_string()), cf.get("wall") == *id);
+            if i == 0 { c.round(r, round, t.fold); c.glyph("\u{E91B}", r, 26.0, t.ash); } else { c.image(&small(i - 1, cf.wall_seed, inks), r, round, 1.0); }
+            if on { c.edge(r.inset(-3.0), round + 3.0, t.accent, 1.8); } else if k.over(&a) { c.edge(r.inset(-3.0), round + 3.0, t.faint, 1.5); }
+            c.text(name, rect(r.x, r.bottom() + 6.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
+            k.hot(r, a);
+        }
+        // The last place holds the way to more of them
+        let i = wall::KINDS.len() + 1;
+        let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, ph);
+        let a = Act::NextWall;
+        c.round(r, round, if k.over(&a) { t.over() } else { t.card });
+        c.glyph("\u{E8B1}", rect(r.x, r.y, r.w, r.h - 22.0), 22.0, t.strong);
+        c.text("Others of each", rect(r.x, r.y + r.h / 2.0 + 14.0, r.w, 20.0), medium(12.5), t.text, Align::Center);
+        k.hot(r, a);
+        y += (i / n + 1) as f32 * high + 4.0;
+        if cf.get("wall") != "own" && sys::look::moving_pictures() { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
+        self.table(k, x, y, w, "wall") + 40.0
+    }
+
+    /// The last part of the page Look.
+    pub(super) fn sharing(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        k.say("Share your look", x, y, w, bold(15.0), t.strong);
+        k.say("One line of text with colours, shapes and sizes. No programs, no files, no names.", x, y + 23.0, w, text(12.5), t.ash);
+        y += 52.0;
+        if let Some(o) = &self.offered {
+            let get = |key: &str| o.iter().find(|v| v.0 == key).map_or_else(|| cfg().get(key).to_string(), |v| v.1.clone());
+            let look = themes::find(&get("colors"));
+            let dark = match get("theme").as_str() { "light" => false, "dark" => true, _ => t.dark };
+            let r = rect(x, y, w, 176.0);
+            k.card(r);
+            let s = rect(r.x + 14.0, r.y + 14.0, 263.0, 148.0);
+            let kind = wall::KINDS.iter().position(|n| n.0 == get("wall")).unwrap_or(0);
+            c.image(&small(kind, o.iter().find(|v| v.0 == "seed").and_then(|v| v.1.parse().ok()).unwrap_or(2), look.inks[!dark as usize]), s, t.corner.min(10.0), 1.0);
+            small_desktop(c, s, look.half(dark), get("design") == "linux");
+            let tx = s.right() + 20.0;
+            c.text(look.name, rect(tx, r.y + 18.0, w - 310.0, 24.0), bold(16.0), t.strong, Align::Left);
+            c.lines(&format!("{} settings of the look, {}. Yours stays one press away.", o.len(), if dark { "dark" } else { "light" }), rect(tx, r.y + 46.0, w - 310.0, 60.0), text(12.5), t.ash);
+            let b = k.button("Use it", r.right() - 16.0, r.bottom() - 48.0, true, Act::TakeLook);
+            k.button("Leave it", b - 8.0, r.bottom() - 48.0, false, Act::LeaveLook);
+            y += 190.0;
+        }
+        let r = rect(x, y, w, 66.0);
+        k.card(r);
+        let mut right = r.right() - 16.0;
+        for (label, a) in [("Make a picture", Act::Postcard), ("Use a look", Act::PasteLook), ("Copy my look", Act::CopyLook)] { right = k.button(label, right, y + 17.0, false, a) - 8.0; }
+        if self.mine.is_some() { right = k.button("Back to mine", right, y + 17.0, true, Act::BackLook) - 8.0; }
+        c.text(self.note.as_deref().unwrap_or("Copy it and paste it anywhere"), rect(x + 18.0, y, (right - x - 26.0).max(0.0), 66.0), text(12.5), if self.note.is_some() { t.strong } else { t.ash }, Align::Left);
+        y + 90.0
+    }
+
+    pub(super) fn act_look(&mut self, a: Act) {
+        self.note = None;
+        match a {
+            Act::NextWall => { config::change(|c| c.wall_seed = c.wall_seed % 9999 + 1); self.announce(); }
+            Act::CopyLook => { let ok = field::copy(self.me, &cfg().look_code()); self.note = Some(if ok { "Copied. Paste it anywhere".into() } else { "The clipboard is in use, try again".into() }); }
+            Act::PasteLook => match field::pasted(self.me).ok_or("Copy a look first, it begins with AB1-".to_string()).and_then(|s| config::read_look(&s)) { Ok(l) => self.offered = Some(l), Err(e) => self.note = Some(e) },
+            Act::TakeLook => if let Some(l) = self.offered.take() { self.mine = config::read_look(&cfg().look_code()).ok(); self.wear(&l); },
+            Act::BackLook => if let Some(l) = self.mine.take() { self.wear(&l); },
+            Act::LeaveLook => self.offered = None,
+            Act::Postcard => {
+                let me = self.me.0 as isize;
+                self.note = Some("Painting".into());
+                std::thread::spawn(move || {
+                    let done = crate::shell::postcard::make(None, None, 3, 1.25).map(|p| { let copied = crate::shell::postcard::to_clipboard(windows::Win32::Foundation::HWND(me as _), &p); (copied, keep(&p)) });
+                    crate::ui::win::post(windows::Win32::Foundation::HWND(me as _), super::PAINTED, Box::into_raw(Box::new(match done { Some((_, Some(f))) => { sys::ourselves(&format!("--view \"{}\"", f.display())); "Copied, and saved in Downloads".to_string() } Some((true, None)) => "Copied. Paste it anywhere".into(), _ => "That did not work".into() })) as usize, 0);
+                });
+            }
+            _ => {}
+        }
+    }
+    fn wear(&mut self, l: &Offered) {
+        config::change(|c| { for (k, v) in l { if *k == "seed" { c.wall_seed = v.parse().unwrap_or(0); } else { c.set(k, v); } } });
+        self.announce();
+        self.frame_colors();
+    }
+}
+/// Into the folder Downloads, under a name that is still free.
+fn keep(p: &crate::sys::media::Pixels) -> Option<std::path::PathBuf> {
+    if crate::DRY { return None; }
+    use windows::Win32::UI::Shell::*;
+    unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+    let d = unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok()?; windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); std::path::PathBuf::from(s) };
+    let to = crate::files::ops::free(&d.join("AntiBloat desktop.png"));
+    crate::viewer::picture::save((p.w, p.h, &p.data), &to).ok()?;
+    Some(to)
+}

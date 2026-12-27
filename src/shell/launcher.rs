@@ -202,10 +202,11 @@ impl Launcher {
         let mut hots = vec![];
         let grid = self.grid();
         let k = |v: f32| v * t.corner / 14.0;
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
             let all = rect(0.0, 0.0, w, h);
             c.shadow(all, k(22.0), 18.0, t.shade(0.35));
-            c.round(all, k(22.0), t.back.a(1.0));
+            t.ground(c, all, k(22.0));
             c.lit(all, k(22.0), &t.light());
             // The field
             let f = Font(Face::Mono, 14.0, 400);
@@ -294,10 +295,11 @@ impl Launcher {
         let scroll = self.scroll.now();
         let mut hots = vec![];
         let hover = self.hover;
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
             let all = rect(0.0, 0.0, W, H);
             c.shadow(all, t.corner, 22.0, t.shade(0.5));
-            c.round(all, t.corner, t.back);
+            t.stand(c, all, t.corner, t.back, false);
             c.edge(all, t.corner, t.line, 1.0);
             // Search
             c.glyph(sign::SEARCH, rect(20.0, 0.0, 26.0, HEAD), 16.0, t.ash);
@@ -348,10 +350,14 @@ impl Launcher {
         self.put();
     }
     fn put(&self) {
-        let (p, s, sc) = (self.shown.now(), self.screen, self.screen.scale);
+        let (p, at) = (self.shown.now(), self.stands());
+        self.surface.show(self.me, at.x, at.y + ((1.0 - p) * 18.0 * self.screen.scale) as i32, p);
+    }
+    fn stands(&self) -> POINT {
+        let (s, sc) = (self.screen, self.screen.scale);
         let x = (s.all.left + s.all.right - self.surface.w) / 2;
         let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - ((dock::high() + cfg().num("dock_float") - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
-        self.surface.show(self.me, x, y + ((1.0 - p) * 18.0 * sc) as i32, p);
+        POINT { x, y }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
     fn move_to(&mut self, n: isize) {

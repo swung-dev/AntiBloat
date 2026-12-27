@@ -1,6 +1,6 @@
 //! The bar at the top of each screen. Painted only when something on it has changed.
 use super::{PANEL, REDRAW, RELOAD, SOUND, media, menu, sh, tray};
-use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
     Win32::{Foundation::*, Globalization::*, UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, Shell::*, WindowsAndMessaging::*}},
@@ -44,6 +44,17 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     Ok(h)
 }
 
+/// For a picture, without a window.
+pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
+    let mut b = fresh(screen);
+    let h = (b.high() * screen.scale).round() as i32;
+    b.place = RECT { bottom: screen.all.top + h, ..screen.all };
+    b.surface.size(screen.all.right - screen.all.left, h);
+    b.level = [0.5, 0.9, 0.7, 1.0, 0.6, 0.8];
+    b.paint();
+    Some((b.surface, POINT { x: screen.all.left, y: screen.all.top }))
+}
+
 impl Bar {
     fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, ..Default::default() } }
     fn high(&self) -> f32 { cfg().num("bar_height") }
@@ -80,17 +91,20 @@ impl Bar {
         format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, self.hover, self.unfolded)
     }
     fn paint(&mut self) {
-        let (t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
+        let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
+        let clear = ground::material() == ground::Material::Clear;
+        if clear && let Some(b) = ground::bright_at(self.place) { t = t.on_wall(b); }
         let wide = self.surface.w as f32 / sc;
         let mid = h / 2.0;
         let mut hots: Vec<(Rect, Hit)> = vec![];
         let hover = self.hover;
         let (dot, seek, unfolded, level) = (self.dot.now(), self.seek, self.unfolded, self.level);
         let mut bars = Rect::default();
+        self.surface.at.set(Some(POINT { x: self.place.left, y: self.place.top }));
         self.surface.draw(sc, |g| {
-            g.clear(t.back);
+            t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true);
             // Lit from the left in the Linux template, like the edge of the island
-            if t.linux { let i = if t.dark { 0xFFFFFF } else { 0x000000 }; g.blend(rect(0.0, h - 1.0, wide, 1.0), 0.0, (0.0, 0.0), (wide, 0.0), &[(0.0, Color(i, 0.4)), (1.0, Color(i, 0.11))]); } else { g.fill(rect(0.0, h - 1.0, wide, 1.0), t.line); }
+            if clear { g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.30)), (1.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.0))]); } else if t.linux { let i = if t.dark { 0xFFFFFF } else { 0x000000 }; g.blend(rect(0.0, h - 1.0, wide, 1.0), 0.0, (0.0, 0.0), (wide, 0.0), &[(0.0, Color(i, 0.4)), (1.0, Color(i, 0.11))]); } else { g.fill(rect(0.0, h - 1.0, wide, 1.0), t.line); }
             let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
@@ -195,7 +209,7 @@ impl Bar {
             }
         });
         self.hots = hots;
-        (self.bars, self.steps) = (bars, [-1; 6]);
+        (self.bars, self.steps) = (bars, if ground::material() == ground::Material::Solid { [-1; 6] } else { self.steps });
         let r = self.place;
         self.surface.show(self.me, r.left, r.top, 1.0);
     }
@@ -217,6 +231,8 @@ impl Bar {
         let (r, k, t) = (self.bars, self.screen.scale, theme());
         let ink = t.sound.a(if playing { 1.0 } else { 0.5 });
         let (cell, high) = ((4.0 * k).round() as i32, (r.h * k).ceil() as i32);
+        // Over glass each place has another ground, so there is nothing to copy
+        if ground::material() != ground::Material::Solid { self.steps = now; return self.paint(); }
         // Every height is drawn once. From then on pieces are copied, fifteen times a second
         let look = (cell, ink.0, ink.1.to_bits(), t.back.0, t.back.1.to_bits());
         if look != self.look {

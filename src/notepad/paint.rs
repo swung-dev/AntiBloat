@@ -27,6 +27,11 @@ impl Kit<'_> {
 
 /// Colours of code, bright on black and dark on white. A test sees to it that all of them can be read.
 pub fn ink(t: &Theme, i: Ink) -> Color {
+    if let Some([word, kind, call, string, number, tag]) = crate::ui::themes::code(t) {
+        return match i {
+            Ink::Plain => t.text, Ink::Comment => t.ash, Ink::Sign => t.ash.mix(t.text, 0.5), Ink::Word => word, Ink::Type | Ink::Prop | Ink::Attr => kind, Ink::Call | Ink::Link => call, Ink::Str => string, Ink::Escape | Ink::Number | Ink::Const => number, Ink::Tag => tag, Ink::Head => t.accent, Ink::Added => t.good, Ink::Removed => t.bad,
+        };
+    }
     let k = |dark: u32, light: u32| Color(if t.dark { dark } else { light }, 1.0);
     match i {
         Ink::Plain => t.text, Ink::Comment => k(0x7F8790, 0x646C75), Ink::Str => k(0x9CCB86, 0x22703A), Ink::Escape => k(0x56C8D8, 0x0B6A7D), Ink::Number | Ink::Const => k(0xF2A272, 0xA8420B),

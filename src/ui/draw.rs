@@ -9,6 +9,7 @@ use windows::{
     core::{HSTRING, Interface, w},
 };
 use windows_numerics::{Matrix3x2, Vector2};
+use super::ground::Ground;
 
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
 pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
@@ -220,10 +221,49 @@ impl Row {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align { Left, Center, Right }
 
-pub struct Canvas<'a> { t: &'a Tools, on: ID2D1RenderTarget, brush: ID2D1SolidColorBrush, pub fade: Cell<f32> }
+pub struct Canvas<'a> { t: &'a Tools, on: ID2D1RenderTarget, brush: ID2D1SolidColorBrush, pub fade: Cell<f32>, /** Where the surface stands on the screen, and how large a unit is. */ at: Option<POINT>, scale: f32 }
 
 impl Canvas<'_> {
     fn paint(&self, c: Color) -> &ID2D1SolidColorBrush { unsafe { self.brush.SetColor(&c.a(self.fade.get()).d2d()); } &self.brush }
+    pub fn at(&self) -> Option<POINT> {
+        // Drawn with an offset, the place of everything moves along
+        self.at.map(|p| { let mut m = Matrix3x2::default(); unsafe { self.on.GetTransform(&mut m); } POINT { x: p.x + m.m31.round() as i32, y: p.y + m.m32.round() as i32 } })
+    }
+    pub fn scale(&self) -> f32 { self.scale }
+    /// The brushes of a ground, one over the other.
+    fn brushes(&self, g: &Ground) -> Vec<ID2D1Brush> {
+        match g {
+            Ground::Nothing => vec![],
+            Ground::Flat(c) => self.paint(*c).cast().into_iter().collect(),
+            Ground::Glass(i, r, veil) => {
+                self.made(i);
+                let fit = Matrix3x2 { m11: r.w / i.w as f32, m12: 0.0, m21: 0.0, m22: r.h / i.h as f32, m31: r.x, m32: r.y };
+                let glass = i.made.borrow().as_ref().and_then(|b| unsafe { self.on.CreateBitmapBrush(b, Some(&D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR }), Some(&D2D1_BRUSH_PROPERTIES { opacity: self.fade.get(), transform: fit })) }.ok()).and_then(|b| b.cast().ok());
+                glass.into_iter().chain(self.paint(*veil).cast()).collect()
+            }
+        }
+    }
+    pub fn fill_with(&self, r: Rect, radius: f32, g: &Ground) {
+        let k = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+        for b in self.brushes(g) { unsafe { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: k, radiusY: k }, &b); } }
+    }
+    /// A small picture again and again, one dot of it for one of the screen.
+    pub fn tiled(&self, i: &Image, r: Rect, radius: f32) {
+        self.made(i);
+        let made = i.made.borrow();
+        let Some(b) = made.as_ref() else { return };
+        let k = 1.0 / self.scale;
+        unsafe {
+            let how = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_WRAP, extendModeY: D2D1_EXTEND_MODE_WRAP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR };
+            if let Ok(b) = self.on.CreateBitmapBrush(b, Some(&how), Some(&D2D1_BRUSH_PROPERTIES { opacity: self.fade.get(), transform: Matrix3x2 { m11: k, m12: 0.0, m21: 0.0, m22: k, m31: r.x, m32: r.y } })) { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius }, &b); }
+        }
+    }
+    fn made(&self, i: &Image) {
+        if i.made.borrow().is_none() {
+            let p = D2D1_BITMAP_PROPERTIES { pixelFormat: props().pixelFormat, dpiX: 96.0, dpiY: 96.0 };
+            *i.made.borrow_mut() = unsafe { self.on.CreateBitmap(D2D_SIZE_U { width: i.w, height: i.h }, Some(i.data.as_ptr() as _), i.w * 4, &p) }.ok();
+        }
+    }
     pub fn clear(&self, c: Color) { unsafe { self.on.Clear(Some(&c.d2d())); } }
     pub fn fill(&self, r: Rect, c: Color) { unsafe { self.on.FillRectangle(&r.d2d(), self.paint(c)); } }
     pub fn round(&self, r: Rect, radius: f32, c: Color) {
@@ -308,13 +348,13 @@ impl Canvas<'_> {
     }
     /// Such a thing with its shadow, its colour, a breath of light from above and a line along the edge.
     #[allow(clippy::too_many_arguments)]
-    pub fn grown(&self, r: Rect, k: f32, f: f32, corner: bool, back: Color, dark: f32, wash: &[(f32, Color)], line: &[(f32, Color)]) {
+    pub fn grown(&self, r: Rect, k: f32, f: f32, corner: bool, back: &Ground, dark: f32, wash: &[(f32, Color)], line: &[(f32, Color)]) {
         // The shadow of a box that goes on below the edge
         let deep = Rect { w: r.w + if corner { 40.0 } else { 0.0 }, h: r.h + 40.0, ..r };
         self.clipped(Rect { x: r.x - 60.0, y: r.y - 60.0, w: r.w + if corner { 60.0 } else { 120.0 }, h: r.h + 60.0 }, || self.shadow(deep, k, 14.0, dark));
         unsafe {
             if let Ok(g) = self.tab(r, k, f, corner, true) {
-                self.on.FillGeometry(&g, self.paint(back), None);
+                for b in self.brushes(back) { self.on.FillGeometry(&g, &b, None); }
                 if let Some(b) = self.gradient((0.0, r.y), (0.0, r.bottom()), wash) { self.on.FillGeometry(&g, &b, None); }
             }
             let inner = Rect { x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1.0, h: r.h };
@@ -392,10 +432,7 @@ impl Canvas<'_> {
     pub fn glyph(&self, s: &str, r: Rect, size: f32, c: Color) { self.text(s, r, icon(size), c, Align::Center); }
     pub fn image(&self, i: &Image, r: Rect, radius: f32, solid: f32) {
         unsafe {
-            if i.made.borrow().is_none() {
-                let p = D2D1_BITMAP_PROPERTIES { pixelFormat: props().pixelFormat, dpiX: 96.0, dpiY: 96.0 };
-                *i.made.borrow_mut() = self.on.CreateBitmap(D2D_SIZE_U { width: i.w, height: i.h }, Some(i.data.as_ptr() as _), i.w * 4, &p).ok();
-            }
+            self.made(i);
             let made = i.made.borrow();
             let Some(b) = made.as_ref() else { return };
             let solid = solid * self.fade.get();
@@ -431,7 +468,7 @@ impl Canvas<'_> {
 
 /// The picture of one window.
 #[derive(Default)]
-pub struct Surface { dc: HDC, bitmap: HBITMAP, pub w: i32, pub h: i32 }
+pub struct Surface { dc: HDC, bitmap: HBITMAP, pub w: i32, pub h: i32, /** Its place on the screen, for what shows the wallpaper behind it. */ pub at: Cell<Option<POINT>> }
 impl Surface {
     /// Real pixels.
     pub fn size(&mut self, w: i32, h: i32) {
@@ -454,7 +491,7 @@ impl Surface {
             t.dc.BeginDraw();
             t.dc.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
             if let Some(r) = only { t.dc.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); } else { t.dc.Clear(Some(&D2D1_COLOR_F::default())); }
-            if let (Ok(on), Ok(brush)) = (t.dc.cast(), t.dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)) { f(&Canvas { t, on, brush, fade: Cell::new(1.0) }); }
+            if let (Ok(on), Ok(brush)) = (t.dc.cast(), t.dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)) { f(&Canvas { t, on, brush, fade: Cell::new(1.0), at: self.at.get(), scale }); }
             if only.is_some() { t.dc.PopAxisAlignedClip(); }
             if let Err(e) = t.dc.EndDraw(None, None) { t.bound.set((0, 0, 0)); crate::log(&format!("drawing: {e}")); }
         });
@@ -482,8 +519,7 @@ impl Surface {
     }
     #[cfg(test)]
     pub fn dc(&self) -> HDC { self.dc }
-    /// For tests: what is in it.
-    #[cfg(test)]
+    /// What is in it, from above.
     pub fn pixels(&self) -> Vec<u8> {
         let mut b = vec![0u8; (self.w * self.h * 4) as usize];
         let mut i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.w, biHeight: -self.h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };

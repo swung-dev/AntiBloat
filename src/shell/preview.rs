@@ -68,10 +68,11 @@ pub fn shows(id: &str) -> bool { is_open() && WHOSE.with(|w| *w.borrow() == id) 
 impl Preview {
     fn paint(&self) {
         let t = theme();
+        self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
         self.surface.draw(self.scale, |c| {
             let all = rect(ROOM, ROOM, self.w - 2.0 * ROOM, self.h - 2.0 * ROOM);
             c.shadow(all, t.corner, 12.0, t.shade(0.35));
-            c.round(all, t.corner, t.back.a(1.0));
+            t.ground(c, all, t.corner);
             t.edge(c, all, t.corner);
             for (n, k) in self.cards.iter().enumerate() {
                 let on = self.hover.is_some_and(|h| h.0 == n);

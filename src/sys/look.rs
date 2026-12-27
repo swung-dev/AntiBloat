@@ -31,14 +31,24 @@ static ONE: Mutex<()> = Mutex::new(()); // changes one after another, however fa
 pub fn apply() {
     let c = cfg();
     let (theme, apps, picture) = (c.get("theme").to_string(), c.on("look_apps"), c.on("look_wallpaper"));
+    let dark = crate::ui::dark();
+    let paint = (c.get("wall") != "own").then(|| {
+        let i = crate::ui::themes::find(c.get("colors")).inks[!dark as usize];
+        let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32;
+        (c.get("wall").to_string(), c.wall_seed, if c.on("wall_day") { i.lit(crate::ui::wall::light_at(hour)) } else { i })
+    });
     std::thread::spawn(move || {
         let _one = ONE.lock();
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         // "As in Windows": then Windows leads, and nothing is changed
-        let light = match theme.as_str() { "light" => Some(true), "dark" => Some(false), _ => None };
+        let light = match theme.as_str() { "light" | "dark" | "time" => Some(!dark), _ => None };
         let mut b = load();
         match light.filter(|_| apps) { Some(l) => colours(&mut b, l), None => colours_back(&mut b) }
-        let r = if light == Some(true) && picture { flip(&mut b) } else { pictures_back(&mut b) };
+        let r = if let Some((kind, seed, inks)) = paint { painted(&mut b, &kind, seed, inks) } else {
+            // A painted one gives the place back first, then the user's own can be turned
+            let first = if painted_now() { pictures_back(&mut b) } else { Ok(()) };
+            first.and_then(|_| if light == Some(true) && picture { flip(&mut b) } else { pictures_back(&mut b) })
+        };
         if let Err(e) = r { crate::log(&format!("wallpaper: {e}")); }
         unsafe { CoUninitialize(); }
     });
@@ -101,9 +111,71 @@ fn source(now: &str, id: &str, one: bool) -> std::io::Result<String> {
     Ok(to.display().to_string())
 }
 
+/// A slide show or Windows Spotlight: a picture of ours would end them for good.
+pub fn moving_pictures() -> bool { matches!(reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType"), Some(2 | 3)) }
+const PAINTED: &str = "painted-";
+fn is_painted(p: &str) -> bool { ours(p) && Path::new(p).file_name().is_some_and(|n| n.to_string_lossy().starts_with(PAINTED)) }
+fn painted_now() -> bool { unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) }.is_ok_and(|d| screens(&d).iter().any(|s| is_painted(&s.1))) }
+/// A picture we have worked out ourselves, for each screen in its own size.
+fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -> windows::core::Result<()> {
+    if moving_pictures() { return Ok(()); }
+    let mut keep = vec![];
+    unsafe {
+        let d: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+        let all = screens(&d);
+        let one = all.iter().all(|s| s.1 == all[0].1);
+        for (id, now) in &all {
+            let r = d.GetMonitorRECT(&HSTRING::from(id))?;
+            let (w, h) = ((r.right - r.left).clamp(1, 7680) as u32, (r.bottom - r.top).clamp(1, 4320) as u32);
+            let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{:06x}{:06x}.jpg", inks.high, inks.low, inks.land));
+            keep.push(to.clone());
+            if Path::new(now) == to { continue; }
+            // What the user has chosen is noted before it goes. One that was turned for the light theme is noted already
+            if !ours(now) { let own = if now.is_empty() || !Path::new(now).exists() { String::new() } else { source(now, id, one)? }; b.pictures.insert(id.clone(), own); if !save(b) { return Err(E_FAIL.into()); } }
+            if !to.exists() { let p = crate::ui::wall::paint(kind, w, h, seed, inks); let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
+            d.SetWallpaper(&HSTRING::from(id), &HSTRING::from(to.as_os_str()))?;
+        }
+    }
+    for old in std::fs::read_dir(config::home()).into_iter().flatten().flatten() { let p = old.path(); if is_painted(&p.to_string_lossy()) && !keep.contains(&p) { let _ = std::fs::remove_file(p); } }
+    crate::trim();
+    Ok(())
+}
+/// The file on the first screen.
+pub fn path_of_main() -> Option<String> { let d: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }.ok()?; screens(&d).into_iter().find(|s| unsafe { d.GetMonitorRECT(&HSTRING::from(&s.0)) }.is_ok_and(|r| r.left == 0 && r.top == 0)).map(|s| s.1).filter(|p| !p.is_empty()) }
+/// The wallpaper of each screen as frosted glass, and its strongest colour. Takes a moment, so on a thread of its own.
+pub fn glass() -> (Vec<(RECT, crate::sys::media::Pixels)>, Option<u32>) {
+    use crate::{sys::media::Pixels, ui::{draw::{Image, tint}, ground::blur}, viewer::picture};
+    let (mut l, mut color) = (vec![], None);
+    unsafe {
+        let Ok(d) = CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) else { return (l, color) };
+        let stretch = d.GetPosition().is_ok_and(|p| p == DWPOS_STRETCH);
+        for (id, path) in screens(&d) {
+            let Ok(r) = d.GetMonitorRECT(&HSTRING::from(&id)) else { continue };
+            let (sw, sh) = ((r.right - r.left).max(1) as f32, (r.bottom - r.top).max(1) as f32);
+            let (w, h) = (480u32, ((480.0 * sh / sw) as u32).clamp(8, 1200));
+            let file = picture::read(Path::new(&path)).ok().and_then(|p| p.film.into_iter().next()).map(|f| f.0);
+            let mut p = match file {
+                Some(p) => {
+                    // Filled as Windows does it: large enough for the screen, and what is too much is cut off on both sides
+                    let k = if stretch { (w as f32 / p.w as f32, h as f32 / p.h as f32) } else { let k = (w as f32 / p.w as f32).max(h as f32 / p.h as f32); (k, k) };
+                    let (zw, zh) = (((p.w as f32 * k.0).round() as u32).max(w), ((p.h as f32 * k.1).round() as u32).max(h));
+                    let Some(z) = picture::smaller((p.w, p.h, &p.data), zw, zh) else { continue };
+                    let (x, y) = ((zw - w) / 2, (zh - h) / 2);
+                    let data = (0..h).flat_map(|n| { let a = (((n + y) * zw + x) * 4) as usize; z.data[a..a + w as usize * 4].iter().copied() }).collect();
+                    Pixels { w, h, data }
+                }
+                None => { let c = d.GetBackgroundColor().unwrap_or_default().0; Pixels { w, h, data: [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255].repeat((w * h) as usize) } }
+            };
+            if color.is_none() { color = tint(&Image::new(p.w, p.h, p.data.clone())).map(|c| c.0); }
+            blur(&mut p, 13);
+            l.push((r, p));
+        }
+    }
+    (l, color)
+}
+
 fn flip(b: &mut Before) -> windows::core::Result<()> {
-    // 2 is a slide show and 3 Windows Spotlight: a picture of ours would end them for good
-    if matches!(reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType"), Some(2 | 3)) { return Ok(()); }
+    if moving_pictures() { return Ok(()); }
     unsafe {
         let d: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
         let all = screens(&d);
@@ -127,6 +199,7 @@ fn pictures_back(b: &mut Before) -> windows::core::Result<()> {
         let mut olds = b.pictures.values();
         let first = olds.next();
         if olds.all(|o| Some(o) == first) && let Some(old) = first && screens(&d).iter().all(|s| ours(&s.1)) {
+            // Without a file it was a plain colour, and an empty name brings that back
             d.SetWallpaper(None, &HSTRING::from(old))?;
             b.pictures.clear();
             save(b);

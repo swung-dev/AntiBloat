@@ -26,15 +26,22 @@ const fn o(page: &'static str, key: &'static str, title: &'static str, about: &'
 use Kind::*;
 pub const OPTIONS: &[Opt] = &[
     o("look", "design", "Template", "", Choice(&[("clean", "Clean"), ("linux", "Linux")]), "clean"),
-    o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light")]), "dark"),
+    o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light"), ("time", "By time")]), "dark"),
+    o("look", "light_from", "Light from", "With \"By time\"", Range(0, 23, 1, ":00"), "7"),
+    o("look", "light_to", "Dark from", "With \"By time\"", Range(0, 23, 1, ":00"), "19"),
+    o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("graphite", "Graphite"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night")]), "plain"),
+    o("look", "colors_from", "Colours come from", "The strongest colour of your wallpaper or of the song's cover", Choice(&[("theme", "Theme"), ("wallpaper", "Wallpaper"), ("song", "Song")]), "theme"),
     o("look", "look_apps", "Apps and Windows follow the theme", "Light and dark in Settings, File Explorer and every app that listens", Toggle, "on"),
     o("look", "look_guest", "Windows' own parts as well", "File Explorer, right-click menus, quick settings and notifications. Runs a small library inside them", Toggle, "off"),
     o("look", "look_wallpaper", "Wallpaper follows the theme", "Light inverts the brightness of your picture. Dark brings the original back", Toggle, "on"),
     o("look", "accent", "Accent colour", "For active marks, switches and meters", Color, "FFFFFF"),
     o("look", "corners", "Corners", "", Choice(&[("round", "Round"), ("soft", "Soft"), ("square", "Square")]), "round"),
+    o("look", "material", "Material", "What the bar, the dock, Start and menus are made of", Choice(&[("solid", "Solid"), ("frost", "Frost"), ("clear", "Clear"), ("paper", "Paper")]), "solid"),
     o("look", "solid", "Background strength", "For the bar, the dock and the menus", Range(60, 100, 5, "%"), "100"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
+    o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist")]), "own"),
+    o("wall", "wall_day", "Follows the time of day", "The same picture in the light of morning, day, evening and night", Toggle, "off"),
     o("bar", "bar", "Top bar", "Maximised windows stop below it", Toggle, "on"),
     o("bar", "bar_height", "Height", "", Range(28, 48, 2, " px"), "36"),
     o("bar", "bar_desks", "Desktop dots", "", Toggle, "on"),
@@ -148,6 +155,10 @@ pub struct Config {
     pub locked: Vec<String>,
     /// What was started last from the launcher, the newest first.
     pub recent: Vec<String>,
+    /// Which picture of its kind the painted wallpaper is.
+    pub wall_seed: u32,
+    /// The strongest colour of the wallpaper, for all windows of AntiBloat.
+    pub wall_tint: Option<u32>,
     /// Places of Mullvad: put there by the user, and gone to last.
     pub vpn_pins: Vec<String>,
     pub vpn_last: Vec<String>,
@@ -166,6 +177,13 @@ impl Config {
     pub fn set(&mut self, key: &str, value: &str) {
         if key == "design" && let Some(t) = TEMPLATES.iter().find(|t| t.0 == value) { for (k, v) in t.3 { self.options.insert(k.to_string(), v.to_string()); } }
         if option(key).is_some_and(|o| valid(o, value)) { self.options.insert(key.into(), value.into()); }
+    }
+    /// The look as one line of text: which options, what they are, and a sum that shows whether all of it arrived.
+    pub fn look_code(&self) -> String {
+        let mut m: BTreeMap<&str, String> = OPTIONS.iter().filter(|o| shared(o)).map(|o| (o.key, self.get(o.key).to_string())).filter(|(k, v)| *k == "design" || option(k).is_some_and(|o| o.normal != v)).collect();
+        if self.get("wall") != "own" { m.insert("seed", self.wall_seed.to_string()); }
+        let text = serde_json::to_string(&m).unwrap_or_default();
+        format!("AB1-{}-{}", crate::sys::web::base64(text.as_bytes()).trim_end_matches('='), &crate::sys::web::hex(&crate::sys::web::sha1(text.as_bytes()))[..6])
     }
     /// A page as the template in use has it. The template itself stays.
     pub fn reset(&mut self, page: &str) {
@@ -201,6 +219,29 @@ impl Config {
     }
 }
 
+/// What belongs to a look: shapes, colours and sizes. Nothing that starts, reaches into other programs, or says something about its owner.
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "mullvad" | "mullvad_city" | "find_files" | "find_settings" | "win_key" | "own_text") }
+/// Reads a look of somebody else. Everything in it is held against our own table, and what is not in there is left out.
+pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
+    if s.len() > 4096 { return Err("This is too long for a look".into()); }
+    let mut p = s.trim().split('-');
+    if p.next() != Some("AB1") { return Err("Copy a look first, it begins with AB1-".into()); }
+    let whole = || -> Option<String> {
+        let (body, sum) = (p.next()?, p.next()?);
+        let text = crate::sys::web::from_base64(body)?;
+        (p.next().is_none() && crate::sys::web::hex(&crate::sys::web::sha1(&text)).starts_with(sum) && sum.len() == 6).then(|| String::from_utf8(text).ok()).flatten()
+    };
+    let mut whole = whole;
+    let text = whole().ok_or("Part of this look is missing")?;
+    let m: BTreeMap<String, String> = serde_json::from_str(&text).map_err(|_| "This is not a look")?;
+    // First the template, which sets others along with it, then what is different from the usual
+    let design = m.get("design").filter(|v| option("design").is_some_and(|o| valid(o, v))).cloned().unwrap_or("clean".into());
+    let mut l: Vec<(&'static str, String)> = vec![("design", design)];
+    for o in OPTIONS.iter().filter(|o| shared(o) && o.key != "design") { l.push((o.key, m.get(o.key).filter(|v| valid(o, v)).cloned().unwrap_or(o.normal.into()))); }
+    if let Some(n) = m.get("seed").and_then(|v| v.parse::<u32>().ok()) { l.push(("seed", n.to_string())); }
+    Ok(l)
+}
+
 /// Nobody has started it here before.
 pub fn first_time() -> bool { !file().exists() }
 fn file() -> PathBuf { home().join("settings.json") }
@@ -218,6 +259,8 @@ pub fn change(f: impl FnOnce(&mut Config)) {
     NOW.with(|c| *c.borrow_mut() = Rc::new(new));
 }
 
+/// The settings of another thread, for this one.
+pub fn wear(c: Config) { NOW.with(|n| *n.borrow_mut() = Rc::new(c)); }
 /// Changes a setting for one test, in memory only.
 #[cfg(test)]
 pub fn set_for_test(key: &str, value: &str) { let mut c = (*cfg()).clone(); c.set(key, value); NOW.with(|n| *n.borrow_mut() = Rc::new(c)); }
@@ -245,6 +288,39 @@ mod tests {
         assert!(c.linux() && c.num("dock_size") == 32.0);
         // The default of a new user is the first template, value for value
         for (k, v) in TEMPLATES[0].3 { assert_eq!(option(k).unwrap().normal, *v, "{k}"); }
+    }
+    /// A look comes back as it went out, and whatever else somebody sends does no harm.
+    #[test]
+    fn a_look_travels() {
+        let mut c = Config::default();
+        for (k, v) in [("design", "linux"), ("colors", "nord"), ("material", "frost"), ("wall", "waves"), ("dock_size", "48"), ("bar_stats", "off"), ("look_guest", "on"), ("autostart", "on"), ("win_key", "windows")] { c.set(k, v); }
+        c.wall_seed = 77;
+        c.pins = Some(vec!["Somebody.App".into()]);
+        let s = c.look_code();
+        assert!(s.starts_with("AB1-") && s.len() < 900, "{s}");
+        let l = read_look(&format!("  {s}\n")).unwrap();
+        let mut d = Config::default();
+        for (k, v) in &l { if *k == "seed" { d.wall_seed = v.parse().unwrap(); } else { d.set(k, v); } }
+        for o in OPTIONS.iter().filter(|o| shared(o)) { assert_eq!(d.get(o.key), c.get(o.key), "{}", o.key); }
+        assert_eq!((d.wall_seed, d.on("look_guest"), d.on("autostart"), d.get("win_key"), d.pins.is_none()), (77, false, false, "ours", true));
+        // Over another look nothing of that stays
+        let mut e = Config::default();
+        for (k, v) in [("bar_height", "48"), ("corners", "square")] { e.set(k, v); }
+        for (k, v) in &l { if *k != "seed" { e.set(k, v); } }
+        assert_eq!((e.get("bar_height"), e.get("corners")), (c.get("bar_height"), c.get("corners")));
+        // Made by hand with things that have no place in it
+        let text = r#"{"design":"linux","autostart":"on","look_guest":"on","dock_size":"9999","program":"calc.exe","seed":"x"}"#;
+        let own = format!("AB1-{}-{}", crate::sys::web::base64(text.as_bytes()), &crate::sys::web::hex(&crate::sys::web::sha1(text.as_bytes()))[..6]);
+        let l = read_look(&own).unwrap();
+        assert!(l.iter().all(|v| !matches!(v.0, "autostart" | "look_guest" | "seed")) && l.iter().any(|v| v.0 == "dock_size" && v.1 == "36"));
+        let mut dice = crate::monkey::Dice(99);
+        for _ in 0..10_000 {
+            let mut b: Vec<u8> = s.bytes().collect();
+            for _ in 0..1 + dice.roll(4) { let n = dice.roll(b.len()); match dice.roll(3) { 0 => { b.remove(n); } 1 => b[n] = 32 + dice.roll(95) as u8, _ => b.insert(n, 32 + dice.roll(95) as u8) } }
+            let t = String::from_utf8(b).unwrap();
+            if t.trim() != s { assert!(read_look(&t).is_err(), "{t}"); }
+        }
+        for bad in ["", "AB1", "AB1-", "AB1--", "AB1-e30-", "AB2-e30-bf21a9", "hello", &"AB1-".repeat(2000)] { assert!(read_look(bad).is_err()); }
     }
     #[test]
     fn nonsense_in_the_file_falls_back() {

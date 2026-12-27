@@ -18,9 +18,21 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Panel");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Quick panel";
-    let (h, v) = win::open(Panel { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, hover: None, drag: None, part: 0.0, hots: vec![], month: 0, high: 700.0, closed: None, history: vec![], unfolded: false, mixer: None, pressed: None }, style)?;
+    let (h, v) = win::open(fresh(screen), style)?;
     v.borrow_mut().me = h;
     Ok(h)
+}
+/// For a picture, without a window.
+pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
+    let mut p = fresh(screen);
+    p.shown = Glide::at(1.0);
+    p.layout();
+    p.paint();
+    let at = p.stands();
+    Some((p.surface, at))
+}
+fn fresh(screen: Screen) -> Panel {
+    Panel { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, hover: None, drag: None, part: 0.0, hots: vec![], month: 0, high: 700.0, closed: None, history: vec![], unfolded: false, mixer: None, pressed: None }
 }
 pub fn toggle() { win::post(sh(|s| s.panel), super::PANEL, 0, 0); }
 
@@ -71,10 +83,11 @@ impl Panel {
         let mut hots: Vec<(Rect, Hit)> = vec![];
         let hover = self.hover;
         let soft = t.corner.min(10.0);
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
             let all = rect(0.0, 0.0, W, self.high);
             c.shadow(all, t.corner, 22.0, t.shade(0.5));
-            c.round(all, t.corner, t.back);
+            t.stand(c, all, t.corner, t.back, false);
             c.edge(all, t.corner, t.line, 1.0);
             let (x, w) = (16.0, W - 32.0);
             c.text(&bar::time_text(false), rect(x + 4.0, 10.0, w, 44.0), Font(Face::Text, 34.0, 600), t.strong, Align::Left);
@@ -217,10 +230,13 @@ impl Panel {
         hots.push((rect(r.x, r.y - 12.0, r.w, 24.0), id));
     }
     fn put(&self) {
-        let (p, s, sc) = (self.shown.now(), self.screen, self.screen.scale);
+        let (p, at) = (self.shown.now(), self.stands());
+        self.surface.show(self.me, at.x, at.y - ((1.0 - p) * 18.0 * self.screen.scale) as i32, p);
+    }
+    fn stands(&self) -> POINT {
+        let (s, sc) = (self.screen, self.screen.scale);
         let top = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 };
-        let y = s.all.top + ((top + 8.0 - EDGE) * sc) as i32 - ((1.0 - p) * 18.0 * sc) as i32;
-        self.surface.show(self.me, s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y, p);
+        POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.top + ((top + 8.0 - EDGE) * sc) as i32 }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
     fn pull(&mut self, l: LPARAM) {

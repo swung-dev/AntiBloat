@@ -1,6 +1,7 @@
 pub mod draw;
 pub mod field;
-#[cfg(test)]
+pub mod ground;
+pub mod themes;
 pub mod wall;
 pub mod win;
 use crate::config::cfg;
@@ -11,9 +12,32 @@ use std::time::Instant;
 #[derive(Clone, Copy, PartialEq)]
 pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** The old look. */ pub linux: bool, pub raised: Color, /** Meters and graphs. */ pub ring: Color, pub sound: Color }
 
+/// The colours in use: those of the template, then those of the theme, then one from the wallpaper or the song.
 pub fn theme() -> Theme {
     let c = cfg();
-    let dark = match c.get("theme") { "dark" => true, "light" => false, _ => crate::sys::reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme").unwrap_or(0) == 0 };
+    let mut t = base();
+    themes::find(c.get("colors")).dress(&mut t, c.get("accent") != "FFFFFF");
+    let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None };
+    if let Some(x) = from { themes::tinted(&mut t, Color(x, 1.0)); }
+    t
+}
+thread_local!(static SONG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
+/// The colour of the cover, for this program. `true`: it is another one than before.
+pub fn sing(c: Option<u32>) -> bool { SONG.replace(c) != c }
+/// Dark or light, by what is chosen: always, as Windows, or by the clock.
+pub fn dark() -> bool {
+    let c = cfg();
+    match c.get("theme") {
+        "dark" => true, "light" => false,
+        "time" => !day(unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as i32, c.num("light_from") as i32, c.num("light_to") as i32),
+        _ => crate::sys::reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme").unwrap_or(0) == 0,
+    }
+}
+/// Whether an hour lies between two others, also over midnight. The same hour twice: never.
+fn day(now: i32, from: i32, to: i32) -> bool { if from <= to { now >= from && now < to } else { now >= from || now < to } }
+fn base() -> Theme {
+    let c = cfg();
+    let dark = dark();
     let k = |h: u32| Color(h, 1.0);
     let mut accent = k(u32::from_str_radix(c.get("accent"), 16).unwrap_or(0xFFFFFF));
     // White marks on white would not be seen, nor black on black
@@ -38,6 +62,15 @@ pub fn theme() -> Theme {
 }
 
 impl Theme {
+    /// What stands on the bare wallpaper: black or white, by how bright that is.
+    pub fn on_wall(mut self, bright: f32) -> Theme {
+        self.dark = bright < 0.32;
+        let k = |v: f32| Color(if self.dark { 0xFFFFFF } else { 0x000000 }, v);
+        (self.strong, self.text, self.ash, self.faint, self.raised, self.fold, self.line) = (k(1.0), k(0.95), k(0.78), k(0.34), k(0.18), k(0.14), k(0.0));
+        self.accent = k(1.0);
+        self.on_accent = Color(if self.dark { 0x000000 } else { 0xFFFFFF }, 1.0);
+        self
+    }
     /// Behind a button under the pointer. Brighter while it is pressed.
     pub fn over(&self) -> Color { if win::pressed() { self.raised.mix(self.strong, 0.16) } else { self.raised } }
     /// How dark a shadow is. On white, less is enough.
@@ -50,16 +83,19 @@ impl Theme {
     /// What floats beside the dock stands on: a shadow, a breath of light from above, and a line of it around the edge.
     pub fn island(&self, c: &draw::Canvas, r: draw::Rect) {
         let k = self.corner * 1.36;
-        c.shadow(r, k, 16.0, self.shade(0.5));
-        c.round(r, k, self.back);
+        if ground::material() != ground::Material::Clear { c.shadow(r, k, 16.0, self.shade(0.5)); }
+        self.stand(c, r, k, self.back, true);
+        if ground::material() == ground::Material::Clear { return; }
         c.blend(r, k, (0.0, r.y), (0.0, r.bottom()), &self.wash());
         self.edge(c, r, k);
     }
     /// The dock and its neighbour. Without a gap they grow out of the edge of the screen, like the bar at the top. `corner`: the one at the right.
     pub fn base(&self, c: &draw::Canvas, r: draw::Rect, gap: f32, corner: bool) {
         if gap > 0.0 { return self.island(c, r); }
+        let g = ground::of(self, c, self.back, true);
+        if matches!(g, ground::Ground::Nothing) { return; }
         let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
-        c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, self.back, self.shade(0.4), &self.wash(), &line);
+        c.grown(r, self.corner * 1.15, self.corner * 0.6, corner, &g, self.shade(0.4), &self.wash(), &line);
     }
     /// The edge of something that floats, in the way of the template.
     pub fn edge(&self, c: &draw::Canvas, r: draw::Rect, radius: f32) { if self.linux { c.lit(r, radius, &self.light()) } else { c.edge(r, radius, self.line, 1.0) } }

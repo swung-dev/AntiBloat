@@ -60,6 +60,7 @@ impl Island {
         let hover = self.hover;
         let mut hots = vec![];
         let more = self.more.now();
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(sc, |c| {
             let all = rect(self.wide - ROOM - w, top, w, h);
             t.base(c, all, cfg().num("dock_float"), true);
@@ -113,11 +114,13 @@ impl Island {
         self.put();
     }
     fn put(&self) {
-        let (s, p, sc) = (self.screen.all, self.shown.now(), self.screen.scale);
+        let (p, sc) = (self.shown.now(), self.screen.scale);
         let float = cfg().num("dock_float");
         let below = ((self.high() + float + 6.0) * sc * (1.0 - p)) as i32;
-        self.surface.show(self.me, s.right - self.surface.w + ((ROOM - if float > 0.0 { 8.0 } else { 0.0 }) * sc) as i32, s.bottom - self.surface.h + ((ROOM - float) * sc) as i32 + below, (p * 1.6).min(1.0));
+        let at = self.stands();
+        self.surface.show(self.me, at.x, at.y + below, (p * 1.6).min(1.0));
     }
+    fn stands(&self) -> POINT { let (s, sc, float) = (self.screen.all, self.screen.scale, cfg().num("dock_float")); POINT { x: s.right - self.surface.w + ((ROOM - if float > 0.0 { 8.0 } else { 0.0 }) * sc) as i32, y: s.bottom - self.surface.h + ((ROOM - float) * sc) as i32 } }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn fold(&mut self, open: bool) { if open != self.open { self.open = open; self.more.go(open as i32 as f32, 160.0); win::animate(self.me); } }
 }

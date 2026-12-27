@@ -44,6 +44,17 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     Ok(h)
 }
 
+/// For a picture, without a window.
+pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
+    let mut d = fresh(screen);
+    d.shown = Glide::at(1.0);
+    d.refresh();
+    for e in &mut d.list { e.mark.jump(e.mark.to); }
+    super::postcard::icons_now(&d.list.iter().map(|e| address(&e.id)).collect::<Vec<_>>(), d.pixels());
+    d.paint();
+    let at = d.stands();
+    Some((d.surface, at))
+}
 /// Of the dock and of the island beside it.
 pub fn high() -> f32 { cfg().num("dock_size") + TOP + MARKS }
 const TOP: f32 = 4.0; // above the icons
@@ -136,6 +147,7 @@ impl Dock {
         let places = self.spread();
         let (size, own) = (self.size(), cfg().on("dock_color"));
         let large = (size * (1.0 + self.grow()) * sc).round() as i32;
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(sc, |c| {
             let wide = self.wide.now();
             let left = (most - wide) / 2.0;
@@ -189,11 +201,12 @@ impl Dock {
     }
     /// Only moves the finished picture.
     fn put(&self) {
-        let (s, p) = (self.screen.all, self.shown.now());
+        let p = self.shown.now();
         let below = ((self.high() + self.float() + 6.0) * self.screen.scale * (1.0 - p)) as i32;
-        let y = s.bottom - ((self.label() + self.high() + self.float()) * self.screen.scale) as i32 + below;
-        self.surface.show(self.me, (s.left + s.right - self.surface.w) / 2, y, (p * 1.6).min(1.0));
+        let at = self.stands();
+        self.surface.show(self.me, at.x, at.y + below, (p * 1.6).min(1.0));
     }
+    fn stands(&self) -> POINT { let s = self.screen.all; POINT { x: (s.left + s.right - self.surface.w) / 2, y: s.bottom - ((self.label() + self.high() + self.float()) * self.screen.scale) as i32 } }
     /// Whether a window stands where the dock would be.
     fn in_the_way(&self) -> bool {
         let s = self.screen.all;
@@ -323,7 +336,7 @@ pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
     let w = (width(name, medium(12.0)) + 20.0).min(280.0);
     let r = rect((mid - w / 2.0).clamp(2.0, (most - w - 2.0).max(2.0)), low - 25.0 + 4.0 * (1.0 - up), w, 25.0);
     c.fade.set(up);
-    c.round(r, t.corner.min(8.0), t.back.a(1.0));
+    t.ground(c, r, t.corner.min(8.0));
     t.edge(c, r, t.corner.min(8.0));
     c.text(name, Rect { x: r.x + 10.0, w: w - 20.0, h: 24.0, ..r }, medium(12.0), t.strong, Align::Center);
     c.fade.set(1.0);

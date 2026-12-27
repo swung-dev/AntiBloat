@@ -36,13 +36,25 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Panel");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Panel";
-    let (n, z) = (Instant::now(), Glide::at(0.0));
-    let p = Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false };
-    let (h, v) = win::open(p, style)?;
+    let (h, v) = win::open(fresh(screen), style)?;
     v.borrow_mut().me = h;
     Ok(h)
 }
-
+/// For a picture, without a window: the page Music with a song in the middle of it.
+pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
+    let mut p = fresh(screen);
+    let long_ago = Instant::now().checked_sub(std::time::Duration::from_secs(5))?;
+    (p.tab, p.dot, p.entered, p.turned, p.shown, p.level, p.cover) = (MUSIC, Glide::at(MUSIC as f32), long_ago, long_ago, Glide::at(1.0), Some((0.6, false)), sh(|s| s.cover.clone()));
+    p.surface.size((W * screen.scale) as i32, (H * screen.scale) as i32);
+    p.show.bars = (0..62).map(|i| { let x = i as f32 / 62.0; ((x * 9.0).sin() * 0.25 + (x * 31.0).sin() * 0.2 + 0.5) * (1.1 - x * 0.75) }).collect();
+    p.paint();
+    let at = p.stands();
+    Some((p.surface, at))
+}
+fn fresh(screen: Screen) -> Pages {
+    let (n, z) = (Instant::now(), Glide::at(0.0));
+    Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
+}
 fn ms_since(t: Instant) -> f32 { t.elapsed().as_secs_f32() * 1000.0 }
 /// 0 to 1, fast first and soft at the end.
 fn part(at: f32, full: f32) -> f32 { let m = crate::ui::ms(full); if m <= 0.0 { 1.0 } else { 1.0 - (1.0 - (at / m).clamp(0.0, 1.0)).powi(3) } }
@@ -171,12 +183,13 @@ impl Pages {
         if self.surface.w == 0 { return; }
         let t = theme();
         let mut hots = vec![];
+        self.surface.at.set(Some(self.stands()));
         self.surface.draw(self.screen.scale, |c| {
             let k = Kit { c, t, p: self, hots: Default::default() };
             // The upper corners are above the edge, so only the lower ones show
             let sheet = rect(0.0, -40.0, W, H + 40.0);
             let (i, a, b) = if t.dark { (0xFFFFFF, 0.12, 0.40) } else { (0x000000, 0.15, 0.25) };
-            c.round(sheet, k.round(24.0), t.back.a(1.0));
+            t.ground(c, sheet, k.round(24.0));
             c.lit(sheet, k.round(24.0), &[(0.0, Color(i, a)), (1.0, Color(i, b))]);
             c.round(bx(18.0, 13.0, 46.0, 41.0), k.round(9.0), t.strong);
             c.glyph(TABS[self.tab].0, bx(18.0, 13.0, 46.0, 41.0), 14.0, t.back.a(1.0));
@@ -403,9 +416,13 @@ impl Pages {
         if playing && let Some(next) = l.iter().find(|x| x.0 > at + 0.15) { win::timer(self.me, VERSE, ((next.0 - at - 0.12) * 1000.0).clamp(20.0, 30_000.0) as u32); }
     }
     fn put(&self) {
-        let (p, s, sc) = (self.shown.now(), self.screen, self.screen.scale);
-        let top = if cfg().on("bar") { sh(|x| x.bars.first().map(|b| win::rect_of(*b).bottom)).unwrap_or(s.all.top) } else { s.all.top };
-        self.surface.show(self.me, (s.all.left + s.all.right - self.surface.w) / 2, top - (self.surface.h as f32 * (1.0 - p)) as i32 - (sc * 0.0) as i32, 1.0);
+        let at = self.stands();
+        self.surface.show(self.me, at.x, at.y - (self.surface.h as f32 * (1.0 - self.shown.now())) as i32, 1.0);
+    }
+    fn stands(&self) -> POINT {
+        let s = self.screen;
+        let top = if cfg().on("bar") { sh(|x| x.bars.first().map(|b| win::rect_of(*b).bottom)).unwrap_or(s.all.top + (cfg().num("bar_height") * s.scale).round() as i32) } else { s.all.top };
+        POINT { x: (s.all.left + s.all.right - self.surface.w) / 2, y: top }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn pull(&mut self, id: Hit, l: LPARAM) {

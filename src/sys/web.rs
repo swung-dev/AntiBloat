@@ -14,6 +14,17 @@ pub fn base64(b: &[u8]) -> String {
     s
 }
 
+/// The way back. `None`: there is something in it that does not belong there.
+pub fn from_base64(s: &str) -> Option<Vec<u8>> {
+    let (mut n, mut bits, mut out) = (0u32, 0, vec![]);
+    for c in s.trim_end_matches('=').bytes() {
+        let v = match c { b'A'..=b'Z' => c - b'A', b'a'..=b'z' => c - b'a' + 26, b'0'..=b'9' => c - b'0' + 52, b'+' => 62, b'/' => 63, _ => return None };
+        (n, bits) = (n << 6 | v as u32, bits + 6);
+        if bits >= 8 { bits -= 8; out.push((n >> bits) as u8); n &= (1 << bits) - 1; }
+    }
+    (n == 0 && bits < 6).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -21,7 +32,7 @@ mod tests {
     fn known_answers() {
         // From RFC 6455
         assert_eq!(base64(&sha1(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11")), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
-        for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] { assert_eq!(base64(a.as_bytes()), b); }
+        for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] { assert_eq!(base64(a.as_bytes()), b); assert_eq!(from_base64(b).unwrap(), a.as_bytes()); }
         assert_ne!(chance::<16>(), chance::<16>());
     }
 }

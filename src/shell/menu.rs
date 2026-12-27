@@ -78,11 +78,12 @@ pub fn renew(now: &[(String, Live)]) {
 impl Menu {
     fn paint(&self) {
         let (t, sc) = (theme(), self.scale);
+        self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
         self.surface.draw(sc, |c| {
             let all = rect(EDGE, EDGE, self.surface.w as f32 / sc - 2.0 * EDGE, self.surface.h as f32 / sc - 2.0 * EDGE);
             let r = if t.linux { t.corner } else { t.corner.min(12.0) };
             c.shadow(all, r, 14.0, t.shade(0.45));
-            c.round(all, r, t.back.a(1.0));
+            t.ground(c, all, r);
             t.edge(c, all, r);
             let mut y = all.y + PAD - self.off;
             c.clipped(rect(all.x, all.y + PAD, all.w, all.h - 2.0 * PAD), || for (n, i) in self.items.iter().enumerate() {

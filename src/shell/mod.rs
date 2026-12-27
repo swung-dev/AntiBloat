@@ -7,6 +7,7 @@ mod launcher;
 pub mod menu;
 mod pages;
 mod panel;
+pub mod postcard;
 mod preview;
 pub mod search;
 mod tray;
@@ -57,6 +58,7 @@ pub const SPICE: u32 = APP + 25; // Spicetify into Spotify, w 0: out of it
 pub const PERSON: u32 = APP + 26; // the menu of somebody in the call, w: Box<Option<discord::Menu>>
 pub const FRONT: u32 = APP + 27; // Discord has something to show, w: its window
 pub const VPN: u32 = APP + 28; // Mullvad has connected, or not any more
+pub const GLASS: u32 = APP + 29; // the wallpaper as frosted glass, w: Box<Glass>
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -65,6 +67,8 @@ const KEYS: usize = 3;
 const SLOW: usize = 4;
 const TITLE: usize = 5;
 const MINUTE: usize = 6;
+const WALL: usize = 7;
+type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
 
@@ -245,7 +249,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, /** What the glass was made for. */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     fn tick(&mut self) {
@@ -331,6 +335,20 @@ impl Hub {
         if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
         keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"));
     }
+    /// Files and the others are programs of their own.
+    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
+    /// Which wallpaper is painted, and in which light.
+    fn picture(&self) -> String { let c = cfg(); if c.get("wall") == "own" { return String::new(); } let hour = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }.wHour as u32; format!("{}{}{}{}", c.get("wall"), c.wall_seed, c.get("colors"), if c.on("wall_day") { crate::ui::wall::light_at(hour) } else { 9 }) }
+    /// Makes the glass again if something needs it and the wallpaper or the screens have changed.
+    fn glass(&mut self) {
+        let c = cfg();
+        let needs = matches!(c.get("material"), "frost" | "clear") || c.get("colors_from") != "theme";
+        let now = if needs { format!("{}{:?}", self.look, self.screens.iter().map(|s| s.all).collect::<Vec<_>>()) } else { String::new() };
+        if now == self.glass { return; }
+        self.glass = now;
+        // The wallpaper is just being changed as well
+        if needs { win::timer(self.me, WALL, 500); } else { crate::ui::ground::take(vec![]); }
+    }
     /// Brings the parts in line with the settings and the screens. What is still right stays: each bar that goes and comes back would make Windows resize all open windows.
     fn build(&mut self, anew: bool) {
         let c = cfg();
@@ -338,6 +356,7 @@ impl Hub {
         let anew = anew || screens != self.screens && (screens.len() != self.screens.len() || screens.iter().zip(&self.screens).any(|(a, b)| a.all != b.all || a.scale != b.scale));
         self.screens = screens;
         self.theme = crate::ui::theme();
+        self.painted = self.picture();
         let take = |all: bool, on: bool, f: &dyn Fn(&mut Shared) -> Vec<HWND>| if all || !on { for h in sh(f) { if !h.is_invalid() { win::close(h); } } };
         take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
         take(anew, c.on("dock"), &|s| vec![std::mem::take(&mut s.dock)]);
@@ -354,12 +373,12 @@ impl Hub {
         } else { taskbar::restore(); }
         if sh(|s| s.launcher.is_invalid()) { match launcher::open(main) { Ok(h) => sh(|s| s.launcher = h), Err(e) => crate::log(&format!("launcher: {e}")) } }
         if sh(|s| s.panel.is_invalid()) { match panel::open(main) { Ok(h) => sh(|s| s.panel = h), Err(e) => crate::log(&format!("panel: {e}")) } }
-        let look = format!("{}{}{}{:?}", c.get("theme"), c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
+        let look = format!("{}{}{}{}{:?}{}", c.get("theme"), self.theme.dark, c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>(), self.picture());
         if look != self.look { self.look = look; crate::sys::look::apply(); }
+        self.glass();
         guest::show(c.on("look_guest"), &self.theme);
         tell_all(RELOAD);
-        // Files is a program of its own
-        for c in [windows::core::w!("AntiBloat.Files"), windows::core::w!("AntiBloat.Notepad")] { if let Ok(f) = unsafe { FindWindowW(c, None) } { win::post(f, RELOAD, 0, 0); } }
+        self.tell_windows();
         // Explorer may be a new one, with another number
         unsafe {
             if !self.watch_bar.is_invalid() { let _ = UnhookWinEvent(self.watch_bar); }
@@ -400,8 +419,9 @@ impl View for HubView {
                 SLOW => me.slow(),
                 SCAN | TITLE => { win::stop(me.me, w.0); me.scan(&mut self.watch); }
                 KEYS => me.keys(),
+                WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during a game, when everything else rests
-                MINUTE => if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); },
+                MINUTE => { if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); } if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
             WM_HOTKEY => match w.0 as i32 { 10 => panel::toggle(), 11 => launcher::toggle(true), 14 => crate::sys::ourselves("--files"), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
@@ -412,6 +432,7 @@ impl View for HubView {
                     if !same { s.cover = song.cover.as_ref().map(|p| Rc::new(Image::new(p.w, p.h, p.data.clone()))); }
                     s.song = song;
                 });
+                if cfg().get("colors_from") == "song" && crate::ui::sing(sh(|s| if s.song.playing { s.song.color } else { None })) { me.theme = crate::ui::theme(); tell_all(RELOAD); }
                 me.rest();
                 tell_all(REDRAW);
             }
@@ -438,6 +459,14 @@ impl View for HubView {
                 sh(|s| for i in &s.tray { crate::log(&format!("icon {} form {} message {} picture {} hidden {} kind {}", i.exe.rsplit('\\').next().unwrap_or(""), i.version, i.message, i.image.is_some(), i.hidden, kinds::KINDS.get(tray::kind(i)).map_or("put away", |k| k.0))); });
             }
             VPN => { tell_all(REDRAW); vpn::heard(); }
+            GLASS => {
+                let (l, tint) = *unsafe { Box::from_raw(w.0 as *mut Glass) };
+                crate::ui::ground::take(l);
+                if tint != cfg().wall_tint { config::change(|c| c.wall_tint = tint); }
+                me.theme = crate::ui::theme();
+                me.tell_windows();
+                tell_all(RELOAD);
+            }
             LINK => win::post(sh(|s| s.panel), LINK, 0, 0),
             SPICE => spice(w.0 == 1),
             CALL => { sh(|s| if let Some(d) = &s.discord { s.calls = d.seen(); }); win::post(sh(|s| s.panel), CALL, 0, 0); }
@@ -461,6 +490,8 @@ impl View for HubView {
             WM_SETTINGCHANGE => {
                 let what = if l.0 != 0 { unsafe { windows::core::PCWSTR(l.0 as _).to_string().unwrap_or_default() } } else { String::new() };
                 if what == "ImmersiveColorSet" && crate::ui::theme() != me.theme { me.build(false); }
+                // Another wallpaper
+                if w.0 as u32 == SPI_SETDESKWALLPAPER.0 && !me.glass.is_empty() { win::timer(me.me, WALL, 700); }
             }
             WM_POWERBROADCAST => if w.0 as u32 == PBT_POWERSETTINGCHANGE { me.dark = unsafe { (*(l.0 as *const POWERBROADCAST_SETTING)).Data[0] == 0 }; me.rest(); },
             WM_WTSSESSION_CHANGE => if w.0 as u32 == WTS_SESSION_UNLOCK { me.tick(); },
@@ -501,7 +532,7 @@ pub fn run(tries: u32) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Not a message-only window: those do not hear what Windows tells everybody
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };

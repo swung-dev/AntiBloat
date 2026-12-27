@@ -6,9 +6,29 @@ use crate::{
     ui::{draw::*, sign, theme, win},
 };
 use crate::ui::field::Field;
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::BTreeMap};
 
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
+/// A desktop from far away, in the colours given: bar, an open window, dock.
+pub fn small_desktop(c: &Canvas, s: Rect, h: &crate::ui::themes::Half, linux: bool) {
+    let k = |n: usize| Color(h[n], 1.0);
+    let u = s.w / 160.0;
+    c.clipped(s, || {
+        c.round(rect(s.x, s.y, s.w, 7.0 * u), 0.0, k(0));
+        c.round(rect(s.x + 5.0 * u, s.y + 2.5 * u, 8.0 * u, 2.0 * u), u, k(8));
+        c.round(rect(s.right() - 21.0 * u, s.y + 2.5 * u, 16.0 * u, 2.0 * u), u, k(6));
+        let p = rect(s.x + 44.0 * u, s.y + 19.0 * u, 72.0 * u, 42.0 * u);
+        c.round(p, 5.0 * u, k(0));
+        c.round(rect(p.x + 5.0 * u, p.y + 5.0 * u, 18.0 * u, 32.0 * u), 3.0 * u, k(2));
+        for (n, (w, ink)) in [(34.0, 8), (26.0, 6), (38.0, 7), (20.0, 6)].into_iter().enumerate() { c.round(rect(p.x + 28.0 * u, p.y + (6.0 + n as f32 * 6.5) * u, w * u, 2.6 * u), 1.3 * u, k(ink)); }
+        c.round(rect(p.x + 28.0 * u, p.y + 33.0 * u, 12.0 * u, 5.0 * u), 2.5 * u, k(9));
+        c.round(rect(p.x + 43.0 * u, p.y + 33.0 * u, 12.0 * u, 5.0 * u), 2.5 * u, k(3));
+        let w = if linux { 46.0 } else { 58.0 } * u;
+        let d = rect(s.x + (s.w - w) / 2.0, s.bottom() - 9.0 * u, w, 16.0 * u);
+        c.round(d, 3.5 * u, k(0));
+        for (n, ink) in [8, 10, 9, 11, 13].into_iter().enumerate() { c.round(rect(d.x + w / 5.0 * (n as f32 + 0.5) - 2.2 * u, d.y + 2.3 * u, 4.4 * u, 4.4 * u), 1.4 * u, k(ink)); }
+    });
+}
 fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
 fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::Hand => "By hand" } }
 const LEVELS: [(Level, &str); 4] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list.")];
@@ -59,7 +79,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -85,22 +105,24 @@ impl Settings {
         c.fill(rect(NAV - 1.0, 0.0, 1.0, self.h), t.line);
         c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
         c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
+        // A low window has all of them as well, closer together
+        let step = ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.len() - 1) as f32).clamp(24.0, 37.0);
         let mut y = 64.0;
         for p in PAGES {
             if p.0.is_empty() { c.text(p.1, rect(22.0, y + 10.0, 160.0, 20.0), medium(11.5), t.ash, Align::Left); y += 36.0; continue; }
-            let r = rect(10.0, y, NAV - 21.0, 34.0);
+            let r = rect(10.0, y, NAV - 21.0, step - 3.0);
             let a = Act::Page(p.0);
             let on = self.page == p.0;
             if on { c.round(r, t.corner.min(9.0), t.fold); } else if k.over(&a) { c.round(r, t.corner.min(9.0), t.card); }
             let color = if on { t.strong } else { t.ash };
-            if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + 11.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, 34.0), 14.5, color); }
-            c.text(p.1, rect(r.x + 41.0, y, 140.0, 33.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
+            if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + (step - 15.0) / 2.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, step - 3.0), 14.5, color); }
+            c.text(p.1, rect(r.x + 41.0, y, 140.0, step - 4.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
             k.hot(r, a);
-            y += 37.0;
+            y += step;
         }
         c.text(concat!("Version ", env!("CARGO_PKG_VERSION")), rect(22.0, self.h - 34.0, 160.0, 20.0), text(11.5), t.ash, Align::Left);
     }
-    fn head(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str) -> f32 {
+    pub(super) fn head(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str) -> f32 {
         k.say(title, x, y, w, bold(25.0), k.t.strong);
         if about.is_empty() { return y + 56.0; }
         y + 44.0 + k.c.lines(about, rect(x, y + 42.0, w.min(640.0), 60.0), text(13.5), k.t.ash) + 18.0
@@ -441,6 +463,36 @@ impl Settings {
     }
 
     /// The two looks, each with a small drawing of itself.
+    /// All themes as small desktops. A press changes everything at once.
+    fn gallery(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
+        use crate::ui::{themes::LOOKS, wall};
+        let (c, t) = (k.c, k.t);
+        k.say("Colours", x, y, w, bold(15.0), t.strong);
+        k.say("For the desktop, Files, Notepad with its code, Task Manager and this window.", x, y + 23.0, w, text(12.5), t.ash);
+        let y = y + 52.0;
+        let n = 5usize;
+        let (gap, high) = (12.0, 128.0);
+        let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
+        for (i, l) in LOOKS.iter().enumerate() {
+            let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, high - 14.0);
+            if !k.seen(r.y, r.h) { continue; }
+            let (a, on) = (Act::Opt("colors", l.id.into()), cfg().get("colors") == l.id);
+            let s = rect(r.x, r.y, cw, 88.0);
+            let round = t.corner.min(10.0);
+            c.image(&small_wall(i, l, t.dark), s, round, 1.0);
+            small_desktop(c, s, l.half(t.dark), cfg().linux());
+            if on { c.edge(s.inset(-3.0), round + 3.0, t.accent, 1.8); } else if k.over(&a) { c.edge(s.inset(-3.0), round + 3.0, t.faint, 1.5); }
+            c.text(l.name, rect(r.x, s.bottom() + 5.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
+            k.hot(rect(r.x, r.y, cw, r.h), a);
+        }
+        /// Its wallpaper, painted once.
+        fn small_wall(i: usize, l: &crate::ui::themes::Look, dark: bool) -> std::rc::Rc<Image> {
+            thread_local!(static KEPT: RefCell<BTreeMap<(usize, bool), std::rc::Rc<Image>>> = const { RefCell::new(BTreeMap::new()) });
+            KEPT.with_borrow_mut(|k| k.entry((i, dark)).or_insert_with(|| { let p = wall::paint(wall::KINDS[[0, 1, 2, 0, 3, 1, 6, 4][i % 8]].0, 320, 176, i as u32 * 5 + 2, l.inks[!dark as usize]); std::rc::Rc::new(Image::new(p.w, p.h, p.data)) }).clone())
+        }
+        y + LOOKS.len().div_ceil(n) as f32 * high + 14.0
+    }
+
     fn templates(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         k.say("Template", x, y, w, bold(15.0), t.strong);
@@ -547,10 +599,11 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         let title = PAGES.iter().find(|p| p.0 == page).map_or("", |p| p.1);
         y = self.head(k, x, y, w, title, match page { "look" => "Changes show at once.", "keys" => "Shortcuts that work everywhere.", "dock" => "Drag icons to sort them. Right-click for more.", "bar" => "The line at the top of the screen.", "launcher" => "Start and search in one place.", "files" => "The file manager, the viewer and Notepad.", "system" => "The program itself.", _ => "" });
-        if page == "look" { y = self.templates(k, x, y, w); }
+        if page == "look" { y = self.gallery(k, x, y, w); y = self.templates(k, x, y, w); }
         y = self.table(k, x, y, w, page);
         y += 8.0;
         k.button("Reset this page", x + w, y, false, Act::Reset(page));
+        if page == "look" { y = self.sharing(k, x, y + 52.0, w) - 52.0; }
         if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
         if page == "system" {
             y += 56.0;
@@ -571,10 +624,10 @@ impl Settings {
         y + 40.0
     }
     /// The options of a page, one below the other. Returns where they end.
-    fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
+    pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         for o in options(page) {
-            if o.key == "design" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            if matches!(o.key, "design" | "colors") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Said before the switch is used, not after
             static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
             let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));

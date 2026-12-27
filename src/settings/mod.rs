@@ -1,5 +1,6 @@
 //! The window. A process of its own, gone with its memory when it is closed.
 mod kit;
+mod looks;
 mod pages;
 
 use crate::{
@@ -25,6 +26,7 @@ const LISTED: u32 = win::APP + 71; // w: Box<Vec<Installed>>
 const BACK: u32 = win::APP + 75; // Explorer was restarted, w: it is there again
 const FOLLOWED: u32 = win::APP + 74; // w: Box<(String, Result<(), String>)>
 const CLEANED: u32 = win::APP + 73; // w: bytes
+const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
 const NUMBERS: usize = 2;
 const NAV: f32 = 214.0;
@@ -32,7 +34,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -48,13 +50,14 @@ pub struct Settings {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, tiny: bool,
+    /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
 }
 
 /// Pages of the left side: id, name, sign.
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
-      ("", "Desktop", ""), ("look", "Look", PAINT), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR)]
+      ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR)]
 };
 
 pub fn run(page: &str) {
@@ -92,7 +95,7 @@ impl Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None,
         };
         v.look();
         v
@@ -269,6 +272,7 @@ impl Settings {
                 std::thread::spawn(move || { let r = sys::follow::set(&a, a.on != Some(true)); win::post(HWND(me as _), FOLLOWED, Box::into_raw(Box::new((a.name, r))) as usize, 0); });
             },
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
+            a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Slide(_) | Act::Nothing => {}
         }
         self.paint();
@@ -324,6 +328,7 @@ impl View for Settings {
                 self.paint();
             }
             FOLLOWED => { self.told = Some(*unsafe { Box::from_raw(w.0 as *mut (String, Result<(), String>)) }); (self.asking, self.follow) = (false, sys::follow::all()); self.paint(); }
+            PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
             x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
             WM_MOUSEMOVE => {
@@ -476,6 +481,23 @@ mod monkey {
         // For the readme: a PC on which nothing was changed yet
         { let mut v = v.borrow_mut(); (v.review, v.pick, v.records, v.scale) = (false, BTreeSet::new(), vec![], 1.0); for e in &CATALOG.entries { let now = if e.one.is_empty() && v.state(&e.id) == State::NotHere { State::NotHere } else { State::Open }; v.states.insert(&e.id, now); } v.choose(Level::Recommended); (v.w, v.h) = (1080.0, 740.0); v.surface.size(1080, 740); v.paint(); v.surface.save("readme-debloat.bmp"); v.go("home"); v.paint(); v.surface.save("home.bmp"); v.page = "debloat"; for a in ["games.memory", "services.search", "system.restore"] { v.act(Act::Pick(a.into())); } v.act(Act::Review); v.paint(); v.surface.save("readme-red.bmp"); v.act(Act::Sure); v.paint(); v.surface.save("sure.bmp"); }
         win::close(me);
+    }
+    /// The pages of options in one piece each, in the themes named by AB_COLORS.
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn options_look() {
+        crate::monkey::apart("optionslook");
+        crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+        for colors in std::env::var("AB_COLORS").unwrap_or("plain".into()).split(',') {
+            config::set_for_test("colors", colors);
+            for page in std::env::var("AB_PAGES").unwrap_or("look,bar,dock,launcher,files,keys,link,system".into()).split(',') {
+                let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
+                let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
+                { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
+                win::close(me);
+            }
+        }
     }
     /// Every page with somebody who clicks and types whatever comes to mind.
     #[test]

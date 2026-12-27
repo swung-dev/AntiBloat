@@ -154,11 +154,12 @@ impl Vpn {
         let (t, sc) = (theme(), self.screen.scale);
         let now = mullvad::now();
         let hots = std::cell::RefCell::new(vec![]);
+        self.surface.at.set(Some(POINT { x: self.x, y: self.y }));
         self.surface.draw(sc, |c| {
             let all = rect(EDGE, EDGE, W, HEAD + FIND + LIST + 12.0);
             let k = t.corner * 1.2;
             c.shadow(all, k, 18.0, t.shade(0.5));
-            c.round(all, k, t.back.a(1.0));
+            t.ground(c, all, k);
             t.edge(c, all, k);
             // How it stands, and one switch
             let s = now.clone().unwrap_or_default();

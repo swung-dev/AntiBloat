@@ -22,6 +22,9 @@ fn chance(x: i32, y: i32, seed: u32) -> f32 {
     h = (h ^ h >> 12).wrapping_mul(0x297A_2D39);
     (h ^ h >> 15) as f32 / u32::MAX as f32
 }
+/// One number after another by chance, -1 to 1.
+pub struct Dust { n: i32, seed: u32 }
+impl Dust { pub fn new(seed: u32) -> Dust { Dust { n: 0, seed } } pub fn next(&mut self) -> f32 { self.n += 1; chance(self.n, 1, self.seed) * 2.0 - 1.0 } }
 fn noise(x: f32, y: f32, seed: u32) -> f32 {
     let (i, j) = (x.floor(), y.floor());
     let (u, v, i, j) = (soft(x - i), soft(y - j), i as i32, j as i32);
