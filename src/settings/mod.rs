@@ -577,6 +577,20 @@ mod monkey {
             }
         }
     }
+    /// Which entries have nothing to do on the Windows of this PC, step by step. Only reads.
+    #[test]
+    #[ignore = "a look at this PC"]
+    fn what_is_not_here() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let v = Settings::new("debloat", 1.0);
+        let apps = packages::of("");
+        println!("build {}, {} entries", facts::exact_build(), CATALOG.entries.len());
+        for e in &CATALOG.entries {
+            let h: Vec<How> = e.steps.iter().map(|s| steps::how(s, &Whom(None), &apps)).collect();
+            let gone: Vec<String> = e.steps.iter().zip(&h).filter(|x| *x.1 == How::Missing).map(|x| match x.0 { Step::Service { name, .. } => format!("service {name}"), Step::Task(t) => format!("task {t}"), Step::App(a) => format!("app {a}"), Step::Special(s) => format!("special {s}"), Step::Reg { path, name, .. } => format!("reg {path} {name}"), Step::Gone(p) => format!("key {p}") }).collect();
+            if !gone.is_empty() { println!("{:?} | {} | {} of {} | {}", v.state(&e.id), e.id, gone.len(), e.steps.len(), gone.join("; ")); }
+        }
+    }
     /// Leftovers, rights, the last update and a setup from another PC, with made-up data. Nothing on this PC is touched.
     #[test]
     fn care_pages() {
