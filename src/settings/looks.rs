@@ -15,7 +15,40 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
     })
 }
 
+/// What came with the last versions: sign, name, what it does, and the switch or the page for it.
+const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E790}", "Themes for everything", "Fourteen themes, five templates, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
+    ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),
+    ("\u{E8D6}", "Music you can see", "The page Music moves with the real sound of your player. Press the cover for the whole page. A right click there changes the kind.", "music_show"),
+    ("\u{E72E}", "Mullvad in the bar", "Change the location, connect and disconnect without opening Mullvad.", "mullvad"),
+    ("\u{E721}", "Start answers", "Try 15% of 80, 5 ft in cm, 10 min, :heart, nord, lock, yt cats or vpn sweden.", "page:launcher"),
+    ("\u{E8C8}", "Clipboard history", "Everything you copied, in Start under clip. In memory only, and nothing from password managers.", "clips"),
+    ("\u{E767}", "Volume in the bar", "The middle of the bar shows it instead of the box of Windows.", "live_volume"),
+    ("\u{E720}", "Who listens, who watches", "A dot in the bar while a program uses your microphone or camera, with its name.", "live_privacy"),
+    ("\u{EA18}", "Guard for autostart", "When a program enters itself into autostart you hear about it, and can say no.", "watch_start"),
+    ("\u{E88E}", "Drives", "A stick you plug in shows in the bar and opens with a press.", "live_devices"),
+];
+
 impl Settings {
+    pub(super) fn news(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
+        y = self.head(k, x, y, w, "What's new", "Everything here is optional. What is off costs nothing.");
+        for (s, name, about, how) in NEWS {
+            if *how == "mullvad" && !sys::mullvad::here() { continue; }
+            let r = rect(x, y, w, 72.0);
+            k.card(r);
+            c.glyph(s, rect(r.x + 8.0, r.y, 44.0, r.h), 18.0, t.strong);
+            c.text(name, rect(r.x + 58.0, r.y + 11.0, w - 220.0, 21.0), medium(14.0), t.strong, Align::Left);
+            c.lines(about, rect(r.x + 58.0, r.y + 32.0, w - 190.0, 36.0), text(12.0), t.ash);
+            if let Some(p) = how.strip_prefix("page:") { k.button("Look", r.right() - 16.0, r.y + 20.0, false, Act::Page(super::PAGES.iter().map(|x| x.0).find(|x| *x == p).unwrap_or("look"))); } else if let Some(o) = config::option(how) {
+                let on = !matches!(cf.get(o.key), "off");
+                let to = if matches!(o.kind, config::Kind::Toggle) { if on { "off" } else { "on" } } else if on { "off" } else { "bars" };
+                k.switch(r.right() - 58.0, r.y + 25.0, on, true, Act::Opt(o.key, to.into()));
+            }
+            y += 78.0;
+        }
+        y + 30.0
+    }
     pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         y = self.head(k, x, y, w, "Wallpaper", "Pictures AntiBloat paints for your screen, in the colours of your theme. Your own comes back exactly when you choose it again.");

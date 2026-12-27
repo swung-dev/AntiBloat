@@ -56,7 +56,7 @@ pub struct Settings {
 /// Pages of the left side: id, name, sign.
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
-    &[("home", "Home", HOME), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
+    &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
       ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR)]
 };
 
@@ -202,6 +202,7 @@ impl Settings {
         self.write_in("");
         self.scroll.jump(0.0);
         if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
+        if page == "new" { config::change(|c| c.seen_news = env!("CARGO_PKG_VERSION").into()); }
         match page { "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
     }
     fn set(&mut self, key: &'static str, v: &str) {

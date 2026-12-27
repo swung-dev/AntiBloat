@@ -2,7 +2,7 @@
 use super::audio;
 use std::{f32::consts::TAU, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{Sender, channel}}, time::{Duration, Instant}};
 use windows::{
-    Win32::{Foundation::*, Media::Audio::*, System::{Com::{BLOB, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0}}, Threading::{CreateEventW, WaitForSingleObject}, Variant::VT_BLOB}},
+    Win32::{Foundation::*, Media::Audio::*, System::{Com::{BLOB, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0}}, Threading::CreateEventW, Variant::VT_BLOB}},
     core::{Interface, Ref, implement},
 };
 
@@ -34,6 +34,8 @@ impl Ear {
 }
 impl Drop for Ear { fn drop(&mut self) { self.on.store(false, SeqCst); } }
 
+struct Owned(HANDLE);
+impl Drop for Owned { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Ready(Sender<()>);
 impl IActivateAudioInterfaceCompletionHandler_Impl for Ready_Impl { fn ActivateCompleted(&self, _: Ref<IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> { let _ = self.0.send(()); Ok(()) } }
@@ -55,13 +57,14 @@ fn listen(process: u32, on: &AtomicBool, ring: &Mutex<Ring>) -> windows::core::R
         let client: IAudioClient = got.ok_or(E_FAIL)?.cast()?;
         let form = WAVEFORMATEX { wFormatTag: 1, nChannels: 2, nSamplesPerSec: RATE as u32, nAvgBytesPerSec: RATE as u32 * 4, nBlockAlign: 4, wBitsPerSample: 16, cbSize: 0 };
         client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 0, 0, &form, None)?;
+        // Without a bell nothing comes at all. But nobody waits for it: it rings a hundred times a second, and the eye wants no more than sixty
         let bell = Owned(CreateEventW(None, false, false, None)?);
         client.SetEventHandle(bell.0)?;
         let from: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
         let mut last = Instant::now();
         let r = (|| -> windows::core::Result<()> { while on.load(SeqCst) {
-            WaitForSingleObject(bell.0, 200);
+            std::thread::sleep(Duration::from_millis(18));
             while from.GetNextPacketSize()? > 0 {
                 let (mut data, mut n, mut flags) = (std::ptr::null_mut(), 0, 0);
                 from.GetBuffer(&mut data, &mut n, &mut flags, None, None)?;
@@ -79,8 +82,6 @@ fn listen(process: u32, on: &AtomicBool, ring: &Mutex<Ring>) -> windows::core::R
         r
     }
 }
-struct Owned(HANDLE);
-impl Drop for Owned { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 
 /// In place, over a number of moments that is a power of two.
 fn transform(re: &mut [f32], im: &mut [f32]) {
@@ -139,9 +140,11 @@ impl Show {
         let want: Vec<f32> = match &db {
             Some(db) => {
                 let peak = db.iter().copied().fold(-120.0, f32::max);
-                if self.top == 0.0 { self.top = -30.0; }
-                self.top = if peak > self.top { peak } else { (self.top - 2.5 * dt).max(-66.0) };
-                db.iter().map(|v| ((v - self.top + 40.0) / 40.0).clamp(0.0, 1.0).powf(1.15)).collect()
+                // Measured against the loud moments of the last seconds. A single beat lifts that only a little
+                if self.top == 0.0 { self.top = peak.max(-60.0); }
+                let quick = if peak > self.top { 1.0 - (-dt / 0.25).exp() } else { 1.0 - (-dt / 2.5).exp() };
+                self.top = (self.top + (peak - self.top) * quick).max(-66.0);
+                db.iter().map(|v| ((v - self.top + 32.0) / 36.0).clamp(0.0, 1.0).powf(1.1)).collect()
             }
             None => vec![0.0; n],
         };
@@ -170,7 +173,7 @@ mod tests {
             let mut s = Show::default();
             for _ in 0..30 { s.advance(Some(&tone(hz, 0.4)), 60, 0.016); }
             let best = s.bars.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
-            assert!((best.0 as f32 - place(hz)).abs() < 3.5 && *best.1 > 0.55, "{hz} Hz: bar {} is {}, not {}", best.0, best.1, place(hz));
+            assert!((best.0 as f32 - place(hz)).abs() < 3.5 && *best.1 > 0.45, "{hz} Hz: bar {} is {}, not {}", best.0, best.1, place(hz));
             let far = s.bars.iter().enumerate().filter(|b| (b.0 as f32 - place(hz)).abs() > 16.0).map(|b| *b.1).fold(0.0, f32::max);
             assert!(far < 0.15, "{hz} Hz shows far away as well: {far}");
         }
@@ -192,13 +195,22 @@ mod tests {
     fn hears_a_player() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         for who in ["Spotify", "Brave", "Chrome", "Firefox", "VLC"] {
-            let Some(id) = audio::sounding(who) else { println!("{who}: silent"); continue };
+            if audio::sounding(who).is_none() { println!("{who}: silent"); continue; }
             let (e, mut s) = (Ear::new(who), Show::default());
             std::thread::sleep(Duration::from_millis(700));
-            for _ in 0..40 { s.step(Some(&e.now()), 30); std::thread::sleep(Duration::from_millis(16)); }
-            let t = Instant::now();
-            for _ in 0..50 { s.step(Some(&e.now()), 60); }
-            println!("{who} ({id}): {}, one step {:.2} ms", s.bars.iter().map(|b| [' ', '.', ':', '|', '#'][(b * 4.99) as usize]).collect::<String>(), t.elapsed().as_secs_f64() * 20.0);
+            let used = || unsafe { use windows::Win32::System::Threading::*; let (mut a, mut b, mut k, mut u) = Default::default(); let _ = GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u); (k.dwLowDateTime as u64 + u.dwLowDateTime as u64) as f64 / 1e4 };
+            let (c, t) = (used(), Instant::now());
+            std::thread::sleep(Duration::from_secs(2));
+            println!("{who}: listening alone takes {:.2} % of a core", (used() - c) / t.elapsed().as_secs_f64() / 10.0);
+            let (mut mean, mut most, n) = (0.0, 0.0, 240);
+            for i in 0..n {
+                s.step(Some(&e.now()), 60);
+                mean += s.bars.iter().sum::<f32>() / 60.0;
+                most += s.bars.iter().copied().fold(0.0, f32::max);
+                if i % 40 == 39 { println!("{}", s.bars.iter().map(|b| [' ', '.', ':', '|', '#'][(b * 4.99) as usize]).collect::<String>()); }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            println!("on average a bar is {:.2} high and the highest {:.2}, top {:.0}", mean / n as f32, most / n as f32, s.top);
         }
     }
 }

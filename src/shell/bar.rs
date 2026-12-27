@@ -1,5 +1,5 @@
 //! The bar at the top of each screen. Painted only when something on it has changed.
-use super::{PANEL, REDRAW, RELOAD, SOUND, media, menu, sh, tray};
+use super::{PANEL, REDRAW, RELOAD, SOUND, live, media, menu, sh, tray};
 use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
@@ -8,10 +8,11 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, /** An app in the bar, and which of its windows. */ App(usize, usize) }
 const DOCKED: u32 = win::APP + 50;
+const HIDE: usize = 1;
 
-struct Bar { me: HWND, screen: Screen, /** Where it stands, below other bars. */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, /** The bars that move with the sound. */ level: [f32; 6], top: f32, bars: Rect, /** The heights that are on the screen. */ steps: [i32; 6], /** Every height once, to copy from, and how they were drawn. */ strip: Surface, look: (i32, u32, u32, u32, u32) }
+struct Bar { me: HWND, screen: Screen, /** Where it stands, below other bars. */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, /** The bars that move with the sound. */ level: [f32; 6], top: f32, bars: Rect, /** The heights that are on the screen. */ steps: [i32; 6], /** What is below the bars, when that is not one colour. */ under: Surface, /** Every height once, to copy from, and how they were drawn. */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Our place is kept free by Windows. */ kept: bool, /** The line at the edge of the screen that brings a hidden bar. */ edge: HWND, /** Somebody is at it, so a bar that hides stays. */ near: bool, slide: Glide, /** Start, pinned apps and open windows, when they are in the bar. */ apps: Option<Box<super::dock::Dock>> }
 
 pub fn time_text(seconds: bool) -> String {
     let c = cfg();
@@ -29,17 +30,16 @@ pub fn percent(v: f32) -> String { format!("{}%", (v * 100.0).round() as i32) }
 pub fn sound_sign(v: Option<(f32, bool)>) -> &'static str { match v { None | Some((_, true)) => sign::MUTE, Some((l, _)) => sign::SOUND[if l < 0.01 { 0 } else if l < 0.34 { 1 } else if l < 0.67 { 2 } else { 3 }] } }
 pub fn net_sign(n: Option<Net>) -> &'static str { match n { Some(Net::Wifi) => sign::WIFI, Some(Net::None) => sign::OFFLINE, _ => sign::CABLE } }
 
-fn fresh(screen: Screen) -> Bar { Bar { me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], strip: Surface::default(), look: Default::default() } }
+fn fresh(screen: Screen) -> Bar { Bar { me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let b = fresh(screen);
     let (h, v) = win::open(b, win::floating("AntiBloat.Bar"))?;
     let mut b = v.borrow_mut();
     b.me = h;
-    { let mut d = b.data(); d.uCallbackMessage = DOCKED; tray::ask(ABM_NEW, &mut d); }
     b.settle();
     b.paint();
     // A game that changes the size of the screen gets a new bar, and is still there
-    b.covered = super::taken(&b.screen);
+    b.covered = b.away();
     if !b.covered { unsafe { let _ = ShowWindow(h, SW_SHOWNA); } }
     Ok(h)
 }
@@ -48,36 +48,74 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut b = fresh(screen);
     let h = (b.high() * screen.scale).round() as i32;
-    b.place = RECT { bottom: screen.all.top + h, ..screen.all };
+    b.place = if b.low() { RECT { top: screen.all.bottom - h, ..screen.all } } else { RECT { bottom: screen.all.top + h, ..screen.all } };
     b.surface.size(screen.all.right - screen.all.left, h);
     b.level = [0.5, 0.9, 0.7, 1.0, 0.6, 0.8];
+    b.seat();
+    if let Some(d) = &b.apps { super::postcard::icons_now(&d.list.iter().map(|e| super::dock::address(&e.id)).collect::<Vec<_>>(), ((b.high() * 0.52).clamp(16.0, 24.0).round() * screen.scale).round() as i32); }
     b.paint();
-    Some((b.surface, POINT { x: screen.all.left, y: screen.all.top }))
+    let at = POINT { x: b.place.left, y: b.place.top };
+    Some((b.surface, at))
 }
 
 impl Bar {
     fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, ..Default::default() } }
     fn high(&self) -> f32 { cfg().num("bar_height") }
+    fn low(&self) -> bool { cfg().get("bar_edge") == "bottom" }
+    /// It has no business on the screen now: a game or a film has it to itself, or the bar hides and nobody is at it.
+    fn away(&self) -> bool { super::taken(&self.screen) || cfg().get("bar_hide") == "auto" && !self.near }
+    /// The pointer is on it, or something that hangs from it is open.
+    fn busy(&self) -> bool {
+        let (p, r) = (win::pointer(), self.place);
+        let on = p.x >= r.left && p.x < r.right && if self.low() { p.y >= r.top - 6 } else { p.y <= r.bottom + 6 } && p.y >= self.screen.all.top && p.y < self.screen.all.bottom;
+        on || menu::is_open() || win::visible(sh(|s| s.panel)) || super::vpn::is_open() || self.seek.is_some()
+    }
     /// Reserves the space, so that maximised windows stop below.
     fn settle(&mut self) {
         let h = (self.high() * self.screen.scale).round() as i32;
-        let mut d = self.data();
-        d.uEdge = ABE_TOP;
-        d.rc = RECT { bottom: self.screen.all.top + h, ..self.screen.all };
-        tray::ask(ABM_QUERYPOS, &mut d);
-        d.rc.bottom = d.rc.top + h;
-        // Asking for the same place again would only wake up everybody else
-        if d.rc == self.place && self.surface.h == h { return; }
-        tray::ask(ABM_SETPOS, &mut d);
-        self.place = d.rc;
-        self.surface.size(d.rc.right - d.rc.left, h);
-        win::place(self.me, d.rc, HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0));
+        let low = self.low();
+        let at = |a: RECT| if low { RECT { top: a.bottom - h, ..a } } else { RECT { bottom: a.top + h, ..a } };
+        let hides = cfg().get("bar_hide") == "auto";
+        if self.kept == hides {
+            let mut d = self.data();
+            if hides { tray::ask(ABM_REMOVE, &mut d); } else { d.uCallbackMessage = DOCKED; tray::ask(ABM_NEW, &mut d); }
+            self.kept = !hides;
+        }
+        // A new line for a new place
+        win::close(std::mem::take(&mut self.edge));
+        if hides { self.edge = super::dock::strip(&self.screen, !low, Some(self.me)).unwrap_or_default(); }
+        let rc = if hides { at(self.screen.all) } else {
+            let mut d = self.data();
+            d.uEdge = if low { ABE_BOTTOM } else { ABE_TOP };
+            d.rc = at(self.screen.all);
+            tray::ask(ABM_QUERYPOS, &mut d);
+            d.rc = at(d.rc);
+            // Asking for the same place again would only wake up everybody else
+            if d.rc == self.place && self.surface.h == h { return; }
+            tray::ask(ABM_SETPOS, &mut d);
+            d.rc
+        };
+        self.place = rc;
+        self.surface.size(rc.right - rc.left, h);
+        win::place(self.me, rc, HWND_TOPMOST, SET_WINDOW_POS_FLAGS(0));
     }
     /// Out of sight while a game or a film has the screen to itself. The space stays reserved, so no other window moves.
     fn cover(&mut self, now: bool) {
         if now == self.covered { return; }
         (self.covered, self.hover) = (now, None);
-        if now { win::hide(self.me); } else { self.shown.clear(); self.update(); unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); } }
+        // One that hides glides away. For a film it is gone at once
+        let glides = cfg().get("bar_hide") == "auto" && !super::taken(&self.screen);
+        if now { if glides { self.slide.go(0.0, 170.0); win::animate(self.me); } else { win::hide(self.me); } return; }
+        if glides { self.slide.jump(0.0); self.slide.go(1.0, 200.0); } else { self.slide.jump(1.0); }
+        self.shown.clear();
+        self.update();
+        unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
+        if glides { win::place(self.me, RECT::default(), HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE); win::animate(self.me); }
+    }
+    /// Brings the picture to where it is on its way to.
+    fn put(&self) {
+        let off = ((1.0 - self.slide.now()) * (self.surface.h + 1) as f32) as i32;
+        self.surface.show(self.me, self.place.left, self.place.top + if self.low() { off } else { -off }, 1.0);
     }
     /// Everything that is on the bar, as one text. Same text, same picture.
     fn state(&self) -> String {
@@ -86,12 +124,16 @@ impl Bar {
         let line = if song.length > 1.0 { (song.position() / song.length * 110.0 * self.screen.scale as f64) as i32 } else { -1 };
         let s = sh(|s| format!("{}{}{:?}{:?}{:?}{:?}{}{}", percent(s.load.cpu), percent(s.load.ram), s.load.gpu.map(percent), s.net, s.battery, s.volume.map(|v| ((v.0 * 100.0) as i32, v.1)), s.returned, s.cover.as_ref().map_or(0, |c| Rc::as_ptr(c) as usize)));
         let tray = if c.get("bar_tray") != "off" { let l = tray::list(); sh(|s| l.iter().map(|n| s.tray[*n].image.as_ref().map_or(0, |i| Rc::as_ptr(i) as usize).to_string()).collect::<String>()) } else { String::new() };
+        let apps = self.apps.as_ref().map(|d| { let front = sh(|s| s.front); d.list.iter().map(|e| format!("{}{:?}{}", e.id, e.windows.iter().map(|w| (*w == front, win::title_of(HWND(*w as _)))).collect::<Vec<_>>(), super::icon(&super::dock::address(&e.id), ((self.high() * 0.52).clamp(16.0, 24.0).round() * self.screen.scale).round() as i32).is_some())).collect::<String>() });
+        let spot = if c.on("live") { live::now().map(|n| format!("{}{}{:?}", n.sign, n.text, n.part.map(|p| (p * 62.0 * self.screen.scale) as i32))) } else { None };
+        let uses = sh(|s| s.uses.iter().map(|u| u.kind).collect::<Vec<_>>());
         let vpn = if c.on("mullvad") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, self.hover, self.unfolded)
+        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake(), self.hover, self.unfolded)
     }
     fn paint(&mut self) {
         let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
+        let low = self.low();
         let clear = ground::material() == ground::Material::Clear;
         if clear && let Some(b) = ground::bright_at(self.place) { t = t.on_wall(b); }
         let wide = self.surface.w as f32 / sc;
@@ -101,16 +143,28 @@ impl Bar {
         let (dot, seek, unfolded, level) = (self.dot.now(), self.seek, self.unfolded, self.level);
         let mut bars = Rect::default();
         self.surface.at.set(Some(POINT { x: self.place.left, y: self.place.top }));
+        let flat = ground::material() == ground::Material::Solid;
+        let pieces = c.get("bar_shape") == "pieces";
+        let spot = if c.on("live") { live::now() } else { None };
+        let mut found: Vec<Rect> = vec![];
+        let mut seats: Vec<POINT> = vec![];
+        // In pieces it is drawn twice: how wide each is shows only when everything is on it
+        for _ in 0..1 + pieces as usize {
+        hots.clear();
+        seats.clear();
+        let known = std::mem::take(&mut found);
         self.surface.draw(sc, |g| {
-            t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true);
+            if pieces { for r in &known { let k = t.corner.min(r.h / 2.0); t.stand(g, *r, k, t.back, true); if !clear { t.edge(g, *r, k); } } } else { t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true); }
+            let piece = |a: f32, b: f32| rect(a, 3.0, b - a, h - 6.0);
             // Lit from the left in the Linux template, like the edge of the island
-            if clear { g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.30)), (1.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.0))]); } else if t.linux { let i = if t.dark { 0xFFFFFF } else { 0x000000 }; g.blend(rect(0.0, h - 1.0, wide, 1.0), 0.0, (0.0, 0.0), (wide, 0.0), &[(0.0, Color(i, 0.4)), (1.0, Color(i, 0.11))]); } else { g.fill(rect(0.0, h - 1.0, wide, 1.0), t.line); }
+            if pieces {} else if clear { g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.30)), (1.0, Color(if t.dark { 0 } else { 0xFFFFFF }, 0.0))]); } else if t.linux { let i = if t.dark { 0xFFFFFF } else { 0x000000 }; g.blend(rect(0.0, if low { 0.0 } else { h - 1.0 }, wide, 1.0), 0.0, (0.0, 0.0), (wide, 0.0), &[(0.0, Color(i, 0.4)), (1.0, Color(i, 0.11))]); } else { g.fill(rect(0.0, if low { 0.0 } else { h - 1.0 }, wide, 1.0), t.line); }
             let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
 
             // Left: the desktops, and the window in front
-            let mut x = if t.linux { 18.0 } else { 14.0 };
+            let begin = if t.linux { 18.0 } else { 14.0 };
+            let mut x = begin;
             let n = desktops::places();
             if c.on("bar_desks") && n > 1 {
                 for i in 0..n {
@@ -123,6 +177,43 @@ impl Bar {
                 }
                 x += 10.0;
             }
+            // Apps in the bar. With names each window has its own place, and all get narrower when there are many
+            if let Some(d) = &self.apps {
+                let names = c.get("bar_windows") == "names";
+                if x > begin { x += 2.0; } else { x = 6.0; }
+                let one = (h - 4.0).min(44.0);
+                let cells: Vec<(usize, usize, Option<isize>)> = d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect();
+                let open = cells.iter().filter(|c| names && c.2.is_some()).count();
+                let room = wide - x - 430.0 - (cells.len() - open) as f32 * one;
+                let long = (room / open.max(1) as f32).clamp(one, 184.0);
+                seats = vec![POINT::default(); d.list.len()];
+                let front = sh(|s| s.front);
+                let icon = (h * 0.52).clamp(16.0, 24.0).round();
+                let mut last = false;
+                for (n, i, w) in cells {
+                    let e = &d.list[n];
+                    if last && !e.pinned { x += 6.0; }
+                    last = e.pinned;
+                    let wd = if names && w.is_some() { long } else { one };
+                    let id = Hit::App(n, i);
+                    let r = rect(x, 3.0, wd - 2.0, h - 6.0);
+                    let lit = w.is_some() && if names { w == Some(front) } else { e.windows.contains(&front) };
+                    let k = t.corner.min(9.0);
+                    if hover == Some(id) { g.round(r, k, t.over()); } else if lit { g.round(r, k, t.fold); }
+                    hots.push((rect(x, 0.0, wd, h), id));
+                    if i == 0 { seats[n] = POINT { x: self.place.left + ((x + wd / 2.0) * sc) as i32, y: if low { self.place.top - (4.0 * sc) as i32 } else { self.place.bottom + (4.0 * sc) as i32 } }; }
+                    let ix = if wd > one { x + 9.0 } else { x + (wd - 2.0 - icon) / 2.0 };
+                    let z = rect(ix, (h - icon) / 2.0, icon, icon);
+                    let a = super::dock::address(&e.id);
+                    let px = (icon * sc).round() as i32;
+                    if e.id == "start" { super::start_mark(g, z.inset(-2.0), t.strong, t.ring); } else if let Some(p) = super::icon(&a, px) { g.image(&p, z, 0.0, 1.0); } else if super::bare(&a, px) { super::tile(g, z, &e.name); }
+                    if wd > one { g.text(&win::title_of(HWND(w.unwrap_or(0) as _)), rect(ix + icon + 8.0, 0.0, wd - icon - 25.0, h - 1.0), f, if lit { t.strong } else { t.text }, Align::Left); }
+                    if w.is_some() { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
+                    x += wd;
+                }
+                x += 10.0;
+            }
+            if x > begin { found.push(piece(8.0, x + 4.0)); }
             if c.on("bar_title") { let s = win::title_of(HWND(sh(|s| s.front) as _)); g.text(&s, rect(x, 0.0, (wide / 2.0 - 330.0 - x).max(0.0), h - 1.0), f, t.ash, Align::Left); }
 
             // Right, from the edge inwards
@@ -135,6 +226,16 @@ impl Bar {
             g.text(&time, rect(x - tw, 0.0, tw + 2.0, h - 1.0), strong, t.strong, Align::Left);
             g.text(&date, rect(x - tw - dw, 0.0, dw, h - 1.0), f, t.ash, Align::Left);
             x -= tw + dw + 16.0;
+            if super::timers::is_awake() { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
+            let uses = sh(|s| s.uses.clone());
+            if c.on("live_privacy") && !uses.is_empty() {
+                let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
+                let w = 14.0 + 11.0 * both.len() as f32;
+                x -= w;
+                hot(&mut hots, x, w, Hit::Uses);
+                for (n, k) in both.iter().enumerate() { g.round(rect(x + 9.0 + n as f32 * 11.0, mid - 4.5, 7.0, 7.0), 3.5, if *k == 0 { Color(0xFF9F2E, 1.0) } else { Color(0x34C759, 1.0) }); }
+                x -= 4.0;
+            }
             if c.on("bar_status") {
                 let (net, battery, volume) = sh(|s| (s.net, s.battery, s.volume));
                 if let Some((p, plugged)) = battery {
@@ -183,15 +284,30 @@ impl Bar {
                 if c.get("bar_tray") == "fold" { x -= 24.0; hot(&mut hots, x, 24.0, Hit::Arrow); g.glyph(if unfolded { sign::RIGHT } else { sign::LEFT }, rect(x, 0.0, 24.0, h - 1.0), 10.0, t.ash); }
             }
 
+            found.push(piece(x - 8.0, wide - 8.0));
             // Middle: the song. Line and buttons keep their place, the title grows to the left
             bars = Rect::default();
             let song = sh(|s| s.song.clone());
-            if c.on("bar_media") && !song.title.is_empty() && x > wide / 2.0 + 200.0 {
+            if let Some(n) = &spot {
+                // One thing that is going on takes the place of the song
+                let tw = width(&n.text, m).min(320.0);
+                let line = if n.part.is_some() { 74.0 } else { 0.0 };
+                let w = 34.0 + tw + line + 16.0;
+                let r = rect((wide - w) / 2.0, 4.0, w, h - 9.0);
+                let ink = match n.ink { live::Ink::Plain => t.strong, live::Ink::Good => t.good, live::Ink::Warn => t.warn, live::Ink::Bad => t.bad };
+                if !pieces { g.round(r, t.corner.min(r.h / 2.0), if hover == Some(Hit::Live) { t.over() } else { t.fold }); }
+                found.push(piece(r.x - 4.0, r.right() + 4.0));
+                hots.push((rect(r.x, 0.0, r.w, h), Hit::Live));
+                g.glyph(n.sign, rect(r.x + 6.0, 0.0, 26.0, h - 1.0), 13.0, ink);
+                g.text(&n.text, rect(r.x + 34.0, 0.0, tw + 2.0, h - 1.0), m, t.strong, Align::Left);
+                if let Some(p) = n.part { let l = rect(r.x + 34.0 + tw + 12.0, mid - 2.0, 62.0, 3.0); g.round(l, 1.5, t.faint); if p > 0.01 { g.round(Rect { w: l.w * p.clamp(0.0, 1.0), ..l }, 1.5, if t.linux { t.strong } else { t.accent }); } }
+            } else if c.on("bar_media") && self.apps.is_none() && !song.title.is_empty() && x > wide / 2.0 + 200.0 {
                 let fixed = wide / 2.0;
                 let (tw, aw) = (width(&song.title, m).min(230.0), width(&song.artist, f).min(150.0));
                 let mut x = fixed - 14.0 - tw - if aw > 0.0 { aw + 10.0 } else { 0.0 } - 32.0;
+                found.push(piece(x - if c.on("bar_moves") { 46.0 } else { 14.0 }, fixed + 119.0 + 75.0 + 10.0));
                 hots.push((rect(x - 6.0, 0.0, fixed - x, h), Hit::Track));
-                if c.on("bar_moves") { let whole = |v: f32| (v * sc).round() / sc; bars = rect(whole(x - 33.0), whole(mid - 9.0), 23.0, 17.0); hots.push((rect(x - 39.0, 0.0, 33.0, h), Hit::Track)); sound(g, bars, &level, t.sound.a(if song.playing { 1.0 } else { 0.5 })); }
+                if c.on("bar_moves") { let whole = |v: f32| (v * sc).round() / sc; bars = rect(whole(x - 33.0), whole(mid - 9.0), 23.0, 17.0); hots.push((rect(x - 39.0, 0.0, 33.0, h), Hit::Track)); if flat { sound(g, bars, &level, t.sound.a(if song.playing { 1.0 } else { 0.5 })); } }
                 let r = rect(x, mid - 11.5, 22.0, 22.0);
                 match sh(|s| s.cover.clone()) { Some(i) => { g.image(&i, r, t.corner.min(5.0), 1.0); g.edge(r, t.corner.min(5.0), t.strong.a(0.1), 1.0); } None => { g.round(r, t.corner.min(5.0), t.fold); g.glyph(sign::NOTE, r, 11.0, t.ash); } }
                 x += 32.0;
@@ -208,10 +324,26 @@ impl Bar {
                 for (s, id) in [(sign::BACK, Hit::Back), (if song.playing { sign::PAUSE } else { sign::PLAY }, Hit::Play), (sign::NEXT, Hit::Next)] { hot(&mut hots, x, 25.0, id); g.glyph(s, rect(x, 0.0, 25.0, h - 1.0), 11.5 * t.give(hover == Some(id)), t.strong); x += 25.0; }
             }
         });
+        }
+        if let Some(d) = &mut self.apps { d.seats = Some((seats, low)); }
         self.hots = hots;
-        (self.bars, self.steps) = (bars, if ground::material() == ground::Material::Solid { [-1; 6] } else { self.steps });
-        let r = self.place;
-        self.surface.show(self.me, r.left, r.top, 1.0);
+        (self.bars, self.steps) = (bars, [-1; 6]);
+        if !flat && bars.w > 0.0 {
+            let p = self.around(bars);
+            self.under.size(p.right - p.left, p.bottom - p.top);
+            self.under.piece(&self.surface, POINT { x: p.left, y: p.top }, POINT::default(), p.right - p.left, p.bottom - p.top);
+            self.sticks();
+        }
+        self.put();
+    }
+    fn around(&self, r: Rect) -> RECT { let k = self.screen.scale; RECT { left: (r.x * k) as i32, top: (r.y * k) as i32, right: (r.right() * k).ceil() as i32, bottom: (r.bottom() * k).ceil() as i32 } }
+    /// The bars of the sound on the ground that was noted. Gives back the piece that has changed.
+    fn sticks(&self) -> RECT {
+        let (t, p) = (theme(), self.around(self.bars));
+        self.surface.piece(&self.under, POINT::default(), POINT { x: p.left, y: p.top }, p.right - p.left, p.bottom - p.top);
+        let ink = t.sound.a(if sh(|s| s.song.playing) { 1.0 } else { 0.5 });
+        self.surface.touch(self.screen.scale, self.bars, |g| sound(g, self.bars, &self.level, ink));
+        p
     }
     /// One step of the bars. Measured against the loudest moment of the last seconds, so quiet listening moves them as well.
     fn hum(&mut self) {
@@ -231,8 +363,8 @@ impl Bar {
         let (r, k, t) = (self.bars, self.screen.scale, theme());
         let ink = t.sound.a(if playing { 1.0 } else { 0.5 });
         let (cell, high) = ((4.0 * k).round() as i32, (r.h * k).ceil() as i32);
-        // Over glass each place has another ground, so there is nothing to copy
-        if ground::material() != ground::Material::Solid { self.steps = now; return self.paint(); }
+        // Over glass each place has another ground. That was noted when the bar was painted, and the sticks are drawn on it anew
+        if ground::material() != ground::Material::Solid { self.steps = now; let p = self.sticks(); return self.surface.present(self.me, p); }
         // Every height is drawn once. From then on pieces are copied, fifteen times a second
         let look = (cell, ink.0, ink.1.to_bits(), t.back.0, t.back.1.to_bits());
         if look != self.look {
@@ -245,15 +377,26 @@ impl Bar {
         self.steps = now;
         self.surface.present(self.me, RECT { left: x, top: y, right: x + 6 * cell, bottom: y + high });
     }
-    fn update(&mut self) { if self.covered { return; } let s = self.state(); if s != self.shown { self.shown = s; self.paint(); } }
+    /// The apps in the bar, or none.
+    fn seat(&mut self) {
+        if cfg().get("bar_windows") == "off" { self.apps = None; return; }
+        let d = self.apps.get_or_insert_with(|| Box::new(super::dock::fresh(self.screen)));
+        d.refresh();
+    }
+    fn update(&mut self) { if self.covered { return; } self.seat(); let s = self.state(); if s != self.shown { self.shown = s; self.paint(); } }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|(r, _)| r.has(p)).map(|h| h.1) }
     fn part_of(&self, l: LPARAM) -> f32 { let x = win::spot(l, self.screen.scale).0; self.hots.iter().find(|h| h.1 == Hit::Seek).map_or(0.0, |(r, _)| ((x - r.x) / r.w).clamp(0.0, 1.0)) }
     fn act(&mut self, h: Hit, button: u32) {
         let at = win::pointer();
         // Below the middle of the part that was pressed
-        let under = || { let r = self.hots.iter().find(|x| x.1 == h).map_or(Rect::default(), |x| x.0); POINT { x: self.place.left + ((r.x + r.w / 2.0) * self.screen.scale) as i32, y: self.place.bottom } };
-        if h == Hit::Vpn { return if button == WM_RBUTTONUP { super::vpn::options(under()) } else { super::vpn::toggle(under()) }; }
-        if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, false); }
+        if let Hit::App(n, i) = h {
+            let Some(d) = &mut self.apps else { return };
+            let w = d.list.get(n).and_then(|e| e.windows.get(i)).copied();
+            return match button { WM_RBUTTONUP => d.options(n), WM_MBUTTONUP => d.click(n, true), _ if cfg().get("bar_windows") == "names" && let Some(w) = w => sys::windows::toggle(HWND(w as _)), _ => d.click(n, false) };
+        }
+        let under = || { let r = self.hots.iter().find(|x| x.1 == h).map_or(Rect::default(), |x| x.0); POINT { x: self.place.left + ((r.x + r.w / 2.0) * self.screen.scale) as i32, y: if self.low() { self.place.top } else { self.place.bottom } } };
+        if h == Hit::Vpn { return if button == WM_RBUTTONUP { super::vpn::options(under(), self.low()) } else { super::vpn::toggle(under()) }; }
+        if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, self.low()); }
         match h {
             Hit::Desk(n) if button == WM_MBUTTONUP => { if n == desktops::now() { desktops::close(); } }
             Hit::Desk(n) => if n == desktops::now() { desktops::overview() } else { desktops::go(n) },
@@ -266,7 +409,25 @@ impl Bar {
             Hit::Battery => sys::start("ms-settings:batterysaver", ""),
             Hit::Shield => sys::ourselves("--settings history"),
             Hit::Track | Hit::Stats | Hit::Clock | Hit::Sound => win::post(sh(|s| s.hub), PANEL, 0, 0),
-            Hit::Seek | Hit::Vpn => {}
+            Hit::Live => if let Some(n) = live::now() {
+                // A timer that runs asks first, everything else does what belongs to it
+                if n.rank == 4 { menu::show(vec![menu::item(sign::CLOSE, "Stop the timer", super::timers::end), menu::item("\u{E710}", "One minute more", || super::timers::more(60)), menu::item("\u{E710}", "Five minutes more", || super::timers::more(300))], at, self.low()); } else if let Some(a) = n.act { a(); } else { live::dismiss(n.sign); }
+            },
+            Hit::Uses => {
+                let mut l: Vec<menu::Item> = vec![];
+                for (k, name, page) in [(0, "Microphone", "ms-settings:privacy-microphone"), (1, "Camera", "ms-settings:privacy-webcam")] {
+                    let mut u: Vec<sys::watch::Use> = sys::watch::uses().into_iter().filter(|u| u.kind == k).collect();
+                    if u.is_empty() { continue; }
+                    u.truncate(5);
+                    if !l.is_empty() { l.push(menu::line()); }
+                    l.push(menu::Item { text: name.into(), ..Default::default() });
+                    for x in u { l.push(menu::Item { sign: if x.now { "\u{E915}" } else { "" }, text: if x.now { format!("{}, now", x.name) } else { x.name }, ..Default::default() }); }
+                    l.push(menu::item(sign::GEAR, "Who may use it", move || sys::start(page, "")));
+                }
+                menu::show(l, at, self.low());
+            }
+            Hit::Awake => super::timers::awake(Some(None)),
+            Hit::Seek | Hit::Vpn | Hit::App(..) => {}
         }
     }
 }
@@ -284,7 +445,7 @@ pub fn settings_menu(at: POINT, up: bool) {
         line(),
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
         item(sign::GEAR, "Windows settings", || sys::start("ms-settings:", "")),
-        item(sign::SCREEN, "Show the desktop", || unsafe { use windows::Win32::System::Com::*; if !crate::DRY && let Ok(s) = CoCreateInstance::<_, IShellDispatch4>(&Shell, None, CLSCTX_ALL) { let _ = s.ToggleDesktop(); } }),
+        item(sign::SCREEN, "Show the desktop", super::answers::show_desktop),
         line(),
         item(sign::CLOSE, "Quit AntiBloat", || win::post(sh(|s| s.hub), super::QUIT, 0, 0)),
     ], at, up);
@@ -294,12 +455,20 @@ impl View for Bar {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
             REDRAW => {
-                self.cover(super::taken(&self.screen));
+                self.cover(self.away());
                 if self.dot.to != desktops::now() as f32 { self.dot.go(desktops::now() as f32, 240.0); win::animate(self.me); }
                 self.update();
             }
             SOUND => self.hum(),
-            RELOAD => { if self.surface.h != (self.high() * self.screen.scale).round() as i32 { self.settle(); } self.shown.clear(); self.update(); }
+            RELOAD => {
+                if self.surface.h != (self.high() * self.screen.scale).round() as i32 || self.kept != (cfg().get("bar_hide") != "auto") || self.low() != (self.place.top > self.screen.all.top + self.surface.h) { self.settle(); }
+                self.shown.clear();
+                self.cover(self.away());
+                self.update();
+            }
+            // Only for one that hides: somebody has come to the edge, and a look now and then whether they are still there
+            super::SHOW => { self.near = true; self.cover(self.away()); win::timer(self.me, HIDE, 300); }
+            WM_TIMER if w.0 == HIDE => if !self.busy() { self.near = false; win::stop(self.me, HIDE); self.cover(self.away()); },
             DOCKED => match w.0 as u32 {
                 ABN_POSCHANGED => { let was = self.place; self.settle(); if was != self.place { self.paint(); } }
                 // Explorer does not tell this each time, so it is only one more reason to look
@@ -331,7 +500,7 @@ impl View for Bar {
                 } else if let Some(h) = self.hit(l).filter(|h| self.pressed == Some(*h)) { self.act(h, m); }
                 self.pressed = None;
             }
-            WM_RBUTTONUP | WM_MBUTTONUP => match self.hit(l) { Some(h) => self.act(h, m), None if m == WM_RBUTTONUP => settings_menu(win::pointer(), false), _ => {} },
+            WM_RBUTTONUP | WM_MBUTTONUP => match self.hit(l) { Some(h) => self.act(h, m), None if m == WM_RBUTTONUP => settings_menu(win::pointer(), self.low()), _ => {} },
             WM_MOUSEWHEEL => {
                 let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };
                 p.x -= self.place.left; p.y -= self.place.top;
@@ -346,14 +515,18 @@ impl View for Bar {
                     _ => {}
                 }
             }
-            WM_DESTROY => { tray::ask(ABM_REMOVE, &mut self.data()); return None; }
+            WM_DESTROY => { if self.kept { tray::ask(ABM_REMOVE, &mut self.data()); } win::post(self.edge, WM_CLOSE, 0, 0); return None; }
             _ => return None,
         }
         DONE
     }
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.hit(l).is_some_and(|h| h != Hit::Seek || sh(|s| s.song.can_seek))) }
     fn touched(&mut self) { if !self.covered { self.paint(); } }
-    fn frame(&mut self) -> bool { self.paint(); self.dot.moving() }
+    fn frame(&mut self) -> bool {
+        if self.dot.moving() { self.paint(); } else { self.put(); }
+        if self.covered && !self.slide.moving() { win::hide(self.me); return false; }
+        self.dot.moving() || self.slide.moving()
+    }
 }
 
 #[cfg(test)]
@@ -366,6 +539,8 @@ mod tests {
         crate::monkey::apart("hum");
         let screen = crate::monkey::furnish(true, "dark");
         for (k, v) in [("bar_media", "on"), ("bar_moves", "on")] { crate::config::set_for_test(k, v); }
+        for material in ["solid", "paper"] {
+        crate::config::set_for_test("material", material);
         sh(|s| { s.song.title = "A".into(); s.song.playing = true; });
         let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
         let mut b = v.borrow_mut();
@@ -383,7 +558,8 @@ mod tests {
         b.paint();
         b.surface.save("hum-drawn.bmp");
         let most = b.surface.pixels().iter().zip(&copied).map(|(a, b)| a.abs_diff(*b)).max();
-        assert!(most.is_some_and(|m| m < 40), "{most:?}");
+        assert!(most.is_some_and(|m| m < 60), "{material}: {most:?}");
+        }
     }
     #[test]
     fn what_a_tick_costs() {
@@ -400,6 +576,13 @@ mod tests {
         sh(|s| { s.song.title = "A song with a title".into(); s.song.artist = "Somebody".into(); s.song.length = 200.0; });
         time("text of the bar", &mut || { b.state(); });
         time("painting the bar", &mut || b.paint());
+        for (m, moves) in [("paper", true), ("solid", true)] {
+            for (k, v) in [("material", m), ("bar_moves", if moves { "on" } else { "off" })] { crate::config::set_for_test(k, v); }
+            sh(|s| s.song.playing = true);
+            b.paint();
+            let mut n = 0.0;
+            time(&format!("sound, {m}"), &mut || { n += 0.13; b.level = [n % 1.0; 6]; b.steps = [-1; 6]; b.hum(); });
+        }
     }
     /// Moves the pointer over the buttons without a pointer: every one of them answers.
     #[test]

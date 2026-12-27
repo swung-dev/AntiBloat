@@ -177,7 +177,7 @@ impl Pages {
         if let Some(g) = self.hard.and_then(|h| h.gpu).or(l.gpu) { self.gpu.go(g, 320.0); }
         self.stepped = Instant::now();
     }
-    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.dot.moving() || self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0 || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() }
+    fn moving(&self) -> bool { ms_since(self.entered) < 1100.0 || self.dot.moving() || self.tab == SYSTEM && (self.cpu.moving() || self.gpu.moving() || self.ram.moving() || ms_since(self.stepped) < 330.0) || ms_since(self.turned) < 500.0 || self.down.moving() || self.rolls.iter().any(|r| r.moving()) || self.lift.moving() }
 
     fn paint(&mut self) {
         if self.surface.w == 0 { return; }
@@ -421,7 +421,7 @@ impl Pages {
     }
     fn stands(&self) -> POINT {
         let s = self.screen;
-        let top = if cfg().on("bar") { sh(|x| x.bars.first().map(|b| win::rect_of(*b).bottom)).unwrap_or(s.all.top + (cfg().num("bar_height") * s.scale).round() as i32) } else { s.all.top };
+        let top = if cfg().on("bar") && cfg().get("bar_edge") == "top" { sh(|x| x.bars.first().map(|b| win::rect_of(*b).bottom)).unwrap_or(s.all.top + (cfg().num("bar_height") * s.scale).round() as i32) } else { s.all.top };
         POINT { x: (s.all.left + s.all.right - self.surface.w) / 2, y: top }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
@@ -544,7 +544,7 @@ pub(super) fn for_the_readme(s: Screen) {
     for (tab, n) in [(CALL, "call"), (MUSIC, "music"), (SYSTEM, "system")] {
         with(&mut |p| { p.screen = s; p.surface.size((W * s.scale) as i32, (H * s.scale) as i32); p.go(tab); p.spice = spicetify::State::On; });
         crate::monkey::pump(900);
-        with(&mut |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.turned = p.entered; p.shown.jump(1.0); p.paint(); p.surface.save(&format!("readme-page-{n}.bmp")); });
+        with(&mut |p| { p.entered = Instant::now() - std::time::Duration::from_secs(3); p.turned = p.entered; p.shown.jump(1.0); p.dot.jump(tab as f32); p.show.bars = (0..62).map(|i| { let x = i as f32 / 62.0; ((x * 9.0).sin() * 0.25 + (x * 31.0).sin() * 0.2 + 0.5) * (1.1 - x * 0.75) }).collect(); p.paint(); p.surface.save(&format!("readme-page-{n}.bmp")); });
     }
     win::close(h);
 }

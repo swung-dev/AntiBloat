@@ -46,7 +46,8 @@ pub fn make(wall: Option<Pixels>, pins: Option<Vec<String>>, windows: usize, sca
             let name = format!("{}  \u{00B7}  AntiBloat", crate::ui::themes::find(c.get("colors")).name);
             let f = medium(13.0);
             let w = crate::ui::draw::width(&name, f) + 24.0;
-            let r = rect(16.0, H as f32 - 44.0, w, 28.0);
+            let low = c.on("bar") && c.get("bar_edge") == "bottom";
+            let r = rect(16.0, H as f32 - 44.0 - if low { c.num("bar_height") * scale } else { 0.0 }, w, 28.0);
             g.round(r, t.corner.min(9.0), t.back.a(0.82));
             g.text(&name, r, f, t.strong, Align::Center);
         });

@@ -2,6 +2,19 @@
 
 The debloat entries were compared with the settings of Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer (all MIT), privacy.sexy, Optimizer, Atlas (GPL and AGPL), Winhance and ReviOS. AntiBloat contains no code or text of these projects, except for what stands below.
 
+## Colours
+
+Six of the themes use the colours of well-known palettes. Some values are a little darker or lighter here, so that all text can be read. The code of these projects is not in AntiBloat.
+
+| Theme | By | Licence |
+|---|---|---|
+| [Catppuccin](https://github.com/catppuccin/catppuccin) | Catppuccin | MIT |
+| [Nord](https://github.com/nordtheme/nord) | Sven Greb | MIT |
+| [Gruvbox](https://github.com/morhetz/gruvbox) | Pavel Pertsev | MIT/X11 |
+| [Everforest](https://github.com/sainnhe/everforest) | sainnhe | MIT |
+| [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | Rosé Pine | MIT |
+| [Tokyo Night](https://github.com/folke/tokyonight.nvim) | Folke Lemaitre | Apache 2.0 |
+
 ## Win11Debloat
 
 `catalog/start2.bin`, a Start menu without pinned apps, and many of the settings in `catalog/catalog.txt` come from [Win11Debloat](https://github.com/Raphire/Win11Debloat).

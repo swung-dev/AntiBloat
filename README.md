@@ -4,7 +4,7 @@
 
 # AntiBloat
 
-**A light desktop and an exact debloater for Windows 11, in one program of 3 MB.**
+**A light desktop and an exact debloater for Windows 11, in one program of 4 MB.**
 
 [![Release](https://img.shields.io/github/v/release/swung-dev/AntiBloat?color=ff6b1a&label=release)](https://github.com/swung-dev/AntiBloat/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
@@ -12,7 +12,7 @@
 
 [Build it](#build-it-from-source-recommended) · [Download](https://github.com/swung-dev/AntiBloat/releases/latest) · [All debloat entries](docs/DEBLOAT.md) · [How it works](docs/ARCHITECTURE.md) · [Changes](CHANGELOG.md)
 
-<img src="docs/images/desktop.png" alt="The Linux look with two Discord calls in the panel">
+<img src="docs/images/desktop.jpg" alt="A desktop in the theme Catppuccin with frosted glass and the page Music">
 
 </div>
 
@@ -51,7 +51,7 @@ The script looks for Rust and Microsoft's C++ build tools and fetches what is mi
 **5. Keep it.** In AntiBloat go to Settings, AntiBloat, *Install*. You need no administrator rights for that.
 
 **Update later:** `git pull`, then `.\build.cmd` and install again.
-**Check it first:** `.\build.cmd -Test` runs about 150 tests before it builds. They change nothing on your PC.
+**Check it first:** `.\build.cmd -Test` runs about 180 tests before it builds. They change nothing on your PC.
 
 <details>
 <summary>The build does not work</summary>
@@ -72,7 +72,7 @@ You can also build with `cargo build --release`. The program is then in `target\
 [Download the zip](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it anywhere and open `AntiBloat.exe`. Windows may say "Windows protected your PC", because the file is not signed: *More info*, then *Run anyway*. Each release has the SHA-256 of its zip. Compare it with:
 
 ```powershell
-Get-FileHash .\AntiBloat-1.8.4.zip
+Get-FileHash .\AntiBloat-1.9.0.zip
 ```
 
 AntiBloat removes nothing from Windows until you press *Start* in the debloater. Quit it, and the Windows taskbar is back.
@@ -102,15 +102,50 @@ AntiBloat has [235 entries](docs/DEBLOAT.md), from ads and telemetry to apps, se
 
 ## A desktop of its own
 
-<img src="docs/images/light.png" alt="The Clean look with Start and the panel" width="820">
+<img src="docs/images/looks.jpg" alt="Four looks: Islands in Rosé Pine, Classic in Graphite, Islands in Forest with icons in one colour, Linux in Tokyo Night" width="820">
 
-- **Two looks.** *Clean* is the default. *Linux* has a small dock that grows out of the edge of the screen and a panel that drops from the top bar. You can change each part of both.
+- **Five templates.** *Clean* with large icons, *Linux* with a small dock and a panel from the top, *Islands* with a bar in floating pieces, *Classic* with one bar at the bottom and your windows by name, and *Bare* with nothing until you touch the edge of the screen. You can change each part of all of them.
+- **Fourteen themes.** From plain black and white to Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine and Tokyo Night. One press changes the desktop, Files, Notepad with its code, and Task Manager. The colours can also come from your wallpaper or from the song.
+- **Frosted glass, clear or paper**, icons in one colour or on tiles, your font, round corners for the whole screen.
+- **Wallpapers it paints itself**, in the colours of your theme and the size of your screen. They can follow the light of the day. Your own comes back exactly.
+- **Share your look.** Settings, Look copies all of it as one line of text. Paste one from somebody else and you see it before you take it.
+- **Live spot.** The middle of the bar shows a timer, the volume, a drive you plug in, or a program that has just entered itself into autostart. An orange or green dot says that something uses your microphone or camera, and which program it is.
 - **Start in groups.** Chat, Games, Internet, Music and more. Start leaves out uninstallers, manuals and links; the search finds them.
 - **Right click an app.** You get what the app itself offers, like *New private window* in your browser.
 - **Panel.** Time, load, music, a mixer for each app, and your calls.
-- **Light and dark.** AntiBloat switches Windows and your apps too. Light turns the brightness of your wallpaper round and keeps its colours.
+- **Light and dark.** By hand or by the clock. AntiBloat switches Windows and your apps too. Light turns the brightness of your wallpaper round and keeps its colours.
+
+## Start answers
+
+<img src="docs/images/start.png" alt="Start calculates, and finds emoji" width="820">
+
+| Type | You get |
+|---|---|
+| `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The result. Enter copies it |
+| `10 min`, `pizza 12 min` | A timer in the bar |
+| `nord`, `desktop dots`, `theme light` | Any switch of AntiBloat, turned right there |
+| `lock`, `next song`, `mute`, `restart` | It is done. What ends your work asks twice |
+| `:heart`, `:rocket`, `:euro` | Emoji and signs, put where you write |
+| `yt cats`, `gh rust`, `w berlin` | A search on that site, in your browser |
+| `clip`, `snip` | What you copied, and texts you need again. The clipboard history is off until you switch it on, stays in memory, and never keeps what password managers copy |
+
+## Music you can see
+
+<img src="docs/images/music.png" alt="The page Music with bars that stand on the line of the song" width="620">
+
+The bars stand on the line of the song and move with its real sound. AntiBloat listens to your player alone, never to the microphone, and only while you look. There is a wave and a ring around the cover too. Press the cover and the music gets the whole page.
+
+It works with any player. With [Spicetify](https://spicetify.app) in Spotify you also get likes, the queue and lyrics.
+
+## Mullvad without opening Mullvad
+
+<img src="docs/images/mullvad.png" alt="The panel for Mullvad with countries, cities and servers" width="620">
+
+A small lock in the bar shows where you are connected. Press it, type `mal`, press Enter, and you are in Malmö. AntiBloat asks Mullvad's own command line tool, so the Mullvad app does not have to run. Your account, lockdown mode and DNS are never touched, and your address and place are written down nowhere.
 
 ## Discord calls without opening Discord
+
+<img src="docs/images/calls.png" alt="Two Discord calls in the panel" width="820">
 
 See who is in the call and who speaks. Mute, deafen or leave. Right click somebody for the menu Discord has for them, with volume and mute. If Discord, Canary and PTB are each in a call, you see them side by side. Discord stays in the background, also minimised.
 
@@ -127,7 +162,7 @@ AntiBloat reads the window of Discord the way a screen reader does. It uses no t
 
 It opens when you start Notepad or open a text file in Files. Your code editor keeps its own files. Settings, Files, *Built-in Notepad* switches it off.
 
-## Files, viewer, Task Manager, music
+## Files, viewer, Task Manager
 
 <table>
 <tr>
@@ -140,11 +175,11 @@ It opens when you start Notepad or open a text file in Files. Your code editor k
 </tr>
 <tr>
 <td><img src="docs/images/viewer.png" alt="Viewer"></td>
-<td><img src="docs/images/music.png" alt="Music"></td>
+<td><img src="docs/images/light.jpg" alt="The Clean template in the light"></td>
 </tr>
 <tr>
 <td><b>Viewer.</b> Pictures, videos and music. The arrow keys follow the order you see in Files.</td>
-<td><b>Music.</b> Works with any player. With <a href="https://spicetify.app">Spicetify</a> in Spotify you also get likes, the queue and lyrics.</td>
+<td><b>Quick panel.</b> Time, sound, music, load and calendar under the clock, here in the light.</td>
 </tr>
 </table>
 
@@ -163,6 +198,7 @@ AntiBloat has no browser engine, no account and no telemetry. It puts no code in
 | Ctrl + Shift + Esc | Task Manager |
 | Ctrl + T | Files. In browsers, editors and games the key keeps its own meaning |
 | Ctrl + E | Search (Linux look) |
+| Win + V | Clipboard history, if you switch it on |
 | Shift + Left / Right | Next desktop (Linux look) |
 
 You can change or turn off all of them under Settings, Keys.
@@ -199,7 +235,7 @@ Undo your changes first if you want them gone: Settings, *History and undo*. The
 
 | Place | What |
 |---|---|
-| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app, and in `notepad` your tabs and unsaved text (you can turn both off) |
+| `%APPDATA%\AntiBloat` | Settings, log, the light wallpaper, how long you used which app, what you chose in Start, snippets, a wallpaper it has painted, and in `notepad` your tabs and unsaved text (you can turn both off) |
 | `C:\ProgramData\AntiBloat` | The journal with your old values. Only administrators can write to it |
 | `%LOCALAPPDATA%\Programs\AntiBloat` | The program, once you have installed it |
 </details>

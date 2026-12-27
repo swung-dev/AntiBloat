@@ -69,6 +69,28 @@ The bar hides while something is full screen, and its space stays reserved. Anti
 
 "New private window" in the menu of a browser comes from the browser. Every program can leave such lines with Windows, which keeps them in `%APPDATA%\Microsoft\Windows\Recent\CustomDestinations`, one file for each app id. `src/sys/jump.rs` reads the tasks in it when you right-click the app, and skips what was opened lately. Only shortcuts are loaded from the file. Lines of apps from the Store are left out: they name no program that could be started.
 
+## Looks
+
+`src/ui/themes.rs` holds the colours as a table, `src/config.rs` the templates. `theme()` puts them together: the shapes of the template, the colours of the theme, then a colour from the wallpaper or the song. What is to be read gets as much contrast as reading needs, whatever colour comes in.
+
+Frosted glass (`src/ui/ground.rs`) is one small, blurred picture of the wallpaper for each screen. Bar, dock and menus cut their piece out of it. It is made when the wallpaper changes and costs nothing afterwards. It shows the wallpaper and not the windows behind.
+
+`src/ui/wall.rs` works out wallpapers from a kind, a number and four colours. The user's own picture is noted in `before.json` first and comes back when AntiBloat closes, also through the guard.
+
+A shared look is a line of text with options from our own table and a checksum. Whatever is not in the table is left out, so nothing in it can start, open or reach anything.
+
+## The sound of the player
+
+`src/sys/hear.rs` asks Windows for the sound of one process and its children (process loopback). It takes 43 thousandths of a second apart into notes with a Fourier transform and forgets them. The thread lives only while the page Music is open and something plays. Only the piece with the bars is drawn anew, at most sixty times a second.
+
+## Mullvad
+
+`src/sys/mullvad.rs` finds `mullvad.exe` through the service of Mullvad, below *Program Files* only. `status --json listen` waits and reports each change, so nothing is asked over and over. Only places that `relay list` has named are handed to the tool. When it is not connected, Mullvad names the place where the user really is: that is thrown away at once.
+
+## What is watched
+
+`src/sys/watch.rs` sleeps until Windows says that a key in the registry has changed: who uses microphone and camera, and what is in autostart. The clipboard history (`src/shell/clips.rs`) first asks whether something is marked as not to be kept, and does not open it then.
+
 ## Discord
 
 AntiBloat has no access to your account. `src/sys/discord.rs` reads the window through UI Automation, the interface for screen readers, and only while you look at the call.

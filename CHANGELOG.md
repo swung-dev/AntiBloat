@@ -1,5 +1,35 @@
 # Changes
 
+## 1.9.0
+
+**Looks**
+- Fourteen themes for everything at once: the desktop, Files, Notepad with its code, Task Manager and the settings. Each has a dark and a light half, and a test sees to it that all text can be read.
+- Three new templates: *Islands*, *Classic* with a bar at the bottom and windows by name, and *Bare*.
+- Frosted glass, clear and paper as materials. Icons in one colour or on tiles. Fonts. Round corners for the whole screen.
+- Wallpapers that AntiBloat paints itself, also in the light of the day. Your own comes back exactly.
+- Colours from your wallpaper or from the song. Dark and light by the clock.
+- Your whole look as one line of text, and a picture of your desktop to show around, without your windows, files and names.
+
+**Music you can see**
+- The page Music moves with the real sound of your player: as bars on the line of the song, as a wave, or as a ring around the cover. A press on the cover gives it the whole page.
+
+**Mullvad in the bar**
+- Location, on and off, search, pinned places and places used last, without opening Mullvad.
+
+**Start answers**
+- Sums, units, times and dates. Every switch of AntiBloat, commands, open windows, timers, emoji, snippets, the web, and what you copied.
+- It learns what you choose. You can switch each of these off.
+
+**The bar**
+- A live spot in the middle for timers and for what has just happened. If you switch it on also for the volume, for drives, and for programs that enter themselves into autostart.
+- A dot shows which program uses the microphone or the camera.
+- It can stand at the bottom, hide by itself, or hold your apps.
+
+**Also**
+- A page *What's new* in the settings. New things that watch or keep something are off until you switch them on.
+- Animations follow the switch of Windows until you choose for yourself.
+- The pictures in the readme show made-up drives, hardware and wallpapers.
+
 ## 1.8.4
 
 - A right click on an app, in the dock or in Start, shows what the app itself offers, as the taskbar of Windows does: *New window* and *New private window* in Brave, Chrome, Edge and Firefox, *New Window* in VS Code, and so on. With its own icons, and in the language of the app.

@@ -117,7 +117,10 @@ pub fn want(on: bool, to: HWND, message: u32) {
             let (out, began) = (c.stdout.take(), Instant::now());
             if TURN.load(SeqCst) != turn { let _ = c.kill(); return; }
             if let Ok(mut l) = LISTENS.lock() { *l = Some(c); }
-            for line in out.into_iter().flat_map(|o| BufReader::new(o).lines().map_while(Result::ok)) { if TURN.load(SeqCst) != turn { return; } if let Some(s) = state(&line) { set(Some(s)); } }
+            for line in out.into_iter().flat_map(|o| BufReader::new(o).lines().map_while(Result::ok)) {
+                if TURN.load(SeqCst) != turn { return; }
+                if let Some(s) = state(&line) { set(Some(s)); }
+            }
             if TURN.load(SeqCst) != turn { return; }
             if let Ok(mut l) = LISTENS.lock() && let Some(mut c) = l.take() { let _ = c.wait(); }
             set(None);

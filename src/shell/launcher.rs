@@ -1,5 +1,5 @@
 //! The start menu: pinned apps, all apps, and a search over apps, settings and files.
-use super::{FOUND, REDRAW, bar, dock, forget_icons, icon, menu, search, sh};
+use super::{FOUND, REDRAW, answers, bar, dock, forget_icons, icon, menu, search, sh};
 use crate::{config::cfg, sys::{self, apps, kinds}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, System::{DataExchange::COPYDATASTRUCT, WindowsProgramming::GetUserNameW}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -12,13 +12,13 @@ const COLS: usize = 6;
 const ICON: f32 = 34.0;
 
 #[derive(Clone, PartialEq)]
-enum What { App(String), Setting(String), File(String) }
+pub(super) enum What { App(String), Setting(String), File(String), /** With its sign. */ Do(&'static str, answers::Deed) }
 #[derive(Clone)]
-struct Row { what: What, name: String, more: String }
+pub(super) struct Row { pub what: What, pub name: String, pub more: String }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Item(usize), Field, Gear, Lock, Power, Clear }
 
-struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** The Linux template, and in it: apps and files side by side. */ linux: bool, find: bool, /** Where the letters stand. */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** How many of the rows are in the left list. */ split: usize, side: Glide, /** Files that fit, also those not in the list. */ found: usize, dirty: bool, opened: Option<std::time::Instant>, user: String }
+struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** The Linux template, and in it: apps and files side by side. */ linux: bool, find: bool, /** Where the letters stand. */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** How many of the rows are in the left list. */ split: usize, side: Glide, /** Files that fit, also those not in the list. */ found: usize, /** What stands in the place of the files, and that only the clipboard is wanted. */ aside: Option<&'static str>, clips: bool, /** A line that ends something was chosen once. */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Launcher");
@@ -28,7 +28,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut n = 257;
     let user = unsafe { GetUserNameW(Some(windows::core::PWSTR(b.as_mut_ptr())), &mut n) }.map(|_| String::from_utf16_lossy(&b[..n as usize - 1])).unwrap_or_default();
     let user = if crate::DRY { "Robin".into() } else { user };
-    let l = Launcher { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, query: Field::default(), files_only: false, rows: vec![], at: 0, hover: None, hots: vec![], scroll: Glide::at(0.0), tall: 0.0, files: vec![], linux: cfg().linux(), find: false, heads: vec![], cells: vec![], split: 0, side: Glide::at(0.0), found: 0, dirty: true, opened: None, user };
+    let l = Launcher { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, query: Field::default(), files_only: false, rows: vec![], at: 0, hover: None, hots: vec![], scroll: Glide::at(0.0), tall: 0.0, files: vec![], linux: cfg().linux(), find: false, heads: vec![], cells: vec![], split: 0, side: Glide::at(0.0), found: 0, aside: None, clips: false, sure: false, dirty: true, opened: None, user };
     let (h, v) = win::open(l, style)?;
     v.borrow_mut().me = h;
     Ok(h)
@@ -37,8 +37,11 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
 pub fn toggle(files: bool) { win::post(sh(|s| s.launcher), super::LAUNCHER, files as usize, 0); }
 
 impl Launcher {
-    fn begin(&mut self, files: bool) {
-        self.open = true;
+    fn begin(&mut self, how: usize) {
+        let files = how == 1;
+        (self.open, self.clips, self.aside, self.sure) = (true, how == 2, None, false);
+        let front = unsafe { GetForegroundWindow() };
+        if front != self.me { sh(|s| s.before = front.0 as isize); }
         self.opened = Some(std::time::Instant::now());
         self.files_only = files && !self.linux;
         self.find = files && self.linux;
@@ -83,6 +86,9 @@ impl Launcher {
             }));
             hits.extend(search::tools(q).into_iter().map(|(s, name, path)| (s, Row { what: What::File(path), name: name.into(), more: "Windows tool".into() })));
         }
+        hits.extend(answers::lines(&self.query, q));
+        // What was chosen for the same letters before
+        if cfg().on("find_learn") && let Some(k) = cfg().picks.get(q) && let Some(h) = hits.iter_mut().find(|h| key(&h.1.what).as_deref() == Some(k)) { h.0 += 2000; }
         hits.retain(|h| h.0 > 0);
         hits.sort_by_key(|h| std::cmp::Reverse(h.0));
         hits.truncate(if self.linux { 30 } else { 12 });
@@ -104,10 +110,10 @@ impl Launcher {
         let q = self.query.trim().to_lowercase();
         self.heads.clear();
         self.cells.clear();
-        if self.find || !q.is_empty() {
-            self.rows = if q.is_empty() { self.suggested() } else { self.hits(&q) };
+        if self.find || self.clips || !q.is_empty() {
+            self.rows = if q.is_empty() || self.clips { self.suggested() } else { self.hits(&q) };
             self.split = self.rows.len();
-            self.rows.extend(self.files.iter().cloned());
+            match self.other() { Some(l) => self.rows.extend(l), None => self.rows.extend(self.files.iter().cloned()) }
             let at = |i: usize, x: f32, w: f32| rect(x, 4.0 + i as f32 * 48.0, w, 46.0);
             self.cells = (0..self.rows.len()).map(|n| if n < self.split { at(n, 18.0, 236.0) } else { at(n - self.split, 271.0, 358.0) }).collect();
         } else {
@@ -169,14 +175,18 @@ impl Launcher {
     fn look(&mut self) {
         if self.linux { return self.look_linux(); }
         let q = self.query.trim().to_lowercase();
-        if q.is_empty() && !self.files_only { self.shelves(cfg().pins.as_ref()); } else {
-            let hits = if self.files_only { vec![] } else { self.hits(&q) };
-            self.rows = hits.into_iter().chain(self.files.iter().cloned()).collect();
+        if q.is_empty() && !self.files_only && !self.clips { self.shelves(cfg().pins.as_ref()); } else {
+            let other = self.other();
+            let hits = if self.files_only || other.is_some() { vec![] } else { self.hits(&q) };
+            self.rows = hits.into_iter().chain(match other { Some(l) => l, None => self.files.clone() }).collect();
         }
         self.at = self.at.min(self.rows.len().saturating_sub(1));
         self.dirty = true;
     }
+    /// Emoji, snippets or copied things instead of files.
+    fn other(&mut self) -> Option<Vec<Row>> { let a = answers::aside(&self.query, self.clips); self.aside = a.as_ref().map(|a| a.0); a.map(|a| a.1) }
     fn typed(&mut self) {
+        self.sure = false;
         self.at = 0;
         self.scroll.jump(0.0);
         self.side.jump(0.0);
@@ -184,10 +194,12 @@ impl Launcher {
         self.found = 0;
         if self.files_only || self.find || cfg().on("find_files") { search::files(self.me, self.query.trim()); }
         self.look();
+        // There the first of the other list is what somebody means
+        if self.linux && self.aside.is_some() && self.split < self.rows.len() { self.at = self.split; }
         self.paint();
     }
     fn edited(&mut self, d: Did) { match d { Did::Changed => self.typed(), Did::Moved => self.paint(), Did::No => {} } }
-    fn grid(&self) -> bool { self.query.trim().is_empty() && !self.files_only && !self.find }
+    fn grid(&self) -> bool { self.query.trim().is_empty() && !self.files_only && !self.find && !self.clips }
     /// Place of an item, before scrolling.
     fn place(&self, n: usize) -> Rect {
         if self.linux || self.grid() { return self.cells.get(n).copied().unwrap_or_default(); }
@@ -220,7 +232,8 @@ impl Launcher {
             c.glyph(if id == Hit::Power { sign::POWER } else { sign::CLOSE }, b, if id == Hit::Power { 16.0 } else { 9.0 } * t.give(hover == Some(id)), t.text);
             hots.push((b, id));
             let picture = |row: &Row, i: Rect| {
-                let address = match &row.what { What::App(id) => Some(super::picture(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                let address = match &row.what { What::App(id) => Some(super::dressed(super::picture(id))), What::File(p) => Some(p.clone()), What::Setting(_) | What::Do(..) => None };
+                if let What::Do(s, _) = &row.what { return c.glyph(s, i, 16.0, t.text); }
                 match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 17.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
             };
             let bar = |b: Rect, long: f32, at: f32| if long > b.h { let hh = (b.h * b.h / long).max(28.0); c.round(rect(b.right() - 4.0, b.y + at / (long - b.h) * (b.h - hh), 2.5, hh), 1.2, t.faint); };
@@ -255,10 +268,10 @@ impl Launcher {
                 c.text(&count, rect(end - cw, 79.0, cw, 17.0), medium(10.5), t.text, Align::Center);
             };
             head("\u{E71D}", if typed { "Apps" } else { "Suggested apps" }, left.to_string(), 41.0, 239.0);
-            head("\u{E8B7}", "Files", format!("{right} / {}", self.found), 295.0, 614.0);
+            match self.aside { Some(n) => head(if n == "Clipboard" { "\u{E8C8}" } else if n == "Snippets" { "\u{E8A5}" } else { "\u{E76E}" }, n, right.to_string(), 295.0, 614.0), None => head("\u{E8B7}", "Files", format!("{right} / {}", self.found), 295.0, 614.0) }
             let empty = |r: Rect, s: &str, a: &str, b: &str| { c.round(r, k(8.0), t.card); c.edge(r, k(8.0), t.fold, 1.0); c.glyph(s, rect(r.x, r.y + 22.0, r.w, 26.0), 22.0, t.text); c.text(a, rect(r.x, r.y + 52.0, r.w, 20.0), medium(12.0), t.text, Align::Center); c.text(b, rect(r.x, r.y + 69.0, r.w, 18.0), text(11.0), t.text, Align::Center); };
             if left == 0 { empty(rect(21.0, 121.0, 229.0, 108.0), "\u{E71D}", "No matching applications", "Check files or refine your query"); }
-            if right == 0 { let few = self.query.trim().chars().count() < 2; empty(rect(276.0, 121.0, 350.0, 108.0), "\u{E8B7}", if few { "Type to search files" } else { "No matching files" }, if few { "Files and folders will appear here" } else { "Try fewer or other words" }); }
+            if right == 0 && self.aside.is_some() { empty(rect(276.0, 121.0, 350.0, 108.0), "\u{E76E}", "Nothing here", if self.aside == Some("Clipboard") { "What you copy from now on shows up here" } else { "Try another word" }); } else if right == 0 { let few = self.query.trim().chars().count() < 2; empty(rect(276.0, 121.0, 350.0, 108.0), "\u{E8B7}", if few { "Type to search files" } else { "No matching files" }, if few { "Files and folders will appear here" } else { "Try fewer or other words" }); }
             for (from, to) in [(0, left), (left, left + right)] {
                 if to == from { continue; }
                 let (b, scroll) = (self.body(from), self.roll(from).now());
@@ -323,7 +336,8 @@ impl Launcher {
                     let on = n == self.at && (!self.grid() || self.hover == Some(Hit::Item(n)) || self.at > 0);
                     if on || hover == Some(Hit::Item(n)) { c.round(r.inset(2.0), t.corner.min(10.0), t.fold); }
                     let i = if self.grid() { rect(r.x + (r.w - ICON) / 2.0, r.y + 14.0, ICON, ICON) } else { rect(r.x + 12.0, r.y + 9.0, 30.0, 30.0) };
-                    let address = match &row.what { What::App(id) => Some(super::picture(id)), What::File(p) => Some(p.clone()), What::Setting(_) => None };
+                    let address = match &row.what { What::App(id) => Some(super::dressed(super::picture(id))), What::File(p) => Some(p.clone()), What::Setting(_) | What::Do(..) => None };
+                if let What::Do(s, _) = &row.what { return c.glyph(s, i, 16.0, t.text); }
                     match address.as_ref().and_then(|a| icon(a, self.pixels())) { Some(p) => c.image(&p, i, 0.0, 1.0), None if matches!(row.what, What::Setting(_)) => c.glyph(sign::GEAR, i, 19.0, t.text), None if address.is_some_and(|a| super::bare(&a, self.pixels())) => super::tile(c, i, &row.name), None => {} }
                     if self.grid() { names(c, &row.name, rect(r.x + 4.0, r.y + 56.0, r.w - 8.0, 34.0), t.text); }
                     else {
@@ -356,7 +370,7 @@ impl Launcher {
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);
         let x = (s.all.left + s.all.right - self.surface.w) / 2;
-        let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - ((dock::high() + cfg().num("dock_float") - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
+        let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - (((if cfg().on("dock") { dock::high() + cfg().num("dock_float") } else { 0.0 }) + (if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { cfg().num("bar_height") } else { 0.0 }) - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
         POINT { x, y }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
@@ -379,12 +393,25 @@ impl Launcher {
     fn run(&mut self, n: usize, admin: bool) { if let Some(r) = self.rows.get(n).cloned() { self.start(r, admin); } }
     /// Opens something, and Start is gone.
     fn start(&mut self, r: Row, admin: bool) {
+        let q = self.query.trim().to_lowercase();
+        if let What::Do(_, d) = &r.what {
+            // What ends the work of somebody wants a second Enter
+            if answers::grave(d) && !std::mem::replace(&mut self.sure, true) { if let Some(x) = self.rows.get_mut(self.at) { x.more = "Press Enter again to do it".into(); } return self.paint(); }
+            self.sure = false;
+            let d = d.clone();
+            if matches!(d, answers::Deed::Set(..)) { answers::run(d, self.me); self.look(); return self.paint(); }
+            self.end();
+            answers::run(d, self.me);
+            return;
+        }
+        if cfg().on("find_learn") && !q.is_empty() && q.chars().count() <= 24 && let Some(k) = key(&r.what) { crate::config::change(|c| { if c.picks.len() > 400 { c.picks.pop_first(); } c.picks.insert(q, k); }); }
         self.end();
         if let What::App(id) = &r.what { let id = id.clone(); crate::config::change(|c| { c.recent.retain(|x| *x != id); c.recent.insert(0, id); c.recent.truncate(9); }); }
         match r.what {
             What::App(id) if admin && !id.starts_with("own:") => sys::start_as(&apps::address(&id), "", None, true),
             What::App(id) => super::launch(&id),
             What::Setting(u) | What::File(u) => sys::start(&u, ""),
+            What::Do(..) => {}
         }
     }
     fn options(&mut self, n: usize) {
@@ -412,6 +439,7 @@ impl Launcher {
             }
             What::File(p) => l.push(item(sign::FOLDER, "Show in folder", { let p = p.clone(); move || { gone(); show_in_folder(&p); } })),
             What::Setting(_) => {}
+            What::Do(_, d) => { l[0].text = "Do it".into(); l.extend(answers::options(d)); }
         }
         menu::show(l, win::pointer(), false);
     }
@@ -426,6 +454,8 @@ fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
     match n { Some(n) => { c.text(&words[..n].join(" "), Rect { h: 16.0, ..r }, f, color, Align::Center); c.text(&words[n..].join(" "), rect(r.x, r.y + 16.0, r.w, 16.0), f, color, Align::Center); } None => c.text(s, Rect { h: 16.0, ..r }, f, color, Align::Center) }
 }
 
+/// By what a choice is remembered.
+fn key(w: &What) -> Option<String> { match w { What::App(s) | What::Setting(s) | What::File(s) => Some(s.clone()), What::Do(..) => None } }
 fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
 
 /// The view of the window, when nobody else holds it.
@@ -458,7 +488,7 @@ pub fn power_menu(at: POINT, up: bool) {
 impl View for Launcher {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            super::LAUNCHER => if self.open { self.end() } else { self.begin(w.0 == 1) },
+            super::LAUNCHER => if self.open { self.end() } else { self.begin(w.0) },
             super::CLOSE => self.end(),
             REDRAW if self.open => { self.look(); win::animate(self.me); }
             FOUND => { let f = *unsafe { Box::from_raw(w.0 as *mut search::Found) }; if f.query == self.query.trim() { self.found = f.files.len(); self.files = f.files.into_iter().map(file).collect(); self.look(); self.paint(); } }
@@ -477,7 +507,7 @@ impl View for Launcher {
             WM_KEYDOWN => {
                 let (at, cols) = (self.at as isize, if self.grid() { COLS as isize } else { 1 });
                 match VIRTUAL_KEY(w.0 as u16) {
-                    VK_ESCAPE => if self.query.is_empty() { self.end() } else { self.query.clear(); self.typed(); },
+                    VK_ESCAPE => if self.query.is_empty() || self.clips { self.end() } else { self.query.clear(); self.typed(); },
                     VK_DOWN => self.move_to(self.beside(true)), VK_UP => self.move_to(self.beside(false)), VK_TAB => self.move_to(at + if win::held(VK_SHIFT) { -1 } else { 1 }),
                     VK_RIGHT if self.grid() => self.move_to(at + 1), VK_LEFT if self.grid() => self.move_to(at - 1),
                     // From one list into the other
@@ -571,5 +601,77 @@ mod tests {
         l.message(WM_CHAR, WPARAM('Y' as usize), LPARAM(0));
         assert_eq!(&*l.query, "Y X world");
         assert!(l.cursor(at(100.0, 35.0)) == IDC_IBEAM && l.cursor(at(2.0, 300.0)) == IDC_ARROW);
+    }
+}
+
+#[cfg(test)]
+mod answers_tests {
+    use super::*;
+    use crate::{config, monkey};
+    fn open_with(s: Screen, how: usize, q: &str) -> HWND {
+        let h = open(s).unwrap();
+        unsafe { SendMessageW(h, super::super::LAUNCHER, Some(WPARAM(how)), Some(LPARAM(0))); for c in q.encode_utf16() { SendMessageW(h, WM_CHAR, Some(WPARAM(c as usize)), Some(LPARAM(0))); } }
+        h
+    }
+    fn view<T>(h: HWND, f: impl FnOnce(&mut Launcher) -> T) -> T { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }) }
+    /// What is typed is answered: sums first, a switch stays in the list, what ends something is asked twice, and choices are learned.
+    #[test]
+    fn answers_are_there() {
+        monkey::apart("answers");
+        for linux in [true, false] {
+            let s = monkey::furnish(linux, "dark");
+            sh(|x| x.apps = std::rc::Rc::new(["Notes", "Notebook", "Paint"].iter().map(|n| apps::App { id: format!("test.{n}"), name: n.to_string(), target: String::new(), kind: 0 }).collect()));
+            config::change(|c| { c.picks.clear(); c.wall_seed = 0; });
+            let h = open_with(s, 0, "12*12");
+            view(h, |l| assert_eq!((l.rows[0].name.as_str(), l.at), ("144", 0)));
+            view(h, |l| l.run(0, false));
+            assert_eq!(crate::ui::field::pasted(HWND::default()).as_deref(), Some("144"));
+            // A switch is turned and stays where it is
+            win::close(h);
+            let h = open_with(s, 0, "desktop dots");
+            view(h, |l| { assert!(l.rows[0].name.ends_with(": on"), "{}", l.rows[0].name); l.run(0, false); assert!(l.open && l.rows[0].name.ends_with(": off")); l.run(0, false); assert!(cfg().on("bar_desks")); });
+            win::close(h);
+            let h = open_with(s, 0, "shut down");
+            view(h, |l| { l.run(0, false); assert!(l.open && l.rows[0].more.contains("again")); l.run(0, false); assert!(!l.open); });
+            win::close(h);
+            // Learned: Notebook comes first after it was chosen once
+            let h = open_with(s, 0, "note");
+            let first = view(h, |l| l.rows[0].name.clone());
+            let n = view(h, |l| l.rows.iter().position(|r| matches!(&r.what, What::App(_)) && r.name != first).unwrap());
+            let other = view(h, |l| { let o = l.rows[n].name.clone(); l.run(n, false); o });
+            win::close(h);
+            let h = open_with(s, 0, "note");
+            view(h, |l| assert_eq!(l.rows[0].name, other));
+            win::close(h);
+            // Emoji in the place of the files
+            let h = open_with(s, 0, ":rocket");
+            view(h, |l| { assert_eq!(l.aside, Some("Emoji and signs")); let r = &l.rows[l.at]; assert!(r.name.starts_with('\u{1F680}'), "{}", r.name); });
+            win::close(h);
+            // The clipboard, switched off and on
+            let h = open_with(s, 2, "");
+            view(h, |l| { assert!(l.rows.last().unwrap().name.contains("Remember")); });
+            win::close(h);
+            config::set_for_test("clips", "on");
+            let h = open_with(s, 2, "");
+            view(h, |l| assert_eq!(l.aside, Some("Clipboard")));
+            win::close(h);
+            config::set_for_test("clips", "off");
+        }
+    }
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn answers_look() {
+        monkey::apart("answerslook");
+        for (linux, theme) in [(true, "dark"), (false, "light")] {
+            let s = monkey::furnish(linux, theme);
+            let known = ["Discord", "Spotify", "Brave", "Notepad", "Paint", "Calculator", "Steam", "Terminal"];
+            sh(|x| { x.apps = std::rc::Rc::new(apps::all().into_iter().filter(|a| known.contains(&a.name.as_str())).collect()); x.windows = vec![crate::sys::windows::Window { h: 5, title: "Notes for the trip - Notepad".into(), app: String::new(), exe: String::new() }]; });
+            config::set_for_test("colors", if linux { "catppuccin" } else { "plain" });
+            for (n, q) in [("sum", "15% of 80"), ("unit", "5 ft in cm"), ("theme", "nord"), ("emoji", ":heart"), ("timer", "pizza 12 min"), ("note", "note"), ("snip", "snip")] {
+                let h = open_with(s, 0, q);
+                view(h, |l| { l.shown.jump(1.0); l.paint(); l.surface.save(&format!("answer-{theme}-{n}.bmp")); });
+                win::close(h);
+            }
+        }
     }
 }

@@ -18,6 +18,7 @@ pub mod reg;
 pub mod spicetify;
 pub mod stats;
 pub mod taskbar;
+pub mod watch;
 pub mod web;
 pub mod windows;
 

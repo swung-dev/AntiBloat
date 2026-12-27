@@ -102,7 +102,11 @@ impl Theme {
 }
 
 /// How long a movement takes, after what the user has chosen. 0: none.
-pub fn ms(full: f32) -> f32 { match cfg().get("motion") { "full" => full, "quick" => full * 0.5, _ => 0.0 } }
+pub fn ms(full: f32) -> f32 {
+    // Until somebody chooses, the switch "Animation effects" of Windows counts
+    static MOVES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| unsafe { use windows::Win32::UI::WindowsAndMessaging::*; let mut on = windows::core::BOOL(1); let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), Default::default()); crate::DRY || on.as_bool() });
+    match cfg().get("motion") { "full" if !cfg().chosen("motion") && !*MOVES => 0.0, "full" => full, "quick" => full * 0.5, _ => 0.0 }
+}
 
 /// A number on its way to another one: quick at first, soft at the end.
 #[derive(Clone, Copy)]

@@ -42,13 +42,14 @@ impl Pages {
         let color = song.color.map_or(t.ring, |c| Color(c, 1.0)).seen(t.card, 2.2);
         let at = match self.drag { Some((Hit::Seek, v)) => v, _ if song.length > 0.0 => (song.position() / song.length) as f32, _ => 1.0 };
         let sung = r.x + r.w * at.clamp(0.0, 1.0);
+        if f == Form::Bars {
+            return self.surface.sticks(self.screen.scale, bars.iter().enumerate().filter(|b| b.1 * r.h >= 1.0).map(|(i, v)| {
+                let (x, h) = (r.x + i as f32 * STEP + (STEP - 3.0) / 2.0, (v * r.h).max(3.0));
+                (rect(x, r.bottom() - h, 3.0, h), if x + 1.5 <= sung { color } else { color.a(0.26) })
+            }));
+        }
         self.surface.touch(self.screen.scale, r, |c| match f {
-            Form::Bars => for (i, v) in bars.iter().enumerate() {
-                let h = v * r.h;
-                if h < 1.0 { continue; }
-                let x = r.x + i as f32 * STEP + (STEP - 3.0) / 2.0;
-                c.round(rect(x, r.bottom() - h.max(3.0), 3.0, h.max(3.0)), 1.5, if x + 1.5 <= sung { color } else { color.a(0.26) });
-            },
+            Form::Bars => {}
             Form::Wave => {
                 let step = r.w / (bars.len() as f32 - 1.0);
                 let p: Vec<(f32, f32)> = bars.iter().enumerate().map(|(i, v)| (r.x + i as f32 * step, r.bottom() - 1.0 - v * (r.h - 3.0))).collect();
@@ -187,6 +188,56 @@ mod tests {
             crate::config::set_for_test("music_show", "bars");
             // The whole page and back, by the cover and by Esc
             with(h, |p| { p.large = false; p.paint(); p.act(Hit::Large); assert!(p.large); p.message(WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0)); assert!(!p.large && p.open); });
+            win::close(h);
+        }
+    }
+    /// What one step of the bars costs, part by part. Worth something with `--release` only.
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_step_costs() {
+        monkey::apart("stagecost");
+        let s = monkey::furnish(true, "dark");
+        let h = open(s).unwrap();
+        crate::config::set_for_test("music_show", "bars");
+        with(h, |p| { p.begin(); p.go(MUSIC); p.entered = Instant::now() - std::time::Duration::from_secs(3); p.paint(); });
+        monkey::pump(300);
+        with(h, |p| {
+            let tone: Vec<f32> = (0..2048).map(|i| (i as f32 * 0.05).sin() * 0.3 + (i as f32 * 0.4).sin() * 0.1).collect();
+            let time = |n: &str, f: &mut dyn FnMut()| { f(); let t = Instant::now(); for _ in 0..200 { f(); } println!("{n:18} {:.3} ms", t.elapsed().as_secs_f64() * 5.0); };
+            let r = p.stage().unwrap().1;
+            let px = p.pixels(r);
+            time("notes", &mut || { p.show.step(Some(&tone), 62); });
+            time("ground", &mut || p.surface.piece(&p.ground, POINT::default(), POINT { x: px.left, y: px.top }, px.right - px.left, px.bottom - px.top));
+            time("bars", &mut || p.draw_show());
+            time("to the window", &mut || p.surface.present(p.me, px));
+            time("whole window", &mut || p.put());
+            time("whole page", &mut || p.paint());
+            time("nothing drawn", &mut || p.surface.touch(1.0, r, |_| {}));
+        });
+        win::close(h);
+    }
+    /// Three seconds as they really go by, once with the bars and once without. The time is that of all threads on the processor.
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_a_second_costs() {
+        monkey::apart("stagesecond");
+        let s = monkey::furnish(true, "dark");
+        let used = || unsafe { let (mut a, mut b, mut k, mut u) = Default::default(); let _ = windows::Win32::System::Threading::GetProcessTimes(windows::Win32::System::Threading::GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u); (k.dwLowDateTime as u64 + u.dwLowDateTime as u64) as f64 / 1e4 };
+        for form in ["off", "bars", "wave", "ring"] {
+            let h = open(s).unwrap();
+            crate::config::set_for_test("music_show", form);
+            with(h, |p| { p.begin(); p.go(MUSIC); });
+            for (what, long) in [("arriving", 1300u128), ("then", 3000)] {
+                if what == "then" { with(h, |p| if form != "off" { p.ear = Some(Ear::new("nobody")); }); }
+                let (t, c, mut frames, mut whole) = (Instant::now(), used(), 0, 0);
+                while t.elapsed().as_millis() < long {
+                    monkey::pump(0);
+                    if unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_err() { std::thread::sleep(std::time::Duration::from_millis(7)); }
+                    if let Some(v) = win::find(h) { frames += v.borrow_mut().frame() as usize; }
+                    whole += with(h, |p| p.moving()) as usize;
+                }
+                println!("{form} {what}: {:.1} % of a core, {frames} frames, {whole} whole ones", (used() - c) / long as f64 * 100.0);
+            }
             win::close(h);
         }
     }

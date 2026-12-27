@@ -235,7 +235,9 @@ impl Panel {
     }
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);
-        let top = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 };
+        let bar = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 };
+        if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { return POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.bottom - self.surface.h + ((EDGE - 8.0 - bar) * sc) as i32 }; }
+        let top = bar;
         POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.top + ((top + 8.0 - EDGE) * sc) as i32 }
     }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }

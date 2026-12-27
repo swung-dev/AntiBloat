@@ -27,6 +27,7 @@ enum Hit { Switch, Field, Row(usize), Fold(usize) }
 struct Vpn { me: HWND, screen: Screen, x: i32, y: i32, surface: Surface, shown: Glide, query: Field, known: Option<Known>, open: HashSet<String>, lines: Vec<Line>, at: Option<usize>, scroll: Glide, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, /** Where it is on its way to, and since when. */ to: Option<(String, Instant)>, wrong: Option<String>, going: bool }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
+pub fn is_open() -> bool { OPEN.get() != 0 }
 /// Something has changed at Mullvad.
 pub fn heard() { win::post(HWND(OPEN.get() as _), super::VPN, 0, 0); }
 
@@ -46,7 +47,7 @@ fn open(under: POINT) -> windows::core::Result<HWND> {
     style.title = "Mullvad";
     let mut surface = Surface::default();
     surface.size(w, h);
-    let v = Vpn { me: HWND::default(), screen: s, x, y: under.y - edge + (6.0 * s.scale) as i32, surface, shown: Glide::at(0.0), query: Field::default(), known: None, open: HashSet::new(), lines: vec![], at: None, scroll: Glide::at(0.0), hots: vec![], hover: None, to: None, wrong: None, going: false };
+    let v = Vpn { me: HWND::default(), screen: s, x, y: if under.y > (s.all.top + s.all.bottom) / 2 { under.y - h + edge - (6.0 * s.scale) as i32 } else { under.y - edge + (6.0 * s.scale) as i32 }, surface, shown: Glide::at(0.0), query: Field::default(), known: None, open: HashSet::new(), lines: vec![], at: None, scroll: Glide::at(0.0), hots: vec![], hover: None, to: None, wrong: None, going: false };
     let (h, v) = win::open(v, style)?;
     OPEN.set(h.0 as isize);
     let mut v = v.borrow_mut();
@@ -72,13 +73,13 @@ fn act(what: impl FnOnce() -> Result<(), String> + Send + 'static, tell: isize) 
     if crate::DRY { return; }
     std::thread::spawn(move || if let Err(e) = what() { crate::log("Mullvad refused"); win::post(HWND(tell as _), SAID, Box::into_raw(Box::new(e)) as usize, 0); });
 }
-/// Goes to the place that fits a text best, as "sweden" or "malmö" typed into Start. What it is called, or `None`.
-pub fn best(q: &str) -> Option<(String, String)> { let l = mullvad::list(); lines_for(&l, &[], q).into_iter().find_map(|l| match l { Line::Place { code, name, about, .. } => Some((code, if about.is_empty() { name } else { format!("{name}, {about}") })), _ => None }) }
+/// Places that fit a text typed into Start, the best first: how Mullvad calls them, and how people do.
+pub fn fitting(q: &str, most: usize) -> Vec<(String, String)> { lines_for(&mullvad::list(), &[], q).into_iter().filter_map(|l| match l { Line::Place { code, name, about, .. } => Some((code, if about.is_empty() { name } else { format!("{name}, {about}") })), _ => None }).take(most).collect() }
 pub fn travel(code: &str) { go(code.into(), 0); }
 pub fn switch(on: bool) { act(move || mullvad::connect(on), 0); }
 
 /// The menu of the sign in the bar.
-pub fn options(at: POINT) {
+pub fn options(at: POINT, up: bool) {
     let now = mullvad::now().unwrap_or_default();
     let mut m = vec![];
     if now.stand == Stand::Off || now.stand == Stand::Blocked { m.push(item(sign::LOCK, "Connect", || switch(true))); } else {
@@ -91,7 +92,7 @@ pub fn options(at: POINT) {
     for (name, code) in last { m.push(item(sign::PLACE, name, move || go(code, 0))); }
     m.push(line());
     m.push(item(sign::OPEN, "Open Mullvad", || if let Some(p) = std::env::var_os("ProgramW6432").or(std::env::var_os("ProgramFiles")) { sys::start(&std::path::Path::new(&p).join(r"Mullvad VPN\Mullvad VPN.exe").to_string_lossy(), ""); }));
-    menu::show(m, at, false);
+    menu::show(m, at, up);
 }
 fn called(l: &[Country], code: &str) -> Option<String> { code.strip_prefix("list ").map(String::from).or_else(|| mullvad::name_of(l, code)) }
 /// Letters without their marks, so that "malmo" finds Malmö.
@@ -225,7 +226,10 @@ impl Vpn {
     }
     fn put(&self) { let p = self.shown.now(); self.surface.show(self.me, self.x, self.y - ((1.0 - p) * 14.0 * self.screen.scale) as i32, p); }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
-    fn edited(&mut self, d: Did) { if d == Did::Changed { self.wrong = None; self.scroll.jump(0.0); self.arrange(); } if d != Did::No { self.paint(); } }
+    fn edited(&mut self, d: Did) { 
+        if d == Did::Changed { self.wrong = None; self.scroll.jump(0.0); self.arrange(); }
+        if d != Did::No { self.paint(); }
+    }
     fn choose(&mut self, n: usize) {
         let Some(Line::Place { code, name, .. }) = self.lines.get(n).cloned() else { return };
         self.wrong = None;
@@ -272,7 +276,10 @@ impl Vpn {
 impl View for Vpn {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
-            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; } if w.0 == 1 { self.arrange(); } self.paint(); }
+            super::VPN => { if mullvad::now().is_some_and(|s| s.stand == Stand::On) && self.to.as_ref().is_some_and(|t| t.1.elapsed().as_millis() > 600) { self.to = None; }
+                if w.0 == 1 { self.arrange(); }
+                self.paint();
+            }
             LISTED => { self.known = Some(*unsafe { Box::from_raw(w.0 as *mut Known) }); self.arrange(); self.paint(); }
             SAID => { (self.wrong, self.to) = (Some(*unsafe { Box::from_raw(w.0 as *mut String) }), None); self.paint(); }
             WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
@@ -346,7 +353,7 @@ mod tests {
             mullvad::set_for_test(Some(State { stand: Stand::Blocked, ..Default::default() })); with(h, |v| { v.to = None; v.query.clear(); v.edited(Did::Changed); }); shot("blocked");
             mullvad::set_for_test(Some(State::default())); shot("off");
             win::post(h, SAID, Box::into_raw(Box::new("Your account has no time left".to_string())) as usize, 0); monkey::pump(30); shot("wrong");
-            options(POINT { x: 800, y: 40 });
+            options(POINT { x: 800, y: 40 }, false);
             assert_eq!(menu::lines()[0], "Connect");
             assert!(menu::lines().contains(&"Open Mullvad".to_string()));
             monkey::menu(&format!("vpn-{theme}"));
@@ -355,8 +362,8 @@ mod tests {
             assert!(!unsafe { IsWindow(Some(h)) }.as_bool() && OPEN.get() == 0, "gone");
         }
         mullvad::set_for_test(None);
-        assert_eq!(best("malmö").unwrap(), ("se mma".into(), "Malmö, Sweden".into()));
-        assert!(best("nowhere at all").is_none());
+        assert_eq!(fitting("malmö", 1), [("se mma".to_string(), "Malmö, Sweden".to_string())]);
+        assert!(fitting("nowhere at all", 5).is_empty());
     }
     #[test]
     #[ignore = "clicks and types at random, only when asked for"]

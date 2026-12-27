@@ -25,7 +25,7 @@ const fn o(page: &'static str, key: &'static str, title: &'static str, about: &'
 
 use Kind::*;
 pub const OPTIONS: &[Opt] = &[
-    o("look", "design", "Template", "", Choice(&[("clean", "Clean"), ("linux", "Linux")]), "clean"),
+    o("look", "design", "Template", "", Choice(&[("clean", "Clean"), ("linux", "Linux"), ("islands", "Islands"), ("classic", "Classic"), ("bare", "Bare")]), "clean"),
     o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light"), ("time", "By time")]), "dark"),
     o("look", "light_from", "Light from", "With \"By time\"", Range(0, 23, 1, ":00"), "7"),
     o("look", "light_to", "Dark from", "With \"By time\"", Range(0, 23, 1, ":00"), "19"),
@@ -38,15 +38,26 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "corners", "Corners", "", Choice(&[("round", "Round"), ("soft", "Soft"), ("square", "Square")]), "round"),
     o("look", "material", "Material", "What the bar, the dock, Start and menus are made of", Choice(&[("solid", "Solid"), ("frost", "Frost"), ("clear", "Clear"), ("paper", "Paper")]), "solid"),
     o("look", "solid", "Background strength", "For the bar, the dock and the menus", Range(60, 100, 5, "%"), "100"),
+    o("look", "font", "Font", "Only those this PC has", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia")]), ""),
+    o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles")]), "own"),
+    o("look", "screen_corners", "Round corners of the screen", "Small black corners, gone in full screen", Range(0, 24, 2, " px"), "0"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
     o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("hills", "Hills"), ("waves", "Waves"), ("aurora", "Aurora"), ("rings", "Rings"), ("dots", "Dots"), ("folds", "Folded paper"), ("mist", "Mist")]), "own"),
     o("wall", "wall_day", "Follows the time of day", "The same picture in the light of morning, day, evening and night", Toggle, "off"),
     o("bar", "bar", "Top bar", "Maximised windows stop below it", Toggle, "on"),
+    o("bar", "bar_edge", "Place", "", Choice(&[("top", "Top"), ("bottom", "Bottom")]), "top"),
+    o("bar", "bar_shape", "Shape", "In pieces, the space between them belongs to the window behind", Choice(&[("whole", "Whole"), ("pieces", "Pieces")]), "whole"),
+    o("bar", "bar_hide", "Hide", "Comes when the pointer touches the edge of the screen", Choice(&[("never", "Never"), ("auto", "When not in use")]), "never"),
+    o("bar", "bar_windows", "Apps in the bar", "Start, pinned apps and open windows. Then you need no dock", Choice(&[("off", "Off"), ("icons", "Icons"), ("names", "With names")]), "off"),
     o("bar", "bar_height", "Height", "", Range(28, 48, 2, " px"), "36"),
     o("bar", "bar_desks", "Desktop dots", "", Toggle, "on"),
     o("bar", "bar_title", "Title of the active window", "", Toggle, "off"),
     o("bar", "bar_media", "Now playing", "", Toggle, "on"),
+    o("bar", "live", "Live spot", "The middle of the bar shows timers and what has just happened", Toggle, "on"),
+    o("bar", "live_volume", "Volume in the live spot", "Instead of the box Windows shows when you press the volume keys", Toggle, "off"),
+    o("bar", "live_privacy", "Who uses microphone and camera", "An orange dot for the microphone, a green one for the camera. Press it to see who", Toggle, "off"),
+    o("bar", "live_devices", "Drives that are plugged in", "With a press they open in Files", Toggle, "off"),
     o("bar", "bar_moves", "Sound bars", "Move with the music, only while something plays", Toggle, "off"),
     o("bar", "bar_stats", "CPU, GPU and memory", "", Toggle, "on"),
     o("bar", "bar_tray", "Tray icons", "The app icons Windows shows next to the clock", Choice(&[("fold", "Behind an arrow"), ("show", "Always"), ("off", "Off")]), "fold"),
@@ -55,7 +66,7 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "mullvad_city", "Name of the VPN location", "Off: only the lock", Toggle, "on"),
     o("bar", "clock24", "Clock", "", Choice(&[("system", "Windows"), ("24", "24 hours"), ("12", "12 hours")]), "system"),
     o("bar", "clock_date", "Date next to the clock", "", Toggle, "on"),
-    o("dock", "dock", "Dock", "Off: the Windows taskbar stays", Toggle, "on"),
+    o("dock", "dock", "Dock", "Without it and without apps in the bar, the Windows taskbar stays", Toggle, "on"),
     o("dock", "dock_hide", "Hide", "", Choice(&[("auto", "When not in use"), ("cover", "When a window needs the space"), ("never", "Never")]), "auto"),
     o("dock", "dock_size", "Icon size", "", Range(24, 64, 4, " px"), "36"),
     o("dock", "dock_start", "Start button", "", Toggle, "on"),
@@ -65,6 +76,7 @@ pub const OPTIONS: &[Opt] = &[
     o("dock", "dock_sort", "Group similar apps", "For open apps that are not pinned: chat next to chat", Toggle, "on"),
     o("dock", "dock_labels", "Show names on hover", "", Toggle, "on"),
     o("dock", "dock_preview", "Show window previews on hover", "", Toggle, "on"),
+    o("dock", "dock_corner", "Network and sound in the corner", "Beside the dock, with the app icons behind an arrow. Not in the Clean and Classic templates", Toggle, "on"),
     o("dock", "dock_float", "Distance from the edge", "At 0 the dock grows out of the edge of the screen", Range(0, 20, 2, " px"), "0"),
     o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "AntiBloat"), ("windows", "Windows Start")]), "ours"),
     o("files", "files_dock", "Folder in the dock opens Files", "Off: it opens File Explorer", Toggle, "on"),
@@ -78,11 +90,21 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "files_details", "Details pane", "Larger preview, size and date of the selected file", Toggle, "off"),
     o("launcher", "launcher_place", "Place", "", Choice(&[("middle", "Middle of the screen"), ("dock", "Above the dock")]), "middle"),
     o("launcher", "find_files", "Find files", "Searches your own folders. Uses Everything if it is running", Toggle, "on"),
+    o("launcher", "find_sums", "Calculate", "15% of 80, 5 ft in cm, 14:30 + 95 min, days until 24 dec", Toggle, "on"),
+    o("launcher", "find_commands", "Switches and commands", "Every switch of AntiBloat, lock, mute, timers such as 10 min, and vpn sweden", Toggle, "on"),
+    o("launcher", "find_windows", "Open windows", "By their title", Toggle, "on"),
+    o("launcher", "find_web", "Search the web", "The last line of the results. Nothing is sent before you choose it", Toggle, "on"),
+    o("launcher", "web_search", "With", "", Choice(&[("google", "Google"), ("ddg", "DuckDuckGo"), ("bing", "Bing"), ("brave", "Brave")]), "google"),
+    o("launcher", "find_learn", "Learn what I choose", "What you chose for the same letters comes first. Stays on this PC", Toggle, "on"),
+    o("launcher", "snippets", "Snippets", "Texts you need again. Type snip in Start", Toggle, "on"),
+    o("launcher", "clips", "Clipboard history", "Type clip in Start. In memory only. What password managers copy is never kept", Toggle, "off"),
+    o("launcher", "clips_keep", "Keep pinned texts over a restart", "Locked with your Windows sign-in", Toggle, "off"),
     o("launcher", "start_sort", "Sort apps", "", Choice(&[("kind", "By category"), ("letter", "A to Z")]), "kind"),
     o("launcher", "start_all", "Show everything", "Also uninstallers, manuals and links. Search finds them anyway", Toggle, "off"),
     o("launcher", "find_settings", "Find Windows settings", "", Toggle, "on"),
     o("keys", "key_panel", "Quick panel", "", Choice(&[("alt_space", "Alt + Space"), ("win_a", "Win + A"), ("off", "Off")]), "alt_space"),
     o("keys", "key_find", "Find files", "Other programs no longer receive this shortcut", Choice(&[("ctrl_e", "Ctrl + E"), ("ctrl_shift_e", "Ctrl + Shift + E"), ("off", "Off")]), "off"),
+    o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
     o("keys", "key_tasks", "Ctrl + Shift + Esc opens our Task Manager", "Off: the one of Windows", Toggle, "on"),
     o("keys", "key_desks", "Shift + arrows switch desktops", "In a text field with text they still select", Toggle, "off"),
@@ -92,13 +114,17 @@ pub const OPTIONS: &[Opt] = &[
     o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "history", "Count how long apps are used", "For App history in Task Manager. Stays on this PC, for 31 days", Toggle, "on"),
+    o("system", "watch_start", "Tell me when a program enters itself into autostart", "In the live spot, with a switch to turn it off again", Toggle, "off"),
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
 ];
 
 /// What a template sets besides the look itself. Everything can be changed afterwards.
 pub const TEMPLATES: &[(&str, &str, &str, &[(&str, &str)])] = &[
-    ("clean", "Clean", "Large icons with names, all apps in one place, a quick panel under the clock.", &[("dock_size", "36"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "off"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "any")]),
-    ("linux", "Linux", "A small dock at the edge, network and sound in the corner, Start in the middle and a panel with pages from the top.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "2"), ("key_find", "ctrl_e"), ("key_desks", "on"), ("win_key", "ours"), ("key_panel", "alt_space")]),
+    ("clean", "Clean", "Large icons with names, all apps in one place, a quick panel under the clock.", &[("dock_size", "36"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "off"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "any"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "never"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "on"), ("launcher_place", "middle")]),
+    ("linux", "Linux", "A small dock at the edge, network and sound in the corner, Start in the middle and a panel with pages from the top.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("desk_limit", "2"), ("key_find", "ctrl_e"), ("key_desks", "on"), ("win_key", "ours"), ("key_panel", "alt_space"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "never"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "on"), ("launcher_place", "middle")]),
+    ("islands", "Islands", "The bar in three pieces that float over the wallpaper, and a dock that floats with them.", &[("dock_size", "36"), ("dock_float", "8"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "on"), ("bar_height", "42"), ("dock_labels", "on"), ("bar", "on"), ("bar_shape", "pieces"), ("bar_edge", "top"), ("bar_hide", "never"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "off"), ("launcher_place", "middle")]),
+    ("classic", "Classic", "One bar at the bottom with Start, your apps and open windows with their names, and the clock.", &[("dock_size", "36"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "off"), ("bar_height", "44"), ("dock_labels", "on"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "bottom"), ("bar_hide", "never"), ("bar_windows", "names"), ("bar_desks", "off"), ("dock", "off"), ("dock_hide", "auto"), ("dock_corner", "off"), ("launcher_place", "dock")]),
+    ("bare", "Bare", "Nothing on the screen. Touch the upper edge for the bar and the lower one for the dock.", &[("dock_size", "32"), ("dock_float", "0"), ("bar_tray", "fold"), ("bar_status", "on"), ("bar_moves", "on"), ("bar_height", "36"), ("dock_labels", "on"), ("bar", "on"), ("bar_shape", "whole"), ("bar_edge", "top"), ("bar_hide", "auto"), ("bar_windows", "off"), ("bar_desks", "on"), ("dock", "on"), ("dock_hide", "auto"), ("dock_corner", "off"), ("launcher_place", "middle")]),
 ];
 
 pub fn option(key: &str) -> Option<&'static Opt> { OPTIONS.iter().find(|o| o.key == key) }
@@ -155,6 +181,13 @@ pub struct Config {
     pub locked: Vec<String>,
     /// What was started last from the launcher, the newest first.
     pub recent: Vec<String>,
+    /// The version whose news were looked at, and the one whose news were mentioned in the bar.
+    pub seen_news: String,
+    pub told_news: String,
+    /// Emoji used last, the newest first.
+    pub emoji: Vec<String>,
+    /// What was typed into Start, and what was chosen for it.
+    pub picks: BTreeMap<String, String>,
     /// Which picture of its kind the painted wallpaper is.
     pub wall_seed: u32,
     /// The strongest colour of the wallpaper, for all windows of AntiBloat.
@@ -171,9 +204,12 @@ impl Config {
         let o = option(key).unwrap_or_else(|| panic!("no option {key}"));
         self.options.get(key).map(String::as_str).filter(|v| valid(o, v)).unwrap_or(o.normal)
     }
+    /// The user has decided this, or a template has.
+    pub fn chosen(&self, key: &str) -> bool { self.options.contains_key(key) }
     pub fn on(&self, key: &str) -> bool { self.get(key) == "on" }
     pub fn num(&self, key: &str) -> f32 { self.get(key).parse().unwrap_or(0.0) }
-    pub fn linux(&self) -> bool { self.get("design") == "linux" }
+    /// The family of the Linux template: the panel with pages, Start in two lists, edges of light.
+    pub fn linux(&self) -> bool { matches!(self.get("design"), "linux" | "islands" | "bare") }
     pub fn set(&mut self, key: &str, value: &str) {
         if key == "design" && let Some(t) = TEMPLATES.iter().find(|t| t.0 == value) { for (k, v) in t.3 { self.options.insert(k.to_string(), v.to_string()); } }
         if option(key).is_some_and(|o| valid(o, value)) { self.options.insert(key.into(), value.into()); }

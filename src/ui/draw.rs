@@ -85,10 +85,22 @@ impl Tools {
         ok
     }
     fn has(&self, family: windows::core::PCWSTR) -> bool { unsafe { let (mut l, mut n, mut there) = (None, 0, windows::core::BOOL(0)); self.write.GetSystemFontCollection(&mut l, false).is_ok() && l.is_some_and(|l| l.FindFamilyName(family, &mut n, &mut there).is_ok()) && there.as_bool() } }
+    /// Another font was chosen: every text that was set is of no use any more.
+    fn fresh(&self) {
+        thread_local!(static NOW: RefCell<String> = const { RefCell::new(String::new()) });
+        let c = crate::config::cfg();
+        let want = c.get("font");
+        if NOW.with_borrow(|n| n == want) { return; }
+        NOW.set(want.into());
+        self.fonts.borrow_mut().clear(); self.texts.borrow_mut().clear(); self.widths.borrow_mut().clear(); self.rows.borrow_mut().clear();
+    }
     fn format(&self, f: Font) -> IDWriteTextFormat {
+        self.fresh();
         let key = (f.0, (f.1 * 4.0) as u32, f.2);
         if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
-        let family = match f.0 { Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
+        let own = HSTRING::from(crate::config::cfg().get("font"));
+        let own = windows::core::PCWSTR(own.as_ptr());
+        let family = match f.0 { Face::Text if !crate::config::cfg().get("font").is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
         unsafe {
             let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
             let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -135,9 +147,12 @@ pub fn tint(i: &Image) -> Option<Color> {
     Some(Color(b(v[2]) << 16 | b(v[1]) << 8 | b(v[0]), 1.0))
 }
 
+/// Whether this PC has a font.
+pub fn has_font(name: &str) -> bool { name.is_empty() || TOOLS.with(|t| { let h = HSTRING::from(name); t.has(windows::core::PCWSTR(h.as_ptr())) }) }
 /// Width of a text on one line.
 pub fn width(s: &str, f: Font) -> f32 {
     TOOLS.with(|t| {
+        t.fresh();
         let key = same(s, f, 0u8);
         if let Some(w) = t.widths.borrow().get(&key) { return *w; }
         let u: Vec<u16> = s.encode_utf16().collect();
@@ -311,6 +326,23 @@ impl Canvas<'_> {
             self.on.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: a.0, y: a.1 }, endPoint: Vector2 { x: b.0, y: b.1 } }, None, &all).ok()
         }
     }
+    /// A square of the size `k` without the quarter of a circle in it. `right`, `low`: which corner stays.
+    pub fn wedge(&self, k: f32, right: bool, low: bool, c: Color) {
+        let v = |x: f32, y: f32| Vector2 { x: if right { k - x } else { x }, y: if low { k - y } else { y } };
+        let shape = || -> windows::core::Result<ID2D1PathGeometry> {
+            unsafe {
+                let g = self.t.d2d.CreatePathGeometry()?;
+                let s = g.Open()?;
+                s.BeginFigure(v(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+                s.AddLine(v(k, 0.0));
+                s.AddArc(&D2D1_ARC_SEGMENT { point: v(0.0, k), size: D2D_SIZE_F { width: k, height: k }, rotationAngle: 0.0, sweepDirection: if right == low { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_CLOCKWISE }, arcSize: D2D1_ARC_SIZE_SMALL });
+                s.EndFigure(D2D1_FIGURE_END_CLOSED);
+                s.Close()?;
+                Ok(g)
+            }
+        };
+        if let Ok(g) = shape() { unsafe { self.on.FillGeometry(&g, self.paint(c), None); } }
+    }
     /// An edge of light that comes from the upper left and gets lost towards the lower right.
     pub fn lit(&self, r: Rect, radius: f32, stops: &[(f32, Color)]) {
         let i = r.inset(0.5);
@@ -468,7 +500,7 @@ impl Canvas<'_> {
 
 /// The picture of one window.
 #[derive(Default)]
-pub struct Surface { dc: HDC, bitmap: HBITMAP, pub w: i32, pub h: i32, /** Its place on the screen, for what shows the wallpaper behind it. */ pub at: Cell<Option<POINT>> }
+pub struct Surface { dc: HDC, bitmap: HBITMAP, /** Where its dots are in memory. */ bits: Cell<usize>, pub w: i32, pub h: i32, /** Its place on the screen, for what shows the wallpaper behind it. */ pub at: Cell<Option<POINT>> }
 impl Surface {
     /// Real pixels.
     pub fn size(&mut self, w: i32, h: i32) {
@@ -479,14 +511,15 @@ impl Surface {
             let i = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
             self.dc = CreateCompatibleDC(None);
             let mut bits = std::ptr::null_mut();
-            if let Ok(b) = CreateDIBSection(Some(self.dc), &i, DIB_RGB_COLORS, &mut bits, None, 0) { SelectObject(self.dc, b.into()); (self.bitmap, self.w, self.h) = (b, w, h); }
+            if let Ok(b) = CreateDIBSection(Some(self.dc), &i, DIB_RGB_COLORS, &mut bits, None, 0) { SelectObject(self.dc, b.into()); (self.bitmap, self.w, self.h) = (b, w, h); self.bits.set(bits as usize); }
         }
     }
-    pub fn free(&mut self) { let _ = TOOLS.try_with(|t| if t.bound.get().0 == self.dc.0 as isize { t.bound.set((0, 0, 0)); }); unsafe { if !self.dc.is_invalid() { let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } } self.dc = HDC::default(); self.bitmap = HBITMAP::default(); (self.w, self.h) = (0, 0); }
+    pub fn free(&mut self) { let _ = TOOLS.try_with(|t| if t.bound.get().0 == self.dc.0 as isize { t.bound.set((0, 0, 0)); }); unsafe { if !self.dc.is_invalid() { let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } } self.dc = HDC::default(); self.bitmap = HBITMAP::default(); (self.w, self.h) = (0, 0); self.bits.set(0); }
     pub fn draw(&self, scale: f32, f: impl FnOnce(&Canvas)) { self.onto(scale, None, f); }
     fn onto(&self, scale: f32, only: Option<Rect>, f: impl FnOnce(&Canvas)) {
         if self.w == 0 || PAINTING.replace(true) { return; }
         TOOLS.with(|t| unsafe {
+            t.fresh();
             if !t.bind(self.dc, self.w, self.h) { PAINTING.set(false); return; }
             t.dc.BeginDraw();
             t.dc.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
@@ -496,6 +529,32 @@ impl Surface {
             if let Err(e) = t.dc.EndDraw(None, None) { t.bound.set((0, 0, 0)); crate::log(&format!("drawing: {e}")); }
         });
         PAINTING.set(false);
+    }
+    /// Many small upright bars with round ends, straight into the memory of the picture. Direct2D would wake a thread for each core for them, sixty times a second.
+    pub fn sticks(&self, scale: f32, l: impl Iterator<Item = (Rect, Color)>) {
+        if self.bits.get() == 0 { return; }
+        unsafe { let _ = GdiFlush(); }
+        let all = unsafe { std::slice::from_raw_parts_mut(self.bits.get() as *mut u8, (self.w * self.h * 4) as usize) };
+        for (r, c) in l {
+            let (x0, y0, x1, y1) = (r.x * scale, r.y * scale, r.right() * scale, r.bottom() * scale);
+            let k = ((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
+            let (mx, ink) = ((x0 + x1) / 2.0, [(c.0 & 255) as f32, (c.0 >> 8 & 255) as f32, (c.0 >> 16 & 255) as f32]);
+            for y in (y0.floor().max(0.0) as i32)..(y1.ceil() as i32).min(self.h) {
+                let cy = y as f32 + 0.5;
+                // How far above or below the straight part, where the round end is
+                let dy = (y0 + k - cy).max(cy - (y1 - k)).max(0.0);
+                for x in (x0.floor().max(0.0) as i32)..(x1.ceil() as i32).min(self.w) {
+                    let dx = x as f32 + 0.5 - mx;
+                    let far = if dy > 0.0 { dx.hypot(dy) } else { dx.abs() };
+                    let a = (k - far + 0.5).clamp(0.0, 1.0) * c.1;
+                    if a <= 0.0 { continue; }
+                    let i = ((y * self.w + x) * 4) as usize;
+                    for n in 0..3 { let d = &mut all[i + n]; *d = (*d as f32 + (ink[n] - *d as f32) * a + 0.5) as u8; }
+                    let d = &mut all[i + 3];
+                    *d = (*d as f32 + (255.0 - *d as f32) * a + 0.5) as u8;
+                }
+            }
+        }
     }
     /// Copies a piece of another picture into this one. Much cheaper than drawing.
     pub fn stamp(&self, from: &Surface, x: i32, to: POINT, w: i32, h: i32) { unsafe { let _ = BitBlt(self.dc, to.x, to.y, w, h, Some(from.dc), x, 0, SRCCOPY); } }

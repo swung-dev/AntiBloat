@@ -67,6 +67,12 @@ impl Watcher {
     }
 }
 
+/// Brings it to the front, wherever it is.
+pub fn bring(h: HWND) {
+    if crate::DRY { return; }
+    unsafe { if IsIconic(h).as_bool() { let _ = ShowWindowAsync(h, SW_RESTORE); } }
+    win::focus(h);
+}
 /// Brings it to the front, or away if it is there already.
 pub fn toggle(h: HWND) {
     if crate::DRY { return; }

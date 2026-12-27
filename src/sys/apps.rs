@@ -98,6 +98,14 @@ fn own(name: &str, size: i32) -> Option<Pixels> {
 }
 /// Icon of an app or a file, `size` real pixels wide.
 pub fn picture_of(address: &str, size: i32) -> Option<Pixels> {
+    if let Some((how, rest)) = address.split_once('|') {
+        let ink = |s: Option<&str>| s.and_then(|s| u32::from_str_radix(s, 16).ok()).unwrap_or(0);
+        let mut p = how.split(':');
+        return match p.next() {
+            Some("one") => { let (low, high) = (ink(p.next()), ink(p.next())); picture_of(rest, size).map(|p| one_colour(p, low, high)) }
+            _ => { let back = ink(p.next()); picture_of(rest, size).and_then(|p| on_tile(p, size, back)) }
+        };
+    }
     if let Some(name) = address.strip_prefix("own:") { return own(name, size); }
     unsafe {
         // "view:" in front: a small picture of what is in the file, if there is one
@@ -110,6 +118,42 @@ pub fn picture_of(address: &str, size: i32) -> Option<Pixels> {
         let _ = DeleteObject(b.into());
         p
     }
+}
+
+/// Every dot between two colours, by how bright it was. The darkest of the icon becomes the first and the brightest the second, so that flat ones keep their drawing.
+fn one_colour(mut p: Pixels, low: u32, high: u32) -> Pixels {
+    let light = |d: &[u8]| if d[3] == 0 { 0.0 } else { (d[2] as f32 * 0.3 + d[1] as f32 * 0.59 + d[0] as f32 * 0.11) / d[3] as f32 };
+    let (mut min, mut max) = (1.0f32, 0.0f32);
+    for d in p.data.chunks_exact(4).filter(|d| d[3] > 200) { let l = light(d); (min, max) = (min.min(l), max.max(l)); }
+    let span = max - min;
+    for d in p.data.chunks_exact_mut(4) {
+        let l = if span > 0.12 { ((light(d) - min) / span).clamp(0.0, 1.0) } else { 0.8 };
+        let a = d[3] as f32 / 255.0;
+        for (k, s) in [0u32, 8, 16].into_iter().enumerate() { let (x, y) = ((low >> s & 255) as f32, (high >> s & 255) as f32); d[k] = ((x + (y - x) * (0.18 + 0.82 * l)) * a).round().min(d[3] as f32) as u8; }
+    }
+    p
+}
+/// The icon a little smaller on a plate with round corners, the same for all.
+fn on_tile(p: Pixels, size: i32, back: u32) -> Option<Pixels> {
+    let n = size.max(8) as u32;
+    let k = (n as f32 * 0.70).round() as u32;
+    let p = crate::viewer::picture::smaller((p.w, p.h, &p.data), k, k)?;
+    let (round, half) = (n as f32 * 0.24, n as f32 / 2.0);
+    let off = (n - k) / 2;
+    let mut data = vec![0u8; (n * n * 4) as usize];
+    for y in 0..n {
+        for x in 0..n {
+            // How far a dot is outside of the plate
+            let (dx, dy) = (((x as f32 + 0.5 - half).abs() - (half - round)).max(0.0), ((y as f32 + 0.5 - half).abs() - (half - round)).max(0.0));
+            let a = (round - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            let i = ((y * n + x) * 4) as usize;
+            let icon = if x >= off && y >= off && x < off + k && y < off + k { let j = (((y - off) * k + x - off) * 4) as usize; [p.data[j], p.data[j + 1], p.data[j + 2], p.data[j + 3]] } else { [0; 4] };
+            let rest = 1.0 - icon[3] as f32 / 255.0;
+            for (c, s) in [0u32, 8, 16].into_iter().enumerate() { data[i + c] = ((icon[c] as f32 + (back >> s & 255) as f32 * rest) * a).round().min(255.0) as u8; }
+            data[i + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    Some(Pixels { w: n, h: n, data })
 }
 
 /// Windows shows the blank page or the empty window, as for any file without an icon.

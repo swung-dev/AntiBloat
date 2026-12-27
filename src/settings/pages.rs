@@ -79,7 +79,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -117,6 +117,8 @@ impl Settings {
             let color = if on { t.strong } else { t.ash };
             if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + (step - 15.0) / 2.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, step - 3.0), 14.5, color); }
             c.text(p.1, rect(r.x + 41.0, y, 140.0, step - 4.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
+            // Not looked at since the last update
+            if p.0 == "new" && cfg().seen_news != env!("CARGO_PKG_VERSION") { c.round(rect(r.right() - 18.0, r.y + r.h / 2.0 - 3.5, 7.0, 7.0), 3.5, t.ring); }
             k.hot(r, a);
             y += step;
         }
@@ -497,47 +499,63 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         k.say("Template", x, y, w, bold(15.0), t.strong);
         k.say("The whole look at once. Everything can be changed afterwards.", x, y + 23.0, w, text(12.5), t.ash);
-        let (y, cw) = (y + 52.0, (w - 12.0) / 2.0);
+        let (y, n) = (y + 52.0, 3usize);
+        let cw = (w - 12.0 * (n as f32 - 1.0)) / n as f32;
+        let high = cw * 0.56 + 92.0;
         for (i, (id, name, about, _)) in crate::config::TEMPLATES.iter().enumerate() {
-            let r = rect(x + i as f32 * (cw + 12.0), y, cw, 222.0);
+            let r = rect(x + (i % n) as f32 * (cw + 12.0), y + (i / n) as f32 * (high + 12.0), cw, high);
             let (a, on) = (Act::Opt("design", id.to_string()), cfg().get("design") == *id);
             c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
             if on { c.edge(r, t.corner.min(12.0), t.accent, 1.5); }
             // A screen, seen from far away
-            let s = rect(r.x + 14.0, r.y + 14.0, cw - 28.0, 126.0);
-            let (dark, ink) = (Color(if t.dark { 0x000000 } else { 0xFFFFFF }, 1.0), t.strong);
-            c.round(s, 7.0, if t.dark { Color(0x2B2B2B, 1.0) } else { Color(0xD8D8D8, 1.0) });
-            c.fill(rect(s.x, s.y + 4.0, s.w, 7.0), dark);
-            c.round(rect(s.x, s.y, s.w, 11.0), 6.0, dark);
-            c.round(rect(s.x + 7.0, s.y + 4.0, 10.0, 3.0), 1.5, ink);
-            c.round(rect(s.right() - 26.0, s.y + 4.0, 18.0, 3.0), 1.5, t.ash);
+            let s = rect(r.x + 10.0, r.y + 10.0, cw - 20.0, cw * 0.5);
+            let (dark, ink) = (t.back.a(1.0 / t.back.1.max(0.01)), t.strong);
+            c.round(s, 7.0, t.raised);
             let mid = s.x + s.w / 2.0;
-            if *id == "linux" {
-                let p = rect(mid - 66.0, s.y + 11.0, 132.0, 50.0);
-                c.fill(Rect { h: 44.0, ..p }, dark);
-                c.round(p, 7.0, dark);
-                for n in 0..3 { c.round(rect(p.x + 8.0 + n as f32 * 40.0, p.y + 8.0, 36.0, 24.0), 4.0, t.fold); }
-                c.ring(p.x + 66.0, p.y + 20.0, 6.0, 0.7, 2.0, t.faint, t.ring);
-                c.round(rect(mid - 14.0, p.y + 37.0, 28.0, 7.0), 3.5, t.fold);
-                let d = rect(mid - 34.0, s.bottom() - 12.0, 68.0, 12.0);
-                c.clipped(s, || c.round(Rect { h: 20.0, ..d }, 4.0, dark));
-                for n in 0..5 { c.round(rect(d.x + 6.0 + n as f32 * 12.0, d.y + 3.0, 6.0, 6.0), 3.0, [t.ash, Color(0x5865F2, 1.0), t.faint, Color(0x1ED760, 1.0), Color(0xF9A62B, 1.0)][n]); }
-                c.clipped(s, || c.round(rect(s.right() - 31.0, d.y, 40.0, 20.0), 4.0, dark));
-                for n in 0..3 { c.round(rect(s.right() - 25.0 + n as f32 * 8.0, d.y + 4.5, 4.0, 3.0), 1.5, ink); }
-            } else {
-                let p = rect(s.right() - 58.0, s.y + 16.0, 50.0, 78.0);
-                c.round(p, 6.0, dark);
-                for n in 0..4 { c.round(rect(p.x + 5.0, p.y + 6.0 + n as f32 * 17.0, 40.0, 13.0), 3.0, t.fold); }
-                let d = rect(mid - 50.0, s.bottom() - 17.0, 100.0, 17.0);
-                c.clipped(s, || c.round(Rect { h: 26.0, ..d }, 5.0, dark));
-                for n in 0..6 { c.round(rect(d.x + 5.5 + n as f32 * 15.6, d.y + 3.0, 11.0, 11.0), 3.5, [ink, Color(0xFFCA45, 1.0), Color(0x5865F2, 1.0), Color(0x1ED760, 1.0), t.ash, Color(0xF9A62B, 1.0)][n]); }
-            }
-            c.text(name, rect(r.x + 18.0, r.y + 150.0, 200.0, 22.0), bold(15.0), t.strong, Align::Left);
-            if on { c.text("In use", rect(r.right() - 118.0, r.y + 150.0, 100.0, 22.0), medium(12.0), t.good, Align::Right); }
-            c.lines(about, rect(r.x + 18.0, r.y + 174.0, cw - 36.0, 40.0), text(12.0), t.ash);
+            let dots = |x: f32, y: f32, n: usize, size: f32, step: f32| for i in 0..n { c.round(rect(x + i as f32 * step, y, size, size), size * 0.32, [ink, Color(0xFFCA45, 1.0), Color(0x5865F2, 1.0), Color(0x1ED760, 1.0), t.ash, Color(0xF9A62B, 1.0)][i % 6]); };
+            c.clipped(s, || match *id {
+                "linux" | "clean" => {
+                    c.round(rect(s.x, s.y - 6.0, s.w, 16.0), 6.0, dark);
+                    c.round(rect(s.x + 7.0, s.y + 3.5, 10.0, 3.0), 1.5, ink);
+                    c.round(rect(s.right() - 25.0, s.y + 3.5, 18.0, 3.0), 1.5, t.ash);
+                    if *id == "linux" {
+                        let p = rect(mid - 52.0, s.y + 6.0, 104.0, 46.0);
+                        c.round(p, 7.0, dark);
+                        for n in 0..3 { c.round(rect(p.x + 7.0 + n as f32 * 31.0, p.y + 9.0, 28.0, 20.0), 4.0, t.fold); }
+                        c.round(rect(mid - 12.0, p.y + 34.0, 24.0, 6.0), 3.0, t.fold);
+                        c.round(rect(mid - 32.0, s.bottom() - 12.0, 64.0, 20.0), 4.0, dark);
+                        dots(mid - 26.0, s.bottom() - 9.0, 5, 6.0, 11.5);
+                        c.round(rect(s.right() - 28.0, s.bottom() - 12.0, 40.0, 20.0), 4.0, dark);
+                    } else {
+                        let p = rect(s.right() - 50.0, s.y + 15.0, 43.0, 66.0);
+                        c.round(p, 6.0, dark);
+                        for n in 0..4 { c.round(rect(p.x + 4.0, p.y + 5.0 + n as f32 * 14.5, 35.0, 11.0), 3.0, t.fold); }
+                        c.round(rect(mid - 44.0, s.bottom() - 16.0, 88.0, 24.0), 5.0, dark);
+                        dots(mid - 38.0, s.bottom() - 13.0, 6, 10.0, 13.4);
+                    }
+                }
+                "islands" => {
+                    for (a, w) in [(s.x + 5.0, 30.0), (mid - 32.0, 64.0), (s.right() - 49.0, 44.0)] { c.round(rect(a, s.y + 5.0, w, 12.0), 5.0, dark); }
+                    c.round(rect(s.x + 11.0, s.y + 9.5, 9.0, 3.0), 1.5, ink);
+                    c.round(rect(mid - 22.0, s.y + 9.5, 30.0, 3.0), 1.5, t.accent);
+                    c.round(rect(s.right() - 26.0, s.y + 9.5, 15.0, 3.0), 1.5, ink);
+                    c.round(rect(mid - 40.0, s.bottom() - 22.0, 80.0, 17.0), 6.0, dark);
+                    dots(mid - 34.0, s.bottom() - 18.5, 6, 10.0, 11.7);
+                }
+                "classic" => {
+                    c.round(rect(s.x, s.bottom() - 16.0, s.w, 30.0), 6.0, dark);
+                    dots(s.x + 7.0, s.bottom() - 12.5, 3, 9.0, 13.0);
+                    for n in 0..2 { let b = rect(s.x + 50.0 + n as f32 * 45.0, s.bottom() - 14.0, 42.0, 12.0); c.round(b, 3.0, t.fold); c.round(rect(b.x + 4.0, b.y + 3.0, 6.0, 6.0), 2.0, [Color(0x1ED760, 1.0), Color(0x5865F2, 1.0)][n]); c.round(rect(b.x + 14.0, b.y + 5.0, 22.0, 2.5), 1.2, t.ash); }
+                    c.round(rect(s.right() - 25.0, s.bottom() - 9.5, 18.0, 3.0), 1.5, ink);
+                }
+                _ => { c.glyph("\u{E70E}", rect(mid - 20.0, s.y + 2.0, 40.0, 14.0), 8.0, t.ash); c.glyph("\u{E70D}", rect(mid - 20.0, s.bottom() - 16.0, 40.0, 14.0), 8.0, t.ash); }
+            });
+            c.text(name, rect(r.x + 14.0, s.bottom() + 9.0, 150.0, 20.0), bold(14.5), t.strong, Align::Left);
+            if on { c.text("In use", rect(r.right() - 94.0, s.bottom() + 9.0, 80.0, 20.0), medium(12.0), t.good, Align::Right); }
+            c.lines(about, rect(r.x + 14.0, s.bottom() + 31.0, cw - 28.0, 52.0), text(12.0), t.ash);
             k.hot(r, a);
         }
-        y + 240.0
+        y + 2.0 * (high + 12.0) + 10.0
     }
 
     /// Apps that do not ask Windows whether it is light or dark.
@@ -626,8 +644,11 @@ impl Settings {
     /// The options of a page, one below the other. Returns where they end.
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
+        static VPN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(crate::sys::mullvad::here);
         for o in options(page) {
-            if matches!(o.key, "design" | "colors") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            if matches!(o.key, "design" | "colors" | "wall") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
+            // Only what does something at the moment
+            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() { continue; }
             // Said before the switch is used, not after
             static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
             let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
@@ -642,7 +663,7 @@ impl Settings {
             let mid = y + h / 2.0;
             match o.kind {
                 Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
-                Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
+                Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
                 Kind::Range(a, b, _, unit) => {
                     let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
                     let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);

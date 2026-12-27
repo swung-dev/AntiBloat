@@ -3,8 +3,8 @@ use super::{LAUNCHER, REDRAW, RELOAD, SHOW, app_id, icon, island, menu, preview,
 use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 
-struct Entry { id: String, name: String, windows: Vec<isize>, pinned: bool, /** Chat, games and so on, for the order. */ kind: usize, lift: Glide, mark: Glide, /** Its app was started at this moment and has no window yet. */ hop: Option<std::time::Instant> }
-struct Dock { /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ fixed: i32 }
+pub(super) struct Entry { pub id: String, pub name: String, pub windows: Vec<isize>, pub pinned: bool, /** Chat, games and so on, for the order. */ kind: usize, lift: Glide, mark: Glide, /** Its app was started at this moment and has no window yet. */ hop: Option<std::time::Instant> }
+pub(super) struct Dock { /** For the bar, which shows the same apps: where each stands on the screen, and whether menus go up from there. */ pub seats: Option<(Vec<POINT>, bool)>, /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, pub list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ fixed: i32 }
 
 const SIDE: f32 = 24.0; // room at the sides for the shadow
 const GROW: f32 = 0.34; // how much larger the icon under the pointer gets, in a dock that floats
@@ -15,35 +15,41 @@ const PEEK: usize = 2;
 
 
 /// A line of one pixel at the edge of the screen. Touching it brings the dock, so nobody has to keep looking where the pointer is.
-struct Edge { me: HWND }
+pub(super) struct Edge { /** Who comes when it is touched. `None`: the dock. */ pub to: Option<HWND> }
 impl View for Edge {
-    fn attach(&mut self, me: HWND) { self.me = me; }
     fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> {
-        match m { WM_MOUSEMOVE => { win::post(sh(|s| s.dock), SHOW, 0, 0); DONE } WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)), _ => None }
+        match m { WM_MOUSEMOVE => { win::post(self.to.unwrap_or_else(|| sh(|s| s.dock)), SHOW, 0, 0); DONE } WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)), _ => None }
     }
 }
 
-fn fresh(screen: Screen) -> Dock { Dock { aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0 } }
+pub(super) fn fresh(screen: Screen) -> Dock { Dock { seats: None, aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0 } }
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let d = fresh(screen);
     let (h, v) = win::open(d, win::floating("AntiBloat.Dock"))?;
-    let mut style = win::floating("AntiBloat.Edge");
-    let s = screen.all;
-    style.rect = RECT { top: s.bottom - 1, ..s };
-    let (edge, _) = win::open(Edge { me: HWND::default() }, style)?;
+    let edge = strip(&screen, false, None)?;
     let mut d = v.borrow_mut();
     (d.me, d.edge) = (h, edge);
-    let mut line = Surface::default();
-    line.size(s.right - s.left, 1);
-    line.draw(1.0, |c| c.clear(Color(0, 1.0)));
-    line.show(edge, s.left, s.bottom - 1, 0.005); // one part in 255: not to be seen, but there for the pointer
     d.refresh();
-    unsafe { let _ = ShowWindow(h, SW_SHOWNA); let _ = ShowWindow(edge, SW_SHOWNA); }
+    unsafe { let _ = ShowWindow(h, SW_SHOWNA); }
     d.reserve();
     d.follow();
     Ok(h)
 }
 
+/// The line at the upper or lower edge of a screen.
+pub(super) fn strip(screen: &Screen, top: bool, to: Option<HWND>) -> windows::core::Result<HWND> {
+    let s = screen.all;
+    let y = if top { s.top } else { s.bottom - 1 };
+    let mut style = win::floating("AntiBloat.Edge");
+    style.rect = RECT { top: y, bottom: y + 1, ..s };
+    let (edge, _) = win::open(Edge { to }, style)?;
+    let mut line = Surface::default();
+    line.size(s.right - s.left, 1);
+    line.draw(1.0, |c| c.clear(Color(0, 1.0)));
+    line.show(edge, s.left, y, 0.005); // one part in 255: not to be seen, but there for the pointer
+    unsafe { let _ = ShowWindow(edge, SW_SHOWNA); }
+    Ok(edge)
+}
 /// For a picture, without a window.
 pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let mut d = fresh(screen);
@@ -94,7 +100,7 @@ impl Dock {
         tray::ask(ABM_QUERYPOS, &mut d); d.rc.top = d.rc.bottom - h; tray::ask(ABM_SETPOS, &mut d);
     }
     /// Puts pins and open windows together.
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         let c = cfg();
         let (list, wins, front) = sh(|s| (s.apps.clone(), s.windows.clone(), s.front));
         let mut old = std::mem::take(&mut self.list);
@@ -266,7 +272,7 @@ impl Dock {
         if self.near.to < 1.0 { if self.near.now() < 0.05 { self.x = self.aim; } self.near.go(1.0, 170.0); }
         win::animate(self.me);
     }
-    fn above(&self, n: usize) -> POINT { let r = win::rect_of(self.me); let left = (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0; POINT { x: r.left + ((left + self.spread().get(n).map_or(0.0, |p| p.0 + p.1 / 2.0)) * self.screen.scale) as i32, y: r.top + ((self.label() - if cfg().on("dock_zoom") { self.size() * GROW - 6.0 } else { 4.0 }) * self.screen.scale) as i32 } }
+    fn above(&self, n: usize) -> POINT { if let Some((s, _)) = &self.seats { return s.get(n).copied().unwrap_or_else(win::pointer); } let r = win::rect_of(self.me); let left = (self.surface.w as f32 / self.screen.scale - self.wide.now()) / 2.0; POINT { x: r.left + ((left + self.spread().get(n).map_or(0.0, |p| p.0 + p.1 / 2.0)) * self.screen.scale) as i32, y: r.top + ((self.label() - if cfg().on("dock_zoom") { self.size() * GROW - 6.0 } else { 4.0 }) * self.screen.scale) as i32 } }
 
     /// Puts the app `n` where the pointer has taken it, `by` from its place. Gives back its new number, and how far that place is from the old one.
     /// An app that only runs is pinned by putting it between the pinned ones, and loose again when it leaves them.
@@ -282,7 +288,7 @@ impl Dock {
         self.list.insert(to, e);
         (to, self.x_of(to) - was)
     }
-    fn click(&mut self, n: usize, new: bool) {
+    pub fn click(&mut self, n: usize, new: bool) {
         win::stop(self.me, PEEK);
         preview::close();
         let e = &self.list[n];
@@ -295,15 +301,15 @@ impl Dock {
             [] => super::launch(&e.id),
             _ if new => super::launch(&e.id),
             [one] => open::toggle(HWND(*one as _)),
-            many => { let l = many.iter().map(|h| { let h = *h; menu::item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect(); menu::show(l, self.above(n), true); }
+            many => { let l = many.iter().map(|h| { let h = *h; menu::item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect(); menu::show(l, self.above(n), self.up()); }
         }
     }
-    fn options(&self, n: usize) {
+    pub fn options(&self, n: usize) {
         win::stop(self.me, PEEK);
         preview::close();
         use menu::{item, line};
         let e = &self.list[n];
-        if e.id == "start" { return super::bar::settings_menu(self.above(n), true); }
+        if e.id == "start" { return super::bar::settings_menu(self.above(n), self.up()); }
         let (id, wins, pinned) = (e.id.clone(), e.windows.clone(), e.pinned);
         let mut l: Vec<menu::Item> = wins.iter().take(8).map(|h| { let h = *h; item(sign::SCREEN, win::title_of(HWND(h as _)), move || open::toggle(HWND(h as _))) }).collect();
         if !l.is_empty() { l.push(line()); }
@@ -318,8 +324,9 @@ impl Dock {
             l.push(item(sign::CLOSE, if wins.len() > 1 { "Close all windows" } else { "Close window" }, { let w = wins.clone(); move || for h in w { open::end(HWND(h as _)); } }));
             l.push(item(sign::POWER, "End task", move || { for h in wins.into_iter().filter(|_| !crate::DRY) { let id = open::process_of(HWND(h as _)); unsafe { use windows::Win32::System::Threading::*; if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, id) { let _ = TerminateProcess(p, 1); let _ = CloseHandle(p); } } } }));
         }
-        menu::show(l, self.above(n), true);
+        menu::show(l, self.above(n), self.up());
     }
+    fn up(&self) -> bool { self.seats.as_ref().is_none_or(|s| s.1) }
 }
 
 pub fn pin(id: &str, on: bool) {
@@ -342,7 +349,7 @@ pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
     c.fade.set(1.0);
 }
 /// The folder opens our own file manager, so it has the picture of that.
-fn address(id: &str) -> String { if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { "own:files".into() } else { super::picture(id) } }
+pub(super) fn address(id: &str) -> String { if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { super::dressed("own:files".into()) } else { super::dressed(super::picture(id)) } }
 fn color_of(id: &str, p: &Image) -> Option<Color> {
     thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<Color>>> = std::cell::RefCell::default());
     KNOWN.with_borrow_mut(|k| match k.get(id) { Some(c) => *c, None => { let c = tint(p); k.insert(id.into(), c); c } })

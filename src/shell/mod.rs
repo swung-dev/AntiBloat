@@ -1,15 +1,21 @@
 //! The desktop. One hidden window, the hub, hears everything Windows reports and tells the visible parts.
+mod answers;
 mod bar;
+mod clips;
+mod corners;
 mod dock;
 mod island;
 mod keyboard;
 mod launcher;
+mod live;
 pub mod menu;
 mod pages;
 mod panel;
 pub mod postcard;
 mod preview;
 pub mod search;
+mod sums;
+mod timers;
 mod tray;
 pub mod vpn;
 
@@ -18,8 +24,8 @@ pub use dock::start_mark;
 pub use menu::item;
 use crate::{
     config::{self, cfg},
-    sys::{guest, apps, bridge, discord, jump, kinds, audio, desktops, mullvad, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
-    ui::{draw::Image, win::{self, APP, DONE, View}},
+    sys::{guest, apps, bridge, discord, jump, kinds, audio, desktops, mullvad, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, watch, windows::{self as open, Window}},
+    ui::{draw::Image, sign, win::{self, APP, DONE, View}},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::mpsc::{Sender, channel}, time::Duration};
 use windows::{
@@ -59,6 +65,10 @@ pub const PERSON: u32 = APP + 26; // the menu of somebody in the call, w: Box<Op
 pub const FRONT: u32 = APP + 27; // Discord has something to show, w: its window
 pub const VPN: u32 = APP + 28; // Mullvad has connected, or not any more
 pub const GLASS: u32 = APP + 29; // the wallpaper as frosted glass, w: Box<Glass>
+pub const PASTE: u32 = APP + 30; // into the window that was in front before Start
+pub const KEYVOL: u32 = APP + 31; // a volume key, w 0: mute, 1: down, 2: up
+pub const USES: u32 = APP + 32; // of microphone and camera, w: Box<Vec<watch::Use>>
+pub const STARTS: u32 = APP + 33; // something new in autostart, w: Box<Program>
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -68,6 +78,9 @@ const SLOW: usize = 4;
 const TITLE: usize = 5;
 const MINUTE: usize = 6;
 const WALL: usize = 7;
+const COUNT: usize = 8;
+const NEWSOVER: usize = 9;
+const PASTES: usize = 10;
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
@@ -77,7 +90,7 @@ pub struct Shared {
     pub hub: HWND, pub bars: Vec<HWND>, pub dock: HWND, pub island: HWND, pub launcher: HWND, pub panel: HWND,
     pub apps: Rc<Vec<apps::App>>, pub windows: Vec<Window>, pub front: isize,
     pub load: Load, pub net: Option<Net>, pub battery: Option<(u8, bool)>, pub volume: Option<(f32, bool)>,
-    pub song: Song, pub cover: Option<Rc<Image>>, pub tray: Vec<tray::Icon>, /** Only while the call is looked at. */ pub discord: Option<discord::Reader>, pub calls: discord::Seen, pub faces: HashMap<String, Rc<Image>>, /** Where the menu of somebody in the call is waited for. */ pub asked: Option<POINT>, pub returned: usize,
+    pub song: Song, pub cover: Option<Rc<Image>>, pub tray: Vec<tray::Icon>, /** Only while the call is looked at. */ pub discord: Option<discord::Reader>, pub calls: discord::Seen, pub faces: HashMap<String, Rc<Image>>, /** Where the menu of somebody in the call is waited for. */ pub asked: Option<POINT>, /** Who uses microphone and camera. */ pub uses: Vec<watch::Use>, /** The window in front before Start came. */ pub before: isize, pub returned: usize,
     icons: HashMap<(String, i32), Option<Rc<Image>>>, /** Asked for, and Windows has none. */ bare: std::collections::HashSet<(String, i32)>, /** Pictures of what is in files, the oldest first, and how many bytes they take. */ views: (std::collections::VecDeque<(String, i32)>, usize), worker: Option<Sender<(String, i32)>>, media: Option<Media>,
 }
 thread_local!(static SH: RefCell<Shared> = RefCell::default());
@@ -206,6 +219,11 @@ pub fn spice(on: bool) {
 fn notepad(id: &str) -> bool { cfg().on("notepad") && (crate::notepad::theirs(id) || sh(|s| s.apps.iter().any(|a| a.id == id && crate::notepad::theirs(&a.target)))) }
 /// Where the picture of an app comes from.
 pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } else { apps::address(id) } }
+/// The same picture in the style the user has chosen for apps. The colours are part of the address, so another theme asks for another picture.
+pub fn dressed(address: String) -> String {
+    let t = crate::ui::theme();
+    match cfg().get("icon_style") { "one" => format!("one:{:06x}:{:06x}|{address}", t.fold.0, if t.accent.0 == 0xFFFFFF || t.accent.0 == 0x111111 { t.strong.0 } else { t.accent.0 }), "tile" => format!("tile:{:06x}|{address}", t.raised.0), _ => address }
+}
 /// Starts an app by its id. Task Manager and Notepad are ours, if the user wants that.
 pub fn launch(id: &str) {
     let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
@@ -249,7 +267,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, /** What the glass was made for. */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** Milliseconds between two ticks, 0 while nobody can see anything. */ pace: u32, /** For how many seconds there has been no desktop. */ bare: u32, /** Ctrl + T is ours right now. */ files_key: bool, watch_bar: HWINEVENTHOOK, /** The window in front, when it moves or grows. */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** What Windows was told last about light and dark. */ look: String, /** Round corners of the screens, and what they were made for. */ corners: (Vec<HWND>, String), /** How the VPN stood last. */ vpn: Option<mullvad::State>, /** What the glass was made for. */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     fn tick(&mut self) {
@@ -267,7 +285,10 @@ impl Hub {
         tell_all(REDRAW);
     }
     fn slow(&mut self) {
-        sh(|s| s.battery = stats::battery());
+        let b = stats::battery();
+        let was = sh(|s| std::mem::replace(&mut s.battery, b));
+        // Said once when it gets there, not again and again
+        if let Some((p, false)) = b && p <= 10 && was.is_none_or(|w| w.0 > 10 || w.1) && cfg().on("live") { live::say(live::News { rank: 1, sign: "\u{EBA1}", text: format!("Battery {p}%"), ms: 12_000, part: Some(p as f32 / 100.0), ink: live::Ink::Bad, act: None }); }
     }
     fn scan(&mut self, w: &mut open::Watcher) {
         let list = w.list();
@@ -313,6 +334,8 @@ impl Hub {
     // While a game or film covers the screen, or the screen is off, nothing is asked and nothing drawn
     fn rest(&mut self) {
         let covered = self.screens.first().is_some_and(win::covered);
+        for (i, h) in self.corners.0.iter().enumerate() { let off = self.screens.get(i / 4).is_some_and(taken); if win::visible(*h) == off { unsafe { let _ = ShowWindow(*h, if off { SW_HIDE } else { SW_SHOWNA }); } } }
+        keyboard::rest(covered);
         desktops::claim(!covered);
         let (c, song) = (cfg(), sh(|s| s.song.clone()));
         let hear = !covered && !self.dark && song.playing && c.on("bar") && c.on("bar_media") && c.on("bar_moves");
@@ -327,13 +350,23 @@ impl Hub {
         let c = cfg();
         let mut all = true;
         for (id, on, m, k) in [
-            (10, c.get("key_panel") == "alt_space", MOD_ALT, VK_SPACE), (11, c.get("key_find") == "ctrl_e", MOD_CONTROL, VK_E), (11, c.get("key_find") == "ctrl_shift_e", MOD_CONTROL | MOD_SHIFT, VK_E),
+            (10, c.get("key_panel") == "alt_space", MOD_ALT, VK_SPACE), (11, c.get("key_find") == "ctrl_e", MOD_CONTROL, VK_E), (11, c.get("key_find") == "ctrl_shift_e", MOD_CONTROL | MOD_SHIFT, VK_E), (12, c.get("key_clips") == "ctrl_alt_v", MOD_CONTROL | MOD_ALT, VK_V),
         ] {
             unsafe { if on { let _ = UnregisterHotKey(Some(self.me), id); all &= RegisterHotKey(Some(self.me), id, m | MOD_NOREPEAT, k.0 as u32).is_ok(); } }
         }
         // Another program may hold the key, most likely while everything starts at once
         if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
-        keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"));
+        keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"), c.get("key_clips") == "win_v" && c.on("clips"), c.on("live") && c.on("live_volume") && c.on("bar"));
+    }
+    /// Where the VPN goes now, and when it is gone without anybody having asked for that.
+    fn vpn_news(&mut self) {
+        let now = mullvad::now();
+        let was = std::mem::replace(&mut self.vpn, now.clone());
+        let (Some(a), Some(b)) = (was, now) else { return };
+        if !cfg().on("live") || a.stand == b.stand && a.city == b.city { return; }
+        use mullvad::Stand::*;
+        let (rank, text, ink, ms) = match (a.stand, b.stand) { (_, On) => (5, format!("Connected in {}", b.city), live::Ink::Good, 3000), (_, Blocked) => (1, "The VPN blocks the internet".to_string(), live::Ink::Warn, 6000), (On | Busy, Off) => (3, "The VPN is off".to_string(), live::Ink::Warn, 5000), _ => return };
+        live::say(live::News { rank, sign: vpn::lock(b.stand), text, ms, part: None, ink, act: None });
     }
     /// Files and the others are programs of their own.
     fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
@@ -360,17 +393,20 @@ impl Hub {
         let take = |all: bool, on: bool, f: &dyn Fn(&mut Shared) -> Vec<HWND>| if all || !on { for h in sh(f) { if !h.is_invalid() { win::close(h); } } };
         take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
         take(anew, c.on("dock"), &|s| vec![std::mem::take(&mut s.dock)]);
-        take(anew, c.on("dock") && c.linux(), &|s| vec![std::mem::take(&mut s.island)]);
+        let corner = c.on("dock") && c.linux() && c.on("dock_corner");
+        take(anew, corner, &|s| vec![std::mem::take(&mut s.island)]);
         // These two are other programs in the other template
         let other = std::mem::replace(&mut self.linux, c.linux()) != c.linux();
         take(anew || other, true, &|s| vec![std::mem::take(&mut s.launcher), std::mem::take(&mut s.panel)]);
         if c.on("bar") && sh(|s| s.bars.is_empty()) { for s in &self.screens { match bar::open(*s) { Ok(h) => sh(|x| x.bars.push(h)), Err(e) => crate::log(&format!("bar: {e}")) } } }
         let Some(main) = self.screens.first().copied() else { return };
+        // Our own dock or apps in our bar take the place of the taskbar
+        let apps = c.on("bar") && c.get("bar_windows") != "off";
+        if c.on("dock") || apps { taskbar::hide(); }
         if c.on("dock") {
-            taskbar::hide();
             if sh(|s| s.dock.is_invalid()) { match dock::open(main) { Ok(h) => sh(|s| s.dock = h), Err(e) => { crate::log(&format!("dock: {e}")); taskbar::restore(); } } }
-            if c.linux() && sh(|s| s.island.is_invalid()) { match island::open(main) { Ok(h) => sh(|s| s.island = h), Err(e) => crate::log(&format!("island: {e}")) } }
-        } else { taskbar::restore(); }
+            if corner && sh(|s| s.island.is_invalid()) { match island::open(main) { Ok(h) => sh(|s| s.island = h), Err(e) => crate::log(&format!("island: {e}")) } }
+        } else if !apps { taskbar::restore(); }
         if sh(|s| s.launcher.is_invalid()) { match launcher::open(main) { Ok(h) => sh(|s| s.launcher = h), Err(e) => crate::log(&format!("launcher: {e}")) } }
         if sh(|s| s.panel.is_invalid()) { match panel::open(main) { Ok(h) => sh(|s| s.panel = h), Err(e) => crate::log(&format!("panel: {e}")) } }
         let look = format!("{}{}{}{}{:?}{}", c.get("theme"), self.theme.dark, c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>(), self.picture());
@@ -384,10 +420,21 @@ impl Hub {
             if !self.watch_bar.is_invalid() { let _ = UnhookWinEvent(self.watch_bar); }
             self.watch_bar = taskbar::bars().first().map(|t| SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(event), open::process_of(*t), GetWindowThreadProcessId(*t, None), WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)).unwrap_or_default();
         }
+        let n = c.num("screen_corners");
+        let round = if n > 0.0 { format!("{n}{:?}", self.screens.iter().map(|s| (s.all, s.scale.to_bits())).collect::<Vec<_>>()) } else { String::new() };
+        if round != self.corners.1 {
+            for h in self.corners.0.drain(..) { win::close(h); }
+            if n > 0.0 { self.corners.0 = self.screens.iter().flat_map(|s| corners::open(s, n)).collect(); }
+            self.corners.1 = round;
+        }
         self.keys();
         if let Some(d) = c.spotify.clone() { bridge::begin(self.me, LINK, d); }
-        tray::begin((c.on("bar") && c.get("bar_tray") != "off") || (c.linux() && c.on("dock")));
+        tray::begin((c.on("bar") && c.get("bar_tray") != "off") || corner);
         mullvad::want(c.on("bar") && c.on("mullvad"), self.me, VPN);
+        clips::want(c.on("clips"), self.me);
+        let live = c.on("bar") && c.on("live");
+        watch::privacy(c.on("bar") && c.on("live_privacy"), self.me, USES);
+        watch::autostart(live && c.on("watch_start"), self.me, STARTS);
         self.slow();
         self.tick();
         self.rest();
@@ -419,12 +466,20 @@ impl View for HubView {
                 SLOW => me.slow(),
                 SCAN | TITLE => { win::stop(me.me, w.0); me.scan(&mut self.watch); }
                 KEYS => me.keys(),
+                COUNT => timers::count(),
+                NEWSOVER => { live::beat(); tell_all(REDRAW); }
+                PASTES => {
+                    win::stop(me.me, PASTES);
+                    let h = HWND(sh(|s| s.before) as _);
+                    if !crate::DRY && open::is_window(h) { win::focus(h); win::keys(&[(VK_LCONTROL, false), (VK_V, false), (VK_V, true), (VK_LCONTROL, true)]); }
+                }
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during a game, when everything else rests
-                MINUTE => { if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); } if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
+                MINUTE => { if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                    if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
-            WM_HOTKEY => match w.0 as i32 { 10 => panel::toggle(), 11 => launcher::toggle(true), 14 => crate::sys::ourselves("--files"), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
+            WM_HOTKEY => match w.0 as i32 { 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => crate::sys::ourselves("--files"), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
             SONG => {
                 let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
                 sh(|s| {
@@ -458,7 +513,36 @@ impl View for HubView {
                 crate::log(&format!("report: version {}, screens {:?}", env!("CARGO_PKG_VERSION"), me.screens.iter().map(|s| (s.all.right - s.all.left, s.all.bottom - s.all.top, s.scale)).collect::<Vec<_>>()));
                 sh(|s| for i in &s.tray { crate::log(&format!("icon {} form {} message {} picture {} hidden {} kind {}", i.exe.rsplit('\\').next().unwrap_or(""), i.version, i.message, i.image.is_some(), i.hidden, kinds::KINDS.get(tray::kind(i)).map_or("put away", |k| k.0))); });
             }
-            VPN => { tell_all(REDRAW); vpn::heard(); }
+            PASTE => win::timer(me.me, PASTES, 90),
+            WM_CLIPBOARDUPDATE => clips::heard(me.me),
+            KEYVOL => {
+                let now = audio::level();
+                match (w.0, now) { (0, Some((_, m))) => audio::mute(!m), (d, Some((v, _))) => audio::set(((v * 50.0).round() + if d == 2 { 1.0 } else { -1.0 }) / 50.0), _ => {} }
+                let v = audio::level();
+                sh(|s| s.volume = v);
+                if let Some((l, m)) = v { live::say(live::News { rank: 2, sign: sign::SOUND[3], text: if m { "Muted".into() } else { bar::percent(l) }, ms: 1200, part: Some(if m { 0.0 } else { l }), ink: live::Ink::Plain, act: None }); }
+            }
+            USES => { let u = *unsafe { Box::from_raw(w.0 as *mut Vec<watch::Use>) }; sh(|s| s.uses = u); tell_all(REDRAW); }
+            STARTS => {
+                let p = *unsafe { Box::from_raw(w.0 as *mut crate::debloat::startup::Program) };
+                let name = p.title.clone();
+                live::say(live::News { rank: 5, sign: sign::SHIELD, text: format!("{name} wants to start with Windows"), ms: 15_000, part: None, ink: live::Ink::Warn, act: Some(Rc::new(move || {
+                    let c = crate::debloat::startup::Change { name: p.name.clone(), place: p.place, on: false };
+                    menu::show(vec![item(sign::CHECK, format!("Let {} start with Windows", p.title), || live::dismiss(sign::SHIELD)), item(sign::CLOSE, "Switch it off", move || { live::dismiss(sign::SHIELD); if c.place.machine() { crate::sys::ourselves("--settings startup"); } else if let Err(e) = crate::debloat::startup::set(&c, &crate::debloat::steps::Whom(None)) { crate::log(&format!("startup: {e}")); } })], win::pointer(), false);
+                })) });
+            }
+            WM_DEVICECHANGE => {
+                // A drive with a letter has come. The place in the structure is the same since Windows 95
+                if w.0 == 0x8000 && l.0 != 0 && cfg().on("live_devices") {
+                    let d = unsafe { std::slice::from_raw_parts(l.0 as *const u32, 4) };
+                    if d[1] == 2 { for n in (0..26u8).filter(|n| d[3] >> n & 1 == 1) {
+                        let letter = (b'A' + n) as char;
+                        live::say(live::News { rank: 5, sign: "\u{E88E}", text: format!("Drive {letter}: is here"), ms: 6000, part: None, ink: live::Ink::Plain, act: Some(Rc::new(move || crate::sys::ourselves(&format!("--files {letter}:\\")))) });
+                    } }
+                }
+                return None;
+            }
+            VPN => { me.vpn_news(); tell_all(REDRAW); vpn::heard(); }
             GLASS => {
                 let (l, tint) = *unsafe { Box::from_raw(w.0 as *mut Glass) };
                 crate::ui::ground::take(l);
@@ -480,7 +564,7 @@ impl View for HubView {
             },
             USED => if w.0 == 1 { crate::tasks::history::forget(); } else { crate::tasks::history::save(); },
             RETURNED => { config::change(|c| c.seen_build = crate::debloat::facts::exact_build()); sh(|s| s.returned = w.0); tell_all(REDRAW); }
-            LAUNCHER => launcher::toggle(w.0 == 1),
+            LAUNCHER => win::post(sh(|s| s.launcher), LAUNCHER, w.0, 0),
             PANEL => panel::toggle(),
             RELOAD => me.build(false),
             QUIT | WM_CLOSE => unsafe { PostQuitMessage(0) },
@@ -504,7 +588,7 @@ impl View for HubView {
 /// Explorer shows its taskbar again now and then, and lets windows come and go without telling the shell hook.
 extern "system" fn event(_: HWINEVENTHOOK, e: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
     if object != 0 { return; }
-    if e == EVENT_OBJECT_SHOW { if cfg().on("dock") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
+    if e == EVENT_OBJECT_SHOW { if (cfg().on("dock") || cfg().on("bar") && cfg().get("bar_windows") != "off") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
     // Parts of windows move all the time
     if e == EVENT_OBJECT_LOCATIONCHANGE && h != unsafe { GetForegroundWindow() } { return; }
     let hub = sh(|s| s.hub);
@@ -532,7 +616,7 @@ pub fn run(tries: u32) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Not a message-only window: those do not hear what Windows tells everybody
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -558,12 +642,18 @@ pub fn run(tries: u32) {
         if new { config::change(|c| c.set("design", "clean")); crate::sys::ourselves("--settings look"); }
         // On a thread of Windows' own. The answer can take half a second
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
+        // After an update the bar mentions once that there is something new
+        let v = env!("CARGO_PKG_VERSION");
+        if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
         crate::debloat::watch::after_update(h);
         crate::sys::discord::mend();
         win::timer(h, MINUTE, 60_000);
         win::run(|_| false);
         calls(false, false);
         mullvad::want(false, h, VPN);
+        clips::want(false, h);
+        watch::privacy(false, h, USES);
+        watch::autostart(false, h, STARTS);
         crate::sys::discord::rest();
         if cfg().on("history") { crate::tasks::history::save(); }
 
