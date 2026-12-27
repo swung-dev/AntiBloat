@@ -15,9 +15,10 @@ pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: C
 pub fn theme() -> Theme {
     let c = cfg();
     let mut t = base();
-    themes::find(c.get("colors")).dress(&mut t, c.get("accent") != "FFFFFF");
-    let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None };
-    if let Some(x) = from { themes::tinted(&mut t, Color(x, 1.0)); }
+    let (own, all) = (c.get("accent") != "FFFFFF", c.on("color_all"));
+    let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None }.map(|x| Color(x, 1.0)).or((own && all).then_some(t.accent));
+    themes::find(c.get("colors")).dress(&mut t, own, all && !from.is_some_and(Color::vivid));
+    if let Some(x) = from { themes::tinted(&mut t, x, all); }
     t
 }
 thread_local!(static SONG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
@@ -64,12 +65,19 @@ impl Theme {
     /// Colours for text directly on the wallpaper
     pub fn on_wall(mut self, bright: f32) -> Theme {
         self.dark = bright < 0.32;
-        let k = |v: f32| Color(if self.dark { 0xFFFFFF } else { 0x000000 }, v);
+        let v = (bright.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0) as u32;
+        let wall = Color(v << 16 | v << 8 | v, 1.0);
+        let ink = Color(if self.dark { 0xFFFFFF } else { 0x000000 }, 1.0);
+        let accent = if self.accent.vivid() { self.accent.seen(wall, 3.0) } else { ink };
+        // Texts only take on a colour if the backgrounds have one, too
+        let ink = if self.back.vivid() { ink.mix(accent, 0.22).seen(wall, 4.5) } else { ink };
+        let k = |v: f32| Color(ink.0, v);
         (self.strong, self.text, self.ash, self.faint, self.raised, self.fold, self.line) = (k(1.0), k(0.95), k(0.78), k(0.34), k(0.18), k(0.14), k(0.0));
-        self.accent = k(1.0);
-        self.on_accent = Color(if self.dark { 0x000000 } else { 0xFFFFFF }, 1.0);
+        (self.accent, self.on_accent) = (accent, themes::ink_on(accent));
         self
     }
+    /// For marks that are white or black without a colour
+    pub fn mark(&self) -> Color { if self.accent.vivid() { self.accent } else { self.strong } }
     /// Hover and pressed background
     pub fn over(&self) -> Color { if win::pressed() { self.raised.mix(self.strong, 0.16) } else { self.raised } }
     /// Shadows are lighter in the light theme

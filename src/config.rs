@@ -37,7 +37,8 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "look_apps", "Apps and Windows follow the theme", "Light and dark in Settings, File Explorer and every app that listens", Toggle, "on"),
     o("look", "look_guest", "Windows' own parts as well", "File Explorer, right-click menus, quick settings and notifications. Runs a small library inside them", Toggle, "off"),
     o("look", "look_wallpaper", "Wallpaper follows the theme", "Light inverts the brightness of your picture. Dark brings the original back", Toggle, "on"),
-    o("look", "accent", "Accent colour", "For active marks, switches and meters", Color, "FFFFFF"),
+    o("look", "accent", "Accent colour", "Your own colour instead of the one of the theme", Color, "FFFFFF"),
+    o("look", "color_all", "Colour everywhere", "Themes and colours also reach backgrounds, lines and text. Off: black stays black, only marks and switches change", Toggle, "on"),
     o("look", "corners", "Corners", "", Choice(&[("round", "Round"), ("soft", "Soft"), ("square", "Square")]), "round"),
     o("look", "material", "Material", "What the bar, the dock, Start and menus are made of", Choice(&[("solid", "Solid"), ("frost", "Frost"), ("clear", "Clear"), ("paper", "Paper")]), "solid"),
     o("look", "solid", "Background strength", "For the bar, the dock and the menus", Range(60, 100, 5, "%"), "100"),
@@ -311,6 +312,12 @@ impl Config {
     pub fn set(&mut self, key: &str, value: &str) {
         if key == "design" && let Some(t) = TEMPLATES.iter().find(|t| t.0 == value) { for (k, v) in t.3 { self.options.insert(k.to_string(), v.to_string()); } }
         if option(key).is_some_and(|o| valid(o, value)) { self.options.insert(key.into(), value.into()); }
+    }
+    /// A choice made by hand. What was pressed last decides the colours, or a press would seem to do nothing.
+    pub fn pick(&mut self, key: &str, value: &str) {
+        self.set(key, value);
+        if key == "colors" { self.set("accent", "FFFFFF"); }
+        if matches!(key, "colors" | "accent") { self.set("colors_from", "theme"); }
     }
     /// Every part once, including ones that are newer than the saved order
     pub fn bar_order(&self) -> Vec<&'static str> { let mut l: Vec<&'static str> = self.bar_order.iter().filter_map(|k| BAR_PARTS.iter().find(|p| p.0 == k).map(|p| p.0)).collect(); for (n, p) in BAR_PARTS.iter().enumerate() { if !l.contains(&p.0) { l.insert(n.min(l.len()), p.0); } } l }

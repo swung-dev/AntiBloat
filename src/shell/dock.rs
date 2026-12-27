@@ -225,7 +225,7 @@ impl Dock {
                     let mark = e.mark.now();
                     let on = ((mark - 0.35) / 0.65).clamp(0.0, 1.0);
                     if on > 0.02 && let Some(g) = color { c.glow(rect(i.x + k * 0.28, i.y + k * 0.42, k * 0.44, k * 0.4), k * 0.2, k * 0.42, g.a(0.3 * on)); }
-                    if e.id == "start" { if t.linux { dots(c, i, t.strong) } else { start_mark(c, i, t.strong, t.ring) } }
+                    if e.id == "start" { if t.linux { dots(c, i, t.mark()) } else { start_mark(c, i, t.strong, t.ring) } }
                     else if e.id == "own:bin" { bin(c, i, &t, super::bin_full()); }
                     else if let Some(p) = picture { c.image(&p, i, 0.0, 1.0); }
                     else if super::bare(&address, self.pixels()) { super::tile(c, i, &e.name); }

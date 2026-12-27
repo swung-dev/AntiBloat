@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.0
+
+**Colours go everywhere again**
+- A theme colours backgrounds, lines and text, not only marks and switches: desktop, Files, Notepad, Task Manager, viewer, settings, and the borders of open windows
+- Your own accent colour does the same, and so do the colours of the wallpaper or the song
+- New option "Colour everywhere" under Look. Switch it off and black stays black, as in 1.15 to 1.19. "Black and white" never has a tint.
+- Fixed: after you had picked an accent colour, choosing a theme changed almost nothing. Now the last press decides.
+- Fixed: with the material "Clear", the bar and the things on the wallpaper stayed white or black in every theme
+
 ## 1.19.1
 
 **Debloater**

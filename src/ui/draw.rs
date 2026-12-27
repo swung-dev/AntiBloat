@@ -39,6 +39,8 @@ impl Color {
     pub fn bright(self) -> f32 { let l = |s: u32| { let v = (self.0 >> s & 255) as f32 / 255.0; if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }; 0.2126 * l(16) + 0.7152 * l(8) + 0.0722 * l(0) }
     /// Contrast ratio (WCAG), 1 to 21
     pub fn against(self, o: Color) -> f32 { let (a, b) = (self.bright(), o.bright()); (a.max(b) + 0.05) / (a.min(b) + 0.05) }
+    /// Has a hue, so it isn't black, white or grey
+    pub fn vivid(self) -> bool { let l = [16, 8, 0].map(|s| self.0 >> s & 255); l.iter().max().unwrap() - l.iter().min().unwrap() > 8 }
     /// Lightened or darkened until it has `least` contrast on `ground`
     pub fn seen(self, ground: Color, least: f32) -> Color { let to = Color(if ground.bright() < 0.18 { 0xFFFFFF } else { 0 }, self.1); (0..=20).map(|n| self.mix(to, n as f32 / 20.0)).find(|c| c.against(ground) >= least).unwrap_or(to) }
     fn d2d(self) -> D2D1_COLOR_F { D2D1_COLOR_F { r: (self.0 >> 16 & 255) as f32 / 255.0, g: (self.0 >> 8 & 255) as f32 / 255.0, b: (self.0 & 255) as f32 / 255.0, a: self.1 } }

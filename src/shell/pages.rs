@@ -231,7 +231,7 @@ impl Pages {
         let round = 24.0 * t.corner / 14.0;
         self.surface.draw(self.screen.scale, |c| { if floats { let r = rect(SIDE, 4.0, W, H - 4.0); c.shadow(r, round, 16.0, t.shade(0.45)); t.ground(c, r, round); t.edge(c, r, round); } else { hang::body(c, &t, rect(SIDE, 0.0, W, H), round, &self.screen, at.x); } c.moved(SIDE, 0.0, || {
             let k = Kit { c, t, p: self, hots: Default::default() };
-            c.round(bx(18.0, 13.0, 46.0, 41.0), k.round(9.0), t.strong);
+            c.round(bx(18.0, 13.0, 46.0, 41.0), k.round(9.0), t.mark());
             c.glyph(TABS[self.tab].0, bx(18.0, 13.0, 46.0, 41.0), 14.0, t.back.a(1.0));
             let title = width(TABS[self.tab].1, semi(15.0)).ceil();
             k.say(TABS[self.tab].1, bx(56.0, 13.0, 62.0 + title, 41.0), semi(15.0), t.strong, Align::Left);

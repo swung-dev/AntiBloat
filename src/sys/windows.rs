@@ -176,11 +176,12 @@ pub fn uncover(h: HWND) -> bool {
 }
 
 /// Dark borders, and dark title bars for consoles. Gone when the window closes.
-pub fn tint(h: HWND, on: bool) {
+pub fn tint(h: HWND, t: Option<&crate::ui::Theme>) {
     const NORMAL: u32 = 0xFFFF_FFFF;
+    let bgr = |c: u32| (c & 255) << 16 | (c & 0xFF00) | c >> 16 & 255;
     let set = |a: DWMWINDOWATTRIBUTE, c: u32| unsafe { let _ = DwmSetWindowAttribute(h, a, &c as *const u32 as _, 4); };
-    set(DWMWA_BORDER_COLOR, if on { 0x0026_2626 } else { NORMAL });
-    if matches!(win::class_of(h).as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS") { set(DWMWA_CAPTION_COLOR, if on { 0 } else { NORMAL }); }
+    set(DWMWA_BORDER_COLOR, t.map_or(NORMAL, |t| if t.back.vivid() { bgr(t.line.0) } else { 0x0026_2626 }));
+    if matches!(win::class_of(h).as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS") { set(DWMWA_CAPTION_COLOR, t.map_or(NORMAL, |t| bgr(t.back.0))); }
 }
 
 #[cfg(test)]

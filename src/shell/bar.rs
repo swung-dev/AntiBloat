@@ -326,7 +326,7 @@ impl Bar {
                             let nw = width(name, f);
                             x -= num; g.text(&percent(v), rect(x - 6.0, 0.0, num + 6.0, h - 1.0), m, t.strong, Align::Right);
                             x -= 7.0 + nw; g.text(name, rect(x, 0.0, nw + 1.0, h - 1.0), f, t.ash, Align::Left);
-                            x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.strong } else if v > 0.9 { t.warn } else { t.accent });
+                            x -= 14.0; g.ring(x, mid, 5.6, v, 2.2, t.faint, if t.linux { t.mark() } else if v > 0.9 { t.warn } else { t.accent });
                             x -= 21.0;
                         }
                         x -= 2.0;
@@ -355,7 +355,7 @@ impl Bar {
                     let w = 8.0 + 16.0 * near;
                     hots.push((rect(x - 4.0, 0.0, w + 8.0, h), Hit::Desk(i)));
                     let rest = if hover == Some(Hit::Desk(i)) { t.ash } else { t.faint };
-                    g.round(rect(x, mid - 4.0, w, 8.0), 4.0, rest.mix(if t.linux { t.strong } else { t.accent }, near));
+                    g.round(rect(x, mid - 4.0, w, 8.0), 4.0, rest.mix(if t.linux { t.mark() } else { t.accent }, near));
                     x += w + if t.linux { 9.0 } else { 8.0 };
                 }
                 x += 10.0;

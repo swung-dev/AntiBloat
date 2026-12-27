@@ -269,7 +269,7 @@ impl Settings {
     }
     fn set(&mut self, key: &'static str, v: &str) {
         if key == "autostart" { autostart(v == "on"); }
-        config::change(|c| c.set(key, v));
+        config::change(|c| c.pick(key, v));
         self.announce();
         self.frame_colors();
     }

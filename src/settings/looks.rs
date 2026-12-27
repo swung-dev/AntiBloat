@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E790}", "Colours go everywhere", "A theme or your own colour reaches the whole desktop and every window again. Switch it off to keep black as it is.", "color_all"),
     ("\u{E9D9}", "The debloater tells you what is left", "Changes that wait for a restart, and Defender when Tamper Protection keeps it on. Gaming Services can go, too.", "page:debloat"),
     ("\u{E945}", "Uses much less", "The desktop, the sound bars and the animated wallpaper need a fraction of the processor time. Task Manager explains what Windows' own processes do.", "page:system"),
     ("\u{E91B}", "A gallery of wallpapers", "Browse by category, search, keep favourites. Categories are exact now, and Wallpaper Engine's videos and scenes show up, too.", "page:wall"),
@@ -36,7 +37,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E9D9}", "Fewer processes", "What the debloater switches off stops at once, and four new entries save more. Run it again to end what is left from before.", "page:debloat"),
     ("\u{E950}", "Task Manager no longer freezes", "It keeps answering when other programs use the whole processor.", ""),
     ("\u{E91B}", "New wallpapers, also animated", "A black hole, planets, liquid metal, silk and more. Animated ones stop as soon as nobody can see them.", "page:wall"),
-    ("\u{E790}", "Black is black", "No theme tints the background any more. They only change the accents.", "page:look"),
+    ("\u{E790}", "Black is black", "Themes can leave the background alone and only change the accents.", "color_all"),
     ("\u{E896}", "Many more apps to get", "Over 130 programs, with Discord PTB and Canary.", "page:get"),
     ("\u{E7BA}", "Defender, SmartScreen and UAC", "They can be turned off now, at the end of the debloater. Recommended: keep them on.", "page:debloat"),
     ("\u{EA99}", "X-Lite level", "Removes what Windows X-Lite removes, on top of Maximum. Read the red lines first.", "page:debloat"),

@@ -128,7 +128,7 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Copy(s) => { crate::ui::field::copy(me, &s); }
         Deed::Paste(s) => { if s.chars().count() < 9 && emoji().iter().any(|e| e.0 == s) { config::change(|c| { c.emoji.retain(|e| *e != s); c.emoji.insert(0, s.clone()); c.emoji.truncate(24); }); } let t = filled(&s, me); crate::ui::field::copy(me, &t); win::post(hub, super::PASTE, 0, 0); }
         Deed::Clip(id) => if clips::back(id, me) { win::post(hub, super::PASTE, 0, 0); },
-        Deed::Set(k, v) => { config::change(|c| c.set(k, &v)); win::post(hub, super::RELOAD, 0, 0); return true; }
+        Deed::Set(k, v) => { config::change(|c| c.pick(k, &v)); win::post(hub, super::RELOAD, 0, 0); return true; }
         Deed::Page(p) => sys::ourselves(&format!("--settings {p}")),
         Deed::Power(p) => super::power(p),
         Deed::Media(m) => media(match m { "next" => Do::Next, "back" => Do::Back, _ => Do::Toggle }),
