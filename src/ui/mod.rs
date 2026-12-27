@@ -82,7 +82,7 @@ impl Glide {
 
 /// Signs from the font Segoe Fluent Icons, which every Windows 11 has.
 pub mod sign {
-    pub const SEARCH: &str = "\u{E721}"; pub const GEAR: &str = "\u{E713}"; pub const POWER: &str = "\u{E7E8}"; pub const LOCK: &str = "\u{E72E}";
+    pub const SEARCH: &str = "\u{E721}"; pub const GEAR: &str = "\u{E713}"; pub const POWER: &str = "\u{E7E8}"; pub const LOCK: &str = "\u{E72E}"; pub const UNLOCK: &str = "\u{E785}"; pub const PLACE: &str = "\u{E707}";
     pub const SOUND: [&str; 4] = ["\u{E992}", "\u{E993}", "\u{E994}", "\u{E995}"]; pub const MUTE: &str = "\u{E74F}";
     pub const WIFI: &str = "\u{E701}"; pub const CABLE: &str = "\u{E839}"; pub const OFFLINE: &str = "\u{EB55}"; pub const BLUETOOTH: &str = "\u{E702}";
     pub const UP: &str = "\u{E70E}"; pub const DOWN: &str = "\u{E70D}"; pub const LEFT: &str = "\u{E76B}"; pub const RIGHT: &str = "\u{E76C}";

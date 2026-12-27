@@ -39,7 +39,7 @@ pub fn player_name(id: &str) -> String {
     super::apps::spaced(n.strip_suffix(".exe").unwrap_or(n))
 }
 
-pub struct Voice { volume: ISimpleAudioVolume, meter: IAudioMeterInformation }
+pub struct Voice { id: u32, volume: ISimpleAudioVolume, meter: IAudioMeterInformation }
 /// Every output is searched: a program can play on another one than the rest of the PC.
 pub fn voices(player: &str) -> Vec<Voice> {
     let mut l = vec![];
@@ -53,9 +53,10 @@ pub fn voices(player: &str) -> Vec<Voice> {
                 let s = m.GetSessionEnumerator()?;
                 for n in 0..s.GetCount()? {
                     let Ok(c) = s.GetSession(n).and_then(|c| c.cast::<IAudioSessionControl2>()) else { continue };
-                    let exe = path_of(c.GetProcessId().unwrap_or(0));
+                    let id = c.GetProcessId().unwrap_or(0);
+                    let exe = path_of(id);
                     if exe.is_empty() || player_name(exe.rsplit('\\').next().unwrap_or("")) != player { continue; }
-                    if let (Ok(volume), Ok(meter)) = (c.cast(), c.cast()) { l.push(Voice { volume, meter }); }
+                    if let (Ok(volume), Ok(meter)) = (c.cast(), c.cast()) { l.push(Voice { id, volume, meter }); }
                 }
             }
             Ok(())
@@ -64,6 +65,8 @@ pub fn voices(player: &str) -> Vec<Voice> {
     let _ = look();
     l
 }
+/// The process whose sound of this player is the loudest at the moment, or the first that has one. Needs COM.
+pub fn sounding(player: &str) -> Option<u32> { voices(player).iter().map(|v| (unsafe { v.meter.GetPeakValue() }.unwrap_or(0.0), v.id)).fold(None, |a: Option<(f32, u32)>, b| if a.is_none_or(|a| b.0 > a.0) { Some(b) } else { a }).map(|v| v.1) }
 /// Volume of the player alone, or of the whole PC while the player has no sound of its own.
 pub fn player_level(v: &[Voice]) -> Option<(f32, bool)> { match v.first() { Some(o) => unsafe { Some((o.volume.GetMasterVolume().ok()?, o.volume.GetMute().ok()?.as_bool())) }, None => level() } }
 pub fn player_set(v: &[Voice], to: f32) {
@@ -134,7 +137,7 @@ pub fn channels() -> Vec<Channel> {
                     let exe = if system { String::new() } else { path_of(c.GetProcessId().unwrap_or(0)) };
                     if exe.is_empty() && !system { continue; }
                     let (Ok(volume), Ok(meter)) = (c.cast(), c.cast()) else { continue };
-                    let v = Voice { volume, meter };
+                    let v = Voice { id: 0, volume, meter };
                     let active = state == AudioSessionStateActive;
                     match l.iter_mut().find(|x| x.exe == exe) { Some(x) => { x.active |= active; x.voices.push(v); } None => l.push(Channel { name: if system { "System sounds".into() } else { called(&exe) }, exe, voices: vec![v], active }) }
                 }

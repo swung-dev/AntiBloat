@@ -1,6 +1,6 @@
 //! The bar at the top of each screen. Painted only when something on it has changed.
 use super::{PANEL, REDRAW, RELOAD, SOUND, media, menu, sh, tray};
-use crate::{config::cfg, sys::{self, audio, desktops, media::Do, stats::Net}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
     Win32::{Foundation::*, Globalization::*, UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, Shell::*, WindowsAndMessaging::*}},
@@ -8,7 +8,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn }
 const DOCKED: u32 = win::APP + 50;
 
 struct Bar { me: HWND, screen: Screen, /** Where it stands, below other bars. */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, /** The bars that move with the sound. */ level: [f32; 6], top: f32, bars: Rect, /** The heights that are on the screen. */ steps: [i32; 6], /** Every height once, to copy from, and how they were drawn. */ strip: Surface, look: (i32, u32, u32, u32, u32) }
@@ -75,8 +75,9 @@ impl Bar {
         let line = if song.length > 1.0 { (song.position() / song.length * 110.0 * self.screen.scale as f64) as i32 } else { -1 };
         let s = sh(|s| format!("{}{}{:?}{:?}{:?}{:?}{}{}", percent(s.load.cpu), percent(s.load.ram), s.load.gpu.map(percent), s.net, s.battery, s.volume.map(|v| ((v.0 * 100.0) as i32, v.1)), s.returned, s.cover.as_ref().map_or(0, |c| Rc::as_ptr(c) as usize)));
         let tray = if c.get("bar_tray") != "off" { let l = tray::list(); sh(|s| l.iter().map(|n| s.tray[*n].image.as_ref().map_or(0, |i| Rc::as_ptr(i) as usize).to_string()).collect::<String>()) } else { String::new() };
+        let vpn = if c.on("mullvad") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, self.hover, self.unfolded)
+        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, self.hover, self.unfolded)
     }
     fn paint(&mut self) {
         let (t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
@@ -130,6 +131,16 @@ impl Bar {
                 }
                 x -= 28.0; hot(&mut hots, x, 28.0, Hit::Sound); g.glyph(sound_sign(volume), rect(x, 0.0, 28.0, h - 1.0), 14.5 * t.give(hover == Some(Hit::Sound)), t.strong);
                 x -= 28.0; hot(&mut hots, x, 28.0, Hit::Net); g.glyph(net_sign(net), rect(x, 0.0, 28.0, h - 1.0), 14.0 * t.give(hover == Some(Hit::Net)), t.strong);
+                x -= 6.0;
+            }
+            if c.on("mullvad") && let Some(v) = mullvad::now() {
+                let ink = match v.stand { mullvad::Stand::Blocked => t.warn, mullvad::Stand::Off => t.ash, mullvad::Stand::Busy => t.strong.a(0.55), _ => t.strong };
+                let name = if v.stand == mullvad::Stand::On { v.city.as_str() } else { v.says() };
+                let w = if c.on("mullvad_city") { width(name, f).min(120.0) + 6.0 } else { 0.0 };
+                x -= w + 28.0;
+                hot(&mut hots, x, w + 28.0, Hit::Vpn);
+                g.glyph(super::vpn::lock(v.stand), rect(x, 0.0, 28.0, h - 1.0), 13.0 * t.give(hover == Some(Hit::Vpn)), ink);
+                if w > 0.0 { g.text(name, rect(x + 26.0, 0.0, w - 5.0, h - 1.0), f, ink, Align::Left); }
                 x -= 6.0;
             }
             if sh(|s| s.returned) > 0 { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Shield); g.glyph(sign::SHIELD, rect(x, 0.0, 28.0, h - 1.0), 14.5, t.warn); x -= 6.0; }
@@ -223,6 +234,9 @@ impl Bar {
     fn part_of(&self, l: LPARAM) -> f32 { let x = win::spot(l, self.screen.scale).0; self.hots.iter().find(|h| h.1 == Hit::Seek).map_or(0.0, |(r, _)| ((x - r.x) / r.w).clamp(0.0, 1.0)) }
     fn act(&mut self, h: Hit, button: u32) {
         let at = win::pointer();
+        // Below the middle of the part that was pressed
+        let under = || { let r = self.hots.iter().find(|x| x.1 == h).map_or(Rect::default(), |x| x.0); POINT { x: self.place.left + ((r.x + r.w / 2.0) * self.screen.scale) as i32, y: self.place.bottom } };
+        if h == Hit::Vpn { return if button == WM_RBUTTONUP { super::vpn::options(under()) } else { super::vpn::toggle(under()) }; }
         if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, false); }
         match h {
             Hit::Desk(n) if button == WM_MBUTTONUP => { if n == desktops::now() { desktops::close(); } }
@@ -236,7 +250,7 @@ impl Bar {
             Hit::Battery => sys::start("ms-settings:batterysaver", ""),
             Hit::Shield => sys::ourselves("--settings history"),
             Hit::Track | Hit::Stats | Hit::Clock | Hit::Sound => win::post(sh(|s| s.hub), PANEL, 0, 0),
-            Hit::Seek => {}
+            Hit::Seek | Hit::Vpn => {}
         }
     }
 }

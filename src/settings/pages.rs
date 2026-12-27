@@ -520,7 +520,8 @@ impl Settings {
     fn links(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         use crate::sys::spicetify::{self, State as Spice};
         let (c, t) = (k.c, k.t);
-        y = self.head(k, x, y, w, "Spotify", "Likes, the queue and lyrics for the page Music of the panel.");
+        y = self.head(k, x, y, w, "Spotify", "What the page Music of the panel shows.");
+        y = self.table(k, x, y, w, "link") + 8.0;
         let state = spicetify::state();
         let told = spicetify::told();
         let (about, button) = match state {
@@ -543,10 +544,35 @@ impl Settings {
 
     /// A page of options, drawn from the table.
     fn choices(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
-        let (c, t, cf) = (k.c, k.t, cfg());
+        let (c, t) = (k.c, k.t);
         let title = PAGES.iter().find(|p| p.0 == page).map_or("", |p| p.1);
         y = self.head(k, x, y, w, title, match page { "look" => "Changes show at once.", "keys" => "Shortcuts that work everywhere.", "dock" => "Drag icons to sort them. Right-click for more.", "bar" => "The line at the top of the screen.", "launcher" => "Start and search in one place.", "files" => "The file manager, the viewer and Notepad.", "system" => "The program itself.", _ => "" });
         if page == "look" { y = self.templates(k, x, y, w); }
+        y = self.table(k, x, y, w, page);
+        y += 8.0;
+        k.button("Reset this page", x + w, y, false, Act::Reset(page));
+        if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
+        if page == "system" {
+            y += 56.0;
+            if !crate::install::installed() {
+                k.card(rect(x, y, w, 66.0));
+                c.text("Install on this PC", rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
+                c.text("Adds AntiBloat to your programs, the Start menu and autostart. Remove it like any other app.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
+                k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
+                y += 90.0;
+            }
+            k.card(rect(x, y, w, 66.0));
+            c.text(concat!("AntiBloat ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
+            c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
+            k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
+            y += 82.0;
+            y += c.lines("AntiBloat sends no data anywhere. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
+        }
+        y + 40.0
+    }
+    /// The options of a page, one below the other. Returns where they end.
+    fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
         for o in options(page) {
             if o.key == "design" || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Said before the switch is used, not after
@@ -591,25 +617,6 @@ impl Settings {
             }
             y += h + 6.0;
         }
-        y += 8.0;
-        k.button("Reset this page", x + w, y, false, Act::Reset(page));
-        if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
-        if page == "system" {
-            y += 56.0;
-            if !crate::install::installed() {
-                k.card(rect(x, y, w, 66.0));
-                c.text("Install on this PC", rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
-                c.text("Adds AntiBloat to your programs, the Start menu and autostart. Remove it like any other app.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
-                k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
-                y += 90.0;
-            }
-            k.card(rect(x, y, w, 66.0));
-            c.text(concat!("AntiBloat ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
-            c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
-            k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
-            y += 82.0;
-            y += c.lines("AntiBloat sends no data anywhere. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
-        }
-        y + 40.0
+        y
     }
 }

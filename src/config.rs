@@ -44,6 +44,8 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "bar_stats", "CPU, GPU and memory", "", Toggle, "on"),
     o("bar", "bar_tray", "Tray icons", "The app icons Windows shows next to the clock", Choice(&[("fold", "Behind an arrow"), ("show", "Always"), ("off", "Off")]), "fold"),
     o("bar", "bar_status", "Network, sound and battery", "", Toggle, "on"),
+    o("bar", "mullvad", "Mullvad VPN", "Location, on and off, without opening Mullvad. Only if it is on this PC", Toggle, "on"),
+    o("bar", "mullvad_city", "Name of the VPN location", "Off: only the lock", Toggle, "on"),
     o("bar", "clock24", "Clock", "", Choice(&[("system", "Windows"), ("24", "24 hours"), ("12", "12 hours")]), "system"),
     o("bar", "clock_date", "Date next to the clock", "", Toggle, "on"),
     o("dock", "dock", "Dock", "Off: the Windows taskbar stays", Toggle, "on"),
@@ -80,6 +82,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "wheel_volume", "Scroll over the sound icon to change the volume", "", Toggle, "on"),
     o("keys", "desk_limit", "Desktops", "Extra desktops close, and their windows move over", Choice(&[("1", "One"), ("2", "Two"), ("4", "Four"), ("any", "Any")]), "any"),
     o("keys", "desk_label", "Desktop name after switching", "The \"Desktop 2\" label Windows shows at the bottom", Toggle, "off"),
+    o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "history", "Count how long apps are used", "For App history in Task Manager. Stays on this PC, for 31 days", Toggle, "on"),
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
@@ -145,6 +148,9 @@ pub struct Config {
     pub locked: Vec<String>,
     /// What was started last from the launcher, the newest first.
     pub recent: Vec<String>,
+    /// Places of Mullvad: put there by the user, and gone to last.
+    pub vpn_pins: Vec<String>,
+    pub vpn_last: Vec<String>,
     /// The Windows build the last look for returned bloat was made on.
     pub seen_build: String,
 }

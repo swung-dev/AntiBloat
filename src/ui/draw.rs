@@ -32,6 +32,12 @@ impl Color {
     }
     /// How bright it looks, 0 to 1.
     pub fn light(self) -> f32 { ((self.0 >> 16 & 255) as f32 * 0.299 + (self.0 >> 8 & 255) as f32 * 0.587 + (self.0 & 255) as f32 * 0.114) / 255.0 }
+    /// How bright it is for the eye, 0 to 1, as the rules for readable text count it.
+    pub fn bright(self) -> f32 { let l = |s: u32| { let v = (self.0 >> s & 255) as f32 / 255.0; if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }; 0.2126 * l(16) + 0.7152 * l(8) + 0.0722 * l(0) }
+    /// 1 to 21: how well one can be told from the other.
+    pub fn against(self, o: Color) -> f32 { let (a, b) = (self.bright(), o.bright()); (a.max(b) + 0.05) / (a.min(b) + 0.05) }
+    /// The same colour, brighter or darker until it can be seen on `ground`.
+    pub fn seen(self, ground: Color, least: f32) -> Color { let to = Color(if ground.bright() < 0.18 { 0xFFFFFF } else { 0 }, self.1); (0..=20).map(|n| self.mix(to, n as f32 / 20.0)).find(|c| c.against(ground) >= least).unwrap_or(to) }
     fn d2d(self) -> D2D1_COLOR_F { D2D1_COLOR_F { r: (self.0 >> 16 & 255) as f32 / 255.0, g: (self.0 >> 8 & 255) as f32 / 255.0, b: (self.0 & 255) as f32 / 255.0, a: self.1 } }
 }
 
@@ -440,20 +446,26 @@ impl Surface {
         }
     }
     pub fn free(&mut self) { let _ = TOOLS.try_with(|t| if t.bound.get().0 == self.dc.0 as isize { t.bound.set((0, 0, 0)); }); unsafe { if !self.dc.is_invalid() { let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } } self.dc = HDC::default(); self.bitmap = HBITMAP::default(); (self.w, self.h) = (0, 0); }
-    pub fn draw(&self, scale: f32, f: impl FnOnce(&Canvas)) {
+    pub fn draw(&self, scale: f32, f: impl FnOnce(&Canvas)) { self.onto(scale, None, f); }
+    fn onto(&self, scale: f32, only: Option<Rect>, f: impl FnOnce(&Canvas)) {
         if self.w == 0 || PAINTING.replace(true) { return; }
         TOOLS.with(|t| unsafe {
             if !t.bind(self.dc, self.w, self.h) { PAINTING.set(false); return; }
             t.dc.BeginDraw();
             t.dc.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
-            t.dc.Clear(Some(&D2D1_COLOR_F::default()));
+            if let Some(r) = only { t.dc.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); } else { t.dc.Clear(Some(&D2D1_COLOR_F::default())); }
             if let (Ok(on), Ok(brush)) = (t.dc.cast(), t.dc.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)) { f(&Canvas { t, on, brush, fade: Cell::new(1.0) }); }
+            if only.is_some() { t.dc.PopAxisAlignedClip(); }
             if let Err(e) = t.dc.EndDraw(None, None) { t.bound.set((0, 0, 0)); crate::log(&format!("drawing: {e}")); }
         });
         PAINTING.set(false);
     }
     /// Copies a piece of another picture into this one. Much cheaper than drawing.
     pub fn stamp(&self, from: &Surface, x: i32, to: POINT, w: i32, h: i32) { unsafe { let _ = BitBlt(self.dc, to.x, to.y, w, h, Some(from.dc), x, 0, SRCCOPY); } }
+    /// The same with any piece.
+    pub fn piece(&self, from: &Surface, at: POINT, to: POINT, w: i32, h: i32) { unsafe { let _ = BitBlt(self.dc, to.x, to.y, w, h, Some(from.dc), at.x, at.y, SRCCOPY); } }
+    /// Draws on top of what is there, and only inside of `r`.
+    pub fn touch(&self, scale: f32, r: Rect, f: impl FnOnce(&Canvas)) { self.onto(scale, Some(r), f); }
     /// Brings only what is in `r` to the window. It stays where it is.
     pub fn present(&self, h: HWND, r: RECT) {
         let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };

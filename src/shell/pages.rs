@@ -1,7 +1,8 @@
 //! The panel of the Linux template. It drops from under the top bar and has pages: Home, System, Music, Quick. The measures are those of the panel it follows.
 pub(super) mod live;
+mod stage;
 use super::{REDRAW, bar, media, menu, sh};
-use crate::{config::cfg, sys::{self, audio::{self, Voice}, bridge, hardware::{self, Hardware}, media::Do, spicetify}, ui::{Glide, Theme, draw::*, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio::{self, Voice}, bridge, hardware::{self, Hardware}, hear, media::Do, spicetify}, ui::{Glide, Theme, draw::*, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}}, time::Instant};
 use windows::{Win32::{Foundation::*, Storage::FileSystem::GetDiskFreeSpaceExW, System::SystemInformation::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
 
@@ -22,12 +23,13 @@ const SETTINGS: usize = 6;
 const QUICK: [(&str, &str, &str); 8] = [("\u{E896}", "Downloads", "shell:Downloads"), ("\u{E8A5}", "Documents", "shell:Personal"), ("\u{EB9F}", "Pictures", "shell:My Pictures"), ("\u{E714}", "Videos", "shell:My Video"), ("\u{E7A8}", "Screenshot", "ms-screenclip:"), ("\u{E9D9}", "Task Manager", ""), ("\u{E7F4}", "Display", "ms-settings:display"), ("\u{E72E}", "Lock", "")];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), Word(usize), Next2(usize), Spice }
+enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** The page for the music alone, and back. */ Large, Word(usize), Next2(usize), Spice }
 
 struct Pages {
     me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
     cpu: Glide, gpu: Glide, ram: Glide, history: Vec<f32>, stepped: Instant, hard: Option<Hardware>, watch: Option<Arc<AtomicBool>>, name: String, voices: Vec<Voice>, player: String, level: Option<(f32, bool)>, cover: Option<Rc<Image>>, before: Option<Rc<Image>>, turned: Instant,
     mixer: Option<live::Mixer>, /** How loud each line of the mixer is, coming down softly. */ loud: Vec<f32>, down: Glide, side_view: u8, /** The line of the words that was sung last, and how far the next one still has to come up. */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** How far the people of each call are down, when there are several. */ rolls: [Glide; live::COLUMNS], /** A button of Discord was pressed at this time. */ pressed: Option<Instant>,
+    ear: Option<hear::Ear>, show: hear::Show, /** The piece of the page the bars stand on, without them. */ ground: Surface, large: bool, danced: Instant, /** The window stands where it belongs. */ placed: bool,
 }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
@@ -35,7 +37,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Panel";
     let (n, z) = (Instant::now(), Glide::at(0.0));
-    let p = Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None };
+    let p = Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false };
     let (h, v) = win::open(p, style)?;
     v.borrow_mut().me = h;
     Ok(h)
@@ -103,6 +105,7 @@ impl Pages {
         self.dot.jump(self.tab as f32);
         self.enter();
         self.step();
+        (self.placed, self.large) = (false, false);
         self.shown.go(1.0, 264.0);
         self.paint();
         unsafe { let _ = ShowWindow(self.me, SW_SHOWNA); }
@@ -115,7 +118,7 @@ impl Pages {
         win::timer(self.me, BEAT, 1000);
         win::animate(self.me);
     }
-    fn end(&mut self) { if self.open { self.open = false; self.closed = Some(Instant::now()); self.leave(); win::stop(self.me, BEAT); self.shown.go(0.0, 165.0); win::animate(self.me); } }
+    fn end(&mut self) { if self.open { self.open = false; self.closed = Some(Instant::now()); self.leave(); win::stop(self.me, BEAT); self.placed = false; self.shown.go(0.0, 165.0); win::animate(self.me); } }
     /// Each page only costs something while it is looked at.
     fn enter(&mut self) {
         self.down.jump(0.0);
@@ -126,12 +129,15 @@ impl Pages {
         if self.tab == MUSIC {
             (self.spice, self.step, self.line) = (spicetify::state(), spicetify::step(), None);
             bridge::words(self.side_view == 1); self.sound(); (self.cover, self.before) = (sh(|s| s.cover.clone()), None); }
+        self.tune();
     }
     fn leave(&mut self) {
         win::stop(self.me, METER);
         win::stop(self.me, VERSE);
         self.mixer = None;
         self.loud.clear();
+        self.ear = None;
+        self.show.bars.clear();
         bridge::words(false);
         if self.tab == CALL { super::calls(false, false); }
         if let Some(w) = self.watch.take() { w.store(false, SeqCst); } self.voices.clear(); self.player.clear(); }
@@ -193,6 +199,7 @@ impl Pages {
             hots = k.hots.take();
         });
         self.hots = hots;
+        self.set();
         self.put();
     }
 
@@ -313,13 +320,17 @@ impl Pages {
             return self.volume(k, t.ring);
         }
         let color = song.color.map_or(t.ring, |x| Color(x, 1.0));
+        let shows = stage::form();
+        if self.large && shows.is_some() { return self.whole_page(k, &song, color); }
         let turn = part(ms_since(self.turned), 500.0);
         k.arrive(0, || {
             let r = bx(20.0, 56.0, 294.0, 330.0);
             k.card(r);
+            if shows == Some(stage::Form::Ring) { let (x, y, w) = (r.x + r.w / 2.0, r.y + r.h / 2.0, stage::COVER); return self.cover_at(k, rect(x - w, y - w, 2.0 * w, 2.0 * w), w, turn); }
             if self.cover.is_none() { c.glyph("\u{E8D6}", r, 58.0, t.raised); }
             if turn < 1.0 && let Some(b) = &self.before { c.image(b, r, k.round(18.0), 1.0 - turn); }
             if let Some(i) = &self.cover { c.image(i, r, k.round(18.0), turn); c.edge(r, k.round(18.0), k.t.strong.a(0.1 * turn), 1.0); }
+            if shows.is_some() { k.hots.borrow_mut().push((r, Hit::Large)); }
         });
         k.arrive(1, || {
             let r = bx(304.0, 56.0, 720.0, 330.0);
@@ -335,8 +346,11 @@ impl Pages {
             }
             k.say(&song.player, bx(326.0, 70.0, 460.0, 90.0), semi(12.0), color, Align::Left);
             self.extras(k, 706.0, 80.0, &song.player, color);
-            let h = height(&song.title, semi(24.0), 374.0).min(68.0);
-            c.lines(&song.title, rect(326.0, 92.0, 374.0, 68.0), semi(24.0), t.strong);
+            // The bars need the second line of a long title, which then gets smaller letters
+            let one = matches!(shows, Some(stage::Form::Bars | stage::Form::Wave));
+            let f = if one && width(&song.title, semi(24.0)) > 374.0 { semi(19.0) } else { semi(24.0) };
+            let h = if one { 32.0 } else { height(&song.title, f, 374.0).min(68.0) };
+            if one { k.say(&song.title, rect(326.0, 92.0, 374.0, h), f, t.strong, Align::Left); } else { c.lines(&song.title, rect(326.0, 92.0, 374.0, 68.0), f, t.strong); }
             let by = if song.album.is_empty() || song.album == song.title { song.artist.clone() } else if song.artist.is_empty() { song.album.clone() } else { format!("{}, {}", song.artist, song.album) };
             k.say(&by, rect(326.0, 96.0 + h, 374.0, 22.0), text(14.0), t.ash, Align::Left);
         });
@@ -361,9 +375,7 @@ impl Pages {
             k.button(440.0, 282.0 + low, 44.0, "\u{E892}", Hit::Back, 16.0);
             k.button(584.0, 282.0 + low, 44.0, "\u{E893}", Hit::Next, 16.0);
             let r = if low > 0.0 { bx(490.0, 278.0, 534.0, 322.0) } else { bx(484.0, 254.0, 540.0, 310.0) };
-            k.press(r, Hit::Play, 28.0, None);
-            c.round(r, 28.0, if self.hover == Some(Hit::Play) { t.accent.a(0.85) } else { t.accent });
-            c.glyph(if song.playing { "\u{E769}" } else { "\u{E768}" }, r, 20.0 * t.give(self.hover == Some(Hit::Play)), t.on_accent);
+            self.play_button(k, r, song.playing);
         });
         self.volume(k, color);
     }
@@ -413,13 +425,14 @@ impl Pages {
             Hit::Windows => { self.end(); return sys::start("ms-settings:", ""); }
             Hit::Back => media(Do::Back), Hit::Next => media(Do::Next),
             // Shown at once, the player answers a moment later
-            Hit::Play => { sh(|s| { s.song.at = s.song.position(); s.song.seen = Some(Instant::now()); s.song.playing ^= true; }); media(Do::Toggle); }
+            Hit::Play => { sh(|s| { s.song.at = s.song.position(); s.song.seen = Some(Instant::now()); s.song.playing ^= true; }); media(Do::Toggle); self.tune(); win::animate(self.me); }
             Hit::Shuffle => if let Some(on) = sh(|s| { let o = s.song.shuffle; s.song.shuffle = o.map(|v| !v); o }) { media(Do::Shuffle(!on)); },
             Hit::Repeat => if let Some(n) = sh(|s| { let o = s.song.repeat; s.song.repeat = o.map(next); o }) { media(Do::Repeat(next(n))); },
             Hit::Mute => { let m = self.level.is_some_and(|l| l.1); audio::player_mute(&self.voices, !m); self.level = audio::player_level(&self.voices); }
             Hit::Quick(5) => { self.end(); return sys::ourselves("--tasks"); }
             Hit::Quick(7) => { self.end(); return super::power("lock"); }
             Hit::Quick(n) => { self.end(); return sys::start(QUICK[n].2, ""); }
+            Hit::Large => { self.large ^= true; (self.entered, self.side) = (Instant::now(), 0.0); if self.large { self.side_view = 0; } bridge::words(self.large || self.side_view == 1); self.show.bars.clear(); win::animate(self.me); }
             Hit::Seek | Hit::Volume | Hit::Level(_) => {}
             h => self.live(h),
         }
@@ -435,12 +448,13 @@ impl View for Pages {
             super::PANEL => if self.open { self.end() } else if self.closed.is_none_or(|t| t.elapsed().as_millis() > 200) { self.begin() },
             REDRAW => if self.open && self.tab == MUSIC && self.drag.is_none() {
                 self.sound();
+                self.tune();
                 self.verse();
                 let c = sh(|s| s.cover.clone());
                 if c.as_ref().map(Rc::as_ptr) != self.cover.as_ref().map(Rc::as_ptr) { self.before = std::mem::replace(&mut self.cover, c); self.turned = Instant::now(); win::animate(self.me); }
                 self.paint();
             },
-            super::LINK => if self.open && self.tab == MUSIC { (self.spice, self.step) = (spicetify::state(), spicetify::step()); self.verse(); self.paint(); },
+            super::LINK => if self.open && self.tab == MUSIC { (self.spice, self.step) = (spicetify::state(), spicetify::step()); self.tune(); self.verse(); self.paint(); win::animate(self.me); },
             super::FRONT => { self.pressed = None; self.end(); }
             super::CALL => if self.open && self.tab == CALL && self.drag.is_none() { if self.roll(0.0, 0.0) { win::animate(self.me); } self.paint(); },
             MIXED => if w.0 == 0 { live::collect(self.me, MIXED); } else { let m = *unsafe { Box::from_raw(w.0 as *mut live::Mixer) }; if self.open && self.tab == MIXER && self.drag.is_none() { self.mixer = Some(m); self.paint(); } },
@@ -470,7 +484,7 @@ impl View for Pages {
                     self.paint();
                 } else if let Some(h) = self.hit(l) { self.act(h); }
             }
-            WM_RBUTTONUP => if let Some(h @ Hit::Person(..)) = self.hit(l) { self.act(h); },
+            WM_RBUTTONUP => if let Some(h @ Hit::Person(..)) = self.hit(l) { self.act(h); } else if self.tab == MUSIC { self.choose_show(); },
             WM_MOUSEWHEEL => {
                 let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };
                 unsafe { let _ = windows::Win32::Graphics::Gdi::ScreenToClient(self.me, &mut p); }
@@ -480,7 +494,7 @@ impl View for Pages {
                 if self.deepest() > 0.0 && (self.tab != MUSIC || matches!(over, Some(Hit::Next2(_)))) { let to = (self.down.to - win::wheel(w) * 68.0).clamp(0.0, self.deepest()); self.down.go(to, 140.0); win::animate(self.me); return DONE; }
                 if self.tab == MUSIC { let v = self.level.map_or(0.0, |v| v.0) + win::wheel(w) * 0.04; audio::player_set(&self.voices, v); self.level = audio::player_level(&self.voices); self.paint(); } else { let n = self.tab as isize - win::wheel(w).signum() as isize; if (0..SETTINGS as isize).contains(&n) { self.go(n as usize); } } }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
-                VK_ESCAPE => self.end(),
+                VK_ESCAPE => if self.large && self.tab == MUSIC { self.act(Hit::Large) } else { self.end() },
                 VK_M | VK_D if self.tab == CALL => if let Some(c) = self.meant() { self.act(if w.0 as u16 == VK_M.0 { Hit::Mic(c) } else { Hit::Deaf(c) }); },
                 VK_LEFT => if self.tab > 0 { self.go(self.tab - 1) }, VK_RIGHT => if self.tab + 1 < SETTINGS { self.go(self.tab + 1) },
                 VK_TAB => { let n = self.hots.len(); if n > 0 { self.focus = Some(self.focus.map_or(0, |f| (f + if win::held(VK_SHIFT) { n - 1 } else { 1 }) % n)); self.paint(); } }
@@ -496,9 +510,11 @@ impl View for Pages {
     fn cursor(&self, l: LPARAM) -> windows::core::PCWSTR { win::hand(self.hit(l).is_some()) }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool {
-        if self.open && self.moving() { self.paint(); } else { self.put(); }
-        if !self.open && !self.shown.moving() { win::hide(self.me); self.surface.free(); (self.cover, self.before, self.hard) = (None, None, None); crate::trim(); return false; }
-        self.shown.moving() || (self.open && self.moving())
+        let moves = self.open && self.moving();
+        if moves { self.paint(); } else if self.shown.moving() || !self.placed { self.put(); self.placed = !self.shown.moving(); }
+        if !self.open && !self.shown.moving() { win::hide(self.me); self.surface.free(); self.ground.free(); (self.cover, self.before, self.hard) = (None, None, None); crate::trim(); return false; }
+        let dances = self.open && self.dance(moves);
+        self.shown.moving() || moves || dances
     }
 }
 

@@ -10,13 +10,14 @@ mod panel;
 mod preview;
 pub mod search;
 mod tray;
+pub mod vpn;
 
 pub use bar::sound_sign;
 pub use dock::start_mark;
 pub use menu::item;
 use crate::{
     config::{self, cfg},
-    sys::{guest, apps, bridge, discord, jump, kinds, audio, desktops, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
+    sys::{guest, apps, bridge, discord, jump, kinds, audio, desktops, mullvad, spicetify, media::{Media, Pixels, Song}, stats::{self, Load, Meter, Net}, taskbar, windows::{self as open, Window}},
     ui::{draw::Image, win::{self, APP, DONE, View}},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::mpsc::{Sender, channel}, time::Duration};
@@ -55,6 +56,7 @@ pub const FACE: u32 = APP + 24; // somebody's picture, w: Box<discord::Face>
 pub const SPICE: u32 = APP + 25; // Spicetify into Spotify, w 0: out of it
 pub const PERSON: u32 = APP + 26; // the menu of somebody in the call, w: Box<Option<discord::Menu>>
 pub const FRONT: u32 = APP + 27; // Discord has something to show, w: its window
+pub const VPN: u32 = APP + 28; // Mullvad has connected, or not any more
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -366,6 +368,7 @@ impl Hub {
         self.keys();
         if let Some(d) = c.spotify.clone() { bridge::begin(self.me, LINK, d); }
         tray::begin((c.on("bar") && c.get("bar_tray") != "off") || (c.linux() && c.on("dock")));
+        mullvad::want(c.on("bar") && c.on("mullvad"), self.me, VPN);
         self.slow();
         self.tick();
         self.rest();
@@ -434,6 +437,7 @@ impl View for HubView {
                 crate::log(&format!("report: version {}, screens {:?}", env!("CARGO_PKG_VERSION"), me.screens.iter().map(|s| (s.all.right - s.all.left, s.all.bottom - s.all.top, s.scale)).collect::<Vec<_>>()));
                 sh(|s| for i in &s.tray { crate::log(&format!("icon {} form {} message {} picture {} hidden {} kind {}", i.exe.rsplit('\\').next().unwrap_or(""), i.version, i.message, i.image.is_some(), i.hidden, kinds::KINDS.get(tray::kind(i)).map_or("put away", |k| k.0))); });
             }
+            VPN => { tell_all(REDRAW); vpn::heard(); }
             LINK => win::post(sh(|s| s.panel), LINK, 0, 0),
             SPICE => spice(w.0 == 1),
             CALL => { sh(|s| if let Some(d) = &s.discord { s.calls = d.seen(); }); win::post(sh(|s| s.panel), CALL, 0, 0); }
@@ -528,6 +532,7 @@ pub fn run(tries: u32) {
         win::timer(h, MINUTE, 60_000);
         win::run(|_| false);
         calls(false, false);
+        mullvad::want(false, h, VPN);
         crate::sys::discord::rest();
         if cfg().on("history") { crate::tasks::history::save(); }
 
