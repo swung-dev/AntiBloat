@@ -4,7 +4,7 @@ use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 
 pub(super) struct Entry { pub id: String, pub name: String, pub windows: Vec<isize>, pub pinned: bool, /** Chat, games and so on, for the order. */ kind: usize, lift: Glide, mark: Glide, /** Its app was started at this moment and has no window yet. */ hop: Option<std::time::Instant> }
-pub(super) struct Dock { /** For the bar, which shows the same apps: where each stands on the screen, and whether menus go up from there. */ pub seats: Option<(Vec<POINT>, bool)>, /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, pub list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ fixed: i32 }
+pub(super) struct Dock { /** For the bar, which shows the same apps: where each stands on the screen, and whether menus go up from there. */ pub seats: Option<(Vec<POINT>, bool)>, /** The pointer along the dock, and where the picture is on its way to it. */ aim: f32, x: f32, near: Glide, me: HWND, edge: HWND, screen: Screen, surface: Surface, pub list: Vec<Entry>, /** Running apps that are not pinned, as the user has put them. */ order: Vec<String>, hover: Option<usize>, pressed: Option<(usize, f32)>, drag: Option<f32>, /** What is being dragged was not pinned before. */ guest: bool, shown: Glide, wide: Glide, out: bool, last: String, stay_until: Option<std::time::Instant>, /** The space that is reserved, in real pixels. */ /** No icon is larger than this, so that all of them fit. */ fit: f32, fixed: i32 }
 
 const SIDE: f32 = 24.0; // room at the sides for the shadow
 const GROW: f32 = 0.34; // how much larger the icon under the pointer gets, in a dock that floats
@@ -22,7 +22,7 @@ impl View for Edge {
     }
 }
 
-pub(super) fn fresh(screen: Screen) -> Dock { Dock { seats: None, aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0 } }
+pub(super) fn fresh(screen: Screen) -> Dock { Dock { seats: None, aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0, fit: f32::MAX } }
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let d = fresh(screen);
     let (h, v) = win::open(d, win::floating("AntiBloat.Dock"))?;
@@ -71,7 +71,19 @@ const MARKS: f32 = 8.0; // below the icons, for the marks of open apps
 
 impl Dock {
     fn data(&self) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: self.me, uCallbackMessage: win::APP + 51, ..Default::default() } }
-    fn size(&self) -> f32 { cfg().num("dock_size") }
+    fn size(&self) -> f32 { cfg().num("dock_size").min(self.fit) }
+    /// The largest icons with which everything has room: between the corners of the screen, and beside the one with network and sound.
+    fn fits(&self) -> f32 {
+        let s = &self.screen;
+        let long = if self.side() == 0 { s.all.right - s.all.left } else { s.all.bottom - s.all.top } as f32 / s.scale;
+        let island = sh(|s| s.island);
+        let beside = if self.side() == 0 && s.main && win::visible(island) { win::rect_of(island) } else { RECT::default() };
+        let beside = (beside.right - beside.left) as f32 / s.scale;
+        // In the middle of the screen the other end loses as much
+        let room = long - 32.0 - if cfg().get("dock_align") == "start" { beside } else { 2.0 * beside };
+        let n: f32 = self.list.iter().map(|e| if e.id.starts_with("gap:") { 0.4 } else { 1.0 }).sum();
+        ((room - 2.0 * self.pad() - GAP) / n.max(1.0) - 10.0).floor().max(14.0)
+    }
     fn cell(&self) -> f32 { self.size() + 10.0 }
     fn pad(&self) -> f32 { 3.0 }
     fn high(&self) -> f32 { high() }
@@ -163,6 +175,7 @@ impl Dock {
         if c.on("dock_bin") { let e = entry("own:bin", false); new.push(e); super::look_at_bin(); }
         for e in &mut new { e.mark.go(if e.windows.contains(&front) { 1.0 } else if e.windows.is_empty() { 0.0 } else { 0.35 }, 200.0); }
         self.list = new;
+        self.fit = self.fits();
         let w = self.width();
         if self.wide.to == 0.0 { self.wide.jump(w) } else { self.wide.go(w, 220.0) }
     }
@@ -623,6 +636,24 @@ mod tests {
             }
             drop(d);
             win::close(h);
+        }
+    }
+    /// Sixty apps on a small screen: smaller icons, and still nothing beyond the edges.
+    #[test]
+    fn many_apps_fit() {
+        crate::monkey::apart("manyapps");
+        for (edge, w, h, scale) in [("bottom", 1366, 768, 1.0f32), ("bottom", 1920, 1080, 1.5), ("left", 1920, 1080, 1.0), ("bottom", 3840, 2160, 1.0)] {
+            let screen = Screen { all: RECT { left: 0, top: 0, right: w, bottom: h }, scale, ..crate::monkey::furnish(true, "dark") };
+            for (k, v) in [("dock_edge", edge), ("dock_size", "64")] { config::set_for_test(k, v); }
+            sh(|s| s.windows = (0..60).map(|n| open::Window { h: n + 1, title: format!("Window {n}"), app: format!("test.app{n}"), exe: String::new() }).collect());
+            let mut d = fresh(screen);
+            d.refresh();
+            let long = if edge == "bottom" { w } else { h } as f32 / scale;
+            assert!(d.list.len() >= 60 && (d.width() <= long || d.size() == 14.0), "{edge} {w}: {} of {long}", d.width());
+            assert!(d.size() <= 64.0 && if w == 3840 { d.size() > 40.0 } else { d.size() < 30.0 }, "{}", d.size());
+            sh(|s| s.windows.clear());
+            d.refresh();
+            assert!(d.size() >= 48.0, "large again with few of them: {}", d.size());
         }
     }
     #[test]

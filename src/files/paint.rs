@@ -119,7 +119,7 @@ impl Files {
             let s = match &tab.place { Place::Home => sign::HOME, Place::Bin => sign::BIN, Place::Find(..) => sign::SEARCH, Place::Dir(p) => self.side.iter().find(|s| s.0 == *p).map_or(sign::FOLDER, |s| s.2) };
             c.glyph(s, rect(r.x + 3.0, r.y, 22.0, r.h), 11.5, if on { t.strong } else { t.ash });
             k.hot(r, Hit::Tab(n));
-            let close = (on || over) && wide > 80.0;
+            let close = over || on && wide > 80.0;
             k.say(&tab.place.title(), rect(r.x + 25.0, r.y, r.w - if close { 46.0 } else { 30.0 }, r.h), medium(12.0), if on { ink } else { t.ash });
             if close { let x = rect(r.right() - 21.0, r.y + 3.5, 18.0, 18.0); if k.over(&Hit::TabClose(n)) { c.round(x, k.round(6.0), t.faint); } c.glyph(sign::CLOSE, x, 7.5, t.text); k.hot(x, Hit::TabClose(n)); }
             x += wide;

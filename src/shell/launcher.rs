@@ -569,6 +569,30 @@ type LPARAM_ = isize;
 mod tests {
     use super::*;
     fn at(x: f32, y: f32) -> LPARAM { LPARAM(((x + EDGE) as isize) | ((y + EDGE) as isize) << 16) }
+    /// Ninety apps with odd names, and answers for a few words: no text over another, in both kinds of Start.
+    #[test]
+    fn no_text_over_another() {
+        crate::monkey::apart("launchertexts");
+        for (linux, theme) in [(true, "dark"), (false, "light")] {
+            let s = crate::monkey::furnish(linux, theme);
+            let h = open(s).unwrap();
+            win::post(h, super::super::LAUNCHER, 0, 0);
+            crate::monkey::pump(400);
+            let v = win::find(h).unwrap();
+            for q in ["", "a", "very", "12 * 3", "set"] {
+                let mut v = v.borrow_mut();
+                let l = unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) };
+                l.query.put(q);
+                l.look();
+                l.shown.jump(1.0);
+                let w = crate::monkey::smudges(|| l.paint());
+                assert!(w.is_empty(), "{linux} \"{q}\": {w:?}");
+                let c = crate::monkey::collisions(&l.hots, |a, b| matches!((a, b), (Hit::Field, Hit::Clear)));
+                assert!(c.is_empty(), "{linux} \"{q}\": {c:?}");
+            }
+            win::close(h);
+        }
+    }
     /// Works in the search field with the mouse, as somebody would. Nothing is shown.
     #[test]
     fn marking_with_the_mouse() {

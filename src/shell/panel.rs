@@ -351,6 +351,8 @@ mod tests {
     /// The panel of the clean template with the mixer unfolded and a call.
     #[test]
     fn unfolds_the_mixer() {
+        let (_one, _s) = sys::mullvad::tests::stand_in(true);
+        sys::mullvad::set_for_test(None);
         crate::monkey::apart("panel");
         let s = crate::monkey::furnish(false, "dark");
         let h = open(s).unwrap();
@@ -364,7 +366,11 @@ mod tests {
             assert_eq!(p.high, before + n as f32 * 34.0);
             assert!(p.hots.iter().filter(|x| matches!(x.1, Hit::Level(_))).count() == n && p.hots.iter().filter(|x| matches!(x.1, Hit::Leave(_))).count() == 2);
             assert!(p.hots.iter().all(|x| x.0.x >= 0.0 && x.0.right() <= W && x.0.bottom() <= p.high));
-            p.shown.jump(1.0); p.paint();
+            p.shown.jump(1.0);
+            let l = crate::monkey::smudges(|| p.paint());
+            assert!(l.is_empty(), "{l:?}");
+            let c = crate::monkey::collisions(&p.hots, |a, b| matches!((a, b), (Hit::Vpn, Hit::Connect) | (Hit::Person(..), Hit::Person(..))));
+            assert!(c.is_empty(), "{c:?}");
             if std::env::var_os("AB_PICTURES").is_some() { p.surface.save("panel-clean.bmp"); }
         });
         win::close(h);
