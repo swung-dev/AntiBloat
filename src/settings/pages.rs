@@ -80,7 +80,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -383,6 +383,7 @@ impl Settings {
     fn apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Apps", "Everything installed, from the Store or elsewhere. Parts that Windows needs are not listed.");
+        y = self.leaving_card(k, x, y, w);
         let Some(l) = &self.installed else { k.say("Loading apps", x, y, w, text(13.5), t.ash); return y + 30.0 };
         k.field(rect(x, y, 260.0, 32.0), "find", &self.find, "Find an app");
         c.text(&many(l.len(), "app"), rect(x + w - 200.0, y, 200.0, 32.0), text(13.0), t.ash, Align::Right);
@@ -440,6 +441,7 @@ impl Settings {
     fn history(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "History and undo", "Every change with its old value. Undo restores exactly that.");
+        y = self.story(k, x, y, w);
         if self.records.is_empty() { k.say("Nothing has been changed yet.", x, y, w, text(13.5), t.ash); return y + 30.0; }
         k.button("Undo everything", x + w, y, false, Act::UndoAll);
         y += 44.0;

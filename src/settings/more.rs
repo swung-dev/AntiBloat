@@ -58,6 +58,7 @@ impl Settings {
     pub(super) fn get_apps(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Get apps", "Good programs for a new PC. Tick them, press once, and they come one after the other through winget, the package manager of Windows. Nobody pays to be on this list.");
+        y = self.along(k, x, y, w);
         let open = self.getting.as_ref().filter(|g| g.done.len() < g.list.len());
         if let Some(g) = &self.getting {
             let r = rect(x, y, w, 74.0);
@@ -165,7 +166,7 @@ impl Settings {
         let me = self.me.0 as isize;
         match a {
             Act::Wish(n) => if !self.wish.remove(&n) { self.wish.insert(n); },
-            Act::GetGo => { let l: Vec<usize> = std::mem::take(&mut self.wish).into_iter().collect(); if !l.is_empty() { self.getting = Some(Getting { list: l.clone(), done: vec![] }); if !crate::DRY { fetch(l, me); } } }
+            Act::GetGo => { let l: Vec<usize> = std::mem::take(&mut self.wish).into_iter().collect(); if !l.is_empty() { self.getting = Some(Getting { list: l.clone(), done: vec![] }); let left: Vec<String> = l.iter().map(|n| apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); if !crate::DRY { fetch(l, me); } } }
             Act::Upgrade => sys::start("cmd.exe", "/k winget upgrade --all --accept-source-agreements"),
             Act::Folder(n) => sys::start(&if n == 0 { config::home() } else { std::path::PathBuf::from(r"C:\ProgramData\AntiBloat") }.to_string_lossy(), ""),
             Act::Report => {

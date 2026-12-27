@@ -187,6 +187,10 @@ pub fn valid(o: &Opt, v: &str) -> bool {
     }
 }
 
+/// One update of Windows: the build now and before, the day, and what it brought back.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct Update { pub build: String, pub before: u32, pub at: String, pub returned: Vec<String> }
 /// What the viewer keeps: its size as for Files, whether the strip and the details are shown, and how loud it is in percent.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
@@ -249,6 +253,9 @@ pub struct Config {
     pub asked_keep: String,
     /// Widths of size, type and date in Files, where the user has dragged them.
     pub columns: Option<[u32; 3]>,
+    /// What the updates of Windows did, the newest last, and programs that were still to be fetched.
+    pub updates_seen: Vec<Update>,
+    pub fetch_left: Vec<String>,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.

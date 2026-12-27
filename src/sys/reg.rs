@@ -77,6 +77,8 @@ pub fn remove_empty(root: Root, path: &str, top: &str) {
     }
 }
 
+/// A key with everything in it. Never one of the first two floors: those belong to everybody.
+pub fn remove_tree(root: Root, path: &str) -> windows::core::Result<()> { if path.split('\\').filter(|p| !p.is_empty()).count() < 2 { return Err(ERROR_ACCESS_DENIED.into()); } check(unsafe { RegDeleteTreeW(root.key(), &HSTRING::from(path)) }) }
 pub fn keys(root: Root, path: &str) -> Vec<String> {
     let Some(k) = open(root, path, KEY_READ) else { return vec![] };
     (0..).map_while(|i| unsafe {

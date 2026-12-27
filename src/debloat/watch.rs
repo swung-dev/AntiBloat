@@ -19,6 +19,10 @@ pub fn after_update(hub: HWND) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(25)); // signing in is busy enough
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        win::post(HWND(hub as _), RETURNED, returned().len(), 0);
+        let l = returned();
+        // For the page History: what this update did
+        let before = cfg().seen_build.split('.').next().and_then(|b| b.parse().ok()).unwrap_or(0);
+        if before > 0 { let u = crate::config::Update { build: facts::exact_build(), before, at: crate::stamp().chars().take(10).collect(), returned: l.clone() }; crate::config::change(|c| { c.updates_seen.push(u); while c.updates_seen.len() > 12 { c.updates_seen.remove(0); } }); }
+        win::post(HWND(hub as _), RETURNED, l.len(), 0);
     });
 }

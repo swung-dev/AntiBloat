@@ -1,5 +1,6 @@
 //! The window. A process of its own, gone with its memory when it is closed.
 mod kit;
+mod care;
 mod hello;
 mod looks;
 mod more;
@@ -33,6 +34,7 @@ const ASKED: u32 = win::APP + 81; // w: Box<Result<Option<News>, String>>
 const HAVE: u32 = win::APP + 82; // w: Box<BTreeSet<&str>>, which of the programs are here
 /// The desktop has changed something that is shown here.
 pub const RENEW: u32 = win::APP + 83;
+const CARE: u32 = win::APP + 84; // w: Box<care::News>
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
 const NUMBERS: usize = 2;
@@ -41,7 +43,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), /** Of the first minute. */ Step(usize), /** The map of the drive, in Files. */ Space, /** With what a program left behind. */ Leave(usize), /** Which right, and whose. */ May(usize, usize), /** A setup for another PC. */ Along(usize), /** The first minute is over. 1: and AntiBloat goes. */ Done(u8), /** What is done, and with which scene. */ Scene(usize, usize), DropRule(usize), Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,7 +58,7 @@ pub struct Settings {
     /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, /** Of the first minute. */ step: usize, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
 }
@@ -64,7 +66,7 @@ pub struct Settings {
 /// Pages of the left side: id, name, sign.
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
-    &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("history", "History and undo", HISTORY),
+    &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "Who may what", "\u{E8D7}"), ("history", "History and undo", HISTORY),
       ("", "Desktop", ""), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("system", "AntiBloat", GEAR), ("trust", "What it touches", LOCK)]
 };
 
@@ -105,7 +107,7 @@ impl Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
         v
@@ -225,7 +227,7 @@ impl Settings {
         self.note = None;
         if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
         if page == "new" { config::change(|c| c.seen_news = env!("CARGO_PKG_VERSION").into()); }
-        match page { "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
+        match page { "look" => self.follow = sys::follow::all(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "startup" => self.startup = startup::list(), "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !p.is_empty() { self.pick = p; } } _ => {} }
     }
     fn set(&mut self, key: &'static str, v: &str) {
         if key == "autostart" { autostart(v == "on"); }
@@ -269,7 +271,7 @@ impl Settings {
             }
             Act::Uninstall(n) => if let Some(i) = self.installed.as_ref().and_then(|l| l.get(n)) {
                 match &i.how {
-                    Remove::Command(c) => { let (exe, args) = split(c); sys::start(&exe, &args); }
+                    Remove::Command(c) => { let (exe, args) = split(c); self.leaving = crate::debloat::gone::all().into_iter().find(|k| k.title == i.title).map(|who| care::Leaving { who, left: None, said: None, looks: false }); self.scroll.jump(0.0); sys::start(&exe, &args); }
                     Remove::Package(f) => { let (f, me) = (f.clone(), self.me.0 as isize); self.installed = None; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } if let Err(e) = packages::remove_mine(&f) { crate::log(&format!("{f}: {e}")); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); }); }
                 }
             },
@@ -297,6 +299,7 @@ impl Settings {
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
+            Act::Leave(n) => self.act_leaving(n), Act::May(i, n) => self.act_may(i, n), Act::Along(n) => self.act_along(n),
             Act::Space => sys::ourselves(&format!("--files \"space:{}\\\"", std::env::var("SystemDrive").unwrap_or("C:".into()))),
             Act::Step(n) => { self.step = n; self.scroll.jump(0.0); }
             Act::Done(how) => if !crate::DRY {
@@ -367,10 +370,12 @@ impl View for Settings {
                 self.paint();
             }
             FOLLOWED => { self.told = Some(*unsafe { Box::from_raw(w.0 as *mut (String, Result<(), String>)) }); (self.asking, self.follow) = (false, sys::follow::all()); self.paint(); }
-            GOT => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) }; if let Some(g) = &mut self.getting { g.done.push(r); } self.look_for_apps(); self.paint(); }
+            GOT => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) }; if let Some(g) = &mut self.getting { g.done.push(r); let left: Vec<String> = g.list[g.done.len().min(g.list.len())..].iter().map(|n| more::apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); } self.look_for_apps(); self.paint(); }
             ASKED => { self.fresh = Some(*unsafe { Box::from_raw(w.0 as *mut Result<Option<sys::fresh::News>, String>) }); self.paint(); }
+            HAVE if self.getting.is_none() && self.wish.is_empty() && !cfg().fetch_left.is_empty() => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; let c = cfg(); self.wish = more::apps().iter().enumerate().filter(|(_, a)| c.fetch_left.iter().any(|l| l == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect(); self.note = (!self.wish.is_empty()).then(|| "Some programs were still to come the last time. They are ticked again".into()); self.paint(); }
             HAVE => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; self.paint(); }
             RENEW => { config::reload(); self.frame_colors(); self.paint(); }
+            CARE => { let n = *unsafe { Box::from_raw(w.0 as *mut care::News) }; self.care_news(n); }
             PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
             x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
@@ -571,6 +576,38 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    /// Leftovers, rights, the last update and a setup from another PC, with made-up data. Nothing on this PC is touched.
+    #[test]
+    fn care_pages() {
+        use crate::debloat::{gone::{Known, Left, What}, rights::{App, Right}};
+        crate::monkey::apart("care");
+        crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
+        config::change(|c| c.updates_seen = vec![config::Update { build: "26300.1500".into(), before: 26200, at: "2026-12-12".into(), returned: CATALOG.entries.iter().take(3).map(|e| e.id.clone()).collect() }]);
+        let shot = |page: &'static str, f: &dyn Fn(&mut Settings)| {
+            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 620 }, owner: None };
+            let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
+            { let mut v = v.borrow_mut(); v.me = me; f(&mut v); v.resize(); v.paint(); v.surface.save(&format!("care-{page}.bmp")); }
+            win::close(me);
+        };
+        shot("apps", &|v| {
+            v.installed = Some(vec![Installed { title: "Another App".into(), maker: "Somebody".into(), how: Remove::Command(String::new()) }]);
+            v.leaving = Some(care::Leaving { who: Known { title: "Example App 2.1".into(), ..Default::default() }, left: None, said: None, looks: true });
+            v.care_news(care::News::Left(vec![Left { what: What::Folder(r"C:\Program Files\Example App".into()), why: "Its own folder".into(), sure: true, size: 210_000_000 }, Left { what: What::Folder(r"C:\Users\me\AppData\Roaming\Example App".into()), why: "Settings and data under its name".into(), sure: false, size: 3_000_000 }, Left { what: What::Service("ExampleSvc".into()), why: "A service of it".into(), sure: false, size: 0 }]));
+            assert_eq!(v.leaving.as_ref().unwrap().left.as_ref().unwrap().iter().map(|x| x.1).collect::<Vec<_>>(), [true, false, false], "only what is sure");
+            v.act(Act::Leave(12));
+            assert!(!v.leaving.as_ref().unwrap().left.as_ref().unwrap()[2].1, "a service is only mentioned");
+        });
+        shot("rights", &|v| { let a = |n: &str, may, last| App { key: n.into(), name: n.into(), may, last, now: last == 1 }; v.rights = vec![Right { kind: 0, on: true, programs: Some(true), apps: vec![a("Example Chat", None, 1), a("Camera", Some(true), 0), a("Maps", Some(false), 0)] }, Right { kind: 2, on: false, programs: None, apps: vec![] }]; v.open.insert("right:Microphone".into()); });
+        shot("get", &|v| { v.have = ["Git.Git"].into(); v.setup = Some(care::Setup { entries: CATALOG.entries.iter().take(12).map(|e| e.id.clone()).collect(), apps: vec!["Git.Git".into(), "Mozilla.Firefox".into()], look: Some(cfg().look_code()) }); });
+        shot("history", &|_| {});
+        // Only ticked, and the list is shown before anything starts
+        let mut v = Settings::new("get", 1.0);
+        for e in &CATALOG.entries { v.states.insert(&e.id, State::Open); }
+        (v.pick, v.records) = (BTreeSet::new(), vec![]);
+        v.setup = Some(care::Setup { entries: CATALOG.entries.iter().take(12).map(|e| e.id.clone()).collect(), apps: vec!["Mozilla.Firefox".into()], look: None });
+        v.act(Act::Along(2));
+        assert!(v.setup.is_none() && v.review && v.page == "debloat" && !v.pick.is_empty() && v.work.is_none());
     }
     /// A scene is made with a name, begins at a time, and goes again.
     #[test]
