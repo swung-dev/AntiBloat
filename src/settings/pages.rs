@@ -649,7 +649,7 @@ impl Settings {
         for o in options(page) {
             if matches!(o.key, "design" | "colors" | "wall") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Only what does something at the moment
-            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() { continue; }
+            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key.starts_with("mullvad") && !*VPN || o.key == "mullvad_city" && !cf.on("mullvad") || o.key == "dock_corner" && !cf.linux() || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
             // Said before the switch is used, not after
             static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
             let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
@@ -696,7 +696,34 @@ impl Settings {
                 }
             }
             y += h + 6.0;
+            if o.key == "bar_stats" { y = self.arrange_bar(k, x, y, w); }
         }
         y
+    }
+    /// The right side of the bar as it stands there. The parts are dragged past each other.
+    fn arrange_bar(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t, cf) = (k.c, k.t, cfg());
+        let r = rect(x, y, w, 108.0);
+        k.card(r);
+        c.text("Order at the right side", rect(x + 18.0, y + 10.0, w - 40.0, 21.0), medium(13.5), t.strong, Align::Left);
+        c.text("Drag the parts past each other. Those that are off keep their place", rect(x + 18.0, y + 32.0, w - 40.0, 18.0), text(12.0), t.ash, Align::Left);
+        let order: Vec<String> = match &self.part { Some((_, l)) => l.clone(), None => cf.bar_order().iter().map(|s| s.to_string()).collect() };
+        let name = |id: &str| crate::config::BAR_PARTS.iter().find(|p| p.0 == id).map_or("", |p| p.1);
+        let f = medium(12.0);
+        let free = w - 36.0 - 4.0 * (order.len() as f32 - 1.0);
+        let need: f32 = order.iter().map(|p| width(name(p), f) + 14.0).sum();
+        let mut xx = x + w - 18.0;
+        for (n, p) in order.iter().enumerate() {
+            let pw = (width(name(p), f) + 14.0) * (free / need).min(1.25);
+            xx -= pw;
+            let b = rect(xx, y + 60.0, pw, 34.0);
+            let held = self.part.as_ref().is_some_and(|x| x.0 == n);
+            let on = match p.as_str() { "clock" => true, "status" => cf.on("bar_status"), "vpn" => cf.on("mullvad"), "weather" => cf.on("weather"), "own" => !cf.get("own_text").is_empty(), "stats" => cf.on("bar_stats"), "tray" => cf.get("bar_tray") != "off", "uses" => cf.on("live_privacy"), "shelf" => cf.on("shelf"), _ => true };
+            c.round(b, t.corner.min(8.0), if held { t.accent } else if k.over(&Act::Part(n)) { t.raised } else { t.fold });
+            c.text(name(p), b, f, if held { t.on_accent } else if on { t.strong } else { t.ash }, Align::Center);
+            k.hot(b, Act::Part(n));
+            xx -= 4.0;
+        }
+        y + 114.0
     }
 }

@@ -22,7 +22,16 @@ const CALL: usize = 4;
 const QUICKS: usize = 5;
 const SETTINGS: usize = 6;
 const LIGHTS: u32 = win::APP + 67; // w: Box<Vec<Light>>
-const QUICK: [(&str, &str, &str); 12] = [("\u{E896}", "Downloads", "shell:Downloads"), ("\u{E8A5}", "Documents", "shell:Personal"), ("\u{EB9F}", "Pictures", "shell:My Pictures"), ("\u{E714}", "Videos", "shell:My Video"), ("\u{E7A8}", "Screenshot", "capture"), ("\u{EF3C}", "Pick a colour", "color"), ("\u{E7C4}", "Overview", "overview"), ("\u{E9D9}", "Task Manager", "tasks"), ("\u{E793}", "Dark or light", "theme"), ("\u{E706}", "Keep awake", "awake"), ("\u{E7F4}", "Display", "ms-settings:display"), ("\u{E72E}", "Lock", "lock")];
+/// Everything that can lie on the page Quick: id, sign, name, and where it leads if that is an address. The first twelve are there as long as nobody has chosen others.
+const QUICK: &[(&str, &str, &str, &str)] = &[
+    ("downloads", "\u{E896}", "Downloads", "shell:Downloads"), ("documents", "\u{E8A5}", "Documents", "shell:Personal"), ("pictures", "\u{EB9F}", "Pictures", "shell:My Pictures"), ("videos", "\u{E714}", "Videos", "shell:My Video"),
+    ("capture", "\u{E7A8}", "Screenshot", ""), ("color", "\u{EF3C}", "Pick a colour", ""), ("overview", "\u{E7C4}", "Overview", ""), ("tasks", "\u{E9D9}", "Task Manager", ""),
+    ("theme", "\u{E793}", "Dark or light", ""), ("awake", "\u{E706}", "Keep awake", ""), ("display", "\u{E7F4}", "Display", "ms-settings:display"), ("lock", "\u{E72E}", "Lock", ""),
+    ("note", "\u{E70B}", "Quick note", ""), ("words", "\u{E8C1}", "Text on screen", ""), ("wall", "\u{E91B}", "Next wallpaper", ""), ("bin", "\u{E74D}", "Empty bin", ""), ("timer", "\u{E916}", "Timer, 10 min", ""), ("mic", "\u{E720}", "Microphone", ""), ("shelf", "\u{E8F1}", "Shelf", ""), ("vpn", "\u{E72E}", "Mullvad", ""), ("icons", "\u{E8FC}", "Desktop icons", ""), ("screen", "\u{E708}", "Screen off", ""), ("files", "\u{E8B7}", "Files", ""), ("settings", "\u{E713}", "AntiBloat", ""), ("wifi", "\u{E701}", "Network", "ms-availablenetworks:"), ("bluetooth", "\u{E702}", "Bluetooth", "ms-settings:bluetooth"), ("sound", "\u{E767}", "Sound", "ms-settings:sound"),
+];
+const TILES: usize = 12;
+type Tile = &'static (&'static str, &'static str, &'static str, &'static str);
+fn tiles() -> Vec<Tile> { let c = cfg(); (0..TILES).map(|n| c.quick.get(n).and_then(|id| QUICK.iter().find(|q| q.0 == id)).unwrap_or(&QUICK[n])).collect() }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** The page for the music alone, and back. */ Large, /** Of a monitor. */ Light(usize), Word(usize), Next2(usize), Spice }
@@ -400,14 +409,14 @@ impl Pages {
         let w = (W - 40.0 - 30.0) / 4.0;
         let lights = &self.lights;
         let h = if lights.is_empty() { 84.0 } else { 66.0 };
-        for (i, q) in QUICK.iter().enumerate() {
+        for (i, q) in tiles().into_iter().enumerate() {
             let r = rect(20.0 + (i % 4) as f32 * (w + 10.0), 56.0 + (i / 4) as f32 * (h + 11.0), w, h);
-            let lit = q.2 == "awake" && super::timers::is_awake();
+            let lit = match q.0 { "awake" => super::timers::is_awake(), "vpn" => sys::mullvad::now().is_some_and(|v| v.stand == sys::mullvad::Stand::On), "icons" => cfg().on("desk_icons"), _ => false };
             k.arrive(i % 4 + i / 4, || {
                 k.card(r);
                 let hot = k.press(r, Hit::Quick(i), k.round(18.0), None);
-                k.c.glyph(q.0, rect(r.x + 14.0, r.y, 34.0, h), 19.0, if hot || lit { k.t.ring } else { k.t.strong });
-                k.say(q.1, rect(r.x + 54.0, r.y, w - 60.0, h), text(13.5), k.t.text, Align::Left);
+                k.c.glyph(q.1, rect(r.x + 14.0, r.y, 34.0, h), 19.0, if hot || lit { k.t.ring } else { k.t.strong });
+                k.say(q.2, rect(r.x + 54.0, r.y, w - 60.0, h), text(13.5), k.t.text, Align::Left);
             });
         }
         // How bright the monitors are
@@ -469,11 +478,29 @@ impl Pages {
             Hit::Repeat => if let Some(n) = sh(|s| { let o = s.song.repeat; s.song.repeat = o.map(next); o }) { media(Do::Repeat(next(n))); },
             Hit::Mute => { let m = self.level.is_some_and(|l| l.1); audio::player_mute(&self.voices, !m); self.level = audio::player_level(&self.voices); }
             Hit::Quick(n) => {
-                let what = QUICK[n].2;
-                // These two show what they have done, so the panel stays
-                match what { "theme" => { let to = if theme().dark { "light" } else { "dark" }; crate::config::change(|c| c.set("theme", to)); win::post(sh(|s| s.hub), super::RELOAD, 0, 0); return self.paint(); } "awake" => { super::timers::awake(None); return self.paint(); } _ => {} }
+                let q = tiles()[n];
+                let hub = sh(|s| s.hub);
+                let flip = |key: &'static str| { let to = if cfg().on(key) { "off" } else { "on" }; crate::config::change(|c| c.set(key, to)); win::post(hub, super::RELOAD, 0, 0); };
+                // These show what they have done, so the panel stays
+                match q.0 {
+                    "theme" => { let to = if theme().dark { "light" } else { "dark" }; crate::config::change(|c| c.set("theme", to)); win::post(hub, super::RELOAD, 0, 0); return self.paint(); }
+                    "awake" => { super::timers::awake(None); return self.paint(); }
+                    "icons" => { flip("desk_icons"); return self.paint(); }
+                    "wall" => { crate::config::change(|c| { c.wall_seed = c.wall_seed % 9999 + 1; if c.get("wall") == "own" { c.set("wall", "hills"); } }); win::post(hub, super::RELOAD, 0, 0); return; }
+                    "vpn" => { super::vpn::switch(!sys::mullvad::now().is_some_and(|v| v.stand != sys::mullvad::Stand::Off)); return self.paint(); }
+                    _ => {}
+                }
                 self.end();
-                return match what { "tasks" => sys::ourselves("--tasks"), "lock" => super::power("lock"), "capture" => win::post(sh(|s| s.hub), super::CAPTURE, 0, 0), "color" => win::post(sh(|s| s.hub), super::CAPTURE, 2, 0), "overview" => win::post(sh(|s| s.hub), super::OVERVIEW, 0, 0), u => sys::start(u, "") };
+                match q.0 {
+                    "tasks" => sys::ourselves("--tasks"), "files" => sys::ourselves("--files"), "settings" => sys::ourselves("--settings"), "lock" => super::power("lock"),
+                    "capture" => win::post(hub, super::CAPTURE, 0, 0), "words" => win::post(hub, super::CAPTURE, 1, 0), "color" => win::post(hub, super::CAPTURE, 2, 0),
+                    "overview" => win::post(hub, super::OVERVIEW, 0, 0), "note" => win::post(hub, super::NOTE, 0, 0), "bin" => super::answers::empty_bin(self.me), "timer" => super::timers::begin(600, String::new()),
+                    "mic" => { let m = audio::Main::new(true); if let Some(m) = m { let on = m.level().1; m.mute(!on); super::live_says(if on { "The microphone is on".into() } else { "The microphone is off".into() }); } }
+                    "shelf" => super::shelf::open(POINT { x: (self.screen.all.left + self.screen.all.right) / 2, y: self.screen.all.top + (cfg().num("bar_height") * self.screen.scale) as i32 }, true),
+                    "screen" => if !crate::DRY { unsafe { let _ = PostMessageW(Some(hub), WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2)); } },
+                    _ => sys::start(q.3, ""),
+                }
+                return;
             }
             Hit::Large => { self.large ^= true; (self.entered, self.side) = (Instant::now(), 0.0); if self.large { self.side_view = 0; } bridge::words(self.large || self.side_view == 1); self.show.bars.clear(); win::animate(self.me); }
             Hit::Seek | Hit::Volume | Hit::Level(_) | Hit::Light(_) => {}
@@ -483,12 +510,21 @@ impl Pages {
     }
 }
 /// Off, all, this song, off.
+/// Another tile for this place.
+fn exchange(n: usize, me: isize) {
+    let now = tiles();
+    let put = move |id: Option<&'static str>| { crate::config::change(|c| match id { Some(id) => { c.quick = tiles().iter().map(|t| t.0.to_string()).collect(); c.quick[n] = id.into(); } None => c.quick.clear() }); win::post(HWND(me as _), super::REDRAW, 7, 0); };
+    let mut l: Vec<super::menu::Item> = QUICK.iter().filter(|q| now.iter().all(|t| t.0 != q.0) && (q.0 != "vpn" || sys::mullvad::now().is_some())).map(|q| super::menu::item(q.1, q.2, move || put(Some(q.0)))).collect();
+    l.extend([super::menu::line(), super::menu::item("\u{E72C}", "All as usual", move || put(None))]);
+    super::menu::show(l, win::pointer(), false);
+}
 fn next(n: u8) -> u8 { match n { 0 => 2, 2 => 1, _ => 0 } }
 
 impl View for Pages {
     fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match m {
             super::PANEL => if self.open { self.end() } else if self.closed.is_none_or(|t| t.elapsed().as_millis() > 200) { self.begin() },
+            REDRAW if w.0 == 7 => self.paint(),
             REDRAW => if self.open && self.tab == MUSIC && self.drag.is_none() {
                 self.sound();
                 self.tune();
@@ -528,6 +564,7 @@ impl View for Pages {
                     self.paint();
                 } else if let Some(h) = self.hit(l) { self.act(h); }
             }
+            WM_RBUTTONUP if matches!(self.hit(l), Some(Hit::Quick(_))) => if let Some(Hit::Quick(n)) = self.hit(l) { let me = self.me.0 as isize; exchange(n, me); },
             WM_RBUTTONUP => if let Some(h @ Hit::Person(..)) = self.hit(l) { self.act(h); } else if self.tab == MUSIC { self.choose_show(); },
             WM_MOUSEWHEEL => {
                 let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };

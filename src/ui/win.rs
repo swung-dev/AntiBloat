@@ -227,6 +227,8 @@ fn screen(m: HMONITOR) -> Option<Screen> {
     }
     Some(Screen { all: i.rcMonitor, work: i.rcWork, scale: x as f32 / 96.0, main: i.dwFlags & 1 != 0 })
 }
+/// Where a window is, or was before it was minimised.
+pub fn screen_of(h: HWND) -> Screen { unsafe { screen(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or_else(|| screen_at(POINT::default())) }
 pub fn screen_at(p: POINT) -> Screen { unsafe { screen(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or(Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, work: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale: 1.0, main: true }) }
 
 /// A game or video that covers its whole screen, on the screen given.

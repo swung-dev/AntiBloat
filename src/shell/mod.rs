@@ -11,6 +11,7 @@ mod hot;
 mod island;
 mod jot;
 mod keyboard;
+mod land;
 mod launcher;
 mod live;
 pub mod menu;
@@ -86,6 +87,7 @@ pub const OWN: u32 = APP + 38; // the text of the user's own command is another 
 pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and in the upper half what it does. l: its window
 pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
+pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -109,7 +111,7 @@ type Arrived = (String, i32, Option<Pixels>);
 
 #[derive(Default)]
 pub struct Shared {
-    pub hub: HWND, pub bars: Vec<HWND>, pub dock: HWND, pub island: HWND, pub launcher: HWND, pub panel: HWND,
+    pub hub: HWND, pub bars: Vec<HWND>, pub dock: HWND, /** On the other screens. */ pub docks: Vec<HWND>, pub island: HWND, pub launcher: HWND, pub panel: HWND,
     pub apps: Rc<Vec<apps::App>>, pub windows: Vec<Window>, pub front: isize,
     pub load: Load, pub net: Option<Net>, pub battery: Option<(u8, bool)>, pub volume: Option<(f32, bool)>,
     pub song: Song, pub cover: Option<Rc<Image>>, pub tray: Vec<tray::Icon>, /** Only while the call is looked at. */ pub discord: Option<discord::Reader>, pub calls: discord::Seen, pub faces: HashMap<String, Rc<Image>>, /** Where the menu of somebody in the call is waited for. */ pub asked: Option<POINT>, /** Who uses microphone and camera. */ pub uses: Vec<watch::Use>, /** The window in front before Start came. */ pub before: isize, pub returned: usize,
@@ -118,7 +120,7 @@ pub struct Shared {
 thread_local!(static SH: RefCell<Shared> = RefCell::default());
 pub fn sh<T>(f: impl FnOnce(&mut Shared) -> T) -> T { SH.with(|s| f(&mut s.borrow_mut())) }
 pub fn media(d: crate::sys::media::Do) { if crate::DRY { return; } sh(|s| if let Some(m) = &s.media { m.tell(d) }) }
-fn tell_all(m: u32) { let (b, d, i, l, p) = sh(|s| (s.bars.clone(), s.dock, s.island, s.launcher, s.panel)); for h in b { win::post(h, m, 0, 0); } for h in [d, i, l, p] { win::post(h, m, 0, 0); } if m == REDRAW { widgets::tell(); } }
+fn tell_all(m: u32) { let (b, d, i, l, p) = sh(|s| (s.bars.clone(), s.dock, s.island, s.launcher, s.panel)); for h in b.into_iter().chain(sh(|s| s.docks.clone())) { win::post(h, m, 0, 0); } for h in [d, i, l, p] { win::post(h, m, 0, 0); } if m == REDRAW { widgets::tell(); } }
 
 /// The icon of an app or file. `None` for now when it still has to be fetched; `REDRAW` follows.
 pub fn icon(address: &str, size: i32) -> Option<Rc<Image>> {
@@ -447,6 +449,8 @@ impl Hub {
         take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
         take(anew, c.on("dock"), &|s| vec![std::mem::take(&mut s.dock)]);
         let corner = c.on("dock") && c.linux() && c.on("dock_corner");
+        let everywhere = c.on("dock") && c.get("dock_screens") == "all";
+        take(anew, everywhere, &|s| std::mem::take(&mut s.docks));
         take(anew, corner, &|s| vec![std::mem::take(&mut s.island)]);
         // These two are other programs in the other template
         let other = std::mem::replace(&mut self.linux, c.linux()) != c.linux();
@@ -458,6 +462,7 @@ impl Hub {
         if c.on("dock") || apps { taskbar::hide(); }
         if c.on("dock") {
             if sh(|s| s.dock.is_invalid()) { match dock::open(main) { Ok(h) => sh(|s| s.dock = h), Err(e) => { crate::log(&format!("dock: {e}")); taskbar::restore(); } } }
+            if everywhere && sh(|s| s.docks.is_empty()) { for s in self.screens.iter().skip(1) { match dock::open(*s) { Ok(h) => sh(|x| x.docks.push(h)), Err(e) => crate::log(&format!("dock: {e}")) } } }
             if corner && sh(|s| s.island.is_invalid()) { match island::open(main) { Ok(h) => sh(|s| s.island = h), Err(e) => crate::log(&format!("island: {e}")) } }
         } else if !apps { taskbar::restore(); }
         if sh(|s| s.launcher.is_invalid()) { match launcher::open(main) { Ok(h) => sh(|s| s.launcher = h), Err(e) => crate::log(&format!("launcher: {e}")) } }
@@ -632,6 +637,7 @@ impl View for HubView {
             WEATHER => { me.sky = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(if w.0 == 1 { 3000 } else { 0 })); widgets::tell(); tell_all(REDRAW); }
             OWN => tell_all(REDRAW),
             NOTE => jot::toggle(),
+            SAYS => { let s = *unsafe { Box::from_raw(w.0 as *mut String) }; live::say(live::News { rank: 2, sign: "\u{E946}", text: s, ms: 5000, part: None, ink: live::Ink::Warn, act: None }); }
             JOB => job(w.0, l.0),
             PHOTO => { let (k, p) = *unsafe { Box::from_raw(w.0 as *mut (String, crate::sys::media::Pixels)) }; widgets::photo(k, p); }
             SPICE => spice(w.0 == 1),
@@ -701,6 +707,23 @@ pub fn words_now() -> Option<(String, String)> {
     let s = lines[n].1.trim().to_string();
     (s.chars().any(char::is_alphanumeric)).then(|| (s, lines.get(n + 1).map(|l| l.1.trim().to_string()).unwrap_or_default()))
 }
+static BIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn bin_full() -> bool { BIN.load(std::sync::atomic::Ordering::Relaxed) }
+/// Asked on a thread of its own and not more than every few seconds, because Windows goes through all drives for the answer.
+fn look_at_bin() {
+    use std::sync::{Mutex, atomic::Ordering::Relaxed};
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    if crate::DRY { return; }
+    { let Ok(mut l) = LAST.lock() else { return }; if l.is_some_and(|t| t.elapsed().as_secs() < 8) { return; } *l = Some(std::time::Instant::now()); }
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::UI::Shell::*;
+        let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+        if SHQueryRecycleBinW(None, &mut i).is_ok() && BIN.swap(i.i64NumItems > 0, Relaxed) != (i.i64NumItems > 0) { win::post(win::hub(), OWN, 0, 0); }
+    });
+}
+fn name_of(id: &str) -> String { sh(|s| s.apps.iter().find(|a| a.id == id).map(|a| a.name.clone())).unwrap_or_else(|| "This app".into()) }
+/// From any thread: one line in the bar.
+fn live_says(s: String) { win::post(win::hub(), SAYS, Box::into_raw(Box::new(s)) as usize, 0); }
 /// How far Files is. What is done within a second is not worth a word.
 fn job(w: usize, from: isize) {
     thread_local!(static SINCE: RefCell<std::collections::BTreeMap<isize, std::time::Instant>> = const { RefCell::new(std::collections::BTreeMap::new()) });
@@ -784,7 +807,7 @@ pub fn run(tries: u32) {
         if !crate::sys::explorer::there() { crate::sys::explorer::ensure(); }
         taskbar::restore();
         crate::sys::look::restore();
-        for b in sh(|s| { let mut l = std::mem::take(&mut s.bars); l.extend([std::mem::take(&mut s.dock), std::mem::take(&mut s.island)]); l }) { win::hide(b); win::close(b); }
+        for b in sh(|s| { let mut l = std::mem::take(&mut s.bars); l.append(&mut s.docks); l.extend([std::mem::take(&mut s.dock), std::mem::take(&mut s.island)]); l }) { win::hide(b); win::close(b); }
         widgets::end();
         for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), false); }
         if let Ok(p) = power { let _ = UnregisterPowerSettingNotification(p); }

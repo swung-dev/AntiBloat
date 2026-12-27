@@ -611,6 +611,7 @@ impl Files {
         m.push(line());
         // A long list leaves no free place to click on
         if matches!(self.tab().place, Place::Dir(_)) { m.extend(self.entries_new()); m.push(line()); }
+        if one && first.dir && cfg().on("dock") { let id = format!("dir:{}", first.path.display()); let on = cfg().pins.iter().flatten().any(|p| *p == id); m.push(self.entry("\u{E90E}", if on { "Take it out of the dock" } else { "Put it in the dock" }, move |_| { config::change(|c| { let p = c.pins.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(win::hub(), crate::shell::RELOAD, 0, 0); })); }
         if one && first.dir { m.push(self.pin_entry(&first.path)); let p = first.path.clone(); m.push(item("\u{E756}", "Terminal here", move || terminal(&p))); }
         if one && matches!(first.ext().as_str(), "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "iso") { let p = first.path.clone(); m.push(self.entry("\u{F012}", "Extract", move |f| f.job(Job::Unzip(p)))); }
         let paths = self.chosen();

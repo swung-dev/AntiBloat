@@ -38,7 +38,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, Nothing,
+    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** The page of the project. */ Source, Follow(usize), /** Into Spotify, or out of it. */ Spice(bool), /** Another picture of each kind. */ NextWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, /** A picture of the desktop to show around. */ Postcard, /** A program to fetch. */ Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, /** Before and after as a picture. */ Proof, /** Of the bar, to be dragged. */ Part(usize), Nothing,
 }
 /// How an entry stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,7 +53,7 @@ pub struct Settings {
     /** Apps with a theme of their own, and what one of them has answered. */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** The red lines were read. */ sure: bool, point: bool, records: Vec<Record>, /** Entries of which something is there again that was taken out. */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of an option that is typed. */ words: Field, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, /** Of an option that is typed. */ words: Field, /** A part of the bar is being dragged, and what the order is by now. */ part: Option<(usize, Vec<String>)>, tiny: bool,
     /** A look somebody has sent, and the user's own from before one was taken. */ offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
 }
@@ -100,7 +100,7 @@ impl Settings {
             follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), words: Field::default(), hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
         v
@@ -292,6 +292,8 @@ impl Settings {
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
+            // By the keyboard: one step to the left, and from the last place back to the first
+            Act::Part(n) => { let mut l: Vec<String> = cfg().bar_order().iter().map(|s| s.to_string()).collect(); let x = l.remove(n); l.insert(if n == l.len() { 0 } else { n + 1 }, x); config::change(|c| c.bar_order = l); self.announce(); }
             Act::Slide(_) | Act::Nothing => {}
         }
         self.paint();
@@ -358,6 +360,11 @@ impl View for Settings {
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
             x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
             WM_MOUSEMOVE => {
+                if let Some((n, _)) = &self.part && w.0 & 1 != 0 {
+                    let n = *n;
+                    if let Some(Act::Part(to)) = self.hit(l).map(|n| self.hots[n].1.clone()) && to != n && let Some((from, l)) = &mut self.part { let x = l.remove(*from); l.insert(to, x); *from = to; self.paint(); }
+                    return DONE;
+                }
                 if self.slide.is_some() { self.slide_to(l); return DONE; }
                 if self.line().dragging() { let x = win::spot(l, self.scale).0; self.line().drag(x); self.paint(); return DONE; }
                 let h = self.hit(l).map(|n| self.hots[n].1.clone());
@@ -373,9 +380,11 @@ impl View for Settings {
                     Some(Act::Clear) => {}
                     _ => self.write_in(""),
                 }
+                if let Some(Act::Part(n)) = self.pressed { self.part = Some((n, cfg().bar_order().iter().map(|s| s.to_string()).collect())); unsafe { SetCapture(self.me); } self.paint(); }
                 if let Some(Act::Slide(k)) = self.pressed { self.slide = Some((k, 0.0)); unsafe { SetCapture(self.me); } self.slide_to(l); }
             }
             WM_LBUTTONUP if self.line().dragging() => { self.line().up(); unsafe { let _ = ReleaseCapture(); } self.pressed = None; }
+            WM_LBUTTONUP if self.part.is_some() => { unsafe { let _ = ReleaseCapture(); } if let Some((_, l)) = self.part.take() { config::change(|c| c.bar_order = l); self.announce(); } self.pressed = None; self.paint(); }
             WM_LBUTTONUP => {
                 if let Some((k, v)) = self.slide.take() { unsafe { let _ = ReleaseCapture(); } self.set(k, &(v as i32).to_string()); self.paint(); }
                 else { let a = self.hit(l).map(|n| self.hots[n].1.clone()); match a { Some(a) if self.pressed.as_ref() == Some(&a) => self.act(a), _ => self.paint() } }

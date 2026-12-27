@@ -79,7 +79,7 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "weather", "Weather", "Asks open-meteo.com once an hour, without an account. It learns the place you type and nothing else", Toggle, "off"),
     o("bar", "weather_place", "Place for the weather", "Windows is not asked where you are", Words("Name of a town", 60), ""),
     o("bar", "weather_unit", "Degrees", "", Choice(&[("c", "Celsius"), ("f", "Fahrenheit")]), "c"),
-    o("bar", "own_text", "Your own text", "A command whose first line stands in the bar. It runs with your rights, so type only what you know", Words("powershell -NoProfile -File C:\\my.ps1", 300), ""),
+    o("bar", "own_text", "Your own text", "A command that runs with your rights. Its first line stands in the bar", Words("powershell -NoProfile -File C:\\my.ps1", 300), ""),
     o("bar", "own_every", "Runs every", "For your own text", Range(5, 300, 5, " s"), "30"),
     o("bar", "bar_stats", "CPU, GPU and memory", "", Toggle, "on"),
     o("bar", "bar_tray", "Tray icons", "The app icons Windows shows next to the clock", Choice(&[("fold", "Behind an arrow"), ("show", "Always"), ("off", "Off")]), "fold"),
@@ -97,6 +97,11 @@ pub const OPTIONS: &[Opt] = &[
     o("dock", "dock_color", "Marks in the app's colour", "Off: accent colour", Toggle, "on"),
     o("dock", "dock_sort", "Group similar apps", "For open apps that are not pinned: chat next to chat", Toggle, "on"),
     o("dock", "dock_wheel", "Wheel over an icon changes the volume of that app", "", Toggle, "off"),
+    o("dock", "dock_bin", "Recycle Bin at the end", "Opens in Files. Drop files on it to delete them", Toggle, "off"),
+    o("dock", "dock_count", "Numbers on icons", "New messages, where a program writes them into its title, as in (3) Chat", Toggle, "off"),
+    o("dock", "dock_drop", "Drop files on an icon", "They open with that app. On a folder they are copied into it", Toggle, "off"),
+    o("dock", "dock_screens", "On which screens", "", Choice(&[("main", "The main one"), ("all", "All")]), "main"),
+    o("dock", "dock_own", "Only the windows of its screen", "With a dock on all screens", Toggle, "off"),
     o("dock", "dock_labels", "Show names on hover", "", Toggle, "on"),
     o("dock", "dock_preview", "Show window previews on hover", "", Toggle, "on"),
     o("dock", "dock_corner", "Network and sound in the corner", "Beside the dock, with the app icons behind an arrow. Not in the Clean and Classic templates", Toggle, "on"),
@@ -229,6 +234,8 @@ pub struct Config {
     pub spots: crate::shell::widgets::Spots,
     /// What stands at the right side of the bar, from the edge inwards. Empty: as usual.
     pub bar_order: Vec<String>,
+    /// The tiles of the page Quick. Empty: the usual ones.
+    pub quick: Vec<String>,
     /// Emoji used last, the newest first.
     pub emoji: Vec<String>,
     /// What was typed into Start, and what was chosen for it.
@@ -373,6 +380,16 @@ mod tests {
         for (k, v) in TEMPLATES[0].3 { assert_eq!(option(k).unwrap().normal, *v, "{k}"); }
     }
     /// A look comes back as it went out, and whatever else somebody sends does no harm.
+    #[test]
+    fn each_part_of_the_bar_once() {
+        let mut c = Config::default();
+        let usual: Vec<&str> = BAR_PARTS.iter().map(|p| p.0).collect();
+        assert_eq!(c.bar_order(), usual);
+        c.bar_order = ["tray", "nonsense", "clock"].map(String::from).to_vec();
+        let l = c.bar_order();
+        assert_eq!((l.len(), l.iter().collect::<std::collections::BTreeSet<_>>().len()), (usual.len(), usual.len()));
+        assert!(l.iter().position(|p| *p == "tray") < l.iter().position(|p| *p == "clock"));
+    }
     #[test]
     fn a_look_travels() {
         let mut c = Config::default();

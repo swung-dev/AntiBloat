@@ -171,7 +171,7 @@ pub fn get(me: HWND) -> Option<(Vec<PathBuf>, bool)> {
 pub fn has() -> bool { unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() } }
 
 /// Several files as one thing for the shell of Windows.
-fn array(l: &[PathBuf]) -> Option<IShellItemArray> {
+pub fn array(l: &[PathBuf]) -> Option<IShellItemArray> {
     unsafe {
         let ids: Vec<*mut ITEMIDLIST> = l.iter().map(|p| ILCreateFromPathW(&HSTRING::from(p.as_path()))).filter(|p| !p.is_null()).collect();
         let a = SHCreateShellItemArrayFromIDLists(&ids.iter().map(|p| *p as *const ITEMIDLIST).collect::<Vec<_>>()).ok();
