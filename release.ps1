@@ -25,7 +25,7 @@ Copy-Item LICENSE dist\AntiBloat\LICENSE.txt
 Copy-Item THIRD-PARTY.md dist\AntiBloat\THIRD-PARTY.txt
 $zip = "dist\AntiBloat-$version.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-# Compress-Archive of Windows writes paths that other programs do not understand
+# Compress-Archive in Windows PowerShell 5.1 writes backslashes into the zip
 & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C dist AntiBloat
 if ($LASTEXITCODE) { throw 'The zip could not be made' }
 Remove-Item dist\AntiBloat -Recurse
@@ -39,7 +39,7 @@ if ($Publish) {
     $text = [regex]::Match((Get-Content CHANGELOG.md -Raw -Encoding UTF8), "(?ms)^## $([regex]::Escape($version))[^\n]*\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
     if (-not $text) { throw "CHANGELOG.md says nothing about $version" }
     $notes = New-TemporaryFile
-    [IO.File]::WriteAllText($notes, "$text`n`n**Start:** unpack the zip anywhere and open ``AntiBloat.exe``. Windows may say `"Windows protected your PC`", as the file is not signed: *More info*, then *Run anyway*.`n`nSHA-256 of the zip: ``$sum``")
+    [IO.File]::WriteAllText($notes, "$text`n`n**Install:** unpack the zip and run ``AntiBloat.exe``. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*.`n`nSHA-256 of the zip: ``$sum``")
     gh release create "v$version" $zip "$zip.sha256" --title "AntiBloat $version" --notes-file $notes
     Remove-Item $notes
 }
