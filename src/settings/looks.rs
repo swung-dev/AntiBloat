@@ -17,6 +17,13 @@ fn small(kind: usize, seed: u32, i: wall::Inks) -> Rc<Image> {
 
 /// What came with the last versions: sign, name, what it does, and the switch or the page for it.
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E121}", "On the wallpaper", "A clock with five faces, the song, the month and the load, below all windows.", "page:desk"),
+    ("\u{E7C4}", "All windows at a glance", "An overview, our own Alt + Tab, places for windows with Shift, corners that do something. Keep an eye on any window as a small live picture.", "page:windows"),
+    ("\u{E7A8}", "Pictures of the screen", "Choose, draw on it, hide something, copy its text, pin it. In Start under screenshot, and on the key Print if you like.", "key_print"),
+    ("\u{E896}", "Get apps", "49 good programs for a new PC. Tick them and press once.", "page:get"),
+    ("\u{E8F1}", "Shelf", "Drop files on the bar and drag them on from there later.", "shelf"),
+    ("\u{E8A7}", "Space shows a file", "In Files: a picture, a text or what is in a folder, without opening it.", "files_peek"),
+    ("\u{E895}", "New versions", "AntiBloat tells you when there is one. It asks GitHub once a day and sends nothing about you.", "updates"),
     ("\u{E790}", "Themes for everything", "Fourteen themes, five templates, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
     ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),
     ("\u{E8D6}", "Music you can see", "The page Music moves with the real sound of your player. Press the cover for the whole page. A right click there changes the kind.", "music_show"),

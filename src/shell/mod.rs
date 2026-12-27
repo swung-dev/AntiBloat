@@ -19,6 +19,7 @@ mod panel;
 pub mod postcard;
 mod preview;
 pub mod search;
+mod shelf;
 mod sums;
 mod timers;
 mod tray;
@@ -78,6 +79,7 @@ pub const USES: u32 = APP + 32; // of microphone and camera, w: Box<Vec<watch::U
 pub const STARTS: u32 = APP + 33; // something new in autostart, w: Box<Program>
 pub const OVERVIEW: u32 = APP + 34; // w: what of `overview`
 pub const CAPTURE: u32 = APP + 35; // w 0: an area, 1: the text in it, 2: a colour
+pub const NEWER: u32 = APP + 36; // a newer version, w: Box<fresh::News>
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
 
 const TICK: usize = 1;
@@ -93,6 +95,7 @@ const PASTES: usize = 10;
 const DRAGS: usize = 11;
 const FINDS: usize = 12;
 const SHOTS: usize = 13; // and the two after it
+const FRESH: usize = 16;
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
 type Arrived = (String, i32, Option<Pixels>);
@@ -372,6 +375,13 @@ impl Hub {
         keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"), c.get("key_clips") == "win_v" && c.on("clips"), c.on("live") && c.on("live_volume") && c.on("bar"));
         keyboard::windows(c.get("key_overview") == "win_tab", c.on("alt_tab"), c.on("key_print"));
     }
+    /// Once a day at most, and only if the user wants it.
+    fn look_for_news(&self) {
+        if !cfg().on("updates") || crate::DRY { return; }
+        let h = self.me.0 as isize;
+        win::timer(self.me, FRESH, 86_400_000);
+        std::thread::spawn(move || match crate::sys::fresh::look() { Ok(Some(n)) => win::post(HWND(h as _), NEWER, Box::into_raw(Box::new(n)) as usize, 0), Ok(None) => {} Err(e) => crate::log(&format!("new version: {e}")) });
+    }
     /// Where the VPN goes now, and when it is gone without anybody having asked for that.
     fn vpn_news(&mut self) {
         let now = mullvad::now();
@@ -444,6 +454,7 @@ impl Hub {
         let does = format!("{}{:?}", hot::KEYS.map(|k| c.get(k)).join(" "), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
         widgets::build(main);
+        for b in sh(|s| s.bars.clone()) { shelf::accept(b, c.on("shelf")); }
         self.keys();
         if let Some(d) = c.spotify.clone() { bridge::begin(self.me, LINK, d); }
         tray::begin((c.on("bar") && c.get("bar_tray") != "off") || corner);
@@ -495,6 +506,7 @@ impl View for HubView {
                 }
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during a game, when everything else rests
+                FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
                 MINUTE => { if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
@@ -561,6 +573,10 @@ impl View for HubView {
                     } }
                 }
                 return None;
+            }
+            NEWER => {
+                let n = *unsafe { Box::from_raw(w.0 as *mut crate::sys::fresh::News) };
+                live::say(live::News { rank: 5, sign: "\u{E896}", text: format!("AntiBloat {} is there", n.version), ms: 30_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E896}"); crate::sys::ourselves("--settings system"); })) });
             }
             OVERVIEW => overview::tell(w.0),
             // Start needs a moment to fade away, or it would be in the picture
@@ -644,7 +660,8 @@ pub fn read_apps(hub: isize) {
 
 pub fn run(tries: u32) {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // With OLE, so that the bar can take files
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
         let hub = Hub { me: HWND::default(), pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Not a message-only window: those do not hear what Windows tells everybody
@@ -678,7 +695,8 @@ pub fn run(tries: u32) {
         crate::debloat::watch::after_update(h);
         crate::sys::discord::mend();
         win::timer(h, MINUTE, 60_000);
-        win::run(|_| false);
+        if cfg().on("updates") { win::timer(h, FRESH, 45_000); }
+        win::run(shelf::drag);
         calls(false, false);
         mullvad::want(false, h, VPN);
         clips::want(false, h);

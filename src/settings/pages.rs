@@ -79,7 +79,7 @@ impl Settings {
             c.clipped(view, || {
                 let y = 30.0 - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             });
             let most = end + foot;
@@ -133,6 +133,7 @@ impl Settings {
     fn home(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "This PC", &format!("Windows 11 {}, build {}", measure::edition(), facts::exact_build()));
+        k.button(self.note.as_deref().unwrap_or("Before and after as a picture"), x + w, y - 62.0, false, Act::Proof);
         let (n, f) = (self.now, self.first);
         let g = 12.0;
         let cw = (w - 4.0 * g) / 5.0;
@@ -215,7 +216,7 @@ impl Settings {
             y += 46.0;
             if open { for e in done { y += self.entry(k, e, x, y, w) + 6.0; } }
         }
-        y
+        if q.is_empty() { self.hand_on(k, x, y + 14.0, w) } else { y }
     }
     /// What can break, with a sign before it.
     fn red(&self, k: &Kit, s: &str, x: f32, y: f32, w: f32) { k.c.glyph(sign::WARNING, rect(x - 2.0, y, 16.0, 17.0), 11.5, k.t.bad); k.c.lines(s, rect(x + 20.0, y, w - 20.0, 100.0), medium(12.5), k.t.bad); }
@@ -624,7 +625,7 @@ impl Settings {
         if page == "look" { y = self.sharing(k, x, y + 52.0, w) - 52.0; }
         if page == "look" && !self.follow.is_empty() { y = self.followers(k, x, y + 52.0, w); }
         if page == "system" {
-            y += 56.0;
+            y = self.version(k, x, y + 56.0, w);
             if !crate::install::installed() {
                 k.card(rect(x, y, w, 66.0));
                 c.text("Install on this PC", rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);

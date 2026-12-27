@@ -3,6 +3,7 @@ mod lay;
 pub mod list;
 pub mod ops;
 mod paint;
+mod peek;
 
 use crate::{
     config::{self, cfg},
@@ -33,6 +34,7 @@ const NATIVE: u32 = win::APP + 107;
 const OPEN: usize = 0x4642; // WM_COPYDATA: a path from a second start
 /// A new version is about to be put in place: note the tabs and go.
 pub const RENEW: u32 = win::APP + 108;
+const PEEKED: u32 = win::APP + 109; // w: Box<peek::Arrived>
 const TOAST: usize = 31;
 
 type Answer = (u64, Result<Vec<Item>, String>);
@@ -51,7 +53,7 @@ struct Files {
     /** Path, name, sign, and the group it stands in. */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, /** In groups. */ apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** The ending of a name that is being changed, when it is not shown. */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
     /** Where the left button went down, and on what. */ press: Option<((f32, f32), Option<usize>)>, /** The frame that chooses files, in the list. */ frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
-    drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** The list comes in with a small step. */ come: Glide,
+    drop: Option<PathBuf>, /** Where something was dropped, and which of the names were there before. */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Its place from before it took the whole screen. */ full: Option<WINDOWPLACEMENT>, /** What Space shows. */ peeks: Option<peek::Peek>, /** The list comes in with a small step. */ come: Glide,
 }
 
 static TURN: AtomicU64 = AtomicU64::new(0);
@@ -173,7 +175,7 @@ impl Files {
         Files {
             me: HWND::default(), scale: 1.0, w: 0.0, h: 0.0, surface: Surface::default(), tabs: vec![], tab: 0, hots: vec![], hover: None, side: vec![], drives: vec![],
             view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
-            press: None, frame: None, before: HashSet::new(), bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, come: Glide::at(1.0),
+            press: None, frame: None, before: HashSet::new(), bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, peeks: None, come: Glide::at(1.0),
         }
     }
     fn tab(&self) -> &Tab { &self.tabs[self.tab] }
@@ -716,6 +718,15 @@ impl Files {
                 _ => { let me = self.me; let d = self.line().key(k, me); self.edited(d); return d != Did::No; }
             }
         }
+        if self.peeks.is_some() && !alt && !ctrl {
+            match k {
+                VK_ESCAPE | VK_SPACE => { self.peek(false); return true; }
+                VK_RETURN => { self.peeks = None; self.open_chosen(false); self.paint(); return true; }
+                VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT => { let n = self.tab().items.len(); if n > 0 { let at = self.tab().at as isize + if matches!(k, VK_DOWN | VK_RIGHT) { 1 } else { -1 }; self.choose(at.clamp(0, n as isize - 1) as usize, false, false); self.see(); self.peek(true); } return true; }
+                _ => {}
+            }
+        }
+        if k == VK_SPACE && !ctrl && !alt && !self.tab().chosen.is_empty() && self.quick.1.elapsed().as_millis() > 900 && cfg().on("files_peek") { self.peek(true); return true; }
         self.fit();
         let n = self.tab().items.len();
         let page = self.page();
@@ -875,6 +886,7 @@ impl View for Files {
             WM_TIMER => match w.0 { BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
             READ => { let a = *unsafe { Box::from_raw(w.0 as *mut Answer) }; self.arrived(a); }
             CHANGED => if self.tab().turn == w.0 as u64 && self.naming.is_none() { self.reload(); },
+            PEEKED => { let a = *unsafe { Box::from_raw(w.0 as *mut peek::Arrived) }; self.peeked(a); }
             SIDE => { let d = *unsafe { Box::from_raw(w.0 as *mut Vec<Drive>) }; if d != self.drives { self.drives = d; self.paint(); } }
             WEIGHED => { self.weight = Some(*unsafe { Box::from_raw(w.0 as *mut (PathBuf, u64)) }); self.paint(); }
             FINISHED => {
@@ -889,6 +901,7 @@ impl View for Files {
             WM_COPYDATA => return self.copied(l),
             WM_MOUSEMOVE => self.moved(at),
             win::LEFT => { self.hover = None; self.paint(); }
+            WM_LBUTTONDOWN | WM_RBUTTONUP | WM_LBUTTONDBLCLK if self.peeks.is_some() => self.peek(false),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.button_down(at, m == WM_LBUTTONDBLCLK),
             WM_LBUTTONUP => self.button_up(at),
             WM_MBUTTONUP => match self.hit(at) { Some(Hit::Tab(n) | Hit::TabClose(n)) => self.close_tab(n), Some(Hit::Item(n)) => if let Some(i) = self.tab().items.get(n).cloned() && i.dir { self.open(&i.path, true); self.paint(); }, Some(h @ (Hit::Side(_) | Hit::Crumb(_) | Hit::Card(_))) => self.act(h, true), _ => {} },

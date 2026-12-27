@@ -8,7 +8,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, /** An app in the bar, and which of its windows. */ App(usize, usize) }
+enum Hit { Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, /** Microphone or camera is in use. */ Uses, /** The PC is kept awake. */ Awake, Shelf, /** An app in the bar, and which of its windows. */ App(usize, usize) }
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
@@ -129,7 +129,7 @@ impl Bar {
         let uses = sh(|s| s.uses.iter().map(|u| u.kind).collect::<Vec<_>>());
         let vpn = if c.on("mullvad") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake(), self.hover, self.unfolded)
+        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded)
     }
     fn paint(&mut self) {
         let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
@@ -228,6 +228,8 @@ impl Bar {
             x -= tw + dw + 16.0;
             if super::timers::is_awake() { x -= 28.0; hot(&mut hots, x, 28.0, Hit::Awake); g.glyph("\u{E706}", rect(x, 0.0, 28.0, h - 1.0), 14.0, t.warn); }
             let uses = sh(|s| s.uses.clone());
+            let n = super::shelf::count();
+            if n > 0 { let s = n.to_string(); let w = 30.0 + width(&s, m); x -= w; hot(&mut hots, x, w, Hit::Shelf); g.glyph("\u{E8F1}", rect(x + 2.0, 0.0, 24.0, h - 1.0), 13.5, t.strong); g.text(&s, rect(x + 25.0, 0.0, w - 24.0, h - 1.0), m, t.strong, Align::Left); x -= 4.0; }
             if c.on("live_privacy") && !uses.is_empty() {
                 let both: Vec<usize> = (0..2).filter(|k| uses.iter().any(|u| u.kind == *k)).collect();
                 let w = 14.0 + 11.0 * both.len() as f32;
@@ -395,6 +397,7 @@ impl Bar {
             return match button { WM_RBUTTONUP => d.options(n), WM_MBUTTONUP => d.click(n, true), _ if cfg().get("bar_windows") == "names" && let Some(w) = w => sys::windows::toggle(HWND(w as _)), _ => d.click(n, false) };
         }
         let under = || { let r = self.hots.iter().find(|x| x.1 == h).map_or(Rect::default(), |x| x.0); POINT { x: self.place.left + ((r.x + r.w / 2.0) * self.screen.scale) as i32, y: if self.low() { self.place.top } else { self.place.bottom } } };
+        let at_under = under();
         if h == Hit::Vpn { return if button == WM_RBUTTONUP { super::vpn::options(under(), self.low()) } else { super::vpn::toggle(under()) }; }
         if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, self.low()); }
         match h {
@@ -427,6 +430,7 @@ impl Bar {
                 menu::show(l, at, self.low());
             }
             Hit::Awake => super::timers::awake(Some(None)),
+            Hit::Shelf => super::shelf::open(at_under, true),
             Hit::Seek | Hit::Vpn | Hit::App(..) => {}
         }
     }

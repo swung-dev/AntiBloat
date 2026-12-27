@@ -1,0 +1,58 @@
+# Good programs for a new PC. Group in [ ], then: winget id | name | what it is. Nobody pays to be here. The test `winget_knows_them` looks each id up.
+[Internet]
+Mozilla.Firefox | Firefox | Browser
+Brave.Brave | Brave | Browser that blocks ads
+LibreWolf.LibreWolf | LibreWolf | Firefox without telemetry
+Google.Chrome | Chrome | Browser
+Mozilla.Thunderbird | Thunderbird | Mail
+MullvadVPN.MullvadVPN | Mullvad VPN | VPN
+qBittorrent.qBittorrent | qBittorrent | Torrents without ads
+LocalSend.LocalSend | LocalSend | Files to phones and PCs nearby
+Bitwarden.Bitwarden | Bitwarden | Passwords
+KeePassXCTeam.KeePassXC | KeePassXC | Passwords in a file of your own
+[Chat]
+Discord.Discord | Discord | Voice and chat
+OpenWhisperSystems.Signal | Signal | Private messages
+Telegram.TelegramDesktop | Telegram | Messages
+Zoom.Zoom | Zoom | Meetings
+[Music and video]
+Spotify.Spotify | Spotify | Music
+VideoLAN.VLC | VLC | Plays everything
+PeterPawlowski.foobar2000 | foobar2000 | Music player
+OBSProject.OBSStudio | OBS Studio | Recording and streaming
+HandBrake.HandBrake | HandBrake | Converts videos
+Audacity.Audacity | Audacity | Cuts sound
+[Pictures]
+GIMP.GIMP.3 | GIMP | Edits pictures
+KDE.Krita | Krita | Painting
+Inkscape.Inkscape | Inkscape | Drawing with shapes
+BlenderFoundation.Blender | Blender | 3D
+dotPDN.PaintDotNet | Paint.NET | Simple picture editor
+[Work]
+TheDocumentFoundation.LibreOffice | LibreOffice | Text, tables, slides
+Obsidian.Obsidian | Obsidian | Notes that link
+SumatraPDF.SumatraPDF | Sumatra PDF | Light PDF reader
+Notion.Notion | Notion | Notes and plans
+[Tools]
+7zip.7zip | 7-Zip | Archives
+voidtools.Everything | Everything | Finds files at once, Start uses it
+REALiX.HWiNFO | HWiNFO | All about the hardware
+CPUID.CPU-Z | CPU-Z | Processor and memory
+CrystalDewWorld.CrystalDiskInfo | CrystalDiskInfo | Health of disks
+Rufus.Rufus | Rufus | Bootable sticks
+Microsoft.PowerToys | PowerToys | Extras from Microsoft
+[Games]
+Valve.Steam | Steam | Games
+EpicGames.EpicGamesLauncher | Epic Games | Games
+GOG.Galaxy | GOG Galaxy | Games without copy protection
+Playnite.Playnite | Playnite | All libraries in one
+[Code]
+Microsoft.VisualStudioCode | Visual Studio Code | Editor
+VSCodium.VSCodium | VSCodium | VS Code without telemetry
+Git.Git | Git | Versions
+GitHub.cli | GitHub CLI | GitHub in the terminal
+Rustlang.Rustup | Rust | The language AntiBloat is made of
+Python.Python.3.13 | Python | Language
+OpenJS.NodeJS.LTS | Node.js | JavaScript
+Docker.DockerDesktop | Docker Desktop | Containers
+Neovim.Neovim | Neovim | Editor in the terminal

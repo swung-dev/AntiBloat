@@ -14,9 +14,9 @@ pub const ROW: f32 = 23.0; // one file in a list
 const SIDE: f32 = 24.0; // one place in the sidebar
 const B: f32 = 26.0; // a button
 
-struct Kit<'a> { c: &'a Canvas<'a>, t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
+pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
 impl Kit<'_> {
-    fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
+    pub(super) fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
     fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
     fn over(&self, h: &Hit) -> bool { self.hover.as_ref() == Some(h) }
     fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
@@ -55,6 +55,7 @@ impl Files {
             self.paint_pill(&k);
             self.paint_tools(&k);
             self.paint_tabs(&k);
+            self.paint_peek(&k);
             hots.replace(k.hots.into_inner());
         });
         self.hots = hots.into_inner();

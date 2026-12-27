@@ -1,10 +1,12 @@
 pub mod apps;
 pub mod audio;
 pub mod bridge;
+pub mod bright;
 pub mod desktops;
 pub mod discord;
 pub mod explorer;
 pub mod follow;
+pub mod fresh;
 pub mod guest;
 pub mod hardware;
 pub mod hear;

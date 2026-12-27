@@ -19,17 +19,19 @@ const SYSTEM: usize = 1;
 const MUSIC: usize = 2;
 const MIXER: usize = 3;
 const CALL: usize = 4;
+const QUICKS: usize = 5;
 const SETTINGS: usize = 6;
-const QUICK: [(&str, &str, &str); 8] = [("\u{E896}", "Downloads", "shell:Downloads"), ("\u{E8A5}", "Documents", "shell:Personal"), ("\u{EB9F}", "Pictures", "shell:My Pictures"), ("\u{E714}", "Videos", "shell:My Video"), ("\u{E7A8}", "Screenshot", "ms-screenclip:"), ("\u{E9D9}", "Task Manager", ""), ("\u{E7F4}", "Display", "ms-settings:display"), ("\u{E72E}", "Lock", "")];
+const LIGHTS: u32 = win::APP + 67; // w: Box<Vec<Light>>
+const QUICK: [(&str, &str, &str); 12] = [("\u{E896}", "Downloads", "shell:Downloads"), ("\u{E8A5}", "Documents", "shell:Personal"), ("\u{EB9F}", "Pictures", "shell:My Pictures"), ("\u{E714}", "Videos", "shell:My Video"), ("\u{E7A8}", "Screenshot", "capture"), ("\u{EF3C}", "Pick a colour", "color"), ("\u{E7C4}", "Overview", "overview"), ("\u{E9D9}", "Task Manager", "tasks"), ("\u{E793}", "Dark or light", "theme"), ("\u{E706}", "Keep awake", "awake"), ("\u{E7F4}", "Display", "ms-settings:display"), ("\u{E72E}", "Lock", "lock")];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** The page for the music alone, and back. */ Large, Word(usize), Next2(usize), Spice }
+enum Hit { Tab(usize), Close, Month(i32), Today, Tasks, Windows, Back, Play, Next, Shuffle, Repeat, Seek, Volume, Mute, Quick(usize), Level(usize), Hush(usize), /** Of the microphone. */ Device(bool), Sound, /** For the call in this window, as the next ones. */ Mic(isize), Deaf(isize), Leave(isize), /** Somebody in the call. */ Person(isize, usize), /** Discord opens the channel. */ Show(isize), Like, /** 1 the words, 2 the queue. */ Side(u8), /** The page for the music alone, and back. */ Large, /** Of a monitor. */ Light(usize), Word(usize), Next2(usize), Spice }
 
 struct Pages {
     me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, tab: usize, dot: Glide, entered: Instant, side: f32, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, focus: Option<usize>, drag: Option<(Hit, f32)>, month: i32, closed: Option<Instant>,
     cpu: Glide, gpu: Glide, ram: Glide, history: Vec<f32>, stepped: Instant, hard: Option<Hardware>, watch: Option<Arc<AtomicBool>>, name: String, voices: Vec<Voice>, player: String, level: Option<(f32, bool)>, cover: Option<Rc<Image>>, before: Option<Rc<Image>>, turned: Instant,
     mixer: Option<live::Mixer>, /** How loud each line of the mixer is, coming down softly. */ loud: Vec<f32>, down: Glide, side_view: u8, /** The line of the words that was sung last, and how far the next one still has to come up. */ line: Option<usize>, lift: Glide, spice: spicetify::State, step: (Option<&'static str>, Option<Result<(), String>>), looked: Instant, /** How far the people of each call are down, when there are several. */ rolls: [Glide; live::COLUMNS], /** A button of Discord was pressed at this time. */ pressed: Option<Instant>,
-    ear: Option<hear::Ear>, show: hear::Show, /** The piece of the page the bars stand on, without them. */ ground: Surface, large: bool, danced: Instant, /** The window stands where it belongs. */ placed: bool,
+    /** The monitors whose brightness can be set. */ lights: Vec<sys::bright::Light>, ear: Option<hear::Ear>, show: hear::Show, /** The piece of the page the bars stand on, without them. */ ground: Surface, large: bool, danced: Instant, /** The window stands where it belongs. */ placed: bool,
 }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
@@ -53,7 +55,7 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
 }
 fn fresh(screen: Screen) -> Pages {
     let (n, z) = (Instant::now(), Glide::at(0.0));
-    Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
+    Pages { me: HWND::default(), screen, surface: Surface::default(), shown: z, open: false, tab: 1, dot: Glide::at(1.0), entered: n, side: 0.0, hots: vec![], hover: None, focus: None, drag: None, month: 0, closed: None, cpu: z, gpu: z, ram: z, history: vec![], stepped: n, hard: None, watch: None, name: hardware::processor(), voices: vec![], player: String::new(), level: None, cover: None, before: None, turned: n, mixer: None, loud: vec![], down: z, side_view: 0, line: None, lift: z, spice: spicetify::State::None, step: (None, None), looked: n, rolls: [z; live::COLUMNS], pressed: None, lights: vec![], ear: None, show: hear::Show::default(), ground: Surface::default(), large: false, danced: n, placed: false }
 }
 fn ms_since(t: Instant) -> f32 { t.elapsed().as_secs_f32() * 1000.0 }
 /// 0 to 1, fast first and soft at the end.
@@ -137,6 +139,7 @@ impl Pages {
         self.rolls = [Glide::at(0.0); live::COLUMNS];
         if self.tab == SYSTEM { self.watch = Some(hardware::watch(self.me, HARD)); }
         if self.tab == MIXER { live::collect(self.me, MIXED); self.looked = Instant::now(); win::timer(self.me, METER, 50); }
+        if self.tab == QUICKS && !crate::DRY { let me = self.me.0 as isize; std::thread::spawn(move || win::post(HWND(me as _), LIGHTS, Box::into_raw(Box::new(sys::bright::all())) as usize, 0)); }
         if self.tab == CALL { super::calls(true, true); }
         if self.tab == MUSIC {
             (self.spice, self.step, self.line) = (spicetify::state(), spicetify::step(), None);
@@ -395,13 +398,31 @@ impl Pages {
 
     fn quick(&self, k: &Kit) {
         let w = (W - 40.0 - 30.0) / 4.0;
+        let lights = &self.lights;
+        let h = if lights.is_empty() { 84.0 } else { 66.0 };
         for (i, q) in QUICK.iter().enumerate() {
-            let r = rect(20.0 + (i % 4) as f32 * (w + 10.0), 56.0 + (i / 4) as f32 * 142.0, w, 132.0);
+            let r = rect(20.0 + (i % 4) as f32 * (w + 10.0), 56.0 + (i / 4) as f32 * (h + 11.0), w, h);
+            let lit = q.2 == "awake" && super::timers::is_awake();
             k.arrive(i % 4 + i / 4, || {
                 k.card(r);
                 let hot = k.press(r, Hit::Quick(i), k.round(18.0), None);
-                k.c.glyph(q.0, rect(r.x, r.y + 28.0, w, 44.0), 28.0, if hot { k.t.ring } else { k.t.strong });
-                k.say(q.1, rect(r.x + 4.0, r.y + 84.0, w - 8.0, 22.0), text(13.5), k.t.text, Align::Center);
+                k.c.glyph(q.0, rect(r.x + 14.0, r.y, 34.0, h), 19.0, if hot || lit { k.t.ring } else { k.t.strong });
+                k.say(q.1, rect(r.x + 54.0, r.y, w - 60.0, h), text(13.5), k.t.text, Align::Left);
+            });
+        }
+        // How bright the monitors are
+        let lw = (700.0 - 10.0 * (lights.len().max(1) as f32 - 1.0)) / lights.len().max(1) as f32;
+        for (i, l) in lights.iter().enumerate() {
+            let r = rect(20.0 + i as f32 * (lw + 10.0), 288.0, lw, 42.0);
+            k.arrive(4 + i, || {
+                k.card(r);
+                k.c.glyph("\u{E706}", rect(r.x + 8.0, r.y, 34.0, r.h), 15.0, k.t.strong);
+                let v = match self.drag { Some((Hit::Light(n), v)) if n == i => v, _ => l.now };
+                let name = if lights.len() > 1 { l.name.as_str() } else { "" };
+                let nw = if name.is_empty() { 0.0 } else { width(name, text(12.0)).min(110.0) + 12.0 };
+                k.say(name, rect(r.x + 44.0, r.y, nw, r.h), text(12.0), k.t.ash, Align::Left);
+                k.track(rect(r.x + 48.0 + nw, r.y, r.w - 118.0 - nw, r.h), v, Hit::Light(i), k.t.ring, true);
+                k.say(&bar::percent(v), rect(r.right() - 58.0, r.y, 46.0, r.h), medium(12.5), k.t.strong, Align::Right);
             });
         }
     }
@@ -429,6 +450,7 @@ impl Pages {
         let x = win::spot(l, self.screen.scale).0;
         if let Some((r, _)) = self.hots.iter().find(|h| h.1 == id) { self.drag = Some((id, ((x - r.x) / r.w).clamp(0.0, 1.0))); }
         if let Some((Hit::Level(n), v)) = self.drag && let Some(m) = &self.mixer { m.set(n, v); }
+        if let Some((Hit::Light(n), v)) = self.drag && let Some(l) = self.lights.get_mut(n) { l.now = v; sys::bright::set(l, v); }
         if let Some((Hit::Volume, v)) = self.drag { audio::player_set(&self.voices, v); self.level = Some((v, false)); }
         self.paint();
     }
@@ -446,11 +468,15 @@ impl Pages {
             Hit::Shuffle => if let Some(on) = sh(|s| { let o = s.song.shuffle; s.song.shuffle = o.map(|v| !v); o }) { media(Do::Shuffle(!on)); },
             Hit::Repeat => if let Some(n) = sh(|s| { let o = s.song.repeat; s.song.repeat = o.map(next); o }) { media(Do::Repeat(next(n))); },
             Hit::Mute => { let m = self.level.is_some_and(|l| l.1); audio::player_mute(&self.voices, !m); self.level = audio::player_level(&self.voices); }
-            Hit::Quick(5) => { self.end(); return sys::ourselves("--tasks"); }
-            Hit::Quick(7) => { self.end(); return super::power("lock"); }
-            Hit::Quick(n) => { self.end(); return sys::start(QUICK[n].2, ""); }
+            Hit::Quick(n) => {
+                let what = QUICK[n].2;
+                // These two show what they have done, so the panel stays
+                match what { "theme" => { let to = if theme().dark { "light" } else { "dark" }; crate::config::change(|c| c.set("theme", to)); win::post(sh(|s| s.hub), super::RELOAD, 0, 0); return self.paint(); } "awake" => { super::timers::awake(None); return self.paint(); } _ => {} }
+                self.end();
+                return match what { "tasks" => sys::ourselves("--tasks"), "lock" => super::power("lock"), "capture" => win::post(sh(|s| s.hub), super::CAPTURE, 0, 0), "color" => win::post(sh(|s| s.hub), super::CAPTURE, 2, 0), "overview" => win::post(sh(|s| s.hub), super::OVERVIEW, 0, 0), u => sys::start(u, "") };
+            }
             Hit::Large => { self.large ^= true; (self.entered, self.side) = (Instant::now(), 0.0); if self.large { self.side_view = 0; } bridge::words(self.large || self.side_view == 1); self.show.bars.clear(); win::animate(self.me); }
-            Hit::Seek | Hit::Volume | Hit::Level(_) => {}
+            Hit::Seek | Hit::Volume | Hit::Level(_) | Hit::Light(_) => {}
             h => self.live(h),
         }
         self.paint();
@@ -490,10 +516,11 @@ impl View for Pages {
             WM_TIMER => { self.step(); if self.open { if self.tab == SYSTEM { win::animate(self.me); } else { self.paint(); } } }
             // The load is noted all the time, so the graph has a past when the panel opens
             super::LOAD => { self.history.push(sh(|s| s.load.cpu)); if self.history.len() > 62 { self.history.remove(0); } }
+            LIGHTS => { let l = *unsafe { Box::from_raw(w.0 as *mut Vec<sys::bright::Light>) }; if l != self.lights && self.drag.is_none() { self.lights = l; self.lights.truncate(3); if self.open && self.tab == QUICKS { self.paint(); } } }
             HARD => { self.hard = Some(*unsafe { Box::from_raw(w.0 as *mut Hardware) }); }
             WM_MOUSEMOVE => { if let Some((d, _)) = self.drag { self.pull(d, l); return DONE; } self.focus = None; let h = self.hit(l); if h != self.hover { self.hover = h; self.paint(); } win::tell_when_left(self.me); }
             win::LEFT => { self.hover = None; self.paint(); }
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if let Some(h @ (Hit::Volume | Hit::Seek | Hit::Level(_))) = self.hit(l) { unsafe { SetCapture(self.me); } self.pull(h, l); },
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if let Some(h @ (Hit::Volume | Hit::Seek | Hit::Level(_) | Hit::Light(_))) = self.hit(l) { unsafe { SetCapture(self.me); } self.pull(h, l); },
             WM_LBUTTONUP => {
                 if let Some((d, v)) = self.drag.take() {
                     unsafe { let _ = ReleaseCapture(); }
