@@ -71,7 +71,8 @@ impl Settings {
             if self.page == "hello" && self.work.is_none() { *tall.borrow_mut() = self.hello(&k); hots.replace(k.hots.take()); return; }
             self.nav(&k);
             let pending = self.page == "debloat" && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
-            let foot = if pending { 64.0 } else { 0.0 };
+            let chosen = self.page == "get" && self.work.is_none() && !self.wish.is_empty() && self.getting.as_ref().is_none_or(|g| g.done.len() >= g.list.len());
+            let foot = if pending || chosen { 64.0 } else { 0.0 };
             let view = rect(NAV, 0.0, self.w - NAV, self.h - foot);
             k.view.set(view);
             let w = (view.w - 72.0).min(880.0);
@@ -88,6 +89,16 @@ impl Settings {
             c.fade.set(1.0);
             let most = end + foot;
             if most > self.h + 1.0 { let part = view.h / end; let h = (view.h * part).max(36.0); let y = self.scroll.now() / (most - self.h) * (view.h - h - 8.0); c.round(rect(self.w - 8.0, 4.0 + y, 4.0, h), 2.0, t.faint); }
+            if chosen {
+                k.view.set(rect(NAV, self.h - foot, self.w - NAV, foot));
+                c.fill(rect(NAV, self.h - foot, self.w - NAV, 1.0), t.line);
+                let names: Vec<&str> = self.wish.iter().map(|n| super::more::apps()[*n].name).collect();
+                let bw = width("Install", medium(13.0)) + 30.0 + width("Clear", medium(13.0)) + 38.0;
+                c.text(&many(names.len(), "program"), rect(x, self.h - 58.0, w - bw, 26.0), medium(14.0), t.strong, Align::Left);
+                c.text(&names.join(", "), rect(x, self.h - 34.0, w - bw - 10.0, 20.0), text(12.0), t.ash, Align::Left);
+                let b = k.button("Install", x + w, self.h - 48.0, true, Act::GetGo);
+                k.button("Clear", b - 8.0, self.h - 48.0, false, Act::Set(usize::MAX));
+            }
             if pending {
                 k.view.set(rect(NAV, self.h - foot, self.w - NAV, foot));
                 c.fill(rect(NAV, self.h - foot, self.w - NAV, 1.0), t.line);
@@ -434,23 +445,56 @@ impl Settings {
     }
 
     fn cleaning(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        k.button("Disk usage", x + w, y + 2.0, false, Act::Space);
+        if let Some(l) = &self.look { return self.looking(k, l, x, y, w); }
         let (c, t) = (k.c, k.t);
-        y = self.head(k, x, y, w, "Clean up", "Files you no longer need. Your own files are never touched, and you can still roll back a Windows update.");
-        for (n, p) in cleanup::PLACES.iter().enumerate() {
-            let a = Act::Clean(n);
-            c.round(rect(x, y, w, 58.0), t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
-            k.tick(x + 18.0, y + 19.0, self.clean.contains(&n), a.clone());
-            c.text(p.title, rect(x + 56.0, y + 9.0, w - 200.0, 20.0), medium(13.5), t.strong, Align::Left);
-            c.text(p.about, rect(x + 56.0, y + 30.0, w - 200.0, 18.0), text(12.0), t.ash, Align::Left);
-            c.text(&self.sizes[n].map_or("…".into(), size), rect(x + w - 130.0, y, 112.0, 58.0), medium(13.5), t.text, Align::Right);
-            k.hot(rect(x, y, w, 58.0), a);
+        k.button("Disk usage", x + w, y + 2.0, false, Act::Space);
+        y = self.head(k, x, y, w, "Clean up", "Files that are made again when they are needed. Your own files are never part of it, and programs that are open are left out.");
+        let sum: u64 = self.clean.iter().filter_map(|n| self.sizes[*n].as_ref()?.bytes).sum();
+        let ready = self.sizes.iter().all(Option::is_some);
+        let r = rect(x, y, w, 76.0);
+        k.card(r);
+        c.text(&if sum == 0 && !ready { "Looking".into() } else { size(sum) }, rect(x + 18.0, y + 12.0, w - 200.0, 30.0), bold(22.0), t.strong, Align::Left);
+        c.text(if ready { "can go with what is ticked below" } else { "so far, still looking" }, rect(x + 18.0, y + 44.0, w - 200.0, 20.0), text(12.5), t.ash, Align::Left);
+        if !self.clean.is_empty() { k.button("Clean up", x + w - 18.0, y + 22.0, true, Act::CleanGo); }
+        y += 92.0;
+        for (g, name) in cleanup::GROUPS.iter().enumerate() {
+            k.say(name, x, y, w, bold(15.0), t.strong);
+            y += 28.0;
+            for (n, p) in cleanup::PLACES.iter().enumerate().filter(|p| p.1.group == g) {
+                let s = self.sizes[n].as_ref();
+                // Only few PCs have one
+                if p.id == "old" && s.is_none_or(|s| s.bytes == Some(0)) { continue; }
+                let a = Act::Clean(n);
+                let empty = s.is_some_and(|s| s.bytes == Some(0));
+                if k.seen(y, 54.0) {
+                    c.round(rect(x, y, w, 54.0), t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+                    k.tick(x + 18.0, y + 17.0, self.clean.contains(&n), a.clone());
+                    c.text(p.title, rect(x + 56.0, y + 8.0, w - 200.0, 20.0), medium(13.5), if empty { t.ash } else { t.strong }, Align::Left);
+                    let busy = s.map_or(&[][..], |s| &s.busy);
+                    let about = if busy.is_empty() { p.about.to_string() } else { format!("Open now and left out: {}", busy.join(", ")) };
+                    c.text(&about, rect(x + 56.0, y + 28.0, w - 200.0, 18.0), text(12.0), if busy.is_empty() { t.ash } else { t.warn }, Align::Left);
+                    let much = match s { None => "…".into(), Some(s) => match s.bytes { None => "Known afterwards".into(), Some(0) => "Nothing".into(), Some(b) => size(b) } };
+                    c.text(&much, rect(x + w - 150.0, y, 132.0, 54.0), medium(13.0), if empty { t.ash } else { t.text }, Align::Right);
+                    k.hot(rect(x, y, w, 54.0), a);
+                }
+                y += 59.0;
+            }
+            y += 14.0;
+        }
+        k.say("Look through yourself", x, y, w, bold(15.0), t.strong);
+        k.say("These are your files. Nothing is ticked, and what you tick goes to the Recycle Bin.", x, y + 23.0, w, text(12.5), t.ash);
+        y += 52.0;
+        for (n, (sign, title, about)) in [("\u{E896}", "Old installers and archives", "In Downloads, older than two weeks"), ("\u{E9F9}", "Large files", "Over 200 MB, anywhere in your folders"), ("\u{E8C8}", "Duplicates", "Compared by their content, one copy always stays")].into_iter().enumerate() {
+            let (r, a) = (rect(x, y, w, 58.0), Act::See(n));
+            c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+            c.glyph(sign, rect(x + 12.0, y, 34.0, 58.0), 16.0, t.text);
+            c.text(title, rect(x + 56.0, y + 9.0, w - 110.0, 20.0), medium(13.5), t.strong, Align::Left);
+            c.text(about, rect(x + 56.0, y + 30.0, w - 110.0, 18.0), text(12.0), t.ash, Align::Left);
+            c.glyph(sign::RIGHT, rect(x + w - 42.0, y, 24.0, 58.0), 11.0, t.ash);
+            k.hot(r, a);
             y += 63.0;
         }
-        y += 10.0;
-        let sum: u64 = self.clean.iter().filter_map(|n| self.sizes[*n]).sum();
-        if !self.clean.is_empty() { k.button(&format!("Free {}", size(sum)), x + w, y, true, Act::CleanGo); }
-        y + 40.0
+        y + 30.0
     }
 
     fn history(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {

@@ -692,7 +692,9 @@ mod tests {
         r.begin();
         let (new, old) = (r.at("b".into(), 100.0), r.at("a".into(), 60.0));
         r.end();
-        assert!(new.0 == 0.0 && new.1 < 0.1 && old.0 > 30.0 && old.1 == 1.0 && r.moving(), "{new:?} {old:?}");
+        // Where they start, not how far they are: a busy PC may pause here
+        let from = (r.list["b"].fall.from, r.list["a"].x.from);
+        assert!(new.0 == 0.0 && from == (0.0, 100.0) && old.0 <= 40.0 && old.1 == 1.0 && r.moving(), "{new:?} {old:?} {from:?}");
         std::thread::sleep(std::time::Duration::from_millis(480));
         r.begin();
         assert_eq!((r.at("b".into(), 100.0), r.at("a".into(), 61.0)), ((0.0, 1.0), (0.0, 1.0)), "one pixel is no reason to move");

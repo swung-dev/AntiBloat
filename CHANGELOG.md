@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.17.0
+
+**Clean up**
+- 20 places instead of 6: also logs of Windows (they can grow to many GB), caches of every browser and of all programs built on one, old logs and versions of programs, game launchers, unpacked driver installers, Recycle Bin, replaced parts of updates, a previous Windows, Telegram's media, and downloads of npm, pip, cargo and others
+- Programs that are open are left out and named. Wallets, password managers and chat histories are never touched.
+- New lists to look through yourself: old installers in Downloads, large files, and duplicates in all of your folders. Nothing is ticked, and it goes to the Recycle Bin.
+- Fixed: with the password of another administrator, it would have cleaned that account instead of yours
+
+**Get apps**
+- Claude installs the app and Claude Code, ChatGPT the app and Codex. If one part is here already, only the other one is added.
+- About 60 more programs, among them AyuGram, 64Gram, Vesktop, Viber, LINE, WeChat, Element, Session and TeamSpeak
+- Search, and ready-made sets: Basics, Gaming, Code, Create, AI
+- It asks winget what is installed, instead of only comparing names
+
 ## 1.16.0
 
 **Debloater**

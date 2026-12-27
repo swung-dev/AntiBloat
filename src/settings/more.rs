@@ -4,14 +4,52 @@ use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, measure::Numbers}, 
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::HWND;
 
+/// `id`: may be several that belong together, see the head of `catalog/apps.txt`
 pub struct App { pub id: &'static str, pub name: &'static str, pub about: &'static str, pub group: &'static str }
+impl App {
+    /// winget id, and for command line tools the command
+    pub fn parts(&self) -> impl Iterator<Item = (&'static str, Option<&'static str>)> { self.id.split(" + ").map(|p| p.split_once(':').map_or((p, None), |(i, c)| (i, Some(c)))) }
+    /// Also for setup files from before the parts were put together
+    pub fn is(&self, id: &str) -> bool { self.id == id || self.parts().any(|p| p.0 == id) }
+}
+/// Ready-made sets: name, places in `apps()`
+pub fn sets() -> &'static [(&'static str, Vec<usize>)] {
+    static ALL: std::sync::LazyLock<Vec<(&'static str, Vec<usize>)>> = std::sync::LazyLock::new(|| include_str!("../../catalog/apps.txt").lines().filter_map(|l| l.strip_prefix('{')?.split_once('}')).map(|(n, l)| (n, l.split(',').filter_map(|x| apps().iter().position(|a| a.name == x.trim())).collect())).collect());
+    &ALL
+}
+/// What winget knows to be installed
+fn known() -> std::collections::HashSet<String> {
+    use std::os::windows::process::CommandExt;
+    let to = std::env::temp_dir().join(format!("antibloat-apps-{}.json", std::process::id()));
+    let _ = std::process::Command::new("winget").args(["export", "--accept-source-agreements", "--disable-interactivity", "-o"]).arg(&to).creation_flags(0x0800_0000).output();
+    let v: serde_json::Value = std::fs::read_to_string(&to).ok().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{FEFF}')).ok()).unwrap_or_default();
+    let _ = std::fs::remove_file(to);
+    v["Sources"].as_array().into_iter().flatten().flat_map(|s| s["Packages"].as_array().into_iter().flatten()).filter_map(|p| p["PackageIdentifier"].as_str().map(str::to_lowercase)).collect()
+}
+/// Whether a command can be found, in PATH or where winget and the makers put them
+fn command(name: &str) -> bool {
+    let of = |v: &str, rest: &str| std::env::var_os(v).map(|d| std::path::PathBuf::from(d).join(rest));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).chain([of("LOCALAPPDATA", r"Microsoft\WinGet\Links"), of("USERPROFILE", r".local\bin"), of("APPDATA", "npm")].into_iter().flatten()).any(|d| ["exe", "cmd"].iter().any(|e| d.join(format!("{name}.{e}")).is_file()))
+}
+/// Programs that are here completely, and those of which only a part is here
+pub fn here(titles: &[String]) -> [BTreeSet<&'static str>; 2] {
+    let known = known();
+    let named = |a: &App| { let n = a.name.to_lowercase(); titles.iter().any(|t| *t == n || t.strip_prefix(&n).is_some_and(|r| r.starts_with([' ', '(', '-'])) || t.strip_prefix("mozilla ").or(t.strip_prefix("google ")).or(t.strip_prefix("microsoft ")).is_some_and(|t| t.starts_with(&n))) };
+    let (mut all, mut some) = (BTreeSet::new(), BTreeSet::new());
+    for a in apps() {
+        let l: Vec<bool> = a.parts().map(|(id, c)| known.contains(&id.to_lowercase()) || match c { Some(c) => command(c), None => named(a) }).collect();
+        if l.iter().all(|x| *x) { all.insert(a.id); } else if l.iter().any(|x| *x) { some.insert(a.id); }
+    }
+    [all, some]
+}
 /// `catalog/apps.txt`
 pub fn apps() -> &'static [App] {
     static ALL: std::sync::LazyLock<Vec<App>> = std::sync::LazyLock::new(|| {
         let mut group = "";
         include_str!("../../catalog/apps.txt").lines().filter_map(|l| {
             if let Some(g) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) { group = g; return None; }
-            if l.starts_with('#') { return None; }
+            if l.starts_with(['#', '{']) { return None; }
             let mut p = l.split('|').map(str::trim);
             Some(App { id: p.next().filter(|s| !s.is_empty())?, name: p.next()?, about: p.next()?, group })
         }).collect()
@@ -21,13 +59,18 @@ pub fn apps() -> &'static [App] {
 /// Results in the order of installation
 #[derive(Default)]
 pub struct Getting { pub list: Vec<usize>, pub done: Vec<Result<(), String>> }
+const HERE: &str = "already here";
 /// winget exit codes
-fn meant(code: i32) -> Result<(), String> { match code as u32 { 0 => Ok(()), 0x8A15_002B | 0x8A15_0061 => Err("already here".into()), 0x8A15_0014 => Err("not found".into()), 0x8A15_010B | 0x8A15_0109 => Err("wants a restart".into()), 0x8A15_010C | 1602 => Err("cancelled".into()), c => Err(format!("did not work ({c:#x})")) } }
+fn meant(code: i32) -> Result<(), String> { match code as u32 { 0 => Ok(()), 0x8A15_002B | 0x8A15_0061 => Err(HERE.into()), 0x8A15_0014 => Err("not found".into()), 0x8A15_010B | 0x8A15_0109 => Err("wants a restart".into()), 0x8A15_010C | 1602 => Err("cancelled".into()), c => Err(format!("did not work ({c:#x})")) } }
 fn fetch(list: Vec<usize>, to: isize) {
     use std::os::windows::process::CommandExt;
     std::thread::spawn(move || for n in list {
-        let r = std::process::Command::new("winget").args(["install", "--id", apps()[n].id, "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"]).creation_flags(0x0800_0000).output();
-        let r = match r { Ok(o) => meant(o.status.code().unwrap_or(-1)), Err(_) => Err("winget is not here. It comes with App Installer from the Microsoft Store".into()) };
+        let one = |id: &str| match std::process::Command::new("winget").args(["install", "--id", id, "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"]).creation_flags(0x0800_0000).output() {
+            Ok(o) => meant(o.status.code().unwrap_or(-1)), Err(_) => Err("winget is not here. It comes with App Installer from the Microsoft Store".into()),
+        };
+        let l: Vec<(&str, Result<(), String>)> = apps()[n].parts().map(|p| (p.0, one(p.0))).collect();
+        // One part may be here already, then the others are what was wanted
+        let r = if l.len() == 1 { l.into_iter().next().unwrap().1 } else { l.into_iter().find_map(|(id, r)| r.err().filter(|e| e != HERE).map(|e| Err(format!("{}: {e}", id.rsplit('.').next().unwrap_or(id))))).unwrap_or(Ok(())) };
         win::post(HWND(to as _), super::GOT, Box::into_raw(Box::new(r)) as usize, 0);
     });
 }
@@ -72,11 +115,29 @@ impl Settings {
             c.round(Rect { w: (b.w * g.done.len() as f32 / g.list.len().max(1) as f32).max(4.0), ..b }, 2.0, t.accent);
             y += 88.0;
         }
+        // Ready-made sets and a search
+        let q = self.find.to_lowercase();
+        let all: f32 = sets().iter().map(|s| width(s.0, medium(13.0)) + 36.0).sum();
+        // In a narrow window the search has its own line
+        let beside = all + 250.0 < w;
+        k.field(if beside { rect(x + w - 240.0, y, 240.0, 34.0) } else { rect(x, y + 44.0, w, 34.0) }, "find", &self.find, "Find a program");
+        let mut xx = x;
+        for (n, (name, l)) in sets().iter().enumerate() {
+            let on = l.iter().all(|n| self.wish.contains(n) || self.have.contains(apps()[*n].id));
+            let (bw, a) = (width(name, medium(13.0)) + 28.0, Act::Set(n));
+            let b = rect(xx, y, bw, 34.0);
+            c.round(b, t.corner.min(17.0), if on { t.accent } else if k.over(&a) { t.over() } else { t.card });
+            c.text(name, b, medium(13.0), if on { t.on_accent } else { t.text }, Align::Center);
+            k.hot(b, a);
+            xx += bw + 8.0;
+        }
+        y += if beside { 52.0 } else { 96.0 };
         let mut last = "";
         let per = if w > 760.0 { 3 } else { 2 };
         let cw = (w - 10.0 * (per - 1) as f32) / per as f32;
         let mut col = 0;
         for (n, a) in apps().iter().enumerate() {
+            if !q.is_empty() && !q.split_whitespace().all(|w| [a.name, a.about, a.group].iter().any(|s| s.to_lowercase().contains(w))) { continue; }
             if a.group != last { if col > 0 { y += 46.0; } col = 0; y += if last.is_empty() { 0.0 } else { 12.0 }; k.say(a.group, x, y, w, bold(14.5), t.strong); y += 28.0; last = a.group; }
             let r = rect(x + col as f32 * (cw + 10.0), y, cw, 42.0);
             if k.seen(r.y, r.h) {
@@ -89,7 +150,7 @@ impl Settings {
                 let nw = width(a.name, medium(13.5));
                 c.text(a.name, rect(r.x + 44.0, r.y, nw + 4.0, r.h), medium(13.5), if here { t.ash } else { t.strong }, Align::Left);
                 let told = self.getting.as_ref().and_then(|g| g.list.iter().position(|x| *x == n).and_then(|i| g.done.get(i)));
-                let (s, ink) = match told { Some(Ok(())) => ("installed", t.good), Some(Err(e)) => (e.as_str(), t.warn), None if here => ("on this PC", t.good), None => (a.about, t.ash) };
+                let (s, ink) = match told { Some(Ok(())) => ("installed", t.good), Some(Err(e)) => (e.as_str(), t.warn), None if here => ("on this PC", t.good), None if self.half.contains(a.id) => ("adds the rest", t.ash), None => (a.about, t.ash) };
                 c.text(s, rect(r.x + 56.0 + nw, r.y, (r.w - nw - 68.0).max(0.0), r.h), text(12.0), ink, Align::Left);
                 if !here { k.hot(r, act); }
             }
@@ -97,9 +158,10 @@ impl Settings {
             if col == 0 { y += 46.0; }
         }
         if col > 0 { y += 46.0; }
+        if last.is_empty() { k.say("Nothing found. Winget has many more, try the Store or its website.", x, y, w, text(13.5), t.ash); y += 30.0; }
         y += 16.0;
         if open.is_none() {
-            let right = if self.wish.is_empty() { x + w } else { k.button(&if self.wish.len() == 1 { "Install 1 program".to_string() } else { format!("Install {} programs", self.wish.len()) }, x + w, y, true, Act::GetGo) - 8.0 };
+            let right = x + w;
             k.button("Bring all my programs up to date", right, y, false, Act::Upgrade);
         }
         y + 70.0
@@ -165,6 +227,8 @@ impl Settings {
         let me = self.me.0 as isize;
         match a {
             Act::Wish(n) => if !self.wish.remove(&n) { self.wish.insert(n); },
+            Act::Set(usize::MAX) => self.wish.clear(),
+            Act::Set(n) => { let l: Vec<usize> = sets()[n].1.iter().copied().filter(|n| !self.have.contains(apps()[*n].id)).collect(); if l.iter().all(|n| self.wish.contains(n)) { for n in l { self.wish.remove(&n); } } else { self.wish.extend(l); } }
             Act::GetGo => { let l: Vec<usize> = std::mem::take(&mut self.wish).into_iter().collect(); if !l.is_empty() { self.getting = Some(Getting { list: l.clone(), done: vec![] }); let left: Vec<String> = l.iter().map(|n| apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); if !crate::DRY { fetch(l, me); } } }
             Act::Upgrade => sys::start("cmd.exe", "/k winget upgrade --all --accept-source-agreements"),
             Act::Folder(n) => sys::start(&if n == 0 { config::home() } else { std::path::PathBuf::from(r"C:\ProgramData\AntiBloat") }.to_string_lossy(), ""),
@@ -244,14 +308,21 @@ mod tests {
     #[test]
     fn the_list_is_whole() {
         let l = apps();
-        assert!(l.len() > 40 && l.iter().all(|a| !a.name.is_empty() && !a.about.is_empty() && !a.group.is_empty() && a.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))));
+        assert!(l.len() > 40 && l.iter().all(|a| !a.name.is_empty() && !a.about.is_empty() && !a.group.is_empty() && a.parts().all(|p| p.0.bytes().chain(p.1.unwrap_or_default().bytes()).all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+')))));
         for (n, a) in l.iter().enumerate() { assert!(l[..n].iter().all(|b| b.id != a.id), "{}", a.id); }
+        // The names in the sets are right, and app and command line come together
+        for l in include_str!("../../catalog/apps.txt").lines().filter(|l| l.starts_with('{')) { for n in l.split_once('}').unwrap().1.split(',') { assert!(l.starts_with("{") && apps().iter().any(|a| a.name == n.trim()), "{n} is not in the list"); } }
+        for (app, want) in [("Claude", vec![("Anthropic.Claude", None), ("Anthropic.ClaudeCode", Some("claude"))]), ("ChatGPT", vec![("OpenAI.ChatGPT", None), ("OpenAI.Codex", Some("codex"))])] { let a = l.iter().find(|a| a.name == app).unwrap(); assert_eq!(a.parts().collect::<Vec<_>>(), want); assert!(a.is(want[0].0) && a.is(a.id) && !a.is("x")); }
         assert!(meant(0).is_ok() && meant(0x8A15_002Bu32 as i32).unwrap_err() == "already here" && meant(5).is_err());
     }
     /// Checks every id with winget. Needs internet and about a minute.
+    /// Read only: what is found on this PC
+    #[test]
+    #[ignore = "looks through this PC"]
+    fn finds_what_is_here() { let l: Vec<String> = super::super::installed().into_iter().map(|i| i.title.to_lowercase()).collect(); let [all, some] = here(&l); println!("here {}: {all:?}\npartly: {some:?}", all.len()); }
     #[test]
     #[ignore = "asks winget"]
-    fn winget_knows_them() { for a in apps() { assert!(crate::monkey::hidden("winget").args(["show", "--id", a.id, "-e", "--accept-source-agreements", "--disable-interactivity"]).output().unwrap().status.success(), "{}", a.id); } }
+    fn winget_knows_them() { for (id, _) in apps().iter().flat_map(|a| a.parts()) { assert!(crate::monkey::hidden("winget").args(["show", "--id", id, "-e", "--accept-source-agreements", "--disable-interactivity"]).output().unwrap().status.success(), "{id}"); } }
     #[test]
     fn a_choice_travels() {
         let ids: Vec<&str> = CATALOG.entries.iter().take(60).map(|e| e.id.as_str()).collect();
@@ -268,6 +339,7 @@ mod tests {
     }
     #[test]
     fn before_and_after() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         crate::monkey::furnish(true, "dark");
         let n = |p, s, m: u64, a| Numbers { processes: p, services: s, memory: m << 20, startup: a, free: 0 };
         let p = proof(&n(212, 118, 7100, 14), &n(148, 86, 4700, 5), "26H2", 65);

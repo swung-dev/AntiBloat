@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.16.0.zip
+Get-FileHash .\AntiBloat-1.17.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -91,7 +91,11 @@ There are [262 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 
 The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider) and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
 
-There are also pages for leftovers of uninstalled programs, app permissions, autostart, cleanup, installing over 130 apps through winget, and a setup file to repeat everything on another PC.
+There are also pages for leftovers of uninstalled programs, app permissions, autostart, and a setup file to repeat everything on another PC.
+
+**Clean up** covers 20 places: temporary files, logs and old updates of Windows, caches of all browsers and of programs like Discord and Spotify, game launchers, driver installers, and downloads of npm, pip or cargo. Passwords, cookies, history and chats stay, programs that are open are left out, and crypto wallets and password managers are never touched. Your own files are never part of it. You can look through old installers, large files and duplicates yourself, and what you tick goes to the Recycle Bin. There's no registry cleaner, because those don't free anything worth the risk.
+
+**Get apps** installs about 200 programs through winget, one by one or as a set (Basics, Gaming, Code, Create, AI). Claude and ChatGPT come with their command line tools, Claude Code and Codex.
 
 ## Desktop
 

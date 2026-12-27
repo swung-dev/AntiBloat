@@ -37,6 +37,7 @@ fn own_number(p: &Path) -> Option<(u32, u64)> {
 pub(super) fn look(at: &Path, on: &dyn Fn() -> bool, tell: &dyn Fn(usize)) -> Vec<Same> {
     use std::os::windows::fs::MetadataExt;
     let mut by: HashMap<u64, Vec<(PathBuf, u64)>> = HashMap::new();
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
     let (mut todo, mut seen) = (vec![at.to_path_buf()], 0);
     while let Some(d) = todo.pop() {
         if !on() { return vec![]; }
@@ -44,6 +45,8 @@ pub(super) fn look(at: &Path, on: &dyn Fn() -> bool, tell: &dyn Fn(usize)) -> Ve
             let Ok(m) = e.metadata() else { continue };
             // Skip links, and cloud-only files that would have to be downloaded
             if m.file_attributes() & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_OFFLINE.0 | FILE_ATTRIBUTE_SYSTEM.0 | 0x40_0000) != 0 { continue; }
+            // In the profile only the folders of the user, not what programs keep there
+            if m.is_dir() && home.as_deref() == e.path().parent() && (e.file_name() == "AppData" || e.file_name().to_string_lossy().starts_with('.')) { continue; }
             if m.is_dir() { todo.push(e.path()); } else if m.len() > 0 { by.entry(m.len()).or_default().push((e.path(), m.last_write_time())); seen += 1; if seen % 2000 == 0 { tell(seen); } }
         }
     }

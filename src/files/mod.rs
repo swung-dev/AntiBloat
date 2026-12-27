@@ -220,6 +220,7 @@ impl Files {
 
     /// Opens a path in a new tab. For a file: its folder with the file selected.
     fn visit(&mut self, s: &str) {
+        if let Some(p) = s.strip_prefix("twice:").map(PathBuf::from) && p.is_dir() { self.open_tab(Place::Dir(p.clone())); return self.twice_begin(p); }
         // "space:" opens the disk usage map
         if let Some(p) = s.strip_prefix("space:").map(PathBuf::from) && p.is_dir() { self.open_tab(Place::Dir(p.clone())); return self.space_begin(p); }
         self.open_tab(place_of(s, Path::new("")));

@@ -27,6 +27,8 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{EA99}", "Clean up goes much deeper", "20 places, from logs of Windows to caches of every browser and program. Often many GB.", "page:clean"),
+    ("\u{E896}", "Apps in sets", "Basics, Gaming, Code, Create or AI with one press. Claude and ChatGPT bring their command line tools.", "page:get"),
     ("\u{E9D9}", "Fewer processes", "What the debloater switches off stops at once, and four new entries save more. Run it again to end what is left from before.", "page:debloat"),
     ("\u{E950}", "Task Manager no longer freezes", "It keeps answering when other programs use the whole processor.", ""),
     ("\u{E91B}", "New wallpapers, also animated", "A black hole, planets, liquid metal, silk and more. Animated ones stop as soon as nobody can see them.", "page:wall"),

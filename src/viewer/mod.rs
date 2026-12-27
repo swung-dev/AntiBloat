@@ -11,7 +11,7 @@ use crate::{
     ui::{Glide, draw::*, sign, win::{self, DONE, View}},
 };
 use play::Player;
-use std::{path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, Sender, channel}}, time::Instant};
+use std::{path::{Path, PathBuf}, rc::Rc, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, Sender, channel}}, time::Instant};
 use windows::{
     Win32::{Foundation::*, Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*, Imaging::*}, Media::MediaFoundation::*, System::{Ole::OleInitialize, Power::*}, UI::{Controls::{MARGINS, WM_MOUSELEAVE}, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}},
     core::{HSTRING, PCWSTR},
@@ -68,7 +68,7 @@ impl View for Lid {
 struct Viewer {
     me: HWND, stage: HWND, lid: HWND, scale: f32, w: f32, h: f32, surface: Surface, float: Surface,
     hots: Vec<(Rect, Hit)>, lids: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, full: Option<WINDOWPLACEMENT>, /** Controls are visible (full screen) */ lit: bool, was: (f32, f32),
-    list: Vec<PathBuf>, at: usize, turn: usize, to: Sender<Want>, kept: Vec<(PathBuf, Rc<Shot>)>,
+    list: Vec<PathBuf>, at: usize, turn: usize, now: Arc<AtomicUsize>, to: Sender<Want>, kept: Vec<(PathBuf, Rc<Shot>)>,
     shot: Option<Rc<Shot>>, /** Scaled exactly to the displayed size */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
     /** `None`: fit to window */ zoom: Option<f32>, /** Picture point at the centre */ mid: (f32, f32), frame: usize,
     play: Option<Player>, shape: Option<(u32, u32)>, about: Vec<(&'static str, String)>,
@@ -93,10 +93,11 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
     let (w, h) = (((size.0 * s.scale) as i32).min(s.work.right - s.work.left), ((size.1 * s.scale) as i32).min(s.work.bottom - s.work.top));
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
     let (to, from) = channel();
+    let now = Arc::new(AtomicUsize::new(0));
     let c = cfg();
     let v = Viewer {
         me: HWND::default(), stage: HWND::default(), lid: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), float: Surface::default(),
-        hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, to, kept: vec![],
+        hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, now: now.clone(), to, kept: vec![],
         shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, about: vec![],
         trim: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
     };
@@ -109,7 +110,7 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
     lid.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     let (lid, _) = win::open(Lid { to: h.0 as isize }, lid)?;
     let me = h.0 as isize;
-    std::thread::spawn(move || work(from, me));
+    std::thread::spawn(move || work(from, me, now));
     {
         let mut v = v.borrow_mut();
         (v.me, v.stage, v.lid) = (h, stage, lid);
@@ -129,16 +130,15 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
     Ok((h, v))
 }
 
-/// Newest request. Older ones are dropped.
-static NOW: AtomicUsize = AtomicUsize::new(0);
-fn work(from: Receiver<Want>, me: isize) {
+/// `now`: newest request, older ones are dropped
+fn work(from: Receiver<Want>, me: isize, now: Arc<AtomicUsize>) {
     unsafe { let _ = OleInitialize(None); }
     let mut l: Vec<Want> = vec![];
     loop {
         if l.is_empty() { match from.recv() { Ok(w) => l.push(w), Err(_) => return } }
         l.extend(from.try_iter());
         // Order: the shown picture, its details, then preloading
-        let old = |t: &usize| *t != NOW.load(SeqCst);
+        let old = |t: &usize| *t != now.load(SeqCst);
         l.retain(|w| !matches!(w, Want::See(_, t, _) | Want::About(_, t) if old(t)));
         let n = l.iter().position(|w| matches!(w, Want::See(..))).or_else(|| l.iter().position(|w| matches!(w, Want::About(..)))).or_else(|| l.len().checked_sub(2)).unwrap_or(0);
         if l.is_empty() { continue; }
@@ -176,7 +176,7 @@ impl Viewer {
     fn show(&mut self, n: usize) {
         if self.list.is_empty() { return win::post(self.me, WM_CLOSE, 0, 0); }
         self.at = n.min(self.list.len() - 1);
-        self.turn = NOW.fetch_add(1, SeqCst) + 1;
+        self.turn = self.now.fetch_add(1, SeqCst) + 1;
         (self.shot, self.sharp, self.wrong, self.play, self.shape, self.zoom, self.frame, self.drag) = (None, None, None, None, None, None, 0, None);
         (self.trim, self.pair) = (None, None);
         self.about.clear();

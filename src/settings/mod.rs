@@ -31,10 +31,12 @@ const FOLLOWED: u32 = win::APP + 74; // w: Box<(String, Result<(), String>)>
 const CLEANED: u32 = win::APP + 73; // w: bytes
 const GOT: u32 = win::APP + 80; // w: Box<Result<(), String>>, a program has been fetched
 const ASKED: u32 = win::APP + 81; // w: Box<Result<Option<News>, String>>
-const HAVE: u32 = win::APP + 82; // w: Box<BTreeSet<&str>>, which of the programs are here
+const HAVE: u32 = win::APP + 82; // w: Box<[BTreeSet<&str>; 2]>, programs that are here, and those of which a part is here
 /// The shell changed something that is displayed here
 pub const RENEW: u32 = win::APP + 83;
 const CARE: u32 = win::APP + 84; // w: Box<care::News>
+const LOOKED: u32 = win::APP + 86; // w: Box<Vec<cleanup::Item>>
+const BINNED: u32 = win::APP + 87; // l: 1 if something stayed
 const DRAWN: u32 = win::APP + 85; // a preview is ready
 const PAINTED: u32 = win::APP + 79; // w: Box<String>, what became of the picture
 const WORK: usize = 1;
@@ -44,7 +46,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
@@ -57,9 +59,9 @@ pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, /** Wallpaper Engine's folder, if there are videos in it */ engine: Option<std::path::PathBuf>, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<u64>>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
-    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
+    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>,
     places: crate::shell::vpn::Places, /** Scroll position and range of the page list */ side: Glide, side_most: std::cell::Cell<f32>, /** Wallpaper preview */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
@@ -111,7 +113,7 @@ impl Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, engine: None, side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), getting: None, fresh: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None,
         };
         v.look();
         v
@@ -207,7 +209,11 @@ impl Settings {
     }
     fn measure_places(&self) {
         let me = self.me.0 as isize;
-        std::thread::spawn(move || for (n, p) in cleanup::PLACES.iter().enumerate() { win::post(HWND(me as _), SIZES, n, cleanup::size(p.id) as isize); });
+        if crate::DRY { return; }
+        // A few at a time, some of them have to look through a lot
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        NEXT.store(0, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..4 { std::thread::spawn(move || while let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) && let Some(p) = cleanup::PLACES.get(n) { win::post(HWND(me as _), SIZES, n, Box::into_raw(Box::new(cleanup::size(p.id))) as isize); }); }
     }
     fn look_for_apps(&self) {
         if crate::DRY { return; }
@@ -215,7 +221,7 @@ impl Settings {
         std::thread::spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
             let l: Vec<String> = installed().into_iter().map(|i| i.title.to_lowercase()).collect();
-            let have: BTreeSet<&'static str> = more::apps().iter().filter(|a| { let n = a.name.to_lowercase(); l.iter().any(|t| *t == n || t.strip_prefix(&n).is_some_and(|r| r.starts_with([' ', '(', '-'])) || t.strip_prefix("mozilla ").or(t.strip_prefix("google ")).or(t.strip_prefix("microsoft ")).is_some_and(|t| t.starts_with(&n))) }).map(|a| a.id).collect();
+            let have = more::here(&l);
             win::post(HWND(me as _), HAVE, Box::into_raw(Box::new(have)) as usize, 0);
         });
     }
@@ -245,6 +251,7 @@ impl Settings {
         self.listen();
         self.side_to();
         self.review = false;
+        self.look = None;
         self.find.clear();
         self.write_in("");
         self.scroll.jump(0.0);
@@ -263,7 +270,7 @@ impl Settings {
     fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
-        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
+        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
         match a {
             Act::Page(p) => self.go(p),
             Act::Connect => self.places.turn(), Act::OtherServer => self.places.other(), Act::Place(n) => self.places.choose(n), Act::Fold(n) => self.places.fold(n, None),
@@ -288,14 +295,14 @@ impl Settings {
             },
             Act::Clean(n) => if !self.clean.remove(&n) { self.clean.insert(n); },
             Act::CleanGo => {
-                let l: Vec<&cleanup::Place> = self.clean.iter().map(|n| &cleanup::PLACES[*n]).collect();
-                if l.iter().any(|p| p.admin) { self.begin(Job { clean: l.iter().map(|p| p.id.to_string()).collect(), ..Default::default() }); } else {
-                    // No elevation for files of this user
-                    let (ids, me): (Vec<&'static str>, _) = (l.iter().map(|p| p.id).collect(), self.me.0 as isize);
-                    self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
-                    std::thread::spawn(move || { let n: u64 = ids.iter().map(|i| cleanup::clean(i)).sum(); win::post(HWND(me as _), CLEANED, n as usize, 0); });
-                }
+                let (high, own): (Vec<&cleanup::Place>, Vec<&cleanup::Place>) = self.clean.iter().map(|n| &cleanup::PLACES[*n]).partition(|p| p.admin);
+                self.then = high.iter().map(|p| p.id.to_string()).collect();
+                // No elevation for files of this user. It could also be another account that is asked for.
+                let (ids, me): (Vec<&'static str>, _) = (own.iter().map(|p| p.id).collect(), self.me.0 as isize);
+                self.work = Some(Work { running: None, total: 1, done: 0, now: "Cleaning up".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
+                std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let n: u64 = ids.iter().map(|i| cleanup::clean(i)).sum(); win::post(HWND(me as _), CLEANED, n as usize, 0); });
             }
+            a @ (Act::See(_) | Act::SeeTick(_) | Act::SeeGo | Act::SeeBack | Act::SeeOpen(_)) => self.act_look_through(a),
             Act::Uninstall(n) => if let Some(i) = self.installed.as_ref().and_then(|l| l.get(n)) {
                 match &i.how {
                     Remove::Command(c) => { let (exe, args) = split(c); self.leaving = crate::debloat::gone::all().into_iter().find(|k| k.title == i.title).map(|who| care::Leaving { who, left: None, said: None, looks: false }); self.scroll.jump(0.0); sys::start(&exe, &args); }
@@ -324,7 +331,7 @@ impl Settings {
                 std::thread::spawn(move || { let r = sys::follow::set(&a, a.on != Some(true)); win::post(HWND(me as _), FOLLOWED, Box::into_raw(Box::new((a.name, r))) as usize, 0); });
             },
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
-            a @ (Act::Wish(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
+            a @ (Act::Wish(_) | Act::Set(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::NeverWall | Act::WallPage | Act::KeepWall | Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Leave(n) => self.act_leaving(n), Act::May(i, n) => self.act_may(i, n), Act::Along(n) => self.act_along(n),
             Act::Space => sys::ourselves(&format!("--files \"space:{}\\\"", std::env::var("SystemDrive").unwrap_or("C:".into()))),
@@ -391,8 +398,16 @@ impl View for Settings {
             EDIT => { let (n, me) = (w.0, self.me); let d = self.line().command(n, me); self.edited(d); }
             WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if !self.typing.is_empty() { self.line().compose(me, k, 0.0); } return None; }
             WM_TIMER => match w.0 { WORK => self.hear(), BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, _ => { win::timer(self.me, NUMBERS, 2000); if self.page == "home" && !self.tiny && self.work.is_none() { let n = measure::now(); if n != self.now { self.now = n; self.paint(); } } else if self.page == "link" && !self.tiny { self.paint(); } } },
-            SIZES => { if let Some(s) = self.sizes.get_mut(w.0) { *s = Some(l.0 as u64); if l.0 > 0 && cleanup::PLACES[w.0].id != "shader" { self.clean.insert(w.0); } } self.paint(); }
-            CLEANED => { if let Some(j) = &mut self.work { j.freed = w.0 as u64; j.end = Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }); } self.clean.clear(); self.sizes = vec![None; cleanup::PLACES.len()]; self.measure_places(); self.paint(); }
+            SIZES => { let s = *unsafe { Box::from_raw(l.0 as *mut cleanup::Sum) }; if let Some(p) = self.sizes.get_mut(w.0) { if s.bytes.is_some_and(|b| b > 0) && cleanup::PLACES[w.0].pick { self.clean.insert(w.0); } *p = Some(s); } self.paint(); }
+            CLEANED => {
+                let freed = w.0 as u64;
+                let l = std::mem::take(&mut self.then);
+                if !l.is_empty() { self.begin(Job { clean: l, ..Default::default() }); if let Some(j) = &mut self.work { j.freed += freed; } self.clean.clear(); self.paint(); return DONE; }
+                if let Some(j) = &mut self.work { j.freed = freed; j.end = Some(News::End { made: 0, undone: 0, failed: 0, explorer: false, pc: false }); }
+                self.clean.clear(); self.sizes = vec![None; cleanup::PLACES.len()]; self.measure_places(); self.paint();
+            }
+            LOOKED => { let list = *unsafe { Box::from_raw(w.0 as *mut Vec<cleanup::Item>) }; if let Some(s) = self.look.as_mut().filter(|s| s.kind == l.0 as usize) { (s.list, s.ticked) = (Some(list), BTreeSet::new()); } self.paint(); }
+            BINNED => { self.note = Some(if l.0 > 0 { "Some files are in use and stay".into() } else { "They are in the Recycle Bin now".to_string() }); if let Some(k) = self.look.as_ref().map(|s| s.kind) { self.look_through(k); } self.paint(); }
             BACK => {
                 // Success is announced by the shell
                 if w.0 == 1 { self.work = None; } else if let Some(j) = &mut self.work { j.done = 1; j.said.push((false, "Explorer did not come back. Press Ctrl + Shift + Esc, choose Run new task and type explorer.exe".into())); j.end = Some(News::End { made: 0, undone: 0, failed: 1, explorer: true, pc: false }); }
@@ -401,9 +416,9 @@ impl View for Settings {
             FOLLOWED => { self.told = Some(*unsafe { Box::from_raw(w.0 as *mut (String, Result<(), String>)) }); (self.asking, self.follow) = (false, sys::follow::all()); self.paint(); }
             GOT => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) }; if let Some(g) = &mut self.getting { g.done.push(r); let left: Vec<String> = g.list[g.done.len().min(g.list.len())..].iter().map(|n| more::apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); } self.look_for_apps(); self.paint(); }
             ASKED => { self.fresh = Some(*unsafe { Box::from_raw(w.0 as *mut Result<Option<sys::fresh::News>, String>) }); self.paint(); }
-            HAVE if self.getting.is_none() && self.wish.is_empty() && !cfg().fetch_left.is_empty() => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; let c = cfg(); self.wish = more::apps().iter().enumerate().filter(|(_, a)| c.fetch_left.iter().any(|l| l == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect(); self.note = (!self.wish.is_empty()).then(|| "Some programs were still to come the last time. They are ticked again".into()); self.paint(); }
+            HAVE if self.getting.is_none() && self.wish.is_empty() && !cfg().fetch_left.is_empty() => { [self.have, self.half] = *unsafe { Box::from_raw(w.0 as *mut [BTreeSet<&'static str>; 2]) }; let c = cfg(); self.wish = more::apps().iter().enumerate().filter(|(_, a)| c.fetch_left.iter().any(|l| a.is(l)) && !self.have.contains(a.id)).map(|x| x.0).collect(); self.note = (!self.wish.is_empty()).then(|| "Some programs were still to come the last time. They are ticked again".into()); self.paint(); }
             DRAWN => self.paint(),
-            HAVE => { self.have = *unsafe { Box::from_raw(w.0 as *mut BTreeSet<&'static str>) }; self.paint(); }
+            HAVE => { [self.have, self.half] = *unsafe { Box::from_raw(w.0 as *mut [BTreeSet<&'static str>; 2]) }; self.paint(); }
             RENEW => { config::reload(); if self.page == "wall" { sys::walls::again(); self.note = None; self.look_at_wall(); } self.frame_colors(); self.paint(); }
             CARE => { let n = *unsafe { Box::from_raw(w.0 as *mut care::News) }; self.care_news(n); }
             PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
@@ -442,7 +457,7 @@ impl View for Settings {
             }
             WM_MOUSEWHEEL if self.side_most.get() > 0.0 && { let (p, r) = (win::pointer(), win::rect_of(self.me)); ((p.x - r.left) as f32) < NAV * self.scale } => { let to = (self.side.to - win::wheel(w) * 90.0).clamp(0.0, self.side_most.get()); self.side.go(to, 150.0); win::animate(self.me); }
             WM_MOUSEWHEEL => self.scroll_by(-win::wheel(w) * 110.0),
-            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && matches!(self.page, "debloat" | "apps") && !self.review && self.work.is_none() { self.write_in("find"); }
+            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && matches!(self.page, "debloat" | "apps" | "get") && !self.review && self.work.is_none() { self.write_in("find"); }
                 if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); }
             }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
@@ -459,7 +474,7 @@ impl View for Settings {
                 VK_RETURN | VK_SPACE if self.typing.is_empty() => if let Some(a) = self.focus.and_then(|f| self.hots.get(f)).map(|h| h.1.clone()) { self.act(a); },
                 VK_NEXT => self.scroll_by(self.h * 0.8), VK_PRIOR => self.scroll_by(-self.h * 0.8), VK_DOWN => self.scroll_by(60.0), VK_UP => self.scroll_by(-60.0), VK_END => self.scroll_by(1e6), VK_HOME => self.scroll_by(-1e6),
                 VK_ESCAPE if self.typing.is_empty() && self.review => self.act(Act::Cancel),
-                VK_F if win::held(VK_CONTROL) && matches!(self.page, "debloat" | "apps") => { self.write_in("find"); self.find.all(); self.paint(); }
+                VK_F if win::held(VK_CONTROL) && matches!(self.page, "debloat" | "apps" | "get") => { self.write_in("find"); self.find.all(); self.paint(); }
                 _ => return None,
             },
             WM_SETTINGCHANGE => { self.frame_colors(); self.paint(); return None; }
@@ -554,6 +569,46 @@ mod monkey {
         assert!(picked(&v).is_empty());
         v.choose(Level::Recommended);
         assert!(v.to_make().iter().all(|e| !e.id.starts_with("start.search.")));
+    }
+    /// The clean-up with everything it can show, crowded and in small windows, and what is ticked goes nowhere without a press
+    #[test]
+    fn cleans_up_in_groups() {
+        crate::monkey::apart("cleanpage");
+        for (theme, w, h) in [("dark", 1080, 740), ("light", 1080, 740), ("dark", 760, 520)] {
+            crate::monkey::furnish(true, theme);
+            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let (me, v) = win::open(Settings::new("clean", 1.0), style).unwrap();
+            let mut v = v.borrow_mut();
+            v.me = me;
+            v.resize();
+            for (n, p) in cleanup::PLACES.iter().enumerate() { let s = cleanup::Sum { bytes: (p.id != "store").then_some([5 << 30, 700 << 20, 0, 12 << 20][n % 4]), busy: if p.id == "browsers" { vec!["Browser".into(), "Another one".into()] } else { vec![] } }; v.message(SIZES, WPARAM(n), LPARAM(Box::into_raw(Box::new(s)) as isize)); }
+            assert!(v.clean.iter().all(|n| cleanup::PLACES[*n].pick) && v.clean.len() > 6, "only what is harmless is ticked by itself");
+            for scroll in [0.0, 400.0, 1e6] { v.scroll.jump(scroll); let l = crate::monkey::smudges(|| v.paint()); assert!(l.is_empty(), "{l:?}"); if scroll == 0.0 { v.surface.save(&format!("clean-{theme}-{w}.bmp")); } let most = (v.tall - v.h).max(0.0); if v.scroll.now() > most { v.scroll.jump(most); v.paint(); } }
+            v.surface.save(&format!("clean-end-{theme}-{w}.bmp"));
+            v.act(Act::See(0));
+            let l: Vec<cleanup::Item> = (0..30).map(|n| cleanup::Item { path: format!(r"C:\Users\Public\Downloads\folder {n}\A program with a rather long name, version {n}.exe").into(), size: (30 - n) << 26, days: n * 40 }).collect();
+            v.message(LOOKED, WPARAM(Box::into_raw(Box::new(l)) as usize), LPARAM(0));
+            assert!(v.look.as_ref().unwrap().ticked.is_empty());
+            v.act(Act::SeeTick(1)); v.act(Act::SeeTick(3)); v.act(Act::SeeTick(3));
+            let l = crate::monkey::smudges(|| v.paint());
+            assert!(l.is_empty() && v.look.as_ref().unwrap().ticked.len() == 1 && v.hots.iter().any(|h| h.1 == Act::SeeGo), "{l:?}");
+            v.surface.save(&format!("clean-look-{theme}-{w}.bmp"));
+            v.act(Act::SeeBack);
+            assert!(v.look.is_none());
+            v.go("get");
+            v.half = [more::apps().iter().find(|a| a.name == "Claude").unwrap().id].into();
+            v.act(Act::Set(2));
+            assert!(v.wish.len() > 5);
+            assert_eq!(v.hots.iter().filter(|h| matches!(h.1, Act::Set(n) if n < 99)).count(), more::sets().len(), "every set is there in a narrow window too");
+            let l = crate::monkey::smudges(|| v.paint()); assert!(l.is_empty(), "{l:?}");
+            v.surface.save(&format!("get-{theme}-{w}.bmp"));
+            v.find.put("claude"); v.paint();
+            v.surface.save(&format!("get-found-{theme}-{w}.bmp"));
+            assert!(v.hots.iter().filter(|h| matches!(h.1, Act::Wish(_))).count() < 4);
+            v.act(Act::Set(2)); assert!(v.wish.is_empty(), "pressing a set again takes it back");
+            drop(v);
+            win::close(me);
+        }
     }
     /// What opening each page takes on the window's own thread, with the real data of this PC
     #[test]

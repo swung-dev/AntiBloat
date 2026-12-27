@@ -1,6 +1,6 @@
 //! Pages: leftovers, app permissions, last Windows update, and setup files for another PC.
-use super::{Act, Settings, kit::Kit, more};
-use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, facts, gone::{self, Known, Left, What}, rights::{self, KINDS}}, files::list::{size_text, time_text}, ui::{draw::*, sign, win}};
+use super::{Act, Settings, kit::Kit, more, pages::size};
+use crate::{config::{self, cfg}, debloat::{catalog::CATALOG, cleanup::{self, Item}, facts, gone::{self, Known, Left, What}, rights::{self, KINDS}}, files::list::{size_text, time_text}, sys, ui::{draw::*, sign, win}};
 use windows::{Win32::{Foundation::HWND, System::Com::*, UI::Shell::{Common::COMDLG_FILTERSPEC, *}}, core::{HSTRING, w}};
 
 pub struct Leaving { pub who: Known, pub left: Option<Vec<(Left, bool)>>, pub said: Option<String>, pub looks: bool }
@@ -18,7 +18,7 @@ impl Setup {
         let v: serde_json::Value = serde_json::from_str(t.trim_start_matches('\u{FEFF}')).map_err(|_| "This is no setup of AntiBloat")?;
         if v["antibloat"].as_u64() != Some(1) { return Err("This is no setup of AntiBloat".into()); }
         let l = |k: &str| v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>();
-        let s = Setup { entries: l("debloat").into_iter().filter(|e| CATALOG.get(e).is_some_and(|e| !e.guarded())).collect(), apps: l("apps").into_iter().filter(|a| more::apps().iter().any(|x| x.id == a)).collect(), look: v["look"].as_str().filter(|s| config::read_look(s).is_ok()).map(String::from) };
+        let s = Setup { entries: l("debloat").into_iter().filter(|e| CATALOG.get(e).is_some_and(|e| !e.guarded())).collect(), apps: l("apps").into_iter().filter(|a| more::apps().iter().any(|x| x.is(a))).collect(), look: v["look"].as_str().filter(|s| config::read_look(s).is_ok()).map(String::from) };
         if s == Setup::default() { return Err("There is nothing in it that this version knows".into()); }
         Ok(s)
     }
@@ -45,7 +45,74 @@ fn file(me: isize, save: Option<String>) {
     });
 }
 
+/// List of the user's own files to look through
+pub struct Look { pub kind: usize, /** `None`: still looking */ pub list: Option<Vec<Item>>, pub ticked: std::collections::BTreeSet<usize> }
+
 impl Settings {
+    pub(super) fn look_through(&mut self, kind: usize) {
+        self.look = Some(Look { kind, list: None, ticked: Default::default() });
+        self.scroll.jump(0.0);
+        if crate::DRY { return; }
+        let me = self.me.0 as isize;
+        std::thread::spawn(move || {
+            unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+            let l = if kind == 0 { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Downloads).map(|d| cleanup::downloads(&d)) } else { std::env::var_os("USERPROFILE").map(|d| cleanup::large(std::path::Path::new(&d))) };
+            win::post(HWND(me as _), super::LOOKED, Box::into_raw(Box::new(l.unwrap_or_default())) as usize, kind as isize);
+        });
+    }
+    pub(super) fn act_look_through(&mut self, a: Act) {
+        match a {
+            // Files has a finder for duplicates
+            Act::See(2) => if !crate::DRY { sys::ourselves(&format!("--files \"twice:{}\"", std::env::var("USERPROFILE").unwrap_or_default())); },
+            Act::See(n) => { self.turn(1.0); self.note = None; self.look_through(n); }
+            Act::SeeBack => { self.turn(-1.0); self.note = None; self.look = None; self.scroll.jump(0.0); }
+            Act::SeeTick(n) => if let Some(l) = &mut self.look && !l.ticked.remove(&n) { l.ticked.insert(n); },
+            Act::SeeOpen(n) => if let Some(i) = self.look.as_ref().and_then(|l| l.list.as_ref()?.get(n)) { sys::ourselves(&format!("--files \"{}\"", i.path.display())); },
+            Act::SeeGo => if let Some(l) = &mut self.look && let Some(list) = l.list.take() {
+                let files: Vec<std::path::PathBuf> = l.ticked.iter().filter_map(|n| list.get(*n)).map(|i| i.path.clone()).collect();
+                let me = self.me.0 as isize;
+                std::thread::spawn(move || {
+                    unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+                    let _ = crate::files::ops::run(&crate::files::ops::Job::Delete(files.clone(), false), HWND(me as _));
+                    win::post(HWND(me as _), super::BINNED, 0, files.iter().any(|f| f.exists()) as isize);
+                });
+            },
+            _ => {}
+        }
+    }
+    pub(super) fn looking(&self, k: &Kit, l: &Look, x: f32, mut y: f32, w: f32) -> f32 {
+        let (c, t) = (k.c, k.t);
+        let (title, about) = if l.kind == 0 { ("Old installers and archives", "Programs you have installed, and archives you have unpacked, are no longer needed here. Only you know which.") } else { ("Large files", "Over 200 MB, largest first. Look twice: videos, games and virtual machines can be among them.") };
+        k.button("Back", x + w, y + 2.0, false, Act::SeeBack);
+        y = self.head(k, x, y, w, title, about);
+        if let Some(n) = &self.note { k.say(n, x, y - 6.0, w, medium(13.0), t.text); y += 24.0; }
+        let Some(list) = &l.list else { k.say("Looking", x, y, w, text(13.5), t.ash); return y + 40.0; };
+        if list.is_empty() { k.say("Nothing here.", x, y, w, text(13.5), t.ash); return y + 40.0; }
+        let sum: u64 = l.ticked.iter().filter_map(|n| list.get(*n)).map(|i| i.size).sum();
+        let r = rect(x, y, w, 56.0);
+        k.card(r);
+        c.text(&if l.ticked.is_empty() { format!("{} files, {}", list.len(), size(list.iter().map(|i| i.size).sum())) } else { format!("{} ticked, {}", l.ticked.len(), size(sum)) }, rect(x + 18.0, y, w - 240.0, 56.0), medium(14.0), t.strong, Align::Left);
+        if !l.ticked.is_empty() { k.button("Move to the Recycle Bin", x + w - 14.0, y + 12.0, true, Act::SeeGo); }
+        y += 66.0;
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        for (n, i) in list.iter().enumerate() {
+            if k.seen(y, 48.0) {
+                let a = Act::SeeTick(n);
+                c.round(rect(x, y, w, 48.0), t.corner.min(10.0), if k.over(&a) { t.fold } else { t.card });
+                k.hot(rect(x, y, w - 50.0, 48.0), a.clone());
+                k.tick(x + 16.0, y + 14.0, l.ticked.contains(&n), a);
+                let folder = i.path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+                let folder = folder.strip_prefix(&home).map_or(folder.clone(), |f| f.trim_start_matches('\\').to_string());
+                c.text(&i.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), rect(x + 52.0, y + 5.0, w - 290.0, 20.0), medium(13.0), t.strong, Align::Left);
+                c.text(&folder, rect(x + 52.0, y + 25.0, w - 290.0, 17.0), text(11.5), t.ash, Align::Left);
+                c.text(&match i.days { 0 => "today".into(), 1 => "1 day old".into(), d if d < 60 => format!("{d} days old"), d if d < 730 => format!("{} months old", d / 30), d => format!("{} years old", d / 365) }, rect(x + w - 232.0, y, 90.0, 48.0), text(12.0), t.ash, Align::Right);
+                c.text(&size(i.size), rect(x + w - 136.0, y, 78.0, 48.0), medium(13.0), t.text, Align::Right);
+                k.small(sign::FOLDER, x + w - 42.0, y + 9.0, false, Act::SeeOpen(n));
+            }
+            y += 53.0;
+        }
+        y + 20.0
+    }
     pub(super) fn leaving_card(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let Some(l) = &self.leaving else { return y };
         let (c, t) = (k.c, k.t);
@@ -186,7 +253,7 @@ impl Settings {
             1 => if !crate::DRY { file(me, None); },
             2 | 3 => if let Some(s) = self.setup.take() {
                 for id in &s.entries { if let Some(e) = CATALOG.get(id) && self.may(e) && matches!(self.state(&e.id), super::State::Open | super::State::Part) && self.pick.insert(&e.id) { for o in CATALOG.entries.iter().filter(|o| o.against(e)) { self.pick.remove(o.id.as_str()); } } }
-                self.wish = more::apps().iter().enumerate().filter(|(_, a)| s.apps.iter().any(|x| x == a.id) && !self.have.contains(a.id)).map(|x| x.0).collect();
+                self.wish = more::apps().iter().enumerate().filter(|(_, a)| s.apps.iter().any(|x| a.is(x)) && !self.have.contains(a.id)).map(|x| x.0).collect();
                 if n == 3 { return; }
                 if let Some(l) = s.look.as_ref().and_then(|l| config::read_look(l).ok()) { self.offered = Some(l); self.act_look(Act::TakeLook); }
                 // Install programs first, that takes the longest

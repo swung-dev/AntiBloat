@@ -19,9 +19,9 @@ pub fn waits(name: &str) -> bool { part(name).is_some() }
 /// Optional feature and its target state
 fn part(name: &str) -> Option<(&str, bool)> { name.strip_prefix("feature:").map(|n| (n, true)).or_else(|| name.strip_prefix("off:").map(|n| (n, false))) }
 
-fn system(exe: &str) -> PathBuf { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(exe) }
+pub(super) fn system(exe: &str) -> PathBuf { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(exe) }
 /// Hidden, waits for the exit
-fn run(exe: &Path, args: &str) -> Result<i32, String> {
+pub(super) fn run(exe: &Path, args: &str) -> Result<i32, String> {
     use std::os::windows::process::CommandExt;
     let s = std::process::Command::new(exe).raw_arg(args).creation_flags(0x0800_0000).status().map_err(|e| e.to_string())?;
     Ok(s.code().unwrap_or(-1))

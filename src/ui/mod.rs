@@ -121,7 +121,7 @@ pub fn ms(full: f32) -> f32 {
 
 /// Animation from one value to another
 #[derive(Clone, Copy)]
-pub struct Glide { from: f32, pub to: f32, since: Instant, ms: f32, /** Per ms, at the start of a spring. `None`: eased. */ speed: Option<f32> }
+pub struct Glide { pub from: f32, pub to: f32, since: Instant, ms: f32, /** Per ms, at the start of a spring. `None`: eased. */ speed: Option<f32> }
 impl Glide {
     pub fn at(v: f32) -> Glide { Glide { from: v, to: v, since: Instant::now(), ms: 0.0, speed: None } }
     pub fn go(&mut self, to: f32, full: f32) { if to != self.to { *self = Glide { from: self.now(), to, since: Instant::now(), ms: ms(full), speed: None }; } }

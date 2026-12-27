@@ -1,4 +1,11 @@
 # Good programs for a new PC. Group in [ ], then: winget id | name | what it is. Nobody pays to be here. The test `winget_knows_them` looks each id up.
+# Several ids with " + " between them are installed together. After a colon: the command that shows whether that part is here.
+# { } Ready-made sets, by name.
+{Basics} Brave, Discord, Spotify, VLC, 7-Zip, Everything, Bitwarden, LibreOffice, PowerToys, Visual C++ 2015+, Visual C++ 2015+ (32)
+{Gaming} Steam, Epic Games, EA app, Ubisoft Connect, Battle.net, Discord, Playnite, OBS Studio, Prism Launcher, CurseForge, MSI Afterburner, DirectX 9 to 11, Visual C++ 2015+, Visual C++ 2015+ (32), Visual C++ 2013, Visual C++ 2013 (32), Visual C++ 2010, Visual C++ 2010 (32), .NET 8, .NET 10
+{Code} Visual Studio Code, Git, GitHub Desktop, GitHub CLI, Node.js, Python, Docker Desktop, Windows Terminal, PowerShell 7, Claude, ChatGPT
+{Create} OBS Studio, Kdenlive, HandBrake, Audacity, GIMP, Krita, Inkscape, Blender, Figma, ShareX
+{AI} Claude, ChatGPT, Copilot CLI, opencode, Cursor, Ollama, LM Studio
 [Browsers]
 Google.Chrome | Chrome | By Google
 Mozilla.Firefox | Firefox | By Mozilla
@@ -10,6 +17,8 @@ Vivaldi.Vivaldi | Vivaldi | Very adjustable
 LibreWolf.LibreWolf | LibreWolf | Firefox without telemetry
 Perplexity.Comet | Comet | AI browser
 Microsoft.Edge | Edge | By Microsoft
+TorProject.TorBrowser | Tor Browser | Anonymous
+ImputNet.Helium | Helium | Calm, based on Chromium
 [Chat]
 Discord.Discord | Discord | Voice and chat
 Discord.Discord.PTB | Discord PTB | Public test version
@@ -21,6 +30,20 @@ SlackTechnologies.Slack | Slack | For teams
 Zoom.Zoom | Zoom | Meetings
 Microsoft.Teams | Teams | Meetings
 Mozilla.Thunderbird | Thunderbird | Mail
+RadolynLabs.AyuGramDesktop | AyuGram | Telegram with more options
+64Gram.64Gram | 64Gram | Telegram with more options
+Vencord.Vesktop | Vesktop | Discord, lighter, with Vencord
+Rakuten.Viber | Viber | Messages and calls
+XPFCC4CD725961 | LINE | Messages and calls
+Tencent.WeChat | WeChat | Messages and calls
+Kakao.KakaoTalk | KakaoTalk | Messages and calls
+Element.Element | Element | Matrix
+Session.Session | Session | Private, without a number
+Beeper.Beeper | Beeper | All chats in one
+TeamSpeakSystems.TeamSpeakClient | TeamSpeak 3 | Voice
+TeamSpeakSystems.TeamSpeakClient.Beta.6 | TeamSpeak 6 | Voice, test version
+Mumble.Mumble.Client | Mumble | Voice
+Proton.ProtonMail | Proton Mail | Mail
 [Games]
 Valve.Steam | Steam | Store and library
 EpicGames.EpicGamesLauncher | Epic Games | Store and library
@@ -32,6 +55,15 @@ Playnite.Playnite | Playnite | All libraries in one
 Mojang.MinecraftLauncher | Minecraft | Launcher
 PrismLauncher.PrismLauncher | Prism Launcher | Minecraft with mods
 Roblox.Roblox | Roblox | Player
+Overwolf.CurseForge | CurseForge | Mods
+Modrinth.ModrinthApp | Modrinth | Mods for Minecraft
+HeroicGamesLauncher.HeroicGamesLauncher | Heroic | Epic and GOG without their launchers
+Amazon.Games | Amazon Games | Store and library
+ItchIo.Itch | itch.io | Small games
+ppy.osu | osu! | Rhythm
+MedalB.V.Medal | Medal | Clips of games
+Guru3D.Afterburner | MSI Afterburner | Graphics card settings
+XP8CLZL93F5Z4P | NVIDIA App | Drivers and settings
 [Music and video]
 Spotify.Spotify | Spotify | Music
 Apple.iTunes | iTunes | Music and iPhone
@@ -44,6 +76,18 @@ PeterPawlowski.foobar2000 | foobar2000 | Music player
 9P4CLT2RJ1RS | MusicBee | Music player
 AIMP.AIMP | AIMP | Music player
 CodecGuide.K-LiteCodecPack.Standard | K-Lite Codecs | For other players
+9PFHDD62MXS1 | Apple Music | Music
+TIDALMusicAS.TIDAL | TIDAL | Music
+Deezer.Deezer | Deezer | Music
+th-ch.YouTubeMusic | YouTube Music | Music, not by Google
+Plex.Plex | Plex | Your own films
+Stremio.Stremio | Stremio | Films and series
+KDE.Kdenlive | Kdenlive | Cuts videos
+ByteDance.CapCut | CapCut | Cuts videos
+Streamlabs.Streamlabs | Streamlabs | Streaming
+Elgato.StreamDeck | Stream Deck | For Elgato's keys
+VB-Audio.Voicemeeter.Banana | Voicemeeter | Mixes sound
+File-New-Project.EarTrumpet | EarTrumpet | Volume for each app
 [Pictures and 3D]
 GIMP.GIMP.3 | GIMP | Edits pictures
 dotPDN.PaintDotNet | Paint.NET | Simple picture editor
@@ -59,6 +103,8 @@ FreeCAD.FreeCAD | FreeCAD | 3D construction
 Bambulab.Bambustudio | Bambu Studio | 3D printing
 Prusa3D.PrusaSlicer | PrusaSlicer | 3D printing
 Ultimaker.Cura | Cura | 3D printing
+Canva.Canva | Canva | Designs
+Adobe.CreativeCloud | Creative Cloud | Photoshop and more
 [Documents]
 TheDocumentFoundation.LibreOffice | LibreOffice | Text, tables, slides
 ONLYOFFICE.DesktopEditors | ONLYOFFICE | Close to Microsoft Office
@@ -85,6 +131,10 @@ LocalSend.LocalSend | LocalSend | Files to phones and PCs nearby
 voidtools.Everything | Everything | Finds files at once, Start uses it
 CodeSector.TeraCopy | TeraCopy | Copies large files
 AntibodySoftware.WizTree | WizTree | What takes space
+Mega.MEGASync | MEGA | Cloud
+Nextcloud.NextcloudDesktop | Nextcloud | Your own cloud
+9PKTQ5699M62 | iCloud | Cloud by Apple
+Proton.ProtonDrive | Proton Drive | Private cloud
 [Passwords and network]
 Bitwarden.Bitwarden | Bitwarden | Passwords
 AgileBits.1Password | 1Password | Passwords
@@ -95,11 +145,19 @@ WireGuard.WireGuard | WireGuard | VPN
 Tailscale.Tailscale | Tailscale | Your PCs in one network
 ZeroTier.ZeroTierOne | ZeroTier | Your PCs in one network
 Malwarebytes.Malwarebytes | Malwarebytes | Removes malware
+Proton.ProtonPass | Proton Pass | Passwords
+NordSecurity.NordVPN | NordVPN | VPN
+Surfshark.Surfshark | Surfshark | VPN
+Cloudflare.Warp | Cloudflare WARP | Faster names, VPN
 [AI]
-9NT1R1C2HH7J | ChatGPT | By OpenAI
-Anthropic.Claude | Claude | By Anthropic
+OpenAI.ChatGPT + OpenAI.Codex:codex | ChatGPT | App and Codex
+Anthropic.Claude + Anthropic.ClaudeCode:claude | Claude | App and Claude Code
 Ollama.Ollama | Ollama | Models on your PC
 ElementLabs.LMStudio | LM Studio | Models on your PC
+GitHub.Copilot | Copilot CLI | By GitHub, in the terminal
+Anomaly.OpenCode | opencode | Any model, in the terminal
+Jan.Jan | Jan | Models on your PC
+Comfy.ComfyUI-Desktop | ComfyUI | Makes pictures
 [Tools]
 Microsoft.PowerToys | PowerToys | Extras from Microsoft
 Rufus.Rufus | Rufus | Bootable sticks
@@ -111,6 +169,16 @@ Parsec.Parsec | Parsec | Remote gaming
 AnyDesk.AnyDesk | AnyDesk | Remote control
 TeamViewer.TeamViewer | TeamViewer | Remote control
 NVAccess.NVDA | NVDA | Screen reader
+Logitech.GHUB | Logitech G HUB | Mice and keyboards
+SteelSeries.GG | SteelSeries GG | Mice and keyboards
+Corsair.iCUE.5 | iCUE | Corsair's devices
+RazerInc.RazerInstaller.Synapse4 | Razer Synapse | Mice and keyboards
+Rem0o.FanControl | Fan Control | Fans
+Rainmeter.Rainmeter | Rainmeter | Widgets
+RamenSoftware.Windhawk | Windhawk | Changes Windows
+AutoHotkey.AutoHotkey | AutoHotkey | Own shortcuts
+xanderfrangos.twinkletray | Twinkle Tray | Brightness of monitors
+Devolutions.UniGetUI | UniGetUI | Keeps programs up to date
 [Code]
 Microsoft.VisualStudioCode | Visual Studio Code | Editor
 Anysphere.Cursor | Cursor | Editor with AI
@@ -136,6 +204,20 @@ WinMerge.WinMerge | WinMerge | Compares files
 WiresharkFoundation.Wireshark | Wireshark | Watches the network
 Microsoft.PowerShell | PowerShell 7 | Terminal
 Microsoft.WindowsTerminal | Windows Terminal | Terminal
+ZedIndustries.Zed | Zed | Editor, very fast
+SublimeHQ.SublimeText.4 | Sublime Text | Editor
+JetBrains.IntelliJIDEA.Community | IntelliJ IDEA | Java and Kotlin
+JetBrains.PyCharm.Community | PyCharm | Python
+Unity.UnityHub | Unity Hub | Games
+GodotEngine.GodotEngine | Godot | Games
+pnpm.pnpm | pnpm | Packages for Node.js
+DenoLand.Deno | Deno | JavaScript
+astral-sh.uv | uv | Packages for Python
+Microsoft.DotNet.SDK.10 | .NET SDK 10 | C#
+Kitware.CMake | CMake | C++
+DBeaver.DBeaver.Community | DBeaver | Databases
+Ngrok.Ngrok | ngrok | Shares a local server
+Microsoft.WSL | WSL | Linux
 [Parts that programs need]
 Microsoft.VCRedist.2015+.x64 | Visual C++ 2015+ | 64 bit
 Microsoft.VCRedist.2015+.x86 | Visual C++ 2015+ (32) | 32 bit

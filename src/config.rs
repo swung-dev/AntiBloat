@@ -376,6 +376,12 @@ pub fn first_time() -> bool { !file().exists() }
 fn file() -> PathBuf { home().join("settings.json") }
 /// Tests get a folder of their own, they must never read or write the user's
 pub fn home() -> PathBuf {
+    #[cfg(test)]
+    {
+        // What earlier test runs left behind
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if (n.starts_with("antibloat-home-") || n.starts_with("antibloat-notepad-") || n.starts_with("antibloat-tints-")) && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600)) { let _ = std::fs::remove_dir_all(e.path()); } });
+    }
     if crate::DRY { return std::env::temp_dir().join(format!("antibloat-home-{}", std::process::id())); }
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AntiBloat")
 }
