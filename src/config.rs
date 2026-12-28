@@ -29,12 +29,12 @@ const fn o(page: &'static str, key: &'static str, title: &'static str, about: &'
 use Kind::*;
 const CORNER: &[(&str, &str)] = &[("off", "Nothing"), ("overview", "Overview"), ("desktop", "Desktop"), ("start", "Start"), ("panel", "Panel"), ("lock", "Lock")];
 pub const OPTIONS: &[Opt] = &[
-    o("look", "design", "Template", "", Choice(&[("linux", "WinLix"), ("temple", "TempleOS"), ("dos", "DOS"), ("c64", "Commodore 64"), ("amiga", "Amiga"), ("atari", "Atari"), ("macintosh", "Macintosh"), ("tube", "Unix terminal"), ("next", "NeXTSTEP"), ("win95", "Windows 95"), ("warp", "OS/2 Warp"), ("cde", "CDE"), ("irix", "IRIX"), ("beos", "BeOS"), ("platinum", "Mac OS 8"), ("plan9", "Plan 9"), ("win2000", "Windows 2000"), ("xp", "Windows XP"), ("aqua", "Mac OS X"), ("win7", "Windows 7"), ("win8", "Windows 8"), ("gnome", "GNOME"), ("ubuntu", "Ubuntu"), ("plasma", "Plasma"), ("mint", "Linux Mint"), ("elementary", "elementary"), ("hyprland", "Hyprland"), ("i3", "i3"), ("kali", "Kali"), ("win11", "Windows 11"), ("macos", "macOS"), ("chromeos", "ChromeOS")]), "linux"),
+    o("look", "design", "Template", "", Choice(&[("linux", "WinLix"), ("win11", "Windows 11")]), "linux"),
     o("look", "style", "Start and panel", "Clean: Start as a list, a panel under the clock. Linux: Start as a page, a panel that rolls out of the bar", Choice(&[("template", "As in the template"), ("clean", "Clean"), ("linux", "Linux")]), "template"),
     o("look", "theme", "Theme", "Follows Windows, or sets Windows as well", Choice(&[("system", "Windows"), ("dark", "Dark"), ("light", "Light"), ("time", "By time")]), "dark"),
     o("look", "light_from", "Light from", "With \"By time\"", Range(0, 23, 1, ":00"), "7"),
     o("look", "light_to", "Dark from", "With \"By time\"", Range(0, 23, 1, ":00"), "19"),
-    o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night"), ("dracula", "Dracula"), ("graphite", "Graphite"), ("breeze", "Breeze"), ("mint", "Mint"), ("cosmic", "Cosmic"), ("aubergine", "Aubergine"), ("temple", "TempleOS"), ("dos", "DOS"), ("c64", "Commodore 64"), ("amiga", "Amiga"), ("atari", "Atari"), ("macintosh", "Macintosh"), ("tube", "Unix terminal"), ("next", "NeXTSTEP"), ("win95", "Windows 95"), ("warp", "OS/2 Warp"), ("cde", "CDE"), ("irix", "IRIX"), ("beos", "BeOS"), ("platinum", "Mac OS 8"), ("plan9", "Plan 9"), ("win2000", "Windows 2000"), ("xp", "Windows XP"), ("aqua", "Mac OS X"), ("win7", "Windows 7"), ("win8", "Windows 8"), ("win11", "Windows 11"), ("macos", "macOS"), ("chromeos", "ChromeOS"), ("gnome", "GNOME"), ("ubuntu", "Ubuntu"), ("elementary", "elementary"), ("i3", "i3"), ("kali", "Kali")]), "plain"),
+    o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night"), ("dracula", "Dracula"), ("graphite", "Graphite"), ("breeze", "Breeze"), ("mint", "Mint"), ("cosmic", "Cosmic"), ("aubergine", "Aubergine"), ("win11", "Windows 11")]), "plain"),
     o("look", "colors_from", "Colours come from", "The strongest colour of your wallpaper or of the song's cover", Choice(&[("theme", "Theme"), ("wallpaper", "Wallpaper"), ("song", "Song")]), "theme"),
     o("look", "look_apps", "Apps and Windows follow the theme", "Light and dark in Settings, File Explorer and every app that listens", Toggle, "on"),
     o("look", "look_consoles", "Terminals follow the theme", "Command Prompt and PowerShell are white with black text in the light theme, open windows too", Toggle, "on"),
@@ -43,13 +43,10 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "accent", "Accent colour", "Your own colour instead of the one of the theme", Color, "FFFFFF"),
     o("look", "color_all", "Colour everywhere", "Themes and colours also reach backgrounds, lines and text. Off: black stays black, only marks and switches change", Toggle, "on"),
     o("look", "corners", "Corners", "", Choice(&[("round", "Round"), ("soft", "Soft"), ("square", "Square")]), "round"),
-    o("look", "frame", "Edges", "How windows, buttons and boxes are drawn: flat, or as other systems did it", Choice(&crate::ui::skin::FRAMES), "flat"),
-    o("look", "win_buttons", "Buttons of our windows", "", Choice(&[("right", "At the right"), ("left", "At the left"), ("split", "On both sides")]), "right"),
-    o("look", "titles", "Title bars of all windows", "In the colours of the theme, with its corners. Not for programs that draw their own", Toggle, "off"),
     o("look", "material", "Material", "What the bar, the dock, Start and menus are made of", Choice(&[("solid", "Solid"), ("frost", "Frost"), ("clear", "Clear"), ("paper", "Paper")]), "solid"),
     o("look", "solid", "Background strength", "For the bar, the dock and the menus", Range(60, 100, 5, "%"), "100"),
-    o("look", "font", "Font", "Only those this PC has", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia"), ("Tahoma", "Tahoma"), ("Verdana", "Verdana"), ("Arial", "Arial"), ("Microsoft Sans Serif", "Sans Serif"), ("Trebuchet MS", "Trebuchet"), ("Lucida Sans Unicode", "Lucida"), ("Franklin Gothic Medium", "Franklin"), ("Consolas", "Consolas"), ("Lucida Console", "Lucida Console"), ("Courier New", "Courier"), ("AntiBloat Pixel", "Pixels"), ("AntiBloat Tall", "Tall pixels")]), ""),
-    o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles"), ("pixel", "Pixels"), ("vga", "16 colours"), ("mono", "Black and white")]), "own"),
+    o("look", "font", "Font", "Only those this PC has", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia")]), ""),
+    o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles")]), "own"),
     o("look", "screen_corners", "Round corners of the screen", "Small black corners, gone in full screen", Range(0, 24, 2, " px"), "0"),
     o("look", "density", "Density", "Space between the lines of menus, lists and Files", Choice(&[("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")]), "compact"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
@@ -87,7 +84,7 @@ pub const OPTIONS: &[Opt] = &[
     o("wall", "wall_fx", "Effect on pictures", "To match: rain where it rains, petals under cherry trees, stars at night", Choice(&[("match", "To match"), ("off", "None"), ("dust", "Dust"), ("rain", "Rain"), ("snow", "Snow"), ("petals", "Petals"), ("embers", "Embers"), ("stars", "Stars"), ("glow", "Fireflies"), ("water", "Water"), ("flow", "Flowing"), ("fog", "Mist"), ("neon", "Neon and rain"), ("light", "Passing light")]), "match"),
     o("wall", "wall_depth", "Depth", "The front moves a little more than the back when you move the pointer", Toggle, "on"),
     o("wall", "wall_film", "A video, or a folder of them", "Plays instead of a picture while Animated is on, without sound. A folder shows another one every hour", Words("C:\\Users\\...\\Videos\\rain.mp4", 260), ""),
-    o("wall", "wall_template", "Wallpaper of the template", "Most templates bring a picture that belongs to them. Yours is noted and comes back", Toggle, "on"),
+    o("wall", "wall_template", "Wallpaper of the template", "Windows 11 brings one. Yours is noted and comes back", Toggle, "on"),
     o("wall", "wall", "Wallpaper", "", Choice(&[("own", "Yours"), ("picked", "Chosen in the gallery"), ("template", "Of the template"), ("hole", "Black hole"), ("planet", "Planet"), ("saturn", "Rings"), ("moon", "Moon"), ("chrome", "Liquid metal"), ("silk", "Silk"), ("peaks", "Mountains"), ("dunes", "Dunes"), ("smoke", "Smoke"), ("waves", "Particles"), ("lines", "Ridges")]), "own"),
     o("desk", "w_clock", "Clock on the wallpaper", "Below all windows. Clicks go through it", Choice(&[("off", "Off"), ("large", "Large"), ("stack", "Stacked"), ("words", "In words"), ("line", "One line"), ("hands", "With hands")]), "off"),
     o("desk", "w_song", "The song that plays", "", Toggle, "off"),
@@ -105,9 +102,7 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "bar_edge", "Place", "", Choice(&[("top", "Top"), ("bottom", "Bottom")]), "top"),
     o("bar", "bar_shape", "Shape", "In pieces, the space between them belongs to the window behind", Choice(&[("whole", "Whole"), ("float", "Floating"), ("pieces", "Pieces")]), "whole"),
     o("bar", "bar_clock", "Clock", "In the middle, the song stands before it", Choice(&[("side", "At the side"), ("middle", "In the middle")]), "side"),
-    o("bar", "bar_start", "Start button in the corner", "", Toggle, "off"),
-    o("bar", "bar_words", "Menu", "Files, Search, Windows and Settings as words", Toggle, "off"),
-    o("bar", "start_word", "Word on it", "Empty: only the sign", Words("Start", 14), ""),
+    o("bar", "bar_start", "Start button", "", Toggle, "off"),
     o("bar", "bar_hide", "Hide", "Comes when the pointer touches the edge of the screen", Choice(&[("never", "Never"), ("auto", "When not in use")]), "never"),
     o("bar", "bar_windows", "Apps in the bar", "Start, pinned apps and open windows. Then you need no dock", Choice(&[("off", "Off"), ("icons", "Icons"), ("names", "With names")]), "off"),
     o("bar", "bar_apps_at", "Apps begin", "", Choice(&[("start", "At the left"), ("middle", "In the middle")]), "start"),
@@ -138,9 +133,6 @@ pub const OPTIONS: &[Opt] = &[
     o("dock", "dock_edge", "Place", "", Choice(&[("bottom", "Bottom"), ("left", "Left"), ("right", "Right")]), "bottom"),
     o("dock", "dock_align", "Begins", "", Choice(&[("middle", "In the middle"), ("start", "At the corner")]), "middle"),
     o("dock", "dock_long", "From corner to corner", "Along the whole edge, if it has no distance to it", Toggle, "off"),
-    o("dock", "dock_clock", "Clock", "A press opens the panel", Toggle, "off"),
-    o("dock", "dock_names", "Names beside the icons", "At the left or right edge", Toggle, "off"),
-    o("dock", "dock_tiles", "Each icon on a tile of its own", "", Toggle, "off"),
     o("dock", "dock_hide", "Hide", "", Choice(&[("auto", "When not in use"), ("cover", "When a window needs the space"), ("never", "Never")]), "auto"),
     o("dock", "dock_size", "Icon size", "", Range(24, 64, 4, " px"), "36"),
     o("dock", "dock_start", "Start button", "", Toggle, "on"),
@@ -183,7 +175,6 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "files_peek", "Space shows a file", "A picture, a text or what is in a folder, without opening it", Toggle, "on"),
     o("files", "files_colors", "Colours for folders", "In the menu of a folder. File Explorer shows them as well", Toggle, "off"),
     o("files", "files_details", "Details pane", "Larger preview, size and date of the selected file", Toggle, "off"),
-    o("launcher", "start_look", "Arrangement", "", Choice(&[("usual", "In groups"), ("menu", "Narrow list"), ("columns", "Two columns"), ("tiles", "Tiles"), ("full", "Large icons")]), "usual"),
     o("launcher", "launcher_place", "Place", "", Choice(&[("middle", "Middle of the screen"), ("dock", "Above the dock"), ("corner", "In the corner")]), "middle"),
     o("launcher", "find_files", "Find files", "Searches your own folders. Uses Everything if it is running", Toggle, "on"),
     o("launcher", "find_sums", "Calculate", "15% of 80, 5 ft in cm, 14:30 + 95 min, days until 24 dec", Toggle, "on"),
@@ -411,7 +402,7 @@ impl Config {
 }
 
 /// Options that are part of a shared look. Nothing that starts programs, reaches outside, or says something about the user.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_consoles" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web" | "wall_live" | "wall_live_battery") && (!matches!(o.kind, Words(..)) || o.key == "start_word") }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_consoles" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web" | "wall_live" | "wall_live_battery" | "wall_template") && !matches!(o.kind, Words(..)) }
 /// Parses a shared look. Unknown keys and values are dropped.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }
@@ -426,7 +417,7 @@ pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     let text = whole().ok_or("Part of this look is missing")?;
     let m: BTreeMap<String, String> = serde_json::from_str(&text).map_err(|_| "This is not a look")?;
     // The template first, because it sets other options too
-    // From before 1.25 it may be a template that no longer exists
+    // It may be a template that no longer exists
     let mut m = m;
     let mut old = Config::default();
     for (k, v) in &m { old.put(k, v); }
@@ -473,7 +464,7 @@ pub fn set_for_test(key: &str, value: &str) {
     let other = std::env::var("AB_DESIGN").ok();
     let value = other.as_deref().filter(|_| key == "design").unwrap_or(value);
     // Everything as it is by default, with Start as a list
-    if (key, value) == ("design", "clean") { c.set("design", "linux"); c.dress(&templates::Template { id: "clean", name: "", about: "", group: templates::Group::Ours, linux: false, sets: &[("style", "clean")] }); } else { c.set(key, value); }
+    if (key, value) == ("design", "clean") { c.set("design", "linux"); c.dress(&templates::Template { id: "clean", name: "", about: "", linux: false, sets: &[("style", "clean")] }); } else { c.set(key, value); }
     NOW.with(|n| *n.borrow_mut() = Rc::new(c)); }
 
 #[cfg(test)]
@@ -493,10 +484,10 @@ mod tests {
             (&[("design", "linux"), ("bar", "off"), ("bar_edge", "bottom")], "bar", "on", true),
             (&[("design", "linux"), ("dock", "off")], "bar_edge", "bottom", true),
             (&[("design", "linux"), ("dock", "off"), ("bar_windows", "names")], "bar_edge", "bottom", false),
-            (&[("design", "win95")], "dock", "on", true),
-            (&[("design", "win95")], "bar_windows", "off", true),
-            (&[("design", "win95")], "bar_edge", "top", false),
-            (&[("design", "win95")], "design", "linux", false),
+            (&[("design", "win11")], "dock", "on", true),
+            (&[("design", "win11")], "bar_windows", "off", true),
+            (&[("design", "win11")], "bar_edge", "top", false),
+            (&[("design", "win11")], "design", "linux", false),
             (&[("design", "linux")], "dock_size", "48", false),
         ] { assert_eq!(of(there).clash(key, value).is_some(), no, "{there:?}: {key} {value}"); }
         for t in templates::TEMPLATES { let mut c = of(&[("design", t.id)]); let was = c.get("bar_edge").to_string(); c.part(); assert_eq!(c.get("bar_edge"), was, "{}", t.id); }

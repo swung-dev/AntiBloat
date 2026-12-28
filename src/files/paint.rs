@@ -1,6 +1,6 @@
 //! Drawing of the file manager.
 use super::*;
-use crate::ui::{Theme, skin};
+use crate::ui::Theme;
 use std::cell::RefCell;
 
 pub const TOP: f32 = 31.0; // the tabs
@@ -77,7 +77,6 @@ impl Files {
             c.clear(t.back.a(1.0));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover.clone() };
             self.paint_side(&k);
-            if self.tab().place != Place::Home { let a = self.whole(); skin::sheet(c, &t, rect(a.x - 3.0, a.y - 1.0, a.w + 4.0, a.h + 1.0)); }
             let come = self.come.now();
             c.fade.set(0.35 + 0.65 * come);
             c.moved(0.0, (come - 1.0) * 22.0, || match self.tab().place { Place::Home => self.paint_home(&k), _ if matches!(self.view, See::Small | See::Tiles | See::List) => self.paint_tiles(&k), _ if self.grid() => self.paint_grid(&k), _ => self.paint_list(&k) });
@@ -88,9 +87,7 @@ impl Files {
             self.paint_foot(&k, w - pane);
             if self.over.is_none() { self.paint_pill(&k); } else { k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Side(_))); self.paint_over(&k); }
             self.paint_tools(&k);
-            let top = Kit { t: skin::title(c, &t, rect(0.0, 0.0, w, TOP - 1.0), self.active), c, hots: RefCell::new(vec![]), hover: self.hover.clone() };
-            self.paint_tabs(&top);
-            k.hots.borrow_mut().extend(top.hots.into_inner());
+            self.paint_tabs(&k);
             self.paint_peek(&k);
             hots.replace(k.hots.into_inner());
         });
@@ -102,11 +99,15 @@ impl Files {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         let big = self.full.is_some() || unsafe { IsZoomed(self.me).as_bool() };
-        let ways = [Hit::Close, Hit::Max, Hit::Min];
-        let b = crate::ui::skin::buttons(c, &t, w, 0.0, big, self.active, |n| k.over(&ways[n]));
-        for (r, h) in b.at.into_iter().zip(ways) { k.hot(r, h); }
-        let (first, many, wide) = crate::ui::strip(self.tabs.len(), self.tab, w - 6.0 - b.left - b.right - 70.0, 74.0, 160.0);
-        let mut x = 5.0 + b.left;
+        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
+            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
+            let over = k.over(&h);
+            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
+            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
+            k.hot(r, h);
+        }
+        let (first, many, wide) = crate::ui::strip(self.tabs.len(), self.tab, w - 6.0 - 42.0 * 3.0 - 70.0, 74.0, 160.0);
+        let mut x = 5.0;
         for (n, tab) in self.tabs.iter().enumerate().skip(first).take(many) {
             let r = rect(x, 4.0, wide - 2.0, 25.0);
             let (on, over) = (n == self.tab, k.over(&Hit::Tab(n)) || k.over(&Hit::TabClose(n)));
@@ -333,7 +334,7 @@ impl Files {
     fn ground(&self, k: &Kit, n: usize, i: &Item, x: f32, y: f32, w: f32, h: f32, radius: f32) {
         let (r, t, radius) = (rect(x, y, w, h), k.t, k.round(radius));
         let on = self.tab().chosen.contains(&i.path);
-        if on { skin::row(k.c, &t, r, radius, true); if self.tab().at == n && t.frame == skin::Frame::Flat { k.c.edge(r, radius, t.faint, 1.0); } } else if k.over(&Hit::Item(n)) { skin::row(k.c, &t, r, radius, false); }
+        if on { k.c.round(r, radius, t.raised); if self.tab().at == n { k.c.edge(r, radius, t.faint, 1.0); } } else if k.over(&Hit::Item(n)) { k.c.round(r, radius, t.fold); }
         if i.dir && self.drop.as_ref() == Some(&i.path) { k.c.edge(r, radius, t.accent, 1.5); }
     }
     fn hot_item(&self, k: &Kit, n: usize, r: Rect) { let b = self.body; let (y, e) = (r.y.max(b.y), r.bottom().min(b.bottom())); if e > y { let naming = self.naming.is_some() && self.naming.as_ref() == self.tab().items.get(n).map(|i| &i.path); let h = (rect(r.x, y, r.w, e - y), Hit::Item(n)); if naming { let last = k.hots.borrow_mut().pop(); k.hots.borrow_mut().push(h); k.hots.borrow_mut().extend(last); } else { k.hots.borrow_mut().push(h); } } }

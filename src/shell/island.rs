@@ -32,10 +32,10 @@ fn mic() -> bool {
 }
 
 impl Island {
-    fn high(&self) -> f32 { super::dock::plain() }
+    fn high(&self) -> f32 { super::dock::high() }
     fn state(&self) -> String { let l = tray::list(); sh(|s| format!("{:?}{:?}{:?}{:?}{}", s.net, s.battery, s.volume.map(|v| ((v.0 * 3.0) as i32, v.1)), self.hover, l.iter().map(|n| (tray::kind(&s.tray[*n]), s.tray[*n].image.as_ref().map_or(0, |i| std::rc::Rc::as_ptr(i) as usize))).map(|x| format!("{x:?}")).collect::<String>())) }
     fn paint(&mut self) {
-        let (t, sc, h) = (theme().for_bar(), self.screen.scale, self.high());
+        let (t, sc, h) = (theme(), self.screen.scale, self.high());
         let icons = tray::list();
         let (battery, net, volume, mic) = (sh(|s| s.battery), sh(|s| s.net), sh(|s| s.volume), mic());
         let mut cells: Vec<(Hit, f32)> = vec![];

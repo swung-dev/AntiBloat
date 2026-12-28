@@ -44,8 +44,7 @@ impl Theme {
     pub fn ground(&self, c: &Canvas, r: Rect, radius: f32) { self.stand(c, r, radius, self.back.a(1.0 / self.back.1.max(0.01)), false); }
     /// Like `ground`, for surfaces that can be transparent
     pub fn stand(&self, c: &Canvas, r: Rect, radius: f32, back: Color, may: bool) {
-        if self.frame != super::skin::Frame::Flat && material() == Material::Solid { return super::skin::panel(c, r, radius, back); }
-        c.fill_with(r, if self.frame == super::skin::Frame::Flat { radius } else { radius.min(7.0) }, &of(self, c, back, may));
+        c.fill_with(r, radius, &of(self, c, back, may));
         if material() == Material::Paper { fibres(c, r, radius); }
     }
 }

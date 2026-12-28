@@ -1,6 +1,6 @@
 //! Dock with pinned and running apps.
 use super::{LAUNCHER, REDRAW, RELOAD, SHOW, app_id, icon, island, menu, preview, sh, tray};
-use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::{Glide, draw::*, sign, skin, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::{self, cfg}, sys::{self, apps, kinds, windows as open}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 
 pub(super) struct Entry { pub id: String, pub name: String, pub windows: Vec<isize>, pub pinned: bool, /** Category */ kind: usize, lift: Glide, mark: Glide, /** Launch animation */ hop: Option<std::time::Instant> }
@@ -61,11 +61,7 @@ pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
     let at = d.stands();
     Some((d.surface, at))
 }
-pub fn high() -> f32 { if names_on() { NAMED } else { plain() } }
-/// Without names
-pub fn plain() -> f32 { cfg().num("dock_size") + TOP + MARKS }
-pub fn names_on() -> bool { let c = cfg(); c.on("dock_names") && c.get("dock_edge") != "bottom" }
-const NAMED: f32 = 178.0; // icons with their names
+pub fn high() -> f32 { cfg().num("dock_size") + TOP + MARKS }
 const TOP: f32 = 4.0; // above the icons
 const GAP: f32 = 9.0; // between what is pinned and what is only running
 const MARKS: f32 = 8.0; // below the icons, for the marks of open apps
@@ -89,8 +85,7 @@ impl Dock {
     }
     fn cell(&self) -> f32 { self.size() + 10.0 }
     fn pad(&self) -> f32 { 3.0 }
-    fn named(&self) -> bool { self.seats.is_none() && names_on() }
-    fn high(&self) -> f32 { if self.seats.is_some() { plain() } else { high() } }
+    fn high(&self) -> f32 { high() }
     /// 0 bottom, 1 left, 2 right. Layout works in "along" and "across" coordinates.
     fn side(&self) -> u8 { if self.seats.is_some() { return 0; } match cfg().get("dock_edge") { "left" => 1, "right" => 2, _ => 0 } }
     /// Space for labels and magnified icons
@@ -120,7 +115,7 @@ impl Dock {
     fn more(&self) -> f32 { if cfg().on("dock_zoom") { (self.cell() * self.grow() * REACH).ceil() } else { 0.0 } }
     /// Magnified positions. The point under the pointer stays fixed.
     fn spread(&self) -> Vec<(f32, f32, f32)> {
-        let (cell, z) = (self.cell(), if cfg().on("dock_zoom") && self.drag.is_none() && !self.named() { self.grow() * self.near.now() } else { 0.0 });
+        let (cell, z) = (self.cell(), if cfg().on("dock_zoom") && self.drag.is_none() { self.grow() * self.near.now() } else { 0.0 });
         let at: Vec<(f32, f32)> = (0..self.list.len()).map(|n| (self.x_of(n), self.wide_of(n))).collect();
         let grown: Vec<f32> = at.iter().map(|(x, w)| { let d = (self.x - x - w / 2.0).abs() / cell / REACH; if d < 1.0 && *w >= cell { z * ((d * std::f32::consts::PI).cos() + 1.0) / 2.0 } else { 0.0 } }).collect();
         let before: f32 = grown.iter().zip(&at).map(|(g, (x, w))| g * w * ((self.x - x) / w).clamp(0.0, 1.0)).sum();
@@ -151,7 +146,7 @@ impl Dock {
         let mut old = std::mem::take(&mut self.list);
         let mut entry = |id: &str, pinned: bool| {
             // Look up names every time, the app list is empty right after the start
-            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:bin" => "Recycle Bin", "own:clock" => "Clock", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
+            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
             let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
             let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
             if let Some(n) = old.iter().position(|e| e.id == id) { let e = old.remove(n); return Entry { name, windows: vec![], pinned, kind, ..e }; }
@@ -159,7 +154,6 @@ impl Dock {
         };
         let mut new: Vec<Entry> = vec![];
         if c.on("dock_start") { new.push(entry("start", true)); }
-        if c.on("dock_clock") && self.seats.is_none() { new.push(entry("own:clock", true)); }
         for p in c.pins.iter().flatten() { new.push(entry(p, true)); }
         // By handle, because EnumWindows returns z-order
         let mut sorted: Vec<_> = wins.iter().collect();
@@ -190,12 +184,11 @@ impl Dock {
     fn split(&self) -> Option<usize> { let n = self.list.iter().filter(|e| e.pinned).count(); (n > 0 && n < self.list.len()).then_some(n) }
     fn width(&self) -> f32 { (0..self.list.len()).map(|n| self.wide_of(n)).sum::<f32>() + 2.0 * self.pad() + if self.split().is_some() { GAP } else { 0.0 } }
     fn x_of(&self, n: usize) -> f32 { self.pad() + (0..n).map(|n| self.wide_of(n)).sum::<f32>() + if self.split().is_some_and(|s| n >= s) { GAP } else { 0.0 } }
-    fn state(&self) -> String { format!("{}{:?}{:?}{:?}{}", if self.list.iter().any(|e| e.id == "own:clock") { super::bar::time_text(false) } else { String::new() }, self.list.iter().map(|e| (&e.id, e.windows.len(), count(e), super::bin_full() && e.id == "own:bin", e.mark.to.to_bits(), { let a = address(&e.id); (icon(&a, self.pixels()).is_some(), super::bare(&a, self.pixels())) })).collect::<Vec<_>>(), self.hover, self.drag.map(f32::to_bits), self.screen.scale) }
+    fn state(&self) -> String { format!("{:?}{:?}{:?}{}", self.list.iter().map(|e| (&e.id, e.windows.len(), count(e), super::bin_full() && e.id == "own:bin", e.mark.to.to_bits(), { let a = address(&e.id); (icon(&a, self.pixels()).is_some(), super::bare(&a, self.pixels())) })).collect::<Vec<_>>(), self.hover, self.drag.map(f32::to_bits), self.screen.scale) }
     fn pixels(&self) -> i32 { (self.size() * self.screen.scale).round() as i32 }
 
     fn paint(&mut self) {
-        let (t, sc) = (theme().for_bar(), self.screen.scale);
-        let (framed, tiles) = (t.frame != skin::Frame::Flat, cfg().on("dock_tiles"));
+        let (t, sc) = (theme(), self.screen.scale);
         let label = self.label();
         let (side, deep, full) = (self.side(), self.deep(), self.full());
         // At the side the bar takes a part of the height
@@ -203,8 +196,7 @@ impl Dock {
         let (w, h) = ((most * sc) as i32, (deep * sc) as i32);
         if side == 0 { self.surface.size(w, h); } else { self.surface.size(h, w); }
         let m = |a: f32, b: f32, long: f32, thick: f32| match side { 0 => rect(a, b, long, thick), 1 => rect(deep - b - thick, a, thick, long), _ => rect(b, a, thick, long) };
-        let named = self.named();
-        let labels = !named && cfg().on("dock_labels") && self.drag.is_none() && !preview::is_open();
+        let labels = cfg().on("dock_labels") && self.drag.is_none() && !preview::is_open();
         let places = self.spread();
         let (size, own) = (self.size(), cfg().on("dock_color"));
         let large = (size * (1.0 + self.grow()) * sc).round() as i32;
@@ -215,8 +207,6 @@ impl Dock {
             let (a, b) = places.first().zip(places.last()).map_or((0.0, 0.0), |(f, l)| (f.0 - self.pad(), l.0 + l.1 + self.pad() - self.width()));
             let all = m(left + a, label, wide - a + b, self.high());
             let r = t.corner * 1.36;
-            // On the NeXT the tiles are the dock
-            if tiles && t.frame == skin::Frame::Carved {} else if framed && !full { t.base(c, all, self.float(), false); } else
             // Vertical docks extend past the edge to hide the corners, and long ones past both ends
             if full { let p = m(-2.0 * r, label, most + 4.0 * r, self.high()); t.base(c, match side { 0 => Rect { h: p.h + 2.0 * r, ..p }, 1 => Rect { x: p.x - 2.0 * r, w: p.w + 2.0 * r, ..p }, _ => Rect { w: p.w + 2.0 * r, ..p } }, 1.0, false); } else
             if side == 0 || self.float() > 0.0 { t.base(c, all, self.float(), false); } else { t.base(c, Rect { x: if side == 1 { all.x - r * 2.0 } else { all.x }, w: all.w + r * 2.0, ..all }, 1.0, false); }
@@ -230,23 +220,20 @@ impl Dock {
                     let up = e.lift.now();
                     let held = self.pressed.is_some_and(|p| p.0 == n) && self.drag.is_none();
                     let address = address(&e.id);
-                    let picture = if matches!(e.id.as_str(), "start" | "own:bin" | "own:clock") || e.id.starts_with("gap:") { None } else { (if grown > 1.02 { icon(&address, large) } else { None }).or_else(|| icon(&address, self.pixels())) };
+                    let picture = if matches!(e.id.as_str(), "start" | "own:bin") || e.id.starts_with("gap:") { None } else { (if grown > 1.02 { icon(&address, large) } else { None }).or_else(|| icon(&address, self.pixels())) };
                     let color = if own { picture.as_ref().and_then(|p| color_of(&e.id, p)) } else { None };
-                    if tiles { let r = m(x + 0.5, label + 1.0, pw - 1.0, self.high() - 2.0); if framed { skin::button(c, r, t.back.a(1.0), if held { skin::Press::Down } else if up > 0.3 { skin::Press::Over } else { skin::Press::Up }); } else { c.round(r, t.corner.min(10.0), t.fold); } }
-                    let plate = m(x + 1.0, label + 2.0, pw - 2.0, if named { self.high() - 4.0 } else { TOP + size }); // ends above the marks
-                    if up > 0.01 && !(tiles && framed) { c.round(plate, r * 0.66, if held { t.raised.mix(t.strong, 0.14) } else { t.raised.mix(color.unwrap_or(t.strong), 0.1) }.a(up)); c.edge(plate, r * 0.66, t.strong.a(0.08 * up), 1.0); }
+                    let plate = m(x + 1.0, label + 2.0, pw - 2.0, TOP + size); // ends above the marks
+                    if up > 0.01 { c.round(plate, r * 0.66, if held { t.raised.mix(t.strong, 0.14) } else { t.raised.mix(color.unwrap_or(t.strong), 0.1) }.a(up)); c.edge(plate, r * 0.66, t.strong.a(0.08 * up), 1.0); }
                     let zoom = if cfg().on("dock_zoom") { grown } else { 1.0 + self.grow().min(0.12) * up } * if held { 0.9 } else { 1.0 };
                     let k = size * zoom;
                     // Bounce while the app starts
                     let hop = e.hop.map_or(0.0, |s| { let p = s.elapsed().as_secs_f32() / HOPS; if p < 1.0 { (p * std::f32::consts::PI * 3.0).sin().abs() * (1.0 - p * 0.55) * size * 0.42 } else { 0.0 } });
                     let foot = label + TOP + size - if held { size * 0.05 } else { 0.0 };
-                    let i = if named { rect(all.x + 8.0 + hop, x + (pw - k) / 2.0, k, k) } else { m(x + (pw - k) / 2.0, foot - k - hop, k, k) };
-                    if named && e.id != "own:clock" { let x = i.right() + 9.0; c.text(if e.id == "start" { "Start" } else { &e.name }, rect(x, i.y, all.right() - x - 10.0, k), if mark_of(e) { medium(12.5) } else { text(12.5) }, t.strong, Align::Left); }
+                    let i = m(x + (pw - k) / 2.0, foot - k - hop, k, k);
                     let mark = e.mark.now();
                     let on = ((mark - 0.35) / 0.65).clamp(0.0, 1.0);
                     if on > 0.02 && let Some(g) = color { c.glow(rect(i.x + k * 0.28, i.y + k * 0.42, k * 0.44, k * 0.4), k * 0.2, k * 0.42, g.a(0.3 * on)); }
                     if e.id == "start" { if t.linux { dots(c, i, t.mark()) } else { start_mark(c, i, t.strong, t.ring) } }
-                    else if e.id == "own:clock" { clock(c, if named { rect(all.x + 8.0, i.y, all.w - 16.0, k) } else { i }, &t, named); }
                     else if e.id == "own:bin" { bin(c, i, &t, super::bin_full()); }
                     else if let Some(p) = picture { c.image(&p, i, 0.0, 1.0); }
                     else if super::bare(&address, self.pixels()) { super::tile(c, i, &e.name); }
@@ -357,7 +344,7 @@ impl Dock {
     /// Dropping a running app between the pins pins it
     fn moved(&mut self, n: usize, by: f32) -> (usize, f32) {
         let was = self.x_of(n);
-        let first = self.list.iter().take(2).filter(|e| fixed(&e.id)).count();
+        let first = self.list.first().is_some_and(|e| e.id == "start") as usize;
         let pins = self.list.iter().enumerate().filter(|(i, e)| *i != n && e.pinned).count(); // without this one
         let bin = self.list.last().is_some_and(|e| e.id == "own:bin") as usize;
         let last = if self.guest { (self.list.len() - 1).saturating_sub(bin) } else { pins };
@@ -374,7 +361,6 @@ impl Dock {
         preview::close();
         let e = &self.list[n];
         if e.id == "start" { return win::post(sh(|s| s.hub), LAUNCHER, 0, 0); }
-        if e.id == "own:clock" { return win::post(sh(|s| s.hub), super::PANEL, 0, 0); }
         if e.id.starts_with("gap:") { return; }
         if e.id == "own:bin" { return sys::ourselves("--files shell:recyclebinfolder"); }
         if let Some(d) = e.id.strip_prefix("dir:") { if new { return sys::ourselves(&format!("--files \"{d}\"")); } self.aside(); return super::shelf::folder(d.into(), self.above(n), self.up()); }
@@ -395,7 +381,6 @@ impl Dock {
         let e = &self.list[n];
         if e.id == "start" { self.aside(); return super::bar::settings_menu(self.above(n), self.up()); }
         let (id, wins, pinned) = (e.id.clone(), e.windows.clone(), e.pinned);
-        if id == "own:clock" { return self.menu(vec![item(sign::CLOSE, "Take it out of the dock", || { config::change(|c| c.set("dock_clock", "off")); win::post(sh(|s| s.hub), RELOAD, 0, 0); })], n); }
         if id.starts_with("gap:") { return self.menu(vec![item(sign::CLOSE, "Remove spacer", move || pin(&id, false))], n); }
         if id == "own:bin" { let me = self.me.0 as isize; return self.menu(vec![item(sign::OPEN, "Open", || sys::ourselves("--files shell:recyclebinfolder")), item(sign::BIN, "Empty the Recycle Bin", move || super::answers::empty_bin(HWND(me as _))), line(), item(sign::CLOSE, "Take it out of the dock", || { config::change(|c| c.set("dock_bin", "off")); win::post(sh(|s| s.hub), RELOAD, 0, 0); })], n); }
         if let Some(d) = id.strip_prefix("dir:") { let d = d.to_string(); return self.menu(vec![item(sign::FOLDER, "Open in Files", move || sys::ourselves(&format!("--files \"{d}\""))), item("\u{E784}", "Add spacer after it", { let id = id.clone(); move || gap(&id) }), line(), item(sign::UNPIN, "Take it out of the dock", move || pin(&id, false))], n); }
@@ -453,20 +438,7 @@ pub fn chip(c: &Canvas, name: &str, mid: f32, low: f32, most: f32, up: f32) {
 }
 /// Files uses its own icon
 pub(super) fn address(id: &str) -> String { if let Some(d) = id.strip_prefix("dir:") { d.to_string() } else if id == "Microsoft.Windows.Explorer" && (cfg().linux() || cfg().on("files_dock")) { super::dressed("own:files".into()) } else { super::dressed(super::picture(id)) } }
-/// Start and the clock stay where they are, and are not among the pins
-fn fixed(id: &str) -> bool { matches!(id, "start" | "own:clock") }
-fn mark_of(e: &Entry) -> bool { !e.windows.is_empty() }
-/// Time, and the day below it
-fn clock(c: &Canvas, r: Rect, t: &crate::ui::Theme, wide: bool) {
-    let (time, day) = (super::bar::time_text(false), super::bar::date_text(windows::core::w!("d MMM")));
-    if wide { c.text(&time, r, bold(14.0), t.strong, Align::Left); return c.text(&day, r, text(12.0), t.ash, Align::Right); }
-    // As large as the tile allows
-    let big = (1..=20).rev().map(|n| bold(n as f32)).find(|f| width(&time, *f) <= r.w - 1.0).unwrap_or(bold(8.0));
-    let two = r.h >= 30.0;
-    c.text(&time, if two { rect(r.x - 3.0, r.y + r.h * 0.08, r.w + 6.0, r.h * 0.5) } else { rect(r.x - 3.0, r.y, r.w + 6.0, r.h) }, big, t.strong, Align::Center);
-    if two { c.text(&day, rect(r.x - 3.0, r.y + r.h * 0.54, r.w + 6.0, r.h * 0.38), text((big.1 * 0.8).clamp(8.0, 12.0)), t.ash, Align::Center); }
-}
-pub(super) fn color_of(id: &str, p: &Image) -> Option<Color> {
+fn color_of(id: &str, p: &Image) -> Option<Color> {
     thread_local!(static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<Color>>> = std::cell::RefCell::default());
     KNOWN.with_borrow_mut(|k| match k.get(id) { Some(c) => *c, None => { let c = tint(p); k.insert(id.into(), c); c } })
 }
@@ -521,7 +493,7 @@ impl View for Dock {
             WM_MOUSEMOVE => {
                 if let Some((n, from)) = self.pressed && w.0 & 1 != 0 {
                     let x = self.turned(l).0;
-                    if !fixed(&self.list[n].id) && ((x - from).abs() > 6.0 || self.drag.is_some()) {
+                    if self.list[n].id != "start" && ((x - from).abs() > 6.0 || self.drag.is_some()) {
                         if self.drag.is_none() { self.guest = !self.list[n].pinned; preview::close(); self.point(None); }
                         self.drag = Some(x - from);
                         let (to, shift) = self.moved(n, x - from);
@@ -543,7 +515,7 @@ impl View for Dock {
                 unsafe { let _ = ReleaseCapture(); }
                 self.paint();
                 if self.drag.take().is_some() {
-                    let ids = |pinned: bool| -> Vec<String> { self.list.iter().filter(|e| e.pinned == pinned && !fixed(&e.id)).map(|e| e.id.clone()).collect() };
+                    let ids = |pinned: bool| -> Vec<String> { self.list.iter().filter(|e| e.pinned == pinned && e.id != "start").map(|e| e.id.clone()).collect() };
                     let (pins, loose) = (ids(true), ids(false));
                     if self.guest { self.order = loose; }
                     config::change(|c| c.pins = Some(pins));
@@ -755,31 +727,6 @@ mod tests {
         d.wide.jump(w);
         d.paint();
         d.surface.save("dock-more.bmp");
-    }
-    /// The clock and the names: no text over another, nothing off the screen, and neither the clock nor Start gets among the pins
-    #[test]
-    fn clock_and_names() {
-        crate::monkey::apart("dockclock");
-        let first = crate::monkey::furnish(true, "dark");
-        for font in ["", "Cascadia Code", "AntiBloat Pixel"] { for (edge, size, names) in [("right", "24", "on"), ("left", "36", "on"), ("right", "48", "off"), ("bottom", "48", "on"), ("bottom", "20", "off")] { for k in [1.0f32, 1.5] {
-            for (key, v) in [("font", font), ("dock_edge", edge), ("dock_size", size), ("dock_names", names), ("dock_clock", "on"), ("dock_bin", "on"), ("dock_hide", "never")] { config::set_for_test(key, v); }
-            config::change(|c| c.pins = Some((0..5).map(|n| format!("test.app{n}")).collect()));
-            sh(|s| s.windows = vec![open::Window { h: 1, title: "x".into(), app: "test.app8".into(), exe: String::new() }]);
-            let mut d = fresh(Screen { scale: k, ..first });
-            d.refresh();
-            assert_eq!(d.list.iter().take(2).map(|e| e.id.as_str()).collect::<Vec<_>>(), ["start", "own:clock"]);
-            let w = d.width();
-            d.wide.jump(w);
-            d.shown = Glide::at(1.0);
-            let l = crate::monkey::smudges(|| d.paint());
-            assert!(l.is_empty(), "{font} {edge} {size} {names} {k}: {l:?}");
-            let (b, a) = (d.body(), d.screen.all);
-            assert!(b.left >= a.left && b.right <= a.right && b.bottom <= a.bottom, "{edge}: {b:?}");
-            assert_eq!(((if edge == "bottom" { b.bottom - b.top } else { b.right - b.left }) as f32 / k - high()).abs() < 1.5, true, "{edge} {names}");
-            // An app dragged to the very front stays behind the two
-            assert_eq!(d.moved(4, -5000.0).0, 2);
-            d.surface.save(&format!("dockclock-{edge}-{size}-{names}.bmp"));
-        } } }
     }
     #[test]
     fn apps_can_be_moved() {

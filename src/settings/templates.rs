@@ -1,12 +1,9 @@
-//! The page with whole looks: WinLix, those of other systems, and the user's own.
+//! The page with whole looks: WinLix, Windows 11, and the user's own.
 use super::{Act, Settings, kit::Kit, looks};
-use crate::{config::{self, Config, cfg}, templates::{self, Group, Saved, TEMPLATES}, ui::{draw::*, field::Field, sign, themes, wall}, sys::media::Pixels};
+use crate::{config::{self, Config, cfg}, templates::{self, Saved, TEMPLATES}, ui::{draw::*, field::Field, sign, themes, wall}, sys::media::Pixels};
 use std::rc::Rc;
 use windows::Win32::Foundation::HWND;
 
-/// As in `Group`, with those of the user at the end
-pub(super) const GROUPS: [(&str, Option<Group>); 8] = [("All", None), ("Ours", Some(Group::Ours)), ("Eighties", Some(Group::First)), ("Nineties", Some(Group::Nineties)), ("2000s", Some(Group::Later)), ("Linux", Some(Group::Linux)), ("Today", Some(Group::Today)), ("Yours", None)];
-const YOURS: usize = GROUPS.len() - 1;
 const APPS: [u32; 7] = [0xFFCA45, 0x5865F2, 0x1ED760, 0xF24E4E, 0x34A7FF, 0xF9A62B, 0xB07CFF];
 
 /// A small desktop with these settings: what is where, how it is shaped, and in which colours
@@ -156,7 +153,7 @@ fn says(c: &Config) -> String {
 impl Settings {
     pub(super) fn templates_page(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
-        y = self.head(k, x, y, w, "Templates", "The whole look at once, arranged and drawn like other systems: bar, dock, Start, windows, colours, letters and icons. Your apps stay as they are.");
+        y = self.head(k, x, y, w, "Templates", "The whole look at once: bar, dock, Start, colours, corners and letters. Light or dark and your apps stay as they are.");
         // Save
         k.card(rect(x, y, w, 66.0));
         let left = k.button("Save", x + w - 16.0, y + 17.0, true, Act::SaveLook);
@@ -182,32 +179,22 @@ impl Settings {
         self.templates(k, x, y, w) + 20.0
     }
 
-    /// The groups with their cards, also on the first page of all
+    /// The cards, also on the first page of all
     pub(super) fn templates(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let cf = cfg();
-        let own = cf.own.len();
-        let names: Vec<String> = GROUPS.iter().enumerate().map(|(n, (s, g))| format!("{s} {}", if n == 0 { TEMPLATES.len() + own } else { g.map_or(own, |g| TEMPLATES.iter().filter(|t| t.group == g).count()) })).collect();
-        let l: Vec<(&str, bool, Act)> = names.iter().enumerate().filter(|(n, _)| *n < YOURS || own > 0).map(|(n, s)| (s.as_str(), self.group == n, Act::Group(n))).collect();
-        k.picks(x + Kit::picks_wide(&l).min(w), y, w, &l);
-        y += 46.0;
-        let shows = |n: usize| self.group == 0 || self.group == n;
-        if shows(YOURS) && own > 0 {
+        if !cf.own.is_empty() {
             let worn = cf.own_worn();
             let l: Vec<Card> = cf.own.iter().enumerate().map(|(n, s)| { let look = plain(|c| { c.own = vec![s.clone()]; c.wear_own(0); }); Card { about: says(&look), look, name: s.name.clone(), on: worn.is_some_and(|w| w.0 == n), own: Some((n, worn == Some((n, true)))), act: Act::WearOwn(n) } }).collect();
             y = self.cards(k, x, y, w, "Yours", l);
         }
-        for (n, (name, g)) in GROUPS.iter().enumerate() {
-            let Some(g) = g.filter(|_| shows(n)) else { continue };
-            let l = TEMPLATES.iter().filter(|t| t.group == g).map(|t| Card { look: plain(|c| c.set("design", t.id)), name: t.name.into(), about: t.about.into(), on: cf.own_now.is_empty() && cf.get("design") == t.id, own: None, act: Act::Opt("design", t.id.into()) }).collect();
-            y = self.cards(k, x, y, w, name, l);
-        }
-        y
+        let l = TEMPLATES.iter().map(|t| Card { look: plain(|c| c.set("design", t.id)), name: t.name.into(), about: t.about.into(), on: cf.own_now.is_empty() && cf.get("design") == t.id, own: None, act: Act::Opt("design", t.id.into()) }).collect();
+        self.cards(k, x, y, w, "Ready to use", l)
     }
     fn cards(&self, k: &Kit, x: f32, mut y: f32, w: f32, title: &str, l: Vec<Card>) -> f32 {
         let (c, t) = (k.c, k.t);
         k.say(title, x, y, w, bold(15.0), t.strong);
         y += 32.0;
-        let n = if w > 640.0 { 3 } else { 2 };
+        let n = if w > 640.0 && l.len() > 2 { 3 } else { 2 };
         let cw = ((w - 12.0 * (n as f32 - 1.0)) / n as f32).floor();
         let (sw, tw) = (cw - 20.0, cw - 28.0);
         let sh = (sw * 0.5625).round();
@@ -225,11 +212,11 @@ impl Settings {
                 if let Some(p) = shot(self.me, key, &card.look) { c.image(&p, s, 0.0, 1.0); } else {
                 // Until it is ready: a sketch on a calm picture
                 if let Some(p) = looks::small(self.me, [6, 1, 10, 5, 8][(row * n + i) % 5] % wall::KINDS.len(), (row * n + i) as u32 % 5 * 7 + 3, wall::inks(t.dark)) { c.image(&p, s, 0.0, 1.0); } else { c.fill(s, t.raised); }
-                crate::ui::skin::plainly(|| mini(c, s, &card.look, t.dark));
+                mini(c, s, &card.look, t.dark);
                 }
                 // Round corners for what is in it
                 let round = t.corner.min(9.0);
-                if round > 0.0 { crate::ui::skin::plainly(|| c.edge(s.inset(-4.0), round + 3.0, ground, 4.0)); }
+                if round > 0.0 { c.edge(s.inset(-4.0), round + 3.0, ground, 4.0); }
                 let mark = if card.on { "In use" } else { "" };
                 let mw = if card.on { width(mark, medium(11.5)) + 6.0 } else { 0.0 };
                 c.text(&card.name, rect(r.x + 14.0, s.bottom() + 10.0, tw - mw, 20.0), medium(14.0), t.strong, Align::Left);
@@ -253,7 +240,6 @@ impl Settings {
         let tell = |v: &Settings| { v.announce(); v.frame_colors(); };
         if !matches!(a, Act::Undrop) { self.gone = None; }
         match a {
-            Act::Group(n) => { self.group = n; self.words.clear(); }
             Act::SaveLook => {
                 let name = self.words.trim().to_string();
                 if name.is_empty() { self.write_in("template"); return; }
@@ -265,7 +251,7 @@ impl Settings {
             }
             Act::WearOwn(n) => { config::change(|c| c.wear_own(n)); tell(self); }
             Act::KeepOwn(n) => { let Some(name) = cfg().own.get(n).map(|s| s.name.clone()) else { return }; config::change(|c| { c.save_look(&name); }); self.note = Some(format!("\u{201C}{name}\u{201D} is saved")); }
-            Act::DropOwn(n) => { let Some(s) = cfg().own.get(n).cloned() else { return }; config::change(|c| if n < c.own.len() { c.own.remove(n); if c.own_now == s.name { c.own_now.clear(); } }); self.gone = Some((n, s)); if cfg().own.is_empty() && self.group == YOURS { self.group = 0; } }
+            Act::DropOwn(n) => { let Some(s) = cfg().own.get(n).cloned() else { return }; config::change(|c| if n < c.own.len() { c.own.remove(n); if c.own_now == s.name { c.own_now.clear(); } }); self.gone = Some((n, s)); }
             Act::Undrop => if let Some((n, s)) = self.gone.take() { config::change(|c| { let n = n.min(c.own.len()); c.own.insert(n, s); }); },
             Act::CopyOwn(n) => { let Some(s) = cfg().own.get(n).cloned() else { return }; let code = plain(|c| { c.own = vec![s]; c.wear_own(0); }).look_code(); let ok = crate::ui::field::copy(self.me, &code); self.note = Some(if ok { "Copied. Look, Use a look takes it on another PC".into() } else { "The clipboard is in use, try again".into() }); }
             Act::LookBefore => { config::change(|c| c.look_back()); tell(self); }

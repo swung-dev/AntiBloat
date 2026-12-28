@@ -520,7 +520,7 @@ impl Settings {
     }
 
     fn gallery(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
-        use crate::ui::{themes, wall};
+        use crate::ui::{themes::LOOKS, wall};
         let (c, t) = (k.c, k.t);
         k.say("Colours", x, y, w, bold(15.0), t.strong);
         k.say("For the desktop, Files, Notepad with its code, Task Manager and this window.", x, y + 23.0, w, text(12.5), t.ash);
@@ -530,7 +530,7 @@ impl Settings {
         let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
         // Your own desktop in each of them
         let mut mine = super::templates::plain(|c| c.wear_like(&cfg()));
-        for (i, l) in themes::all().enumerate() {
+        for (i, l) in LOOKS.iter().enumerate() {
             let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, high - 14.0);
             if !k.seen(r.y, r.h) { continue; }
             let (a, on) = (Act::Opt("colors", l.id.into()), cfg().get("colors") == l.id);
@@ -544,7 +544,7 @@ impl Settings {
             c.text(l.name, rect(r.x, s.bottom() + 5.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(rect(r.x, r.y, cw, r.h), a);
         }
-        y + themes::all().count().div_ceil(n) as f32 * high + 14.0
+        y + LOOKS.len().div_ceil(n) as f32 * high + 14.0
     }
 
     /// Apps with their own theme setting
@@ -695,7 +695,7 @@ impl Settings {
         for o in options(page) {
             if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
             // Hides options that have no effect right now
-            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "start_word" && !cf.on("bar_start") || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
+            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "bar_start" && cf.get("bar_windows") != "off" || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
             y = self.option(k, x, y, w, o);
             if o.key == "bar_stats" { y = self.arrange_bar(k, x, y, w); }
         }
@@ -709,11 +709,10 @@ impl Settings {
         let l: Vec<(&str, bool, Act)> = if let Kind::Choice(p) = o.kind { p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect() } else { vec![] };
         let pw = Kit::picks_wide(&l);
         // The buttons go below a title that would not fit next to them
-        let below = !l.is_empty() && (width(o.title, medium(13.5)) > w - pw - 48.0 || pw > w * 0.5 && width(o.about, text(12.0)) > w - pw - 48.0);
-        let lines = if below { Kit::lines_of(&l, w - 36.0) } else { vec![] };
+        let below = !l.is_empty() && width(o.title, medium(13.5)) > w - pw - 48.0;
         let top = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
         let why = self.clash.filter(|c| c.0 == o.key).map(|c| (c.1, height(c.1, medium(12.0), w - 36.0)));
-        let h = top + lines.len() as f32 * 38.0 + why.map_or(0.0, |w| w.1 + 12.0);
+        let h = top + if below { 38.0 } else { 0.0 } + why.map_or(0.0, |w| w.1 + 12.0);
         k.card(rect(x, y, w, h));
         let tw = w - if matches!(o.kind, Kind::Toggle) { 100.0 } else if below { 36.0 } else if l.is_empty() { 330.0 } else { pw + 48.0 };
         if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, tw, top), medium(13.5), t.strong, Align::Left); } else {
@@ -725,7 +724,7 @@ impl Settings {
         let mid = y + top / 2.0;
         match o.kind {
             Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
-            Kind::Choice(_) => if below { for (n, l) in lines.iter().enumerate() { k.picks(x + 18.0 + Kit::picks_wide(l).min(tw), y + top - 6.0 + n as f32 * 38.0, tw, l); } } else { k.picks(x + w - 18.0, mid - 16.0, pw, &l) },
+            Kind::Choice(_) => if below { k.picks(x + 18.0 + pw.min(tw), y + top - 6.0, tw, &l) } else { k.picks(x + w - 18.0, mid - 16.0, pw, &l) },
             Kind::Range(a, b, _, unit) => {
                 let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
                 let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);

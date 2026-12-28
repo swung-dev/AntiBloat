@@ -16,7 +16,7 @@ thread_local!(/** Window, left, right */ static ALL: RefCell<Vec<(isize, i32, i3
 /// Bottom edge of the bar. `None`: bar at the bottom, in pieces, transparent, or off.
 pub fn edge(s: &Screen) -> Option<i32> {
     let c = cfg();
-    if !c.on("bar") || c.get("bar_edge") != "top" || c.get("bar_shape") != "whole" || ground::material() == ground::Material::Clear || c.get("frame") != "flat" { return None; }
+    if !c.on("bar") || c.get("bar_edge") != "top" || c.get("bar_shape") != "whole" || ground::material() == ground::Material::Clear { return None; }
     let usual = s.all.top + (c.num("bar_height") * s.scale).round() as i32;
     if super::postcard::drawing() { return Some(usual); }
     let bar = sh(|x| x.bars.iter().map(|b| win::rect_of(*b)).find(|r| r.left >= s.all.left && r.left < s.all.right && r.bottom > s.all.top - 400 && r.top < s.all.bottom))?;

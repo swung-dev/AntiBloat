@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.25.1.zip
+Get-FileHash .\AntiBloat-1.26.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -99,13 +99,12 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 
 ## Desktop
 
-<img src="docs/images/templates.jpg" alt="Fifteen templates: WinLix, TempleOS, DOS, Commodore 64, Amiga, Macintosh, NeXTSTEP, Windows 95, CDE, BeOS, Windows XP, Mac OS X, Windows 7, Hyprland, Ubuntu" width="820">
+<img src="docs/images/templates.jpg" alt="The two templates: WinLix and Windows 11" width="820">
 
-- 32 templates: your PC like TempleOS, Windows 95, NeXTSTEP, macOS or Ubuntu, and room for your own (see below)
-- 47 colour themes: Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night, Dracula and those of 28 systems, or any colour of your own. They reach everything, or only the accents if you want black to stay black
+- Two templates, WinLix and Windows 11, and room for your own (see below)
+- 20 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, or any colour of your own. They reach everything, or only the accents if you want black to stay black
 - Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, workspaces as dots or numbers, media, tray, weather, load, or the output of your own script
-- Start in groups, as a narrow list, in two columns, as tiles or with large icons
-- Dock at the bottom or the sides, floating or from corner to corner, with names, a clock, previews, folders, unread counts and drag and drop
+- Dock at the bottom or the sides, floating or from corner to corner, with previews, folders, unread counts and drag and drop
 - Dark and light mode by hand or by time, also for Windows and other apps
 - Live activities in the bar for timers, volume, file copies, and microphone or camera use
 - Window overview, Alt + Tab replacement, snap zones, hot corners
@@ -117,20 +116,12 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 
 | | |
 |---|---|
-| **Ours** | WinLix |
-| **Eighties** | TempleOS, DOS, Commodore 64, Amiga, Atari, Macintosh, Unix terminal |
-| **Nineties** | NeXTSTEP, Windows 95, OS/2 Warp, CDE, IRIX, BeOS, Mac OS 8, Plan 9 |
-| **2000s** | Windows 2000, Windows XP, Mac OS X, Windows 7, Windows 8 |
-| **Linux** | GNOME, Ubuntu, Plasma, Linux Mint, elementary, Hyprland, i3, Kali |
-| **Today** | Windows 11, macOS, ChromeOS |
+| **WinLix** | Linux on Windows: a clear bar with music and load, code letters, two desktops, no icons |
+| **Windows 11** | Icons in the middle of a frosted bar, Start above them, soft corners, and a wallpaper of its own |
 
-Each one is arranged and drawn like the system it is named after: raised buttons and a narrow Start list for Windows 95, a column of tiles and black title bars for NeXTSTEP, menus in the bar and the close box at the left for the Macintosh, boxes of characters for TempleOS and DOS. Colours, fonts, icons, window buttons and a wallpaper come with it, also in Files, Notepad, Task Manager and the settings. Title bars of other programs take on the colours, unless they draw their own.
+A template sets the bar, the dock, Start, colours, corners, material and font. Light or dark and your apps stay as they are. If it brings a wallpaper, yours is noted and comes back. You find them in Settings > *Templates*, or type the name in Start.
 
-Your wallpaper is noted and comes back. Your apps stay as they are. In Settings > *Templates* every one has a preview, or type its name in Start. Edges, window buttons, icon styles and everything else can also be chosen on their own.
-
-Save your own under a name, change it, copy it as one line of text for another PC. *Go back* returns to what you had before you tried a template, even after looking through several.
-
-They are drawn from scratch in the style of those systems. They contain no code, pictures or fonts from them, and AntiBloat is not connected with their makers.
+Everything can be changed afterwards. Save your own under a name, change it, or copy it as one line of text for another PC. *Go back* returns to what you had before you tried a template.
 
 ### Wallpapers
 

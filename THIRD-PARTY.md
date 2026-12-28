@@ -16,11 +16,7 @@ Seven themes use these palettes. Some values are adjusted for contrast.
 | [Tokyo Night](https://github.com/folke/tokyonight.nvim) | Folke Lemaitre | Apache 2.0 |
 | [Dracula](https://github.com/dracula/dracula-theme) | Dracula Theme | MIT |
 
-Most templates carry the names of operating systems and desktops, because they are arranged and drawn in a similar way. The names belong to their owners. No code, pictures or fonts come from them, and AntiBloat is not connected with them. The wallpapers of the templates are painted by `src/ui/scenery.rs`.
-
-## Pixel fonts
-
-`assets/pixel.ttf` and `assets/pixel8.ttf` contain a part of the characters of UNSCII 2.1 by Viznut (unscii-16 and unscii-8, http://viznut.fi/unscii/), converted to TrueType. These two variants are in the public domain.
+The Windows 11 template is arranged like Windows 11 and has its name from there. The wallpaper is painted by `src/ui/scenery.rs`; no pictures of Microsoft are included.
 
 ## Weather
 

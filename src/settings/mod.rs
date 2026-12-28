@@ -50,7 +50,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, /** Templates: which ones are shown, and what is done with one's own */ Group(usize), SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
@@ -65,7 +65,7 @@ pub struct Settings {
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
-    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>, /** Installed Spicetify, and a newer one */ spice: Option<Result<(String, Option<String>), String>>, /** Spicetify is being changed */ spicing: bool, /** Which templates are shown */ group: usize, /** Deleted template, to bring it back */ gone: templates::Gone, /** Option that was refused, and why */ clash: Option<(&'static str, &'static str)>,
+    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>, /** Installed Spicetify, and a newer one */ spice: Option<Result<(String, Option<String>), String>>, /** Spicetify is being changed */ spicing: bool, /** Deleted template, to bring it back */ gone: templates::Gone, /** Option that was refused, and why */ clash: Option<(&'static str, &'static str)>,
     places: crate::shell::vpn::Places, /** Scroll position and range of the page list */ side: Glide, side_most: std::cell::Cell<f32>, /** Wallpaper preview */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
@@ -118,7 +118,7 @@ impl Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false, clash: None, group: 0, gone: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false, clash: None, gone: None,
         };
         v.look();
         v
@@ -345,7 +345,7 @@ impl Settings {
             Act::Spice(on) => { win::post(win::hub(), crate::shell::SPICE, on as usize, 0); win::timer(self.me, NUMBERS, 400); }
             a @ (Act::Wish(_) | Act::Set(_) | Act::GetGo | Act::Upgrade | Act::Folder(_) | Act::Report | Act::Fresh | Act::TakeFresh | Act::CopyPick | Act::PastePick | Act::Proof) => self.act_more(a),
             a @ (Act::NextWall | Act::NeverWall | Act::WallPage | Act::KeepWall | Act::WallTab(_) | Act::Shelf(_) | Act::Hang(_) | Act::Like(_) | Act::LikeThis | Act::MoreWalls | Act::Mine | Act::Workshop) => self.act_gallery(a),
-            a @ (Act::Group(_) | Act::SaveLook | Act::WearOwn(_) | Act::KeepOwn(_) | Act::DropOwn(_) | Act::CopyOwn(_) | Act::Undrop | Act::LookBefore) => self.act_template(a),
+            a @ (Act::SaveLook | Act::WearOwn(_) | Act::KeepOwn(_) | Act::DropOwn(_) | Act::CopyOwn(_) | Act::Undrop | Act::LookBefore) => self.act_template(a),
             a @ (Act::CopyLook | Act::PasteLook | Act::TakeLook | Act::LeaveLook | Act::BackLook | Act::Postcard) => self.act_look(a),
             Act::Leave(n) => self.act_leaving(n), Act::May(i, n) => self.act_may(i, n), Act::Along(n) => self.act_along(n),
             Act::Space => sys::ourselves(&format!("--files \"space:{}\\\"", std::env::var("SystemDrive").unwrap_or("C:".into()))),
@@ -560,7 +560,6 @@ mod tests {
 #[cfg(test)]
 mod monkey {
     use super::*;
-    use super::templates::GROUPS;
     /// Renders every page at odd window sizes
     #[test]
     fn pages_fit_any_size() {
@@ -741,10 +740,8 @@ mod monkey {
     fn options_look() {
         crate::monkey::apart("optionslook");
         crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
-        // Colour themes, or whole templates
-        let (key, list) = std::env::var("AB_DESIGNS").map(|d| ("design", d)).unwrap_or_else(|_| ("colors", std::env::var("AB_COLORS").unwrap_or("plain".into())));
-        for colors in list.split(',') {
-            config::set_for_test(key, colors);
+        for colors in std::env::var("AB_COLORS").unwrap_or("plain".into()).split(',') {
+            config::set_for_test("colors", colors);
             for page in std::env::var("AB_PAGES").unwrap_or("look,bar,dock,launcher,files,keys,link,system".into()).split(',') {
                 let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
                 let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
@@ -812,7 +809,6 @@ mod monkey {
             assert_eq!(cfg().own.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["Work", "A name as long as it may be he"]);
             v.act(Act::WearOwn(0));
             v.act(Act::Opt("dock_size", "60".into()));
-            v.act(Act::Group(GROUPS.len() - 1));
             assert!(v.hots.iter().any(|h| h.1 == Act::KeepOwn(0)) || { v.paint(); v.hots.iter().any(|h| h.1 == Act::KeepOwn(0)) }, "a change can be kept");
             look(&mut v, "own");
             v.act(Act::KeepOwn(0));
@@ -822,12 +818,12 @@ mod monkey {
             look(&mut v, "deleted");
             v.act(Act::Undrop);
             assert_eq!(cfg().own[0].name, "Work");
-            for id in ["ubuntu", "win95"] { v.act(Act::Opt("design", id.into())); }
+            for id in ["linux", "win11"] { v.act(Act::Opt("design", id.into())); }
             assert!(cfg().get("dock") == "off" && v.hots.iter().any(|h| h.1 == Act::LookBefore) || { v.paint(); v.hots.iter().any(|h| h.1 == Act::LookBefore) });
             v.act(Act::LookBefore);
             assert!(cfg().get("dock_size") == "60" && cfg().linux());
             v.act(Act::CopyOwn(0));
-            for n in 1..GROUPS.len() { v.act(Act::Group(n)); look(&mut v, GROUPS[n].0); }
+            look(&mut v, "end");
             drop(v);
             win::close(me);
         }

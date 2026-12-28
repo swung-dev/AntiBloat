@@ -121,7 +121,7 @@ fn painted(b: &mut Before, kind: &str, seed: u32, inks: crate::ui::wall::Inks) -
     let mut keep = vec![];
     put(b, &mut |_, w, h| {
         let to = config::home().join(format!("{PAINTED}{kind}-{seed}-{w}x{h}-{:06x}{}.jpg", inks.light, if inks.white { "-white" } else { "" }));
-        if !to.exists() { let p = match kind.strip_prefix("template-") { Some(id) => crate::ui::scenery::paint(id, w, h, !inks.white), None => crate::ui::wall::paint(kind, w, h, seed, inks) }; let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
+        if !to.exists() { let p = match kind.strip_prefix("template-") { Some(_) => crate::ui::scenery::paint(w, h, !inks.white), None => crate::ui::wall::paint(kind, w, h, seed, inks) }; let _ = std::fs::create_dir_all(config::home()); crate::viewer::picture::save((p.w, p.h, &p.data), &to)?; }
         keep.push(to.clone());
         Ok(to)
     })?;

@@ -118,16 +118,13 @@ impl Notepad {
             c.clear(t.back.a(1.0));
             c.fill(rect(0.0, 0.0, self.w, self.h), t.back.a(1.0 / t.back.1.max(0.01)));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
-            crate::ui::skin::sheet(c, &t, rect(2.0, TOP + 1.0, self.w - 4.0, self.h - TOP - FOOT - self.strip_high()));
             if ready { self.paint_text(&k, &g, &seen, pair, &carets, &wide); self.paint_bars(&k, &g); if !map.is_empty() { self.paint_map(&k, &g, &map); } self.paint_page(&k, &g); } else { self.paint_empty(&k, &g); }
             self.paint_tree(&k);
             if ready { self.paint_compare(&k, &g); }
             self.paint_news(&k);
             self.paint_strip(&k);
             self.paint_foot(&k);
-            let top = Kit { t: crate::ui::skin::title(c, &t, rect(0.0, 0.0, self.w, TOP - 1.0), self.active), c, hots: RefCell::new(vec![]), hover: self.hover };
-            self.paint_top(&top);
-            k.hots.borrow_mut().extend(top.hots.into_inner());
+            self.paint_top(&k);
             if self.palette.is_some() || self.compare.is_some() { carets.borrow_mut().clear(); }
             self.paint_palette(&k);
             if self.ask.is_some() { k.hots.borrow_mut().clear(); carets.borrow_mut().clear(); self.paint_ask(&k); }
@@ -268,13 +265,17 @@ impl Notepad {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         let big = self.full.is_some() || unsafe { IsZoomed(self.me).as_bool() };
-        let ways = [Hit::Close, Hit::Max, Hit::Min];
-        let b = crate::ui::skin::buttons(c, &t, w, 0.0, big, self.active, |n| k.over(ways[n]));
-        for (r, h) in b.at.into_iter().zip(ways) { k.hot(r, h); }
-        let mut x = 5.0 + b.left;
+        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
+            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
+            let over = k.over(h);
+            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
+            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
+            k.hot(r, h);
+        }
+        let mut x = 5.0;
         for (s, h) in [("File", Hit::File), ("Edit", Hit::Edit), ("View", Hit::View)] { x += k.word(s, x, 4.0, 25.0, medium(12.0), h); }
         x += 5.0;
-        let (first, many, wide) = crate::ui::strip(self.sheets.len(), self.at, w - x - b.right - 70.0, TAB, 170.0);
+        let (first, many, wide) = crate::ui::strip(self.sheets.len(), self.at, w - x - 42.0 * 3.0 - 70.0, TAB, 170.0);
         for (n, s) in self.sheets.iter().enumerate().skip(first).take(many) {
             let r = rect(x, 4.0, wide - 2.0, 25.0);
             let (on, over) = (n == self.at, k.over(Hit::Tab(n)) || k.over(Hit::TabClose(n)));

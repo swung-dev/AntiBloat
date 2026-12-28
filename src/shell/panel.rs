@@ -1,13 +1,11 @@
 //! Quick panel: shortcuts, volume, Mullvad, music, calls, load, calendar.
 use super::{REDRAW, bar, media, menu, pages::{MIXED, live::{self, Mixer}}, sh};
-use crate::{config::cfg, sys::{self, audio, discord, media::Do}, ui::{Glide, draw::*, sign, skin, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, discord, media::Do}, ui::{Glide, draw::*, sign, theme, win::{self, DONE, Screen, View}}};
 use std::time::Instant;
 use windows::{Win32::{Foundation::*, System::SystemInformation::GetLocalTime, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
 
 const W: f32 = 372.0;
 const EDGE: f32 = 26.0;
-/// Title above it, where a system has one. The banner of Windows 95 belongs to Start alone
-fn top() -> f32 { skin::room().1 }
 const AGAIN: usize = 4; // the keyboard back from Discord
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Quick(usize), Mute, Volume, Back, Play, Next, Seek, Month(i32), Today, Load, /** Per-app volume */ Unfold, Level(usize), Hush(usize), /** Window handle of the call */ Mic(isize), Deaf(isize), Leave(isize), Person(isize, usize), /** Location list, and the switch */ Vpn, Connect }
@@ -73,7 +71,7 @@ impl Panel {
     fn layout(&mut self) {
         let song = !sh(|s| s.song.title.is_empty());
         self.high = 86.0 + 84.0 + 58.0 + self.apps() + if song { 118.0 } else { 0.0 } + if vpn().is_some() { 58.0 } else { 0.0 } + sh(|s| s.calls.calls.len().min(live::COLUMNS)) as f32 * 74.0 + 104.0 + 262.0;
-        self.surface.size(((W + 2.0 * EDGE) * self.screen.scale) as i32, ((self.high + top() + 2.0 * EDGE) * self.screen.scale) as i32);
+        self.surface.size(((W + 2.0 * EDGE) * self.screen.scale) as i32, ((self.high + 2.0 * EDGE) * self.screen.scale) as i32);
     }
     fn apps(&self) -> f32 { self.rows() as f32 * 34.0 }
     /// At most eight, fewer on small screens
@@ -91,9 +89,9 @@ impl Panel {
         let soft = t.corner.min(10.0);
         self.surface.at.set(Some(self.stands()));
         let (at, hangs) = (self.stands(), super::hang::edge(&self.screen).is_some());
-        self.surface.draw(sc, |c| { if hangs { super::hang::body(c, &t, rect(EDGE, EDGE, W, self.high), t.corner, &self.screen, at.x); } c.moved(EDGE, EDGE + top(), || {
-            let all = rect(0.0, -top(), W, self.high + top());
-            if !hangs { c.shadow(all, t.corner, 22.0, t.shade(0.5)); t.stand(c, all, t.corner, t.back, false); c.edge(all, t.corner, t.line, 1.0); if top() > 0.0 { skin::trim(c, &t, all, "Status", 0.0, 0.0); } }
+        self.surface.draw(sc, |c| { if hangs { super::hang::body(c, &t, rect(EDGE, EDGE, W, self.high), t.corner, &self.screen, at.x); } c.moved(EDGE, EDGE, || {
+            let all = rect(0.0, 0.0, W, self.high);
+            if !hangs { c.shadow(all, t.corner, 22.0, t.shade(0.5)); t.stand(c, all, t.corner, t.back, false); c.edge(all, t.corner, t.line, 1.0); }
             let (x, w) = (16.0, W - 32.0);
             c.text(&bar::time_text(false), rect(x + 4.0, 10.0, w, 44.0), Font(Face::Text, 34.0, 600), t.strong, Align::Left);
             c.text(&bar::date_text(w!("dddd, d MMMM yyyy")), rect(x + 5.0, 52.0, w, 22.0), text(13.5), t.ash, Align::Left);
@@ -105,7 +103,7 @@ impl Panel {
                 let r = rect(x + n as f32 * k + (k - 44.0) / 2.0, y, 44.0, 44.0);
                 c.round(r, t.corner.min(14.0), if hover == Some(Hit::Quick(n)) { t.over() } else { t.card });
                 c.glyph(if n == 0 { bar::net_sign(sh(|s| s.net)) } else { q.0 }, r, 16.0, t.strong);
-                c.text(q.1, if width(q.1, small) > k - 3.0 { rect(x + n as f32 * k + 1.0, y + 47.0, k - 2.0, 18.0) } else { rect(x + n as f32 * k - 4.0, y + 47.0, k + 8.0, 18.0) }, small, t.ash, Align::Center);
+                c.text(q.1, rect(x + n as f32 * k - 4.0, y + 47.0, k + 8.0, 18.0), small, t.ash, Align::Center);
                 hots.push((r, Hit::Quick(n)));
             }
             y += 84.0;
@@ -251,14 +249,12 @@ impl Panel {
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);
         let bar = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 };
-        // Next to a dock that is always there
-        let s = if cfg().on("dock") && cfg().get("dock_edge") == "right" && cfg().get("dock_hide") == "never" { Screen { all: RECT { right: s.all.right - ((super::dock::high() + cfg().num("dock_float")) * sc) as i32, ..s.all }, ..s } } else { s };
         if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { return POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.bottom - self.surface.h + ((EDGE - 8.0 - bar) * sc) as i32 }; }
         if let Some(b) = super::hang::edge(&s) { return POINT { x: s.all.right - self.surface.w + ((EDGE - super::hang::CURVE) * sc) as i32, y: b - (EDGE * sc) as i32 }; }
         let top = bar;
         POINT { x: s.all.right - self.surface.w + ((EDGE - 10.0) * sc) as i32, y: s.all.top + ((top + 8.0 - EDGE) * sc) as i32 }
     }
-    fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE - top()))).map(|h| h.1) }
+    fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
     fn pull(&mut self, l: LPARAM) {
         let x = win::spot(l, self.screen.scale).0 - EDGE;
         if let Some((r, _)) = self.hots.iter().find(|h| Some(h.1) == self.drag) { self.part = ((x - r.x) / r.w).clamp(0.0, 1.0); }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26.0
+
+**Simpler**
+- Two templates are left: WinLix and Windows 11. The other systems are gone, and so are the parts made for them: kinds of edges, pixel fonts and icons, title bars of other programs, window buttons at the left, the menu in the bar, the clock and names in the dock, the extra arrangements of Start and 27 colour themes.
+- If you use one of the removed systems, you get Windows 11, or WinLix instead of the Linux ones. Your wallpaper from before comes back with WinLix.
+- A look from 1.24 or older stays as it is, and is kept as a template of your own
+- Your own templates stay. Parts that no longer exist are left out.
+
 ## 1.25.1
 
 **Fixed**
