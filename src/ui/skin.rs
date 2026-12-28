@@ -290,6 +290,7 @@ pub fn trim(c: &Canvas, t: &Theme, r: Rect, name: &str, head: f32, foot: f32) {
 /// White letters with a shadow, on the blue of XP
 pub fn raised_text(c: &Canvas, s: &str, r: Rect, f: Font) {
     c.text(s, rect(r.x + 1.0, r.y + 1.0, r.w, r.h), f, BLACK.a(0.42), Align::Left);
+    #[cfg(test)]
     TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.pop(); }); // the shadow is no text of its own
     c.text(s, r, f, WHITE, Align::Left);
 }
