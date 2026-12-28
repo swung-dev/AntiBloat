@@ -10,7 +10,6 @@ const APPS: [u32; 7] = [0xFFCA45, 0x5865F2, 0x1ED760, 0xF24E4E, 0x34A7FF, 0xF9A6
 pub fn mini(c: &Canvas, s: Rect, cf: &Config, dark: bool) {
     let mut h = themes::find(cf.get("colors")).shades(dark, cf.on("color_all")).map(|c| Color(c, 1.0));
     if let Some(a) = u32::from_str_radix(cf.get("accent"), 16).ok().filter(|a| *a != 0xFFFFFF).map(|a| Color(a, 1.0)) {
-        if cf.on("color_all") { for x in &mut h[..9] { *x = x.mix(a, 0.14); } }
         (h[9], h[10]) = (a, a);
     }
     let clear = cf.get("material") == "clear";

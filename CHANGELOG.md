@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.27.1
+
+- Fixed: an accent colour tinted backgrounds, lines and text as well. It only changes marks, switches, buttons and meters now, and everything else stays as the theme has it. Themes still colour everything.
+- An accent and a theme can be used together: pick the theme first, then the accent
+
 ## 1.27.0
 
 **Calmer settings**

@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.27.0.zip
+Get-FileHash .\AntiBloat-1.27.1.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -102,7 +102,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 <img src="docs/images/templates.jpg" alt="The two templates: WinLix and Windows 11" width="820">
 
 - Two templates, WinLix and Windows 11, and room for your own (see below)
-- 20 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, or any colour of your own. They reach everything, or only the accents if you want black to stay black
+- 20 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, and an accent colour of your own. A theme reaches everything, or only the accents if you want black to stay black. Your own accent only changes marks, switches and buttons
 - Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, workspaces as dots or numbers, media, tray, weather, load, or the output of your own script
 - Dock at the bottom or the sides, floating or from corner to corner, with previews, folders, unread counts and drag and drop
 - Dark and light mode by hand or by time, also for Windows and other apps

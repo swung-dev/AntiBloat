@@ -149,6 +149,7 @@ pub fn seen(h: HWND) -> Image { crate::ui::draw::SHOWN.with_borrow(|s| s.as_ref(
 pub fn furnish(linux: bool, theme: &str) -> Screen {
     crate::ui::draw::SHOWN.with_borrow_mut(|s| { s.get_or_insert_default(); });
     config::set_for_test("design", if linux { "linux" } else { "clean" });
+    if let Ok(a) = std::env::var("AB_ACCENT") { config::set_for_test("accent", &a); }
     // Another template, with Start and panel of the kind that is asked for
     if std::env::var_os("AB_DESIGN").is_some() { config::set_for_test("style", if linux { "linux" } else { "clean" }); }
     // Tests choose material and letters themselves

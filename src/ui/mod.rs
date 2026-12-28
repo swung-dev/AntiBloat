@@ -17,9 +17,10 @@ pub fn theme() -> Theme {
     let c = cfg();
     let mut t = base();
     let (own, all) = (c.get("accent") != "FFFFFF", c.on("color_all"));
-    let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None }.map(|x| Color(x, 1.0)).or((own && all).then_some(t.accent));
+    let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None }.map(|x| Color(x, 1.0));
     themes::find(c.get("colors")).dress(&mut t, own, all && !from.is_some_and(Color::vivid));
-    if let Some(x) = from { themes::tinted(&mut t, x, all); }
+    // An own accent never reaches backgrounds, lines and texts
+    if let Some(x) = from { themes::tinted(&mut t, x, all); } else if own { let a = t.accent; themes::tinted(&mut t, a, false); }
     t
 }
 thread_local!(static SONG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });

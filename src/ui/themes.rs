@@ -173,20 +173,34 @@ mod tests {
             }
         } } } }
     }
-    /// With it a theme or an own colour reaches everything, on the wallpaper as well
+    /// With it a theme reaches everything, on the wallpaper as well
     #[test]
     fn colours_go_everywhere() {
         for half in ["dark", "light"] { for design in ["linux", "clean"] {
             let show = |colors: &str, accent: &str| { for (k, v) in [("design", design), ("theme", half), ("colors", colors), ("accent", accent)] { config::set_for_test(k, v); } theme() };
             let plain = show("plain", "FFFFFF");
             assert!(grounds(&plain).iter().all(|c| !c.vivid()) && [0.02, 0.9].iter().all(|b| { let w = plain.on_wall(*b); !w.strong.vivid() && !w.accent.vivid() }));
-            for t in LOOKS[1..].iter().map(|l| show(l.id, "FFFFFF")).chain(["4C8DFF", "4CC38A", "F2A33A", "F2686B", "B07CFF"].map(|a| show("plain", a))) {
+            for t in LOOKS[1..].iter().map(|l| show(l.id, "FFFFFF")) {
                 assert!(t.back != plain.back && t.line != plain.line && t.text != plain.text && t.accent != plain.accent, "{half} {design} {:06X}", t.accent.0);
                 fine(&t, half);
                 for (b, wall) in [(0.0, 0x000000), (0.02, 0x2A2A2A), (0.9, 0xF3F3F3), (1.0, 0xFFFFFF)] { let w = t.on_wall(b); assert!(w.accent.vivid() && w.strong.against(Color(wall, 1.0)) > 4.3 && w.accent.against(Color(wall, 1.0)) > 2.8, "{half} {b} {:06X} {:06X}", w.strong.0, w.accent.0); }
             }
-            assert!(grounds(&show("plain", "808080")).iter().all(|c| !c.vivid()), "grey is no colour");
         } }
+    }
+    /// An own accent changes marks, switches and buttons, and leaves backgrounds, lines and texts as the theme has them
+    #[test]
+    fn an_accent_is_only_an_accent() {
+        for half in ["dark", "light"] { for design in ["linux", "clean"] { for all in ["on", "off"] { for l in LOOKS {
+            let show = |accent: &str| { for (k, v) in [("design", design), ("theme", half), ("color_all", all), ("colors", l.id), ("accent", accent)] { config::set_for_test(k, v); } theme() };
+            let plain = show("FFFFFF");
+            for a in ["4C8DFF", "4CC38A", "F2A33A", "F2686B", "B07CFF"] {
+                let (t, name) = (show(a), format!("{} {half} {design} {all} {a}", l.name));
+                assert!(grounds(&t) == grounds(&plain), "{name}: more than the accent changed");
+                assert!(t.accent != plain.accent && t.ring == t.accent && t.sound == t.accent, "{name}: the accent did not change");
+                fine(&t, &name);
+                if l.id == "plain" { for b in [0.0, 0.9] { let w = t.on_wall(b); assert!(w.accent.vivid() && !w.strong.vivid(), "{name}: on the wallpaper"); } }
+            }
+        } } } }
     }
     /// A theme after an own colour, and the other way round
     #[test]
@@ -210,8 +224,8 @@ mod tests {
             assert_eq!(is.join(" "), all, "{design} {half}");
             assert_eq!((t.back.1, t.corner), (1.0, 14.0));
         }
-        config::set_for_test("accent", "4C8DFF");
-        config::set_for_test("color_all", "off");
+        // In the light theme this blue would be made a little darker, to be seen
+        for (k, v) in [("theme", "dark"), ("accent", "4C8DFF"), ("color_all", "off")] { config::set_for_test(k, v); }
         assert_eq!((theme().accent.0, theme().ring.0, theme().sound.0), (0x4C8DFF, 0x4C8DFF, 0x4C8DFF));
     }
 }
