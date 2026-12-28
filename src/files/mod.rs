@@ -47,7 +47,7 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize) }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
@@ -535,6 +535,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             Hit::Head(b) => self.sort_by(b),
             Hit::Sort => self.menu_sort(), Hit::More => self.menu_place(),
             Hit::View => self.menu_view(),
+            Hit::See(v) => self.show_as((v, self.by, self.down, self.apart)),
             Hit::Details => { let v = if cfg().on("files_details") { "off" } else { "on" }; self.set("files_details", v); self.weigh(); }
             Hit::Act(a) => match a {
                 Act::Open => self.open_chosen(false), Act::Copy => self.copy(false), Act::Cut => self.copy(true), Act::Rename => self.rename(), Act::Delete => self.delete(false), Act::Menu => self.menu_items(),
@@ -1181,7 +1182,14 @@ mod tests {
         v.borrow_mut().go(Place::Dir(d.clone()));
         pump(400);
         assert!((v.borrow().view, v.borrow().by, v.borrow().down) == (See::Huge, By::Time, true), "this one remembers");
-        { let mut f = v.borrow_mut(); f.zoom(-1); assert_eq!(f.view, See::Large); f.zoom(-9); assert_eq!(f.view, See::Details); }
+        for view in [See::Large, See::Details] {
+            { let mut f = v.borrow_mut(); f.paint(); }
+            let r = v.borrow().hots.iter().find(|x| x.1 == Hit::See(view)).unwrap().0;
+            let at = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            send(WM_LBUTTONDOWN, 1, at); send(WM_LBUTTONUP, 0, at);
+            assert!((v.borrow().view, v.borrow().by, v.borrow().down) == (view, By::Time, true), "the button changes the view and keeps the order");
+        }
+        { let mut f = v.borrow_mut(); f.show_as((See::Huge, By::Time, true, false)); f.zoom(-1); assert_eq!(f.view, See::Large); f.zoom(-9); assert_eq!(f.view, See::Details); }
         { let mut f = v.borrow_mut(); f.show_as((See::Large, By::Time, true, true)); f.paint(); assert!(!f.lay.heads.is_empty()); f.go(Place::Dir(r"C:\Windows".into())); assert!(f.lay.spots.len() == f.tab().items.len()); f.step(true); f.paint(); }
         pump(700);
         std::fs::write(d.join("Link.lnk"), "x").unwrap();

@@ -83,7 +83,7 @@ impl Files {
             c.fade.set(1.0);
             self.paint_empty(&k);
             self.paint_beside(&k);
-            if pane > 0.0 { self.paint_pane(&k, rect(w - pane + 2.0, TOP + TOOLS, pane - 8.0, h - TOP - TOOLS - 6.0)); }
+            if pane > 0.0 { self.paint_pane(&k, rect(w - pane + 2.0, TOP + TOOLS, pane - 8.0, h - TOP - TOOLS - FOOT)); }
             self.paint_foot(&k, w - pane);
             if self.over.is_none() { self.paint_pill(&k); } else { k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Side(_))); self.paint_over(&k); }
             self.paint_tools(&k);
@@ -426,9 +426,23 @@ impl Files {
         let hidden = tab.all.iter().filter(|i| i.hidden).count();
         if hidden > 0 && !cfg().on("files_hidden") { s = format!("{s}, {hidden} hidden"); }
         if self.busy > 0 { s = "Working".into(); }
-        k.say(&s, rect(WIDE + 9.0, y, 400.0, FOOT - 2.0), text(11.0), t.ash);
+        // The two views File Explorer has in this corner
+        let mut x = self.w - 5.0;
+        for v in [See::Large, See::Details] {
+            x -= 23.0;
+            let (r, h, lit) = (rect(x, y, 23.0, FOOT - 1.0), Hit::See(v), self.view == v);
+            if k.over(&h) { k.c.round(r, k.round(6.0), t.over()); } else if lit { k.c.round(r, k.round(6.0), t.fold); }
+            let (i, ink) = (rect(x + 5.0, y + 3.0, 13.0, 13.0), if lit || k.over(&h) { t.strong } else { t.ash });
+            k.c.edge(i, 1.5, ink, 1.0);
+            if v == See::Details { for n in 1..4 { k.c.fill(rect(i.x + 3.0, i.y + n as f32 * 3.0, 7.0, 1.0), ink); } } else { k.c.fill(rect(i.x + 1.0, i.y + 9.0, 11.0, 3.0), ink); }
+            k.hot(r, h);
+        }
+        let right = right.min(x) - 10.0;
         let d = tab.place.dir().and_then(|p| self.drives.iter().filter(|d| p.starts_with(&d.path)).max_by_key(|d| d.path.as_os_str().len()));
-        if let Some(d) = d { k.c.text(&format!("{} free", list::size_text(d.free)), rect(right - 210.0, y, 200.0, FOOT - 2.0), text(11.0), t.ash, Align::Right); }
+        let free = d.map_or(String::new(), |d| format!("{} free", list::size_text(d.free)));
+        let fw = width(&free, text(11.0)) + 2.0;
+        k.c.text(&free, rect(right - fw, y, fw, FOOT - 2.0), text(11.0), t.ash, Align::Right);
+        k.say(&s, rect(WIDE + 9.0, y, right - fw - WIDE - 21.0, FOOT - 2.0), text(11.0), t.ash);
     }
 
     /// Action bar for the selected files

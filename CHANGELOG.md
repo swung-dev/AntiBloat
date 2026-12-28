@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.22.0
+
+**Files**
+- Two buttons in the bottom right corner switch between details and large icons, as in File Explorer. The button at the top still has all seven views.
+
+**Uses less**
+- Moving the mouse: Windows reported every step of it to AntiBloat, up to 1000 a second with a gaming mouse, also in games. It no longer listens while the mouse moves.
+- Busy programs: some ask the taskbar the same thing more than a hundred times a second. AntiBloat answers from memory now and asks Explorer twice a second, which saves work in both.
+- Icons that send many changes: the same again is ignored, and moving ones are passed on twice a second. The last change always arrives.
+- Task Manager: idle engines of the graphics card take turns, so each look at the PC costs less
+- The log names a program that keeps the taskbar busy
+
 ## 1.21.0
 
 **A full snipping tool**
