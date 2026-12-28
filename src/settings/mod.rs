@@ -64,7 +64,7 @@ pub struct Settings {
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
     now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
-    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>, /** Installed Spicetify, and a newer one */ spice: Option<Result<(String, Option<String>), String>>, /** Spicetify is being changed */ spicing: bool,
+    wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>, /** Installed Spicetify, and a newer one */ spice: Option<Result<(String, Option<String>), String>>, /** Spicetify is being changed */ spicing: bool, /** Option that was refused, and why */ clash: Option<(&'static str, &'static str)>,
     places: crate::shell::vpn::Places, /** Scroll position and range of the page list */ side: Glide, side_most: std::cell::Cell<f32>, /** Wallpaper preview */ shown: Option<(String, std::rc::Rc<Image>)>,
 }
 
@@ -117,7 +117,7 @@ impl Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false, clash: None,
         };
         v.look();
         v
@@ -277,6 +277,7 @@ impl Settings {
 
     fn act(&mut self, a: Act) {
         if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
+        self.clash = None;
         match a {
             Act::Page(p) => self.go(p),
             Act::Connect => self.places.turn(), Act::OtherServer => self.places.other(), Act::Place(n) => self.places.choose(n), Act::Fold(n) => self.places.fold(n, None),
@@ -317,7 +318,7 @@ impl Settings {
             },
             // A painted one ends the choosing
             Act::Opt("wall", v) => { config::change(|c| c.set("wall_auto", "off")); self.set("wall", &v); self.shown = None; }
-            Act::Opt(k, v) => self.set(k, &v),
+            Act::Opt(k, v) => match cfg().clash(k, &v) { Some(why) => self.clash = Some((k, why)), None => self.set(k, &v) },
             Act::Reset(p) => { config::change(|c| c.reset(p)); self.set("theme", cfg().get("theme")); }
             Act::Shell(on) => { if on { sys::ourselves(""); } else { win::post(win::hub(), crate::shell::QUIT, 0, 0); } win::timer(self.me, NUMBERS, 700); }
             Act::Type(f) => self.write_in(f),
@@ -774,6 +775,38 @@ mod monkey {
             } }
         }
         assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    }
+    /// A place that is taken stays taken, and the row says by what
+    #[test]
+    fn says_what_is_there_already() {
+        crate::monkey::apart("settingsclash");
+        for (w, font) in [(860, "Cascadia Code"), (1080, "")] {
+            crate::monkey::furnish(true, "dark");
+            for (k, v) in [("font", font), ("dock_edge", "bottom"), ("bar_edge", "top")] { config::set_for_test(k, v); }
+            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 740 }, owner: None };
+            let (me, v) = win::open(Settings::new("bar", 1.0), style).unwrap();
+            let mut v = v.borrow_mut();
+            v.me = me;
+            v.resize();
+            v.paint();
+            let tall = v.tall;
+            let told = |v: &mut Settings| { let l = crate::monkey::smudges(|| v.paint()); assert!(l.is_empty(), "{l:?}"); v.clash.map(|c| c.0) };
+            v.act(Act::Opt("bar_edge", "bottom".into()));
+            assert_eq!((cfg().get("bar_edge"), told(&mut v)), ("top", Some("bar_edge")));
+            assert!(v.tall > tall, "there is a line for it");
+            v.surface.save(&format!("clash-{w}.bmp"));
+            // Does what it says, and the way is free
+            v.act(Act::Opt("dock_edge", "left".into()));
+            v.act(Act::Opt("bar_edge", "bottom".into()));
+            assert_eq!((cfg().get("bar_edge"), told(&mut v)), ("bottom", None));
+            v.act(Act::Page("dock"));
+            v.act(Act::Opt("dock_edge", "bottom".into()));
+            assert_eq!((cfg().get("dock_edge"), told(&mut v)), ("left", Some("dock_edge")));
+            v.act(Act::Opt("dock", "off".into()));
+            assert_eq!((cfg().get("dock"), told(&mut v)), ("on", Some("dock")));
+            drop(v);
+            win::close(me);
+        }
     }
     #[test]
     fn chooses_the_wallpaper() {

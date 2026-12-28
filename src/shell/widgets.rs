@@ -232,8 +232,11 @@ impl View for Thing {
                 self.at = POINT { x: snap(was.x + p.x - from.x), y: snap(was.y + p.y - from.y) };
                 self.surface.show(self.me, self.at.x, self.at.y, 1.0);
             },
-            WM_LBUTTONUP => if self.held.take().is_some() {
+            WM_LBUTTONUP => if let Some((_, was)) = self.held.take() {
                 unsafe { let _ = ReleaseCapture(); }
+                let r = RECT { left: self.at.x, top: self.at.y, right: self.at.x + self.surface.w, bottom: self.at.y + self.surface.h };
+                let others = LIST.with_borrow(|l| l.iter().map(|x| x.1).filter(|h| *h != self.me).collect::<Vec<_>>());
+                if super::occupied(r, others.into_iter().chain(sh(|s| s.bars.clone()))) { self.at = was; self.surface.show(self.me, was.x, was.y, 1.0); return DONE; }
                 let a = self.screen.all;
                 let s = Spot((((self.at.x + self.surface.w / 2 - a.left) as f32) / (a.right - a.left) as f32).clamp(0.02, 0.98), (((self.at.y + self.surface.h / 2 - a.top) as f32) / (a.bottom - a.top) as f32).clamp(0.02, 0.98));
                 config::change(|c| { c.spots.insert(ALL[self.key].0.into(), s); });
@@ -256,6 +259,29 @@ pub type Spots = BTreeMap<String, Spot>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Dropped on another one it goes back, next to it it stays
+    #[test]
+    fn nothing_lands_on_another() {
+        crate::monkey::apart("thingsdrop");
+        let s = crate::monkey::furnish(true, "dark");
+        for (k, v) in [("w_clock", "large"), ("w_month", "on"), ("bar", "off")] { crate::config::set_for_test(k, v); }
+        for a in ALL.iter().filter(|a| !matches!(a.0, "w_clock" | "w_month")) { crate::config::set_for_test(a.0, "off"); }
+        build(s);
+        MOVES.set(true);
+        let l = LIST.with_borrow(|l| l.clone());
+        assert_eq!(l.len(), 2);
+        let (one, other) = (l[0].1, win::rect_of(l[1].1));
+        let drop_at = |x: i32, y: i32| { let v = win::find(one).unwrap(); let mut v = v.borrow_mut(); let t = unsafe { &mut *(&mut *v as *mut dyn View as *mut Thing) }; let was = t.at; t.held = Some((POINT::default(), was)); t.at = POINT { x, y }; t.message(WM_LBUTTONUP, WPARAM(0), LPARAM(0)); (was, t.at) };
+        let (was, now) = drop_at(other.left + 20, other.top + 20);
+        assert!(was == now && !cfg().spots.contains_key(ALL[l[0].0].0), "it went back");
+        let r = win::rect_of(one);
+        // Somewhere else on this screen
+        let free = [(s.all.left + 40, s.all.top + 40), (s.all.left + 40, s.all.bottom - (r.bottom - r.top) - 40), (s.all.right - (r.right - r.left) - 40, s.all.bottom - (r.bottom - r.top) - 40)].into_iter().find(|(x, y)| *x + r.right - r.left < other.left || *x > other.right || *y + r.bottom - r.top < other.top || *y > other.bottom).unwrap();
+        drop_at(free.0, free.1);
+        assert!(cfg().spots.contains_key(ALL[l[0].0].0), "it stays there");
+        MOVES.set(false);
+        end();
+    }
     #[test]
     fn time_in_words() {
         for (h, m, s) in [(9, 0, "nine o'clock"), (9, 10, "ten past nine"), (9, 15, "quarter past nine"), (9, 30, "half past nine"), (9, 45, "quarter to ten"), (9, 58, "ten o'clock"), (12, 35, "twenty-five to one"), (23, 59, "twelve o'clock"), (0, 5, "five past twelve"), (13, 21, "twenty past one")] { assert_eq!(words(h, m), s, "{h}:{m}"); }

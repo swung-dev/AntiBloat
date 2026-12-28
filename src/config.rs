@@ -323,6 +323,25 @@ impl Config {
         if key == "colors" { self.set("accent", "FFFFFF"); }
         if matches!(key, "colors" | "accent") { self.set("colors_from", "theme"); }
     }
+    fn low(&self) -> bool { self.on("bar") && self.get("bar_edge") == "bottom" }
+    /// What stands at the lower edge besides the bar
+    fn below(&self) -> Option<&'static str> { if self.on("dock") { (self.get("dock_edge") == "bottom").then_some("dock") } else { (self.get("bar_windows") == "off").then_some("taskbar") } }
+    /// Why `key` cannot become `value`: the bar would lie on the dock or on the taskbar of Windows, and nobody could reach what is under it
+    pub fn clash(&self, key: &str, value: &str) -> Option<&'static str> {
+        let mut new = self.clone();
+        new.pick(key, value);
+        let what = new.below().filter(|_| new.low() && !(self.low() && self.below().is_some()))?;
+        Some(match (key, what) {
+            ("bar_edge" | "bar", "dock") => "Your dock is there already. Move the dock to the left or right first: Dock, Place",
+            ("bar_edge" | "bar", _) => "The taskbar of Windows is there already. Turn on the dock or \"Apps in the bar\" first",
+            ("dock_edge", _) => "The bar is there already. Move the bar to the top first: Top bar, Place",
+            ("dock", "dock") => "The bar is where the dock would be. Move the bar to the top first: Top bar, Place",
+            ("dock" | "bar_windows", _) => "The taskbar of Windows would come back where the bar is. Move the bar to the top first: Top bar, Place",
+            _ => return None,
+        })
+    }
+    /// Templates, shared looks and settings from before 1.23.1 can still ask for both. The dock keeps its place.
+    fn part(&mut self) { if self.low() && self.below() == Some("dock") { self.options.insert("bar_edge".into(), "top".into()); } }
     /// Every part once, including ones that are newer than the saved order
     pub fn bar_order(&self) -> Vec<&'static str> { let mut l: Vec<&'static str> = self.bar_order.iter().filter_map(|k| BAR_PARTS.iter().find(|p| p.0 == k).map(|p| p.0)).collect(); for (n, p) in BAR_PARTS.iter().enumerate() { if !l.contains(&p.0) { l.insert(n.min(l.len()), p.0); } } l }
     /// The look as one line of text with a checksum
@@ -344,10 +363,14 @@ impl Config {
     fn read() -> Option<Config> {
         for _ in 0..5 {
             match std::fs::read_to_string(file()) {
-                Ok(text) => return Some(serde_json::from_str(&text).unwrap_or_else(|_| {
-                    let _ = std::fs::rename(file(), file().with_extension("broken.json"));
-                    Config::default()
-                })),
+                Ok(text) => {
+                    let mut c: Config = serde_json::from_str(&text).unwrap_or_else(|_| {
+                        let _ = std::fs::rename(file(), file().with_extension("broken.json"));
+                        Config::default()
+                    });
+                    c.part();
+                    return Some(c);
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Config::default()),
                 // The other process is replacing the file
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(15)),
@@ -410,6 +433,7 @@ pub fn change(f: impl FnOnce(&mut Config)) {
     let old = if crate::DRY { (*cfg()).clone() } else { Config::read().unwrap_or_else(|| (*cfg()).clone()) };
     let mut new = old.clone();
     f(&mut new);
+    new.part();
     if new != old && !crate::DRY && let Err(e) = new.save() { crate::log(&format!("settings not saved: {e}")); }
     NOW.with(|c| *c.borrow_mut() = Rc::new(new));
 }
@@ -421,6 +445,32 @@ pub fn set_for_test(key: &str, value: &str) { let mut c = (*cfg()).clone(); c.se
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The bar never ends up on the dock or on the taskbar of Windows, whichever is moved last
+    #[test]
+    fn nothing_takes_the_place_of_another() {
+        let of = |l: &[(&str, &str)]| { let mut c = Config::default(); for (k, v) in l { c.set(k, v); } c };
+        // What is there, what somebody presses, and whether that is refused
+        for (there, key, value, no) in [
+            (&[("design", "linux")][..], "bar_edge", "bottom", true),
+            (&[("design", "linux"), ("dock_edge", "left")], "bar_edge", "bottom", false),
+            (&[("design", "linux"), ("dock_edge", "left"), ("bar_edge", "bottom")], "dock_edge", "right", false),
+            (&[("design", "linux"), ("dock_edge", "left"), ("bar_edge", "bottom")], "dock_edge", "bottom", true),
+            (&[("design", "linux"), ("dock_edge", "left"), ("bar_edge", "bottom")], "dock", "off", true),
+            (&[("design", "linux"), ("bar", "off"), ("bar_edge", "bottom")], "bar", "on", true),
+            (&[("design", "linux"), ("dock", "off")], "bar_edge", "bottom", true),
+            (&[("design", "linux"), ("dock", "off"), ("bar_windows", "names")], "bar_edge", "bottom", false),
+            (&[("design", "classic")], "dock", "on", true),
+            (&[("design", "classic")], "bar_windows", "off", true),
+            (&[("design", "classic")], "bar_edge", "top", false),
+            (&[("design", "classic")], "design", "linux", false),
+            (&[("design", "linux")], "dock_size", "48", false),
+        ] { assert_eq!(of(there).clash(key, value).is_some(), no, "{there:?}: {key} {value}"); }
+        for t in TEMPLATES { let mut c = of(&[("design", t.0)]); let was = c.get("bar_edge").to_string(); c.part(); assert_eq!(c.get("bar_edge"), was, "{}", t.0); }
+        // From before this rule, or from the look of somebody else
+        for (k, v) in [("design", "linux"), ("dock_edge", "bottom")] { set_for_test(k, v); }
+        change(|c| c.set("bar_edge", "bottom"));
+        assert_eq!((cfg().get("bar_edge"), cfg().get("dock_edge")), ("top", "bottom"));
+    }
     #[test]
     fn defaults_are_valid_and_keys_unique() {
         for (i, o) in OPTIONS.iter().enumerate() {

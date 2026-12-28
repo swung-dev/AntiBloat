@@ -781,7 +781,8 @@ impl Settings {
         // The buttons go below a title that would not fit next to them
         let below = !l.is_empty() && width(o.title, medium(13.5)) > w - pw - 48.0;
         let top = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
-        let h = top + if below { 38.0 } else { 0.0 };
+        let why = self.clash.filter(|c| c.0 == o.key).map(|c| (c.1, height(c.1, medium(12.0), w - 36.0)));
+        let h = top + if below { 38.0 } else { 0.0 } + why.map_or(0.0, |w| w.1 + 12.0);
         k.card(rect(x, y, w, h));
         let tw = w - if matches!(o.kind, Kind::Toggle) { 100.0 } else if below { 36.0 } else if l.is_empty() { 330.0 } else { pw + 48.0 };
         if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, tw, top), medium(13.5), t.strong, Align::Left); } else {
@@ -789,7 +790,8 @@ impl Settings {
             c.text(o.about, rect(x + 18.0, y + 32.0, tw, 18.0), text(12.0), t.ash, Align::Left);
             if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
         }
-        let mid = y + h / 2.0;
+        if let Some((s, tall)) = why { c.lines(s, rect(x + 18.0, y + h - tall - 12.0, w - 36.0, tall + 2.0), medium(12.0), t.warn); }
+        let mid = y + top / 2.0;
         match o.kind {
             Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
             Kind::Choice(_) => if below { k.picks(x + 18.0 + pw.min(tw), y + top - 6.0, tw, &l) } else { k.picks(x + w - 18.0, mid - 16.0, pw, &l) },
@@ -801,7 +803,7 @@ impl Settings {
                 c.round(line, 2.0, t.faint);
                 c.round(rect(line.x, line.y, line.w * p, 4.0), 2.0, t.accent);
                 c.round(rect(line.x + line.w * p - 7.0, mid - 7.0, 14.0, 14.0), 7.0, t.strong);
-                c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, h), medium(12.5), t.text, Align::Right);
+                c.text(&format!("{n:.0}{unit}"), rect(x + w - 80.0, y, 62.0, top), medium(12.5), t.text, Align::Right);
                 k.hot(r, Act::Slide(o.key));
             }
             Kind::Words(hint, _) => {

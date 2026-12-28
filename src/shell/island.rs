@@ -121,7 +121,8 @@ impl Island {
         let at = self.stands();
         self.surface.show(self.me, at.x, at.y + below, (p * 1.6).min(1.0));
     }
-    fn stands(&self) -> POINT { let (s, sc, float) = (self.screen.all, self.screen.scale, cfg().num("dock_float")); POINT { x: s.right - self.surface.w + ((ROOM - if float > 0.0 { 8.0 } else { 0.0 }) * sc) as i32, y: s.bottom - self.surface.h + ((ROOM - float) * sc) as i32 } }
+    /// On top of the bar, if that is at the bottom
+    fn stands(&self) -> POINT { let (s, sc, float) = (self.screen.all, self.screen.scale, cfg().num("dock_float")); let bar = if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { cfg().num("bar_height") } else { 0.0 }; POINT { x: s.right - self.surface.w + ((ROOM - if float > 0.0 { 8.0 } else { 0.0 }) * sc) as i32, y: s.bottom - self.surface.h + ((ROOM - float - bar) * sc) as i32 } }
     fn hit(&self, l: LPARAM) -> Option<Hit> { let p = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn fold(&mut self, open: bool) { if open != self.open { self.open = open; self.more.slide(open as i32 as f32, 360.0); win::animate(self.me); } }
 }

@@ -72,10 +72,12 @@ impl Dock {
     /// Largest icon size at which everything fits, including the island in the corner
     fn fits(&self) -> f32 {
         let s = &self.screen;
-        let long = if self.side() == 0 { s.all.right - s.all.left } else { s.all.bottom - s.all.top } as f32 / s.scale;
+        // At the side it ends where the bar begins
+        let bar = if cfg().on("bar") { cfg().num("bar_height") } else { 0.0 } * if cfg().get("dock_align") == "start" { 1.0 } else { 2.0 };
+        let long = if self.side() == 0 { (s.all.right - s.all.left) as f32 / s.scale } else { (s.all.bottom - s.all.top) as f32 / s.scale - bar };
         let island = sh(|s| s.island);
-        let beside = if self.side() == 0 && s.main && win::visible(island) { win::rect_of(island) } else { RECT::default() };
-        let beside = (beside.right - beside.left) as f32 / s.scale;
+        let beside = if self.side() != 1 && s.main && win::visible(island) { win::rect_of(island) } else { RECT::default() };
+        let beside = if self.side() == 0 { beside.right - beside.left } else { beside.bottom - beside.top } as f32 / s.scale;
         // A centred dock loses the space on both sides
         let room = long - 32.0 - if cfg().get("dock_align") == "start" { beside } else { 2.0 * beside };
         let n: f32 = self.list.iter().map(|e| if e.id.starts_with("gap:") { 0.4 } else { 1.0 }).sum();
@@ -594,6 +596,27 @@ mod tests {
         }
         for x in 0..60 { d.x = x as f32 * w / 59.0; let p = d.spread(); assert!(p.windows(2).all(|p| p[1].0 >= p[0].0 + p[0].1 - 0.1), "{p:?}"); }
         assert!(d.size() * (1.0 + d.grow()) < d.cell() && d.size() * d.grow() < TOP, "it would stick out at the top");
+    }
+    /// However many apps: at the side the dock ends where the bar begins
+    #[test]
+    fn a_long_dock_leaves_the_bar_alone() {
+        crate::monkey::apart("longside");
+        let screen = Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale: 1.0, ..crate::monkey::furnish(true, "dark") };
+        config::change(|c| c.pins = Some((0..34).map(|n| format!("test.app{n}")).collect()));
+        for bar in ["top", "bottom"] { for align in ["start", "middle"] { for edge in ["left", "right"] {
+            for (k, v) in [("dock_edge", edge), ("bar_edge", bar), ("dock_align", align), ("dock_size", "64"), ("bar_height", "48")] { config::set_for_test(k, v); }
+            let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+            let mut d = v.borrow_mut();
+            d.me = h;
+            d.refresh();
+            let w = d.width();
+            d.wide.jump(w);
+            d.paint();
+            let b = d.body();
+            assert!(d.list.len() > 20 && if bar == "top" { b.top >= 48 } else { b.bottom <= 1080 - 48 }, "{bar} {align} {edge}: {b:?}");
+            drop(d);
+            win::close(h);
+        } } }
     }
     #[test]
     fn at_the_sides() {

@@ -70,8 +70,10 @@ impl View for Meter {
             WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_LBUTTONDOWN => { self.held = Some((win::pointer(), self.at)); unsafe { SetCapture(self.me); } }
             WM_MOUSEMOVE => if let Some((from, was)) = self.held { let p = win::pointer(); self.at = POINT { x: was.x + p.x - from.x, y: was.y + p.y - from.y }; self.surface.show(self.me, self.at.x, self.at.y, 1.0); },
-            WM_LBUTTONUP => if self.held.take().is_some() {
+            WM_LBUTTONUP => if let Some((_, was)) = self.held.take() {
                 unsafe { let _ = ReleaseCapture(); }
+                let r = RECT { left: self.at.x, top: self.at.y, right: self.at.x + self.surface.w, bottom: self.at.y + self.surface.h };
+                if super::occupied(r, sh(|s| s.bars.clone())) { self.at = was; self.surface.show(self.me, was.x, was.y, 1.0); return DONE; }
                 let a = win::screen_at(self.at).all;
                 let s = Spot((self.at.x + self.surface.w / 2 - a.left) as f32 / (a.right - a.left) as f32, (self.at.y - a.top) as f32 / (a.bottom - a.top) as f32);
                 config::change(|c| { c.spots.insert("meter".into(), s); });

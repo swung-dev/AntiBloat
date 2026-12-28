@@ -6,6 +6,13 @@
 - Opening AntiBloat while it is already running did nothing. It shows the settings now, as it should.
 - Ending AntiBloat in its own Task Manager closed the Task Manager and left the rest running, or left the PC without a taskbar. It quits properly now: the taskbar, wallpaper and colours of Windows come back, and the Task Manager stays open.
 - Suspending AntiBloat in its own Task Manager no longer freezes that window
+- With the bar at the bottom, the dock was under it and could not be reached
+
+**Nothing on top of each other**
+- The bar and the dock, or the bar and the taskbar of Windows, can't share the lower edge any more. The settings say what is there already and what to move first.
+- If your bar and dock are both at the bottom now, the bar moves to the top with this update
+- Things on the wallpaper and the meter go back when you drop them on something else
+- A long dock at the side ends where the bar begins, and the signs in the corner stand on a bar at the bottom
 
 ## 1.23.0
 

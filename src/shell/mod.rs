@@ -825,6 +825,14 @@ fn look_at_bin() {
 }
 fn name_of(id: &str) -> String { sh(|s| s.apps.iter().find(|a| a.id == id).map(|a| a.name.clone())).unwrap_or_else(|| "This app".into()) }
 /// From any thread
+/// Things that are moved by hand must not end up on each other. Says so, and the caller puts it back.
+fn occupied(r: RECT, others: impl IntoIterator<Item = HWND>) -> bool {
+    // Their pictures have some air around them
+    let air = 8;
+    let meets = others.into_iter().filter(|h| win::visible(*h)).map(win::rect_of).any(|o| r.left + air < o.right && r.right - air > o.left && r.top + air < o.bottom && r.bottom - air > o.top);
+    if meets { live_says("Something is there already, so it went back".into()); }
+    meets
+}
 fn live_says(s: String) { win::post(win::hub(), SAYS, Box::into_raw(Box::new(s)) as usize, 0); }
 /// From the recorder process
 /// From the process that made the film. `None`: it failed.
