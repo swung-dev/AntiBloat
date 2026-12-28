@@ -43,7 +43,7 @@ impl Viewer {
 
     pub fn paint(&mut self) {
         if self.surface.w == 0 { return; }
-        let t = theme();
+        let t = theme().whole();
         let full = self.full.is_some();
         let hots = RefCell::new(vec![]);
         self.surface.draw(self.scale, |c| {
@@ -55,7 +55,9 @@ impl Viewer {
                 self.paint_info(&k);
                 self.paint_strip(&k);
                 self.paint_bar(&k, rect(0.0, self.h - BAR, self.w, BAR));
-                self.paint_top(&k);
+                let top = Kit { t: crate::ui::skin::title(c, &t, rect(0.0, 0.0, self.w, TOP - 2.0), self.active), c, hots: RefCell::new(vec![]), hover: self.hover };
+                self.paint_top(&top);
+                k.hots.borrow_mut().extend(top.hots.into_inner());
             } else if let Some(s) = self.toast.as_ref().filter(|_| self.shape.is_none()) { let w = width(s, medium(13.0)) + 32.0; let r = rect((self.w - w) / 2.0, 28.0, w, 32.0); c.round(r, 10.0, t.back.a(0.85)); c.text(s, r, medium(13.0), t.strong, Align::Center); }
             hots.replace(k.hots.into_inner());
         });
@@ -65,7 +67,7 @@ impl Viewer {
     }
     fn paint_lid(&mut self) {
         if self.full.is_none() || !self.lit { self.lids.clear(); if win::visible(self.lid) { win::hide(self.lid); } return; }
-        let (t, s) = (theme(), self.scale);
+        let (t, s) = (theme().whole(), self.scale);
         let w = (self.w - 40.0).min(720.0);
         self.float.size(((w + 2.0 * EDGE) * s) as i32, ((BAR + 2.0 * EDGE) * s) as i32);
         let hots = RefCell::new(vec![]);
@@ -89,20 +91,17 @@ impl Viewer {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         let big = unsafe { IsZoomed(self.me).as_bool() };
-        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
-            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
-            let over = k.hover == Some(h);
-            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
-            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
-            k.hot(r, h);
-        }
+        let ways = [Hit::Close, Hit::Max, Hit::Min];
+        let b = crate::ui::skin::buttons(c, &t, w, 0.0, big, self.active, |n| k.hover == Some(ways[n]));
+        for (r, h) in b.at.into_iter().zip(ways) { k.hot(r, h); }
         let name = self.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let after = self.toast.clone().unwrap_or_else(|| if self.list.len() > 1 { format!("{} of {}", self.at + 1, self.list.len()) } else { String::new() });
-        let (f, room) = (medium(12.5), w - 42.0 * 3.0 - 40.0);
+        let (f, room) = (medium(12.5), w - b.left - b.right - 40.0);
         let more = width(&after, text(12.0));
         let n = width(&name, f).min((room - more - 14.0).max(40.0));
-        c.text(&name, rect(14.0, 0.0, n + 2.0, TOP), f, ink, Align::Left);
-        c.text(&after, rect(14.0 + n + 12.0, 0.0, more + 4.0, TOP), text(12.0), if self.toast.is_some() { t.strong } else { t.ash }, Align::Left);
+        let x = 14.0 + b.left;
+        c.text(&name, rect(x, 0.0, n + 2.0, TOP), f, ink, Align::Left);
+        c.text(&after, rect(x + n + 12.0, 0.0, more + 4.0, TOP), text(12.0), if self.toast.is_some() { t.strong } else { t.ash }, Align::Left);
     }
     fn paint_sides(&self, k: &Kit) {
         if self.list.len() < 2 || self.trim.is_some() { return; }

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.25.0
+
+**Your PC as another system**
+- The templates are new. WinLix stays, the others are replaced by 31 after real systems: TempleOS, DOS, Commodore 64, Amiga, Atari, Macintosh, Unix terminal, NeXTSTEP, Windows 95, OS/2 Warp, CDE, IRIX, BeOS, Mac OS 8, Plan 9, Windows 2000, XP, Mac OS X, Windows 7, Windows 8, GNOME, Ubuntu, Plasma, Linux Mint, elementary, Hyprland, i3, Kali, Windows 11, macOS and ChromeOS
+- They are arranged like the originals: Start as a narrow list, in two columns with your folders, as tiles or with large icons, menus in the bar, a clock and names in the dock, window buttons at the left or on both sides
+- They are drawn like the originals: ten kinds of edges, from raised buttons to boxes of characters, gel and glass, in the bar, the dock, Start, the panel, Files, Notepad, Task Manager, the viewer and the settings
+- Each one has a wallpaper of its own, painted by AntiBloat. Yours is noted and comes back. You can switch this off.
+- Title bars of other programs take on the colours and corners, unless they draw their own
+- The previews on the page Templates are real pictures of each desktop
+- If you use a template that is gone, nothing changes on your screen. Your look is kept as a template of your own, “My look before 1.25”.
+
+**New, also without a template**
+- Edges, window buttons, five arrangements of Start, a menu in the bar, a word on the Start button, a clock and names in the dock, tiles behind dock icons
+- Icons in large pixels, in 16 colours, or in black and white
+- 28 more colour themes and twelve more fonts, two of them made of pixels
+
+**Fixed**
+- With a transparent material, Files, Task Manager and the viewer were darker than the theme
+- A template saved in an older version could keep parts of the look you had before
+- With names in the bar there was always room kept for a song, also with the song switched off
+
 ## 1.24.0
 
 **Templates**

@@ -1,6 +1,6 @@
 //! Start menu: pinned apps, all apps, search.
 use super::{FOUND, REDRAW, answers, bar, dock, forget_icons, icon, menu, search, sh};
-use crate::{config::cfg, sys::{self, apps, kinds}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, apps, kinds}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, skin, theme, win::{self, DONE, Screen, View}}};
 use windows::Win32::{Foundation::*, System::{DataExchange::COPYDATASTRUCT, WindowsProgramming::GetUserNameW}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
 const W: f32 = 700.0;
@@ -16,9 +16,11 @@ pub(super) enum What { App(String), Setting(String), File(String), Do(&'static s
 #[derive(Clone)]
 pub(super) struct Row { pub what: What, pub name: String, pub more: String }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Item(usize), Field, Gear, Lock, Power, Clear }
+enum Hit { Item(usize), Field, Gear, Lock, Power, Clear, /** Folder or tool beside the list */ Link(usize) }
 
-struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** Linux template: apps and files side by side */ linux: bool, find: bool, /** Category titles */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** Number of rows in the left column */ split: usize, side: Glide, /** Total number of matches */ found: usize, /** Replacement for the files column */ aside: Option<&'static str>, clips: bool, /** Destructive command was confirmed once */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
+mod forms;
+use forms::Form;
+struct Launcher { form: Form, me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** Linux template: apps and files side by side */ linux: bool, find: bool, /** Category titles */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** Number of rows in the left column */ split: usize, side: Glide, /** Total number of matches */ found: usize, /** Replacement for the files column */ aside: Option<&'static str>, clips: bool, /** Destructive command was confirmed once */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut style = win::floating("AntiBloat.Launcher");
@@ -28,11 +30,32 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let mut n = 257;
     let user = unsafe { GetUserNameW(Some(windows::core::PWSTR(b.as_mut_ptr())), &mut n) }.map(|_| String::from_utf16_lossy(&b[..n as usize - 1])).unwrap_or_default();
     let user = if crate::DRY { "Robin".into() } else { user };
-    let l = Launcher { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, query: Field::default(), files_only: false, rows: vec![], at: 0, hover: None, hots: vec![], scroll: Glide::at(0.0), tall: 0.0, files: vec![], linux: cfg().linux(), find: false, heads: vec![], cells: vec![], split: 0, side: Glide::at(0.0), found: 0, aside: None, clips: false, sure: false, dirty: true, opened: None, user };
+    let l = fresh(screen, user);
     let (h, v) = win::open(l, style)?;
     v.borrow_mut().me = h;
     Ok(h)
 }
+/// Opened, with the pinned apps
+pub(super) fn picture(screen: Screen) -> Option<(Surface, POINT)> {
+    let mut l = fresh(screen, "Robin".into());
+    (l.open, l.shown) = (true, Glide::at(1.0));
+    let (w, h) = l.measure();
+    let more = room();
+    l.surface.size(((w + more.0 + 2.0 * EDGE) * screen.scale) as i32, ((h + more.1 + 2.0 * EDGE) * screen.scale) as i32);
+    l.look();
+    let ids: Vec<String> = l.rows.iter().filter_map(|r| if let What::App(id) = &r.what { Some(super::dressed(super::picture(id))) } else { None }).collect();
+    super::postcard::icons_now(&ids, l.pixels());
+    l.paint();
+    let at = l.stands();
+    Some((l.surface, at))
+}
+fn fresh(screen: Screen, user: String) -> Launcher {
+    Launcher { form: forms::form(), me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), open: false, query: Field::default(), files_only: false, rows: vec![], at: 0, hover: None, hots: vec![], scroll: Glide::at(0.0), tall: 0.0, files: vec![], linux: forms::paged(), find: false, heads: vec![], cells: vec![], split: 0, side: Glide::at(0.0), found: 0, aside: None, clips: false, sure: false, dirty: true, opened: None, user }
+}
+/// Around it, see `skin::room`. A menu that hangs from the bar has no title
+fn room() -> (f32, f32) { let r = skin::room(); (r.0, if title().is_empty() { 0.0 } else { r.1 }) }
+/// In the title, where a system has one
+fn title() -> &'static str { match cfg().get("colors") { "next" => "Workspace", "irix" => "Toolchest", "macintosh" | "platinum" | "atari" | "amiga" | "plan9" | "beos" => "", "cde" | "aqua" => "Applications", "warp" => "Launch Pad", "temple" | "dos" | "tube" => " Menu ", "c64" => " Programs ", _ => "Start" } }
 /// `files`: file search only
 pub fn toggle(files: bool) { win::post(sh(|s| s.launcher), super::LAUNCHER, files as usize, 0); }
 
@@ -40,6 +63,7 @@ impl Launcher {
     fn begin(&mut self, how: usize) {
         let files = how == 1;
         (self.open, self.clips, self.aside, self.sure) = (true, how == 2, None, false);
+        (self.linux, self.form) = (forms::paged(), forms::form());
         let front = unsafe { GetForegroundWindow() };
         if front != self.me { sh(|s| s.before = front.0 as isize); }
         self.opened = Some(std::time::Instant::now());
@@ -52,7 +76,8 @@ impl Launcher {
         self.hover = None;
         self.screen = win::screen_at(win::pointer());
         let (w, h) = self.measure();
-        self.surface.size(((w + 2.0 * EDGE) * self.screen.scale) as i32, ((h + 2.0 * EDGE) * self.screen.scale) as i32);
+        let more = room();
+        self.surface.size(((w + more.0 + 2.0 * EDGE) * self.screen.scale) as i32, ((h + more.1 + 2.0 * EDGE) * self.screen.scale) as i32);
         self.look();
         self.shown.slide(1.0, 420.0);
         self.paint();
@@ -74,7 +99,7 @@ impl Launcher {
         win::animate(self.me);
         win::post(sh(|s| s.dock), REDRAW, 0, 0);
     }
-    fn measure(&self) -> (f32, f32) { if self.linux { (646.0, 478.0) } else { (W, H) } }
+    fn measure(&self) -> (f32, f32) { if self.form != Form::Usual { let p = self.plan(); (p.w, p.h) } else if self.linux { (646.0, 478.0) } else { (W, H) } }
     /// Ranked apps, mixed with pages of Windows' settings
     fn hits(&self, q: &str) -> Vec<Row> {
         let list = sh(|s| s.apps.clone());
@@ -135,6 +160,7 @@ impl Launcher {
             match groups.iter_mut().find(|g| g.1 == name) { Some(g) => g.2.push(app(a)), None => groups.push((at, name, vec![app(a)])) }
         }
         groups.sort_by_key(|g| g.0);
+        if self.form != Form::Usual { return self.arrange(std::iter::once(("Pinned".to_string(), pins)).chain(groups.into_iter().map(|g| (g.1, g.2))).collect()); }
         let (x, w, h, head, gap) = if self.linux { (32.0, 96.0, 88.0, 49.0, 0.0) } else { (18.0, (W - 36.0) / COLS as f32, 92.0, 34.0, 8.0) };
         let mut y = if self.linux { 34.0 } else { 0.0 };
         self.heads.clear();
@@ -158,6 +184,7 @@ impl Launcher {
         self.cells.iter().enumerate().filter(|c| c.1.y == y).min_by(|a, b| (a.1.x - me.x).abs().total_cmp(&(b.1.x - me.x).abs())).map_or(0, |c| c.0 as isize)
     }
     fn body(&self, n: usize) -> Rect {
+        if self.form != Form::Usual { return self.plan().body; }
         if !self.linux { return rect(0.0, HEAD, W, H - HEAD - FOOT); }
         if self.grid() { rect(1.0, 62.0, 644.0, 415.0) } else if n < self.split { rect(16.0, 108.0, 240.0, 330.0) } else { rect(268.0, 108.0, 364.0, 330.0) }
     }
@@ -197,9 +224,10 @@ impl Launcher {
     fn grid(&self) -> bool { self.query.trim().is_empty() && !self.files_only && !self.find && !self.clips }
     fn place(&self, n: usize) -> Rect {
         if self.linux || self.grid() { return self.cells.get(n).copied().unwrap_or_default(); }
+        if self.form != Form::Usual { return rect(2.0, 4.0 + n as f32 * 45.0, self.plan().body.w - 12.0, 44.0); }
         rect(12.0, 6.0 + n as f32 * 50.0, W - 24.0, 48.0)
     }
-    fn pixels(&self) -> i32 { (if self.linux { 32.0 } else { ICON } * self.screen.scale).round() as i32 }
+    fn pixels(&self) -> i32 { (if self.form != Form::Usual { self.plan().icon } else if self.linux { 32.0 } else { ICON } * self.screen.scale).round() as i32 }
 
     fn paint_linux(&mut self) {
         let (t, sc) = (theme(), self.screen.scale);
@@ -209,11 +237,13 @@ impl Launcher {
         let grid = self.grid();
         let k = |v: f32| v * t.corner / 14.0;
         self.surface.at.set(Some(self.stands()));
-        self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
-            let all = rect(0.0, 0.0, w, h);
+        let more = room();
+        self.surface.draw(sc, |c| c.moved(EDGE + more.0, EDGE + more.1, || {
+            let all = rect(-more.0, -more.1, w + more.0, h + more.1);
             c.shadow(all, k(22.0), 18.0, t.shade(0.35));
             t.ground(c, all, k(22.0));
             c.lit(all, k(22.0), &t.light());
+            skin::trim(c, &t, all, title(), 0.0, 0.0);
             let f = Font(Face::Mono, 14.0, 400);
             let r = rect(15.0, 15.0, w - 31.0, 40.0);
             c.round(r, k(12.0), t.fold);
@@ -293,6 +323,7 @@ impl Launcher {
     }
 
     fn paint(&mut self) {
+        if self.form != Form::Usual { return self.paint_form(); }
         if self.linux { return self.paint_linux(); }
         let (t, sc) = (theme(), self.screen.scale);
         let body = rect(0.0, HEAD, W, H - HEAD - FOOT);
@@ -301,11 +332,15 @@ impl Launcher {
         let mut hots = vec![];
         let hover = self.hover;
         self.surface.at.set(Some(self.stands()));
-        self.surface.draw(sc, |c| c.moved(EDGE, EDGE, || {
-            let all = rect(0.0, 0.0, W, H);
+        let more = room();
+        self.surface.draw(sc, |c| c.moved(EDGE + more.0, EDGE + more.1, || {
+            let all = rect(-more.0, -more.1, W + more.0, H + more.1);
             c.shadow(all, t.corner, 22.0, t.shade(0.5));
             t.stand(c, all, t.corner, t.back, false);
             c.edge(all, t.corner, t.line, 1.0);
+            skin::trim(c, &t, all, title(), HEAD, FOOT);
+            // A field to type in, where a system had such boxes
+            if t.frame != crate::ui::skin::Frame::Flat { c.round(rect(12.0, 10.0, W - 24.0, HEAD - 20.0), t.corner.min(8.0), t.card); }
             c.glyph(sign::SEARCH, rect(20.0, 0.0, 26.0, HEAD), 16.0, t.ash);
             let f = text(17.0);
             let x = 58.0;
@@ -340,11 +375,12 @@ impl Launcher {
                 if self.tall > body.h { let k = body.h / self.tall; let h = (body.h * k).max(30.0); let y = scroll / (self.tall - body.h) * (body.h - h - 8.0); c.round(rect(W - 7.0, body.y + 4.0 + y, 3.0, h), 1.5, t.faint); }
             });
             c.fill(rect(1.0, H - FOOT, W - 2.0, 1.0), t.line);
-            c.text(&self.user, rect(26.0, H - FOOT, 300.0, FOOT), medium(13.0), t.text, Align::Left);
+            let foot = skin::foot_ink(&t, t.text);
+            c.text(&self.user, rect(26.0, H - FOOT, 300.0, FOOT), medium(13.0), foot, Align::Left);
             for (n, (s, h)) in [(sign::POWER, Hit::Power), (sign::LOCK, Hit::Lock), (sign::GEAR, Hit::Gear)].into_iter().enumerate() {
                 let r = rect(W - 54.0 - n as f32 * 42.0, H - FOOT + 8.0, 36.0, 36.0);
                 if hover == Some(h) { c.round(r, t.corner.min(10.0), t.fold); }
-                c.glyph(s, r, 15.0, t.text);
+                c.glyph(s, r, 15.0, if hover == Some(h) { t.text } else { foot });
                 hots.push((r, h));
             }
         }));
@@ -370,7 +406,9 @@ impl Launcher {
         let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - (((if cfg().on("dock") { dock::high() + cfg().num("dock_float") } else { 0.0 }) + (if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { cfg().num("bar_height") } else { 0.0 }) - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
         POINT { x, y }
     }
-    fn hit(&self, l: LPARAM) -> Option<Hit> { let (x, y) = win::spot(l, self.screen.scale); self.hots.iter().rev().find(|h| h.0.has((x - EDGE, y - EDGE))).map(|h| h.1) }
+    /// Pointer, from the upper left of the content
+    fn spot(&self, l: LPARAM) -> (f32, f32) { let ((x, y), more) = (win::spot(l, self.screen.scale), room()); (x - EDGE - more.0, y - EDGE - more.1) }
+    fn hit(&self, l: LPARAM) -> Option<Hit> { let p = self.spot(l); self.hots.iter().rev().find(|h| h.0.has(p)).map(|h| h.1) }
     fn move_to(&mut self, n: isize) {
         if self.rows.is_empty() { return; }
         self.at = n.clamp(0, self.rows.len() as isize - 1) as usize;
@@ -494,7 +532,7 @@ impl View for Launcher {
             WM_CHAR => { let d = self.query.char(w.0 as u32); self.edited(d); }
             EDIT => { let d = self.query.command(w.0, self.me); self.edited(d); }
             WM_TIMER if w.0 == BLINK => if self.open { self.paint(); },
-            WM_IME_STARTCOMPOSITION => { self.query.compose(self.me, self.screen.scale, EDGE); return None; }
+            WM_IME_STARTCOMPOSITION => { let more = room(); self.query.compose(self.me, self.screen.scale, EDGE + more.0.max(more.1)); return None; }
             WM_KEYDOWN => {
                 let (at, cols) = (self.at as isize, if self.grid() { COLS as isize } else { 1 });
                 match VIRTUAL_KEY(w.0 as u16) {
@@ -510,18 +548,19 @@ impl View for Launcher {
                     _ => return None,
                 }
             }
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if self.hit(l) == Some(Hit::Field) { self.query.down(win::spot(l, self.screen.scale).0 - EDGE, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } },
-            WM_MOUSEMOVE if self.query.dragging() => { self.query.drag(win::spot(l, self.screen.scale).0 - EDGE); self.paint(); }
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => if self.hit(l) == Some(Hit::Field) { self.query.down(self.spot(l).0, m == WM_LBUTTONDBLCLK); unsafe { SetCapture(self.me); } },
+            WM_MOUSEMOVE if self.query.dragging() => { self.query.drag(self.spot(l).0); self.paint(); }
             WM_LBUTTONUP if self.query.dragging() => { self.query.up(); unsafe { let _ = ReleaseCapture(); } }
             WM_MOUSEMOVE => { let h = self.hit(l); if h != self.hover { self.hover = h; if let Some(Hit::Item(n)) = h { self.at = n; } self.paint(); } win::tell_when_left(self.me); }
             win::LEFT => { self.hover = None; self.paint(); }
-            WM_MOUSEWHEEL => { let x = (win::pointer().x - win::rect_of(self.me).left) as f32 / self.screen.scale - EDGE; let n = if self.linux && !self.grid() && x > 263.0 { self.split } else { 0 }; let to = self.roll(n).to - win::wheel(w) * 110.0; self.scroll_to(n, to); }
+            WM_MOUSEWHEEL => { let x = (win::pointer().x - win::rect_of(self.me).left) as f32 / self.screen.scale - EDGE - room().0; let n = if self.linux && !self.grid() && x > 263.0 { self.split } else { 0 }; let to = self.roll(n).to - win::wheel(w) * 110.0; self.scroll_to(n, to); }
             WM_LBUTTONUP => match self.hit(l) {
                 Some(Hit::Item(n)) => self.run(n, false),
                 Some(Hit::Gear) => { self.end(); sys::ourselves("--settings"); }
                 Some(Hit::Lock) => { self.end(); super::power("lock"); }
                 Some(Hit::Power) => power_menu(win::pointer(), true),
                 Some(Hit::Clear) => { self.query.clear(); self.typed(); }
+                Some(Hit::Link(n)) => self.follow(n),
                 Some(Hit::Field) | None => {}
             },
             WM_RBUTTONUP => match self.hit(l) { Some(Hit::Item(n)) => self.options(n), Some(Hit::Field) => self.query.menu(self.me, win::pointer()), None => bar::settings_menu(win::pointer(), false), _ => {} },
@@ -579,6 +618,46 @@ mod tests {
                 assert!(c.is_empty(), "{linux} \"{q}\": {c:?}");
             }
             win::close(h);
+        }
+    }
+    /// Every arrangement on every size of screen: nothing over anything else, all of it on the screen, and the keyboard gets everywhere
+    #[test]
+    fn arrangements_fit() {
+        crate::monkey::apart("startforms");
+        for (look, frame, font) in [("menu", "raised", "Microsoft Sans Serif"), ("menu", "flat", "Cascadia Code"), ("columns", "luna", "Tahoma"), ("columns", "text", "AntiBloat Pixel"), ("columns", "flat", "Verdana"), ("tiles", "flat", ""), ("tiles", "ink", "AntiBloat Tall"), ("full", "gel", "Verdana"), ("full", "flat", "Cascadia Code")] {
+            let first = crate::monkey::furnish(true, "dark");
+            for (k, v) in [("start_look", look), ("frame", frame), ("font", font), ("launcher_place", "corner")] { crate::config::set_for_test(k, v); }
+            for (w, h, k) in [(1024, 600, 1.0f32), (1280, 720, 1.25), (1366, 768, 1.5), (1920, 1080, 1.0), (3840, 2160, 2.0)] {
+                let all = RECT { left: 0, top: 0, right: w, bottom: h };
+                let mut l = fresh(Screen { all, work: all, scale: k, ..first }, "A user with a very long name".into());
+                (l.open, l.shown) = (true, Glide::at(1.0));
+                let (more, (pw, ph)) = (room(), l.measure());
+                l.surface.size(((pw + more.0 + 2.0 * EDGE) * k) as i32, ((ph + more.1 + 2.0 * EDGE) * k) as i32);
+                let at = l.stands();
+                let name = format!("{look} {frame} {w}x{h}@{k}");
+                assert!(at.x as f32 / k + EDGE >= 0.0 && at.y as f32 / k + EDGE >= 0.0 && (at.x + l.surface.w) as f32 / k - EDGE <= w as f32 / k + 0.5 && (at.y + l.surface.h) as f32 / k - EDGE <= h as f32 / k + 0.5, "{name} leaves the screen");
+                for q in ["", "very", "a", "12 * 3", "zzzzzz"] {
+                    l.query.put(q);
+                    (l.at, l.hover) = (0, None);
+                    l.look();
+                    let t = crate::monkey::smudges(|| l.paint());
+                    assert!(t.is_empty(), "{name} \"{q}\": {t:?}");
+                    let c = crate::monkey::collisions(&l.hots, |a, b| matches!((a, b), (Hit::Field, Hit::Clear)));
+                    assert!(c.is_empty(), "{name} \"{q}\": {c:?}");
+                    assert!(l.hots.iter().all(|x| x.0.x >= 0.0 && x.0.right() <= pw + 0.5 && x.0.y >= -0.5 && x.0.bottom() <= ph + 0.5), "{name} \"{q}\"");
+                    assert!([Hit::Power, Hit::Lock, Hit::Gear, Hit::Field].iter().all(|h| l.hots.iter().any(|x| x.1 == *h)), "{name}: a button is missing");
+                }
+                l.query.put("");
+                l.look();
+                // Down to the end, and what is chosen is in sight
+                let (last, mut steps) = (l.rows.len() - 1, 0);
+                while l.at < last && steps < 400 { let by = l.beside(true); l.move_to(if by == l.at as isize { by + 1 } else { by }); steps += 1; }
+                assert!(l.at == last, "{name}: stuck at {} of {last}", l.at);
+                l.scroll.jump(l.scroll.to);
+                l.paint();
+                assert!(l.hots.iter().any(|x| x.1 == Hit::Item(last) && x.0.h > 20.0), "{name}: the last one is not in sight");
+                if look == "columns" { assert!(l.hots.iter().filter(|x| matches!(x.1, Hit::Link(_))).count() >= 4, "{name}"); }
+            }
         }
     }
     #[test]

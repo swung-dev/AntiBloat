@@ -175,11 +175,22 @@ pub fn uncover(h: HWND) -> bool {
     }
 }
 
-/// Dark borders, and dark title bars for consoles. Gone when the window closes.
-pub fn tint(h: HWND, t: Option<&crate::ui::Theme>) {
+/// Dark borders, dark title bars for consoles, and with "Title bars" those of all windows. Gone when the window closes.
+/// `titled`: it had our title bar until now. What a program has set itself stays otherwise.
+pub fn tint(h: HWND, t: Option<&crate::ui::Theme>, titled: bool) {
     const NORMAL: u32 = 0xFFFF_FFFF;
     let bgr = |c: u32| (c & 255) << 16 | (c & 0xFF00) | c >> 16 & 255;
     let set = |a: DWMWINDOWATTRIBUTE, c: u32| unsafe { let _ = DwmSetWindowAttribute(h, a, &c as *const u32 as _, 4); };
+    let titles = crate::config::cfg().on("titles");
+    if let Some(t) = t.filter(|_| titles) {
+        let [back, text, line] = t.win().map(|c| c.0);
+        set(DWMWA_BORDER_COLOR, bgr(line));
+        set(DWMWA_CAPTION_COLOR, bgr(back));
+        set(DWMWA_TEXT_COLOR, bgr(text));
+        return set(DWMWA_WINDOW_CORNER_PREFERENCE, if t.corner < 4.0 { DWMWCP_DONOTROUND.0 as u32 } else { DWMWCP_DEFAULT.0 as u32 });
+    }
+    // Back to what Windows does
+    if titled { for a in [DWMWA_TEXT_COLOR, DWMWA_CAPTION_COLOR] { set(a, NORMAL); } set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT.0 as u32); }
     set(DWMWA_BORDER_COLOR, t.map_or(NORMAL, |t| if t.back.vivid() { bgr(t.line.0) } else { 0x0026_2626 }));
     if matches!(win::class_of(h).as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS") { set(DWMWA_CAPTION_COLOR, t.map_or(NORMAL, |t| bgr(t.back.0))); }
 }

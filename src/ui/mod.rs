@@ -1,6 +1,9 @@
 pub mod draw;
 pub mod field;
 pub mod ground;
+pub mod scenery;
+pub mod skin;
+pub mod systems;
 pub mod themes;
 pub mod wall;
 pub mod win;
@@ -9,16 +12,19 @@ use draw::Color;
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** Linux template */ pub linux: bool, pub raised: Color, /** Meters and graphs */ pub ring: Color, pub sound: Color }
+pub struct Theme { pub dark: bool, pub back: Color, pub card: Color, pub fold: Color, pub line: Color, pub strong: Color, pub text: Color, pub ash: Color, pub faint: Color, pub accent: Color, pub on_accent: Color, pub good: Color, pub warn: Color, pub bad: Color, pub corner: f32, /** Linux template */ pub linux: bool, /** The toolkit everything is drawn like */ pub frame: skin::Frame, pub raised: Color, /** Meters and graphs */ pub ring: Color, pub sound: Color }
 
 /// Template, then theme, then accent from wallpaper or song
 pub fn theme() -> Theme {
     let c = cfg();
-    let mut t = base();
+    let look = themes::find(c.get("colors"));
+    // Some systems only ever had one
+    let mut t = base(look.fixed.unwrap_or_else(dark));
     let (own, all) = (c.get("accent") != "FFFFFF", c.on("color_all"));
     let from = match c.get("colors_from") { "wallpaper" => c.wall_tint, "song" => SONG.get().or(c.wall_tint), _ => None }.map(|x| Color(x, 1.0)).or((own && all).then_some(t.accent));
-    themes::find(c.get("colors")).dress(&mut t, own, all && !from.is_some_and(Color::vivid));
+    look.dress(&mut t, own, all && !from.is_some_and(Color::vivid));
     if let Some(x) = from { themes::tinted(&mut t, x, all); }
+    skin::wear(&t);
     t
 }
 thread_local!(static SONG: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) });
@@ -35,9 +41,9 @@ pub fn dark() -> bool {
 }
 /// Whether an hour is between two others, also across midnight. Equal hours: never.
 fn day(now: i32, from: i32, to: i32) -> bool { if from <= to { now >= from && now < to } else { now >= from || now < to } }
-fn base() -> Theme {
+fn base(dark: bool) -> Theme {
     let c = cfg();
-    let dark = dark();
+    let frame = skin::frame_of(c.get("frame"));
     let k = |h: u32| Color(h, 1.0);
     let mut accent = k(u32::from_str_radix(c.get("accent"), 16).unwrap_or(0xFFFFFF));
     // The accent must stay visible in the other theme
@@ -51,13 +57,13 @@ fn base() -> Theme {
     let (raised, ring, sound) = (if dark { k(0x232323) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
     if linux {
         let (bg, ink) = if dark { (0x000000, 0xFFFFFF) } else { (0xFFFFFF, 0x000000) };
-        let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 2.0 };
-        return Theme { dark, back: Color(bg, solid), card: k(if dark { 0x0C0C0C } else { 0xF7F7F7 }), fold: k(if dark { 0x161616 } else { 0xF1F1F1 }), line: k(if dark { 0x2A2A2A } else { 0xE2E2E2 }), strong: k(ink), text: k(if dark { 0xE4E4E4 } else { 0x1C1C1C }), ash: k(if dark { 0x8C8C8C } else { 0x666666 }), faint: k(if dark { 0x4A4A4A } else { 0xC4C4C4 }), accent, on_accent, good: k(if dark { 0x4CC38A } else { 0x18794E }), warn: k(if dark { 0xE8B04B } else { 0x8F5B00 }), bad: k(if dark { 0xF2686B } else { 0xC62A2F }), corner, linux, raised, ring, sound };
+        let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ if frame != skin::Frame::Flat => 0.0, _ => 2.0 };
+        return Theme { dark, back: Color(bg, solid), card: k(if dark { 0x0C0C0C } else { 0xF7F7F7 }), fold: k(if dark { 0x161616 } else { 0xF1F1F1 }), line: k(if dark { 0x2A2A2A } else { 0xE2E2E2 }), strong: k(ink), text: k(if dark { 0xE4E4E4 } else { 0x1C1C1C }), ash: k(if dark { 0x8C8C8C } else { 0x666666 }), faint: k(if dark { 0x4A4A4A } else { 0xC4C4C4 }), accent, on_accent, frame, good: k(if dark { 0x4CC38A } else { 0x18794E }), warn: k(if dark { 0xE8B04B } else { 0x8F5B00 }), bad: k(if dark { 0xF2686B } else { 0xC62A2F }), corner, linux, raised, ring, sound };
     }
     if dark {
-        Theme { dark, back: Color(0x000000, solid), card: k(0x0F0F0F), fold: k(0x1C1C1C), line: k(0x262626), strong: k(0xFFFFFF), text: k(0xDADADA), ash: k(0x909090), faint: k(0x3A3A3A), accent, on_accent, good: k(0x4CC38A), warn: k(0xE8B04B), bad: k(0xF2686B), corner, linux, raised, ring, sound }
+        Theme { dark, back: Color(0x000000, solid), card: k(0x0F0F0F), fold: k(0x1C1C1C), line: k(0x262626), strong: k(0xFFFFFF), text: k(0xDADADA), ash: k(0x909090), faint: k(0x3A3A3A), accent, on_accent, frame, good: k(0x4CC38A), warn: k(0xE8B04B), bad: k(0xF2686B), corner, linux, raised, ring, sound }
     } else {
-        Theme { dark, back: Color(0xF6F6F6, solid), card: k(0xFFFFFF), fold: k(0xE7E7E7), line: k(0xDCDCDC), strong: k(0x0A0A0A), text: k(0x242424), ash: k(0x646464), faint: k(0xC4C4C4), accent, on_accent, good: k(0x18794E), warn: k(0x8F5B00), bad: k(0xC62A2F), corner, linux, raised, ring, sound }
+        Theme { dark, back: Color(0xF6F6F6, solid), card: k(0xFFFFFF), fold: k(0xE7E7E7), line: k(0xDCDCDC), strong: k(0x0A0A0A), text: k(0x242424), ash: k(0x646464), faint: k(0xC4C4C4), accent, on_accent, frame, good: k(0x18794E), warn: k(0x8F5B00), bad: k(0xC62A2F), corner, linux, raised, ring, sound }
     }
 }
 
@@ -78,6 +84,14 @@ impl Theme {
     }
     /// For marks that are white or black without a colour
     pub fn mark(&self) -> Color { if self.accent.vivid() { self.accent } else { self.strong } }
+    /// For whole windows: only panels let the wallpaper through
+    pub fn whole(mut self) -> Theme { self.back.1 = 1.0; self }
+    /// Title bars of windows: ground, text, border
+    pub fn win(&self) -> [Color; 3] {
+        let own = [self.whole().back, self.strong, self.line];
+        if !cfg().on("titles") { return own; }
+        themes::find(cfg().get("colors")).win.map_or(own, |w| w.map(|c| Color(c, 1.0)))
+    }
     /// Hover and pressed background
     pub fn over(&self) -> Color { if win::pressed() { self.raised.mix(self.strong, 0.16) } else { self.raised } }
     /// Shadows are lighter in the light theme
@@ -87,6 +101,7 @@ impl Theme {
     pub fn light(&self) -> [(f32, Color); 4] { let i = if self.dark { 0xFFFFFF } else { 0x000000 }; let v = if self.dark { [0x8C, 0x33, 0x17, 0x1F] } else { [0x40, 0x26, 0x17, 0x1F] }; [0.0, 0.28, 0.6, 1.0].into_iter().zip(v).map(|(p, a)| (p, Color(i, a as f32 / 255.0))).collect::<Vec<_>>().try_into().unwrap() }
     fn wash(&self) -> [(f32, Color); 3] { [(0.0, self.strong.a(if self.dark { 0.085 } else { 0.0 })), (0.55, self.strong.a(0.012)), (1.0, self.strong.a(if self.dark { 0.0 } else { 0.035 }))] }
     pub fn island(&self, c: &draw::Canvas, r: draw::Rect) {
+        if self.frame != skin::Frame::Flat { c.shadow(r, self.corner, 12.0, self.shade(0.4)); self.stand(c, r, self.corner, self.back, true); return skin::window(c, r); }
         let k = self.corner * 1.36;
         if ground::material() != ground::Material::Clear { c.shadow(r, k, 16.0, self.shade(0.5)); }
         self.stand(c, r, k, self.back, true);
@@ -96,7 +111,7 @@ impl Theme {
     }
     /// Dock background. Without a gap it is attached to the screen edge.
     pub fn base(&self, c: &draw::Canvas, r: draw::Rect, gap: f32, corner: bool) {
-        if gap > 0.0 { return self.island(c, r); }
+        if gap > 0.0 || self.frame != skin::Frame::Flat { return self.island(c, r); }
         let g = ground::of(self, c, self.back, true);
         if matches!(g, ground::Ground::Nothing) { return c.fill_with(r, 0.0, &g); }
         let line = if self.linux { self.light().to_vec() } else { vec![(0.0, self.line), (1.0, self.line)] };
@@ -117,7 +132,8 @@ pub fn caption(h: windows::Win32::Foundation::HWND) {
     use windows::Win32::Graphics::Dwm::*;
     let t = theme();
     let c = |c: Color| (c.0 & 255) << 16 | (c.0 & 0xFF00) | c.0 >> 16 & 255;
-    for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.back)), (DWMWA_TEXT_COLOR, c(t.strong)), (DWMWA_BORDER_COLOR, c(t.line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(h, a, &v as *const u32 as _, 4); } }
+    let [back, ink, line] = t.win();
+    for (a, v) in [(DWMWA_CAPTION_COLOR, c(back)), (DWMWA_TEXT_COLOR, c(ink)), (DWMWA_BORDER_COLOR, c(line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(h, a, &v as *const u32 as _, 4); } }
 }
 
 /// Extra row height from the density option

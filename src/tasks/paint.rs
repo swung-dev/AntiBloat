@@ -62,11 +62,13 @@ impl Tasks {
 
     pub fn paint(&mut self) {
         if self.surface.w == 0 { return; }
-        let t = theme();
+        let t = theme().whole();
         let hots = RefCell::new(vec![]);
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
+            let r = self.room();
+            if !matches!(self.page, 1 | 7) { crate::ui::skin::sheet(c, &t, rect(r.x + 5.0, r.y - 1.0, r.w - 10.0, r.h - 3.0)); }
             let come = self.come.now();
             c.fade.set(come);
             c.moved(0.0, self.side_of * 40.0 * (1.0 - come), || if self.page == 1 { self.paint_devices(&k); } else if self.page == 7 { self.paint_said(&k); } else {
@@ -76,7 +78,10 @@ impl Tasks {
             });
             c.fade.set(1.0);
             self.paint_rail(&k);
-            self.paint_top(&k);
+            let left = self.rail() + 1.0;
+            let top = Kit { t: crate::ui::skin::title(c, &t, rect(left, 0.0, self.w - left, TOP - 2.0), self.active), c, hots: RefCell::new(vec![]), hover: self.hover };
+            self.paint_top(&top);
+            k.hots.borrow_mut().extend(top.hots.into_inner());
             self.paint_toast(&k);
             if let Some(s) = &self.sheet { self.paint_sheet(&k, s); }
             hots.replace(k.hots.into_inner());
@@ -125,16 +130,12 @@ impl Tasks {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         let big = unsafe { IsZoomed(self.me).as_bool() };
-        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
-            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
-            let over = k.over(h);
-            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
-            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
-            k.hot(r, h);
-        }
-        let x = self.rail() + 16.0;
+        let ways = [Hit::Close, Hit::Max, Hit::Min];
+        let b = crate::ui::skin::buttons(c, &t, w, self.rail() + 1.0, big, self.active, |n| k.over(ways[n]));
+        for (r, h) in b.at.into_iter().zip(ways) { k.hot(r, h); }
+        let x = self.rail() + 16.0 + b.left;
         let y = 8.0;
-        let mut r = w - 126.0 - 8.0;
+        let mut r = w - b.right - 8.0;
         r -= B;
         k.sign("\u{E712}", rect(r, y, B, B), 12.5, false, Hit::More);
         r -= 6.0;
@@ -265,7 +266,7 @@ impl Tasks {
             }
             let row = rect(r.x + 10.0, y, r.w - 20.0, ROW - 1.0);
             let (on, over) = (self.sel.as_ref() == Some(&l.key), matches!(k.hover, Some(Hit::Row(x) | Hit::Fold(x) | Hit::Switch(x)) if x == n));
-            if on { c.round(row, k.round(7.0), t.raised); } else if over { c.round(row, k.round(7.0), t.fold); }
+            if on || over { crate::ui::skin::row(c, &t, row, k.round(7.0), on); }
             k.hot(seen(row), Hit::Row(n));
             let mut x = row.x + 6.0 + l.depth as f32 * 20.0;
             if let Some(open) = l.fold { let b = rect(x - 4.0, y, 20.0, ROW - 1.0); c.glyph(if open { "\u{E70D}" } else { "\u{E76C}" }, b, 8.0, if k.over(Hit::Fold(n)) { t.strong } else { t.ash }); k.hot(seen(b), Hit::Fold(n)); }

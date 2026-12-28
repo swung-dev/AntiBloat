@@ -29,7 +29,7 @@ impl Kit<'_> {
 pub fn ink(t: &Theme, i: Ink) -> Color {
     if let Some([word, kind, call, string, number, tag]) = crate::ui::themes::code(t) {
         return match i {
-            Ink::Plain => t.text, Ink::Comment => t.ash, Ink::Sign => t.ash.mix(t.text, 0.5), Ink::Word => word, Ink::Type | Ink::Prop | Ink::Attr => kind, Ink::Call | Ink::Link => call, Ink::Str => string, Ink::Escape | Ink::Number | Ink::Const => number, Ink::Tag => tag, Ink::Head => t.accent, Ink::Added => t.good, Ink::Removed => t.bad,
+            Ink::Plain => t.text, Ink::Comment => t.ash, Ink::Sign => t.ash.mix(t.text, 0.5), Ink::Word => word, Ink::Type | Ink::Prop | Ink::Attr => kind, Ink::Call | Ink::Link => call, Ink::Str => string, Ink::Escape | Ink::Number | Ink::Const => number, Ink::Tag => tag, Ink::Head => t.accent.seen(t.back.a(1.0 / t.back.1.max(0.01)), 4.5), Ink::Added => t.good, Ink::Removed => t.bad,
         };
     }
     let k = |dark: u32, light: u32| Color(if t.dark { dark } else { light }, 1.0);
@@ -87,7 +87,7 @@ impl Notepad {
     pub fn paint(&mut self) {
         if self.surface.w == 0 || self.sheets.is_empty() { return; }
         if self.compare.as_ref().is_some_and(|c| c.of != (self.sheet().id, self.sheet().doc.version)) && let Some(c) = self.compare.take() { return self.compare_with(c.name, c.other); }
-        let (t, g) = (theme(), self.geo());
+        let (t, g) = (theme().whole(), self.geo());
         let ready = self.can_write();
         let seen = if ready { self.seen(&g) } else { vec![] };
         // Minimap: only the start of each line
@@ -118,13 +118,16 @@ impl Notepad {
             c.clear(t.back.a(1.0));
             c.fill(rect(0.0, 0.0, self.w, self.h), t.back.a(1.0 / t.back.1.max(0.01)));
             let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover };
+            crate::ui::skin::sheet(c, &t, rect(2.0, TOP + 1.0, self.w - 4.0, self.h - TOP - FOOT - self.strip_high()));
             if ready { self.paint_text(&k, &g, &seen, pair, &carets, &wide); self.paint_bars(&k, &g); if !map.is_empty() { self.paint_map(&k, &g, &map); } self.paint_page(&k, &g); } else { self.paint_empty(&k, &g); }
             self.paint_tree(&k);
             if ready { self.paint_compare(&k, &g); }
             self.paint_news(&k);
             self.paint_strip(&k);
             self.paint_foot(&k);
-            self.paint_top(&k);
+            let top = Kit { t: crate::ui::skin::title(c, &t, rect(0.0, 0.0, self.w, TOP - 1.0), self.active), c, hots: RefCell::new(vec![]), hover: self.hover };
+            self.paint_top(&top);
+            k.hots.borrow_mut().extend(top.hots.into_inner());
             if self.palette.is_some() || self.compare.is_some() { carets.borrow_mut().clear(); }
             self.paint_palette(&k);
             if self.ask.is_some() { k.hots.borrow_mut().clear(); carets.borrow_mut().clear(); self.paint_ask(&k); }
@@ -265,17 +268,13 @@ impl Notepad {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         let big = self.full.is_some() || unsafe { IsZoomed(self.me).as_bool() };
-        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
-            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
-            let over = k.over(h);
-            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
-            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
-            k.hot(r, h);
-        }
-        let mut x = 5.0;
+        let ways = [Hit::Close, Hit::Max, Hit::Min];
+        let b = crate::ui::skin::buttons(c, &t, w, 0.0, big, self.active, |n| k.over(ways[n]));
+        for (r, h) in b.at.into_iter().zip(ways) { k.hot(r, h); }
+        let mut x = 5.0 + b.left;
         for (s, h) in [("File", Hit::File), ("Edit", Hit::Edit), ("View", Hit::View)] { x += k.word(s, x, 4.0, 25.0, medium(12.0), h); }
         x += 5.0;
-        let (first, many, wide) = crate::ui::strip(self.sheets.len(), self.at, w - x - 42.0 * 3.0 - 70.0, TAB, 170.0);
+        let (first, many, wide) = crate::ui::strip(self.sheets.len(), self.at, w - x - b.right - 70.0, TAB, 170.0);
         for (n, s) in self.sheets.iter().enumerate().skip(first).take(many) {
             let r = rect(x, 4.0, wide - 2.0, 25.0);
             let (on, over) = (n == self.at, k.over(Hit::Tab(n)) || k.over(Hit::TabClose(n)));

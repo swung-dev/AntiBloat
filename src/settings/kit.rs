@@ -37,6 +37,15 @@ impl Kit<'_> {
     pub fn switch(&self, x: f32, y: f32, on: bool, able: bool, a: Act) {
         let r = rect(x, y, 40.0, 22.0);
         let k = if able { 1.0 } else { 0.35 };
+        // A box to tick, where there were no switches yet
+        if self.t.frame.hard() || self.t.frame == crate::ui::skin::Frame::Soft {
+            let b = rect(r.right() - 20.0, y + 1.0, 20.0, 20.0);
+            self.c.round(b, 0.0, self.t.card);
+            self.c.edge(b, 0.0, self.t.ash, 1.0);
+            if on { self.c.glyph(sign::CHECK, b, 12.0, self.t.strong.a(k)); }
+            if able { self.hot(rect(x - 6.0, y - 8.0, 52.0, 38.0), a); }
+            return;
+        }
         self.c.round(r, self.t.corner.min(11.0), if on { self.t.accent } else { self.t.faint }.a(k));
         self.c.round(rect(if on { x + 21.0 } else { x + 3.0 }, y + 3.0, 16.0, 16.0), self.t.corner.min(8.0), if on { self.t.on_accent } else { self.t.strong }.a(k));
         if able { self.hot(rect(x - 6.0, y - 8.0, 52.0, 38.0), a); }
@@ -48,6 +57,13 @@ impl Kit<'_> {
     }
     /// Segmented control, right-aligned at `right`
     pub fn picks_wide(l: &[(&str, bool, Act)]) -> f32 { l.iter().map(|p| width(p.0, medium(12.5)) + 24.0).sum::<f32>() + 6.0 }
+    /// As many lines as it takes, long lists get several
+    pub fn lines_of<'a, 'b>(l: &'b [(&'a str, bool, Act)], most: f32) -> Vec<&'b [(&'a str, bool, Act)]> {
+        if Self::picks_wide(l) - 14.0 * l.len() as f32 <= most { return vec![l]; }
+        let (mut out, mut from) = (vec![], 0);
+        for n in 1..=l.len() { if n == l.len() || Self::picks_wide(&l[from..=n]) > most { out.push(&l[from..n]); from = n; } }
+        out
+    }
     /// `most`: the room there is, the buttons move closer together for it
     pub fn picks(&self, right: f32, y: f32, most: f32, l: &[(&str, bool, Act)]) {
         let less = ((Self::picks_wide(l) - most) / l.len().max(1) as f32).clamp(0.0, 20.0);

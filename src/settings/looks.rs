@@ -27,7 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
-    ("\u{F246}", "Templates, and your own", "WinLix, GNOME, Ubuntu, Plasma, Hyprland and more: 23 whole looks. Save yours under a name, and go back to what you had.", "page:templates"),
+    ("\u{F246}", "Your PC as another system", "TempleOS, DOS, Amiga, Windows 95, XP, NeXTSTEP, BeOS, macOS, Ubuntu and more: 31 systems with their windows, Start, letters and a wallpaper. WinLix stays.", "page:templates"),
     ("\u{F406}", "A full snipping tool", "Win + Shift + S: rectangle, window, whole screen or freehand. Copied and saved at once, and a press on the card opens the editor.", "shot_save"),
     ("\u{E790}", "Colours go everywhere", "A theme or your own colour reaches the whole desktop and every window again. Switch it off to keep black as it is.", "color_all"),
     ("\u{E9D9}", "The debloater tells you what is left", "Changes that wait for a restart, and Defender when Tamper Protection keeps it on. Gaming Services can go, too.", "page:debloat"),
@@ -146,7 +146,7 @@ impl Settings {
                 let me = self.me.0 as isize;
                 self.note = Some("Painting".into());
                 std::thread::spawn(move || {
-                    let done = crate::shell::postcard::make(None, None, 3, 1.25).map(|p| { let copied = crate::shell::postcard::to_clipboard(windows::Win32::Foundation::HWND(me as _), &p); (copied, keep(&p)) });
+                    let done = crate::shell::postcard::make((*cfg()).clone(), None, crate::shell::postcard::Show::Mine).map(|p| { let copied = crate::shell::postcard::to_clipboard(windows::Win32::Foundation::HWND(me as _), &p); (copied, keep(&p)) });
                     crate::ui::win::post(windows::Win32::Foundation::HWND(me as _), super::PAINTED, Box::into_raw(Box::new(match done { Some((_, Some(f))) => { sys::ourselves(&format!("--view \"{}\"", f.display())); "Copied, and saved in Downloads".to_string() } Some((true, None)) => "Copied. Paste it anywhere".into(), _ => "That did not work".into() })) as usize, 0);
                 });
             }

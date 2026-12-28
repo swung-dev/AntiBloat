@@ -59,7 +59,11 @@ pub const fn icon(size: f32) -> Font { Font(Face::Icon, size, 400) }
 pub struct Image { pub w: u32, pub h: u32, pub data: Vec<u8>, made: RefCell<Option<ID2D1Bitmap>> }
 impl Image { pub fn new(w: u32, h: u32, data: Vec<u8>) -> Image { assert_eq!(data.len(), (w * h * 4) as usize); Image { w, h, data, made: RefCell::new(None) } } }
 
-struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Text layouts, reused between frames */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** Editor rows and brushes */ rows: RefCell<HashMap<u64, Rc<Row>>>, brushes: RefCell<HashMap<u32, ID2D1SolidColorBrush>>, /** Bound DC, rebinding is expensive */ bound: Cell<(isize, i32, i32)> }
+/// Pixel fonts, see THIRD-PARTY.md
+pub const PIXEL: [(&str, &[u8]); 2] = [("AntiBloat Pixel", include_bytes!("../../assets/pixel.ttf")), ("AntiBloat Tall", include_bytes!("../../assets/pixel8.ttf"))];
+thread_local!(/** Pixels per unit of what is drawn now */ static SCALE: Cell<f32> = const { Cell::new(1.0) });
+
+struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, /** Fonts from memory */ pixels: std::cell::OnceCell<Option<IDWriteFontCollection>>, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Text layouts, reused between frames */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** Editor rows and brushes */ rows: RefCell<HashMap<u64, Rc<Row>>>, brushes: RefCell<HashMap<u32, ID2D1SolidColorBrush>>, /** Bound DC, rebinding is expensive */ bound: Cell<(isize, i32, i32)> }
 thread_local! {
     // Leaked on purpose: Direct2D may already be unloaded when the thread ends
     static TOOLS: std::mem::ManuallyDrop<Tools> = std::mem::ManuallyDrop::new(Tools::new().expect("Direct2D"));
@@ -77,7 +81,7 @@ impl Tools {
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
             let dc = d2d.CreateDCRenderTarget(&props())?;
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), rows: RefCell::default(), brushes: RefCell::default(), bound: Cell::default() })
+            Ok(Tools { pixels: Default::default(), write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), rows: RefCell::default(), brushes: RefCell::default(), bound: Cell::default() })
         }
     }
     fn bind(&self, dc: HDC, w: i32, h: i32) -> bool {
@@ -88,6 +92,19 @@ impl Tools {
         ok
     }
     fn has(&self, family: windows::core::PCWSTR) -> bool { unsafe { let (mut l, mut n, mut there) = (None, 0, windows::core::BOOL(0)); self.write.GetSystemFontCollection(&mut l, false).is_ok() && l.is_some_and(|l| l.FindFamilyName(family, &mut n, &mut there).is_ok()) && there.as_bool() } }
+    fn pixels(&self) -> Option<&IDWriteFontCollection> {
+        self.pixels.get_or_init(|| unsafe {
+            let make = || -> windows::core::Result<IDWriteFontCollection> {
+                let f: IDWriteFactory5 = self.write.cast()?;
+                let loader = f.CreateInMemoryFontFileLoader()?;
+                f.RegisterFontFileLoader(&loader)?;
+                let set = f.CreateFontSetBuilder()?;
+                for (_, b) in PIXEL { set.AddFontFile(&loader.CreateInMemoryFontFileReference(&f, b.as_ptr() as _, b.len() as u32, None)?)?; }
+                f.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?.cast()
+            };
+            make().map_err(|e| crate::log(&format!("pixel font: {e}"))).ok()
+        }).as_ref()
+    }
     /// The font changed, drop all cached layouts
     fn fresh(&self) {
         thread_local!(static NOW: RefCell<String> = const { RefCell::new(String::new()) });
@@ -99,7 +116,10 @@ impl Tools {
     }
     fn format(&self, f: Font) -> IDWriteTextFormat {
         self.fresh();
-        let key = (f.0, (f.1 * 4.0) as u32, f.2);
+        let pixel = f.0 != Face::Icon && PIXEL.iter().any(|p| p.0 == crate::config::cfg().get("font"));
+        // Whole pixels only: 16, 32 and so on
+        let f = if pixel { let k = SCALE.get(); Font(f.0, (f.1 * k / 16.0 + 0.35).floor().max(1.0) * 16.0 / k, 400) } else { f };
+        let key = (f.0, (f.1 * 64.0) as u32, f.2);
         if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
         let own = HSTRING::from(crate::config::cfg().get("font"));
         let own = windows::core::PCWSTR(own.as_ptr());
@@ -107,7 +127,8 @@ impl Tools {
         let code = windows::core::PCWSTR(code.as_ptr());
         let family = match f.0 { Face::Mono if CODE_FONT.with_borrow(|c| !c.0.is_empty()) && self.has(code) => code, Face::Text if !crate::config::cfg().get("font").is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
         unsafe {
-            let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
+            let (family, from) = if pixel && let Some(c) = self.pixels() { (own, Some(c)) } else { (family, None) };
+            let t = self.write.CreateTextFormat(family, from, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
             let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             if let Ok(dots) = self.write.CreateEllipsisTrimmingSign(&t) { let _ = t.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &dots); }
             self.fonts.borrow_mut().insert(key, t.clone());
@@ -150,7 +171,7 @@ pub fn tint(i: &Image) -> Option<Color> {
     Some(Color(b(v[2]) << 16 | b(v[1]) << 8 | b(v[0]), 1.0))
 }
 
-pub fn has_font(name: &str) -> bool { name.is_empty() || TOOLS.with(|t| { let h = HSTRING::from(name); t.has(windows::core::PCWSTR(h.as_ptr())) }) }
+pub fn has_font(name: &str) -> bool { name.is_empty() || PIXEL.iter().any(|p| p.0 == name) || TOOLS.with(|t| { let h = HSTRING::from(name); t.has(windows::core::PCWSTR(h.as_ptr())) }) }
 pub fn width(s: &str, f: Font) -> f32 {
     TOOLS.with(|t| {
         t.fresh();
@@ -325,17 +346,20 @@ impl Canvas<'_> {
     pub fn clear(&self, c: Color) { unsafe { self.on.Clear(Some(&c.d2d())); } }
     pub fn fill(&self, r: Rect, c: Color) { unsafe { self.on.FillRectangle(&r.d2d(), self.paint(c)); } }
     pub fn round(&self, r: Rect, radius: f32, c: Color) {
+        if super::skin::round(self, r, radius, c) { return; }
         let k = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
         unsafe { self.on.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: k, radiusY: k }, self.paint(c)); }
     }
     pub fn edge(&self, r: Rect, radius: f32, c: Color, thick: f32) {
+        if super::skin::edge(self, r, Some(c), thick) { return; }
         let r = r.inset(thick / 2.0);
         unsafe { self.on.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radius, radiusY: radius }, self.paint(c), thick, None); }
     }
     /// Stacked translucent boxes, cheaper than a blur
     pub fn shadow(&self, r: Rect, radius: f32, reach: f32, dark: f32) {
+        if super::skin::shadow(self, r) { return; }
         let n = 10;
-        for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(Rect { x: r.x - d, y: r.y - d + reach * 0.25, w: r.w + 2.0 * d, h: r.h + 2.0 * d }, radius + d, Color(0, dark / n as f32)); }
+        super::skin::plainly(|| for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(Rect { x: r.x - d, y: r.y - d + reach * 0.25, w: r.w + 2.0 * d, h: r.h + 2.0 * d }, radius + d, Color(0, dark / n as f32)); });
     }
     pub fn glow(&self, r: Rect, radius: f32, reach: f32, c: Color) { let n = 8; for i in 0..n { let d = reach * (1.0 - i as f32 / n as f32); self.round(r.inset(-d), radius + d, c.a(1.0 / n as f32)); } }
     pub fn line(&self, a: (f32, f32), b: (f32, f32), c: Color, thick: f32) { unsafe { self.on.DrawLine(Vector2 { x: a.0, y: a.1 }, Vector2 { x: b.0, y: b.1 }, self.paint(c), thick, &self.t.round); } }
@@ -390,6 +414,7 @@ impl Canvas<'_> {
     }
     /// Border with a diagonal gradient
     pub fn lit(&self, r: Rect, radius: f32, stops: &[(f32, Color)]) {
+        if super::skin::edge(self, r, None, 1.0) { return; }
         let i = r.inset(0.5);
         if let Some(b) = self.gradient((r.x, r.y), (r.right(), r.bottom()), stops) { unsafe { self.on.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: i.d2d(), radiusX: radius, radiusY: radius }, &b, 1.0, None); } }
     }
@@ -609,6 +634,17 @@ impl Canvas<'_> {
     pub fn here(&self) -> Matrix3x2 { let mut m = Matrix3x2::default(); unsafe { self.on.GetTransform(&mut m); } m }
     /// Everything drawn from now on is shifted, counted from `from`
     pub fn drift(&self, from: &Matrix3x2, x: f32, y: f32) { unsafe { self.on.SetTransform(&Matrix3x2 { m31: from.m31 + x * from.m11, m32: from.m32 + y * from.m11, ..*from }); } }
+    /// Turned to the left: what `f` draws to the right goes up from here
+    pub fn upwards(&self, x: f32, y: f32, f: impl FnOnce()) {
+        unsafe {
+            let mut was = Matrix3x2::default();
+            self.on.GetTransform(&mut was);
+            let k = was.m11;
+            self.on.SetTransform(&Matrix3x2 { m11: 0.0, m12: -k, m21: k, m22: 0.0, m31: was.m31 + x * k, m32: was.m32 + y * k });
+            f();
+            self.on.SetTransform(&was);
+        }
+    }
     pub fn moved(&self, x: f32, y: f32, f: impl FnOnce()) {
         unsafe {
             let mut was = Matrix3x2::default();
@@ -645,6 +681,10 @@ impl Surface {
         TOOLS.with(|t| unsafe {
             t.fresh();
             if !t.bind(self.dc, self.w, self.h) { PAINTING.set(false); return; }
+            SCALE.set(scale);
+            let hard = super::skin::hard();
+            t.dc.SetTextAntialiasMode(if hard { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
+            t.dc.SetAntialiasMode(if hard { D2D1_ANTIALIAS_MODE_ALIASED } else { D2D1_ANTIALIAS_MODE_PER_PRIMITIVE });
             t.dc.BeginDraw();
             t.dc.SetTransform(&Matrix3x2 { m11: scale, m12: 0.0, m21: 0.0, m22: scale, m31: 0.0, m32: 0.0 });
             if let Some(r) = only { t.dc.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED); } else { t.dc.Clear(Some(&D2D1_COLOR_F::default())); }

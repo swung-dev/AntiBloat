@@ -102,7 +102,7 @@ impl Editor {
     /// Size of a line, in pixels of the picture
     fn line(&self) -> f32 { self.scale / self.place().2 }
     fn paint(&mut self) {
-        let (t, k, (x, y, z)) = (theme(), self.scale, self.place());
+        let (t, k, (x, y, z)) = (theme().whole(), self.scale, self.place());
         let (w, h) = (self.surface.w as f32 / k, self.surface.h as f32 / k);
         let (pw, ph) = (self.own.w as f32, self.own.h as f32);
         let mut hots = vec![];

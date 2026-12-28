@@ -276,7 +276,7 @@ pub(super) fn unpack(s: &str) -> Result<Vec<String>, String> {
 /// Before and after as a picture, measured values only
 fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixels {
     let (w, h) = (1200, 630);
-    let t = crate::ui::theme();
+    let t = crate::ui::theme().whole();
     let p = wall::paint("smoke", w, h, 3, crate::ui::wall::inks(t.dark));
     let back = Image::new(w, h, p.data);
     let mut s = Surface::default();

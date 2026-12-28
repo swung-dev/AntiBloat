@@ -1,6 +1,6 @@
 //! Top bar. Only repainted when its state changes.
 use super::{PANEL, REDRAW, RELOAD, SOUND, live, media, menu, sh, tray};
-use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, skin, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
     Win32::{Foundation::*, Globalization::*, UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, Shell::*, WindowsAndMessaging::*}},
@@ -8,7 +8,9 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Start, Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, Uses, Awake, Shelf, Weather, Own, /** App and window index */ App(usize, usize), /** Overflow menu */ More }
+enum Hit { Start, /** Of the menu */ Word(usize), Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, Uses, Awake, Shelf, Weather, Own, /** App and window index */ App(usize, usize), /** Overflow menu */ More }
+/// Menu in the bar, as at the top of a Mac
+const WORDS: [&str; 4] = ["Files", "Search", "Windows", "Settings"];
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
@@ -184,7 +186,7 @@ impl Bar {
         format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded) + &format!("{:?}", super::hang::gaps(&self.screen))
     }
     fn paint(&mut self) {
-        let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
+        let (mut t, c, sc, h) = (theme().for_bar(), cfg(), self.screen.scale, self.high());
         let low = self.low();
         let clear = ground::material() == ground::Material::Clear;
         if clear && let Some(b) = ground::bright_at(self.place) { t = t.on_wall(b); }
@@ -197,6 +199,9 @@ impl Bar {
         self.surface.at.set(Some(POINT { x: self.place.left, y: self.place.top }));
         let flat = ground::material() == ground::Material::Solid;
         let (pieces, floats) = (c.get("bar_shape") == "pieces", c.get("bar_shape") == "float");
+        // Drawn like the toolkit of another system
+        let framed = t.frame != skin::Frame::Flat;
+        let boxed = framed && skin::has_well() && !pieces && !floats;
         // A floating bar has round ends
         let inset = if floats { 8.0 } else { 0.0 };
         let gaps: Vec<(f32, f32)> = if low { vec![] } else { super::hang::gaps(&self.screen).into_iter().map(|(a, b)| ((a - self.place.left) as f32 / sc, (b - self.place.left) as f32 / sc)).collect() };
@@ -206,37 +211,45 @@ impl Bar {
         let mut rides = std::mem::take(&mut self.rides);
         rides.begin();
         let rides = std::cell::RefCell::new(rides);
-        // Pieces: the first pass measures, the second draws
-        for _ in 0..1 + pieces as usize {
+        // Pieces, and the box around the clock: the first pass measures, the second draws
+        for _ in 0..1 + (pieces || boxed) as usize {
         hots.clear();
         seats.clear();
+        #[cfg(test)]
+        TEXTS.with_borrow_mut(|t| if let Some(t) = t { t.clear(); }); // only what stays counts
         let known = std::mem::take(&mut found);
         self.surface.draw(sc, |g| {
-            if pieces { for r in &known { let k = t.corner.min(r.h / 2.0); t.stand(g, *r, k, t.back, true); if !clear { t.edge(g, *r, k); } } } else if floats { let r = rect(6.0, 3.0, wide - 12.0, h - 6.0); let k = t.corner.min(r.h / 2.0); t.stand(g, r, k, t.back, true); if !clear { t.edge(g, r, k); } } else { t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true); }
+            let plate = |r: Rect| { if ground::material() != ground::Material::Solid { t.stand(g, r, t.corner.min(7.0), t.back, true); } skin::button(g, r, t.back.a(1.0), skin::Press::Up); };
+            if framed && pieces { for r in &known { plate(*r); } } else if framed && floats { plate(rect(6.0, 3.0, wide - 12.0, h - 6.0)); } else if framed { if ground::material() != ground::Material::Solid { t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true); } skin::bar(g, rect(0.0, 0.0, wide, h), t.back, low); if let Some(r) = known.first().filter(|_| boxed) { skin::well(g, rect(r.x, 3.0, wide - r.x - 3.0, h - 6.0), wide, t.back.a(1.0)); } } else if pieces { for r in &known { let k = t.corner.min(r.h / 2.0); t.stand(g, *r, k, t.back, true); if !clear { t.edge(g, *r, k); } } } else if floats { let r = rect(6.0, 3.0, wide - 12.0, h - 6.0); let k = t.corner.min(r.h / 2.0); t.stand(g, r, k, t.back, true); if !clear { t.edge(g, r, k); } } else { t.stand(g, rect(0.0, 0.0, wide, h), 0.0, t.back, true); }
             let piece = |a: f32, b: f32| rect(a, 3.0, b - a, h - 6.0);
             if clear && !pieces { let i = if t.dark { 0 } else { 0xFFFFFF }; g.blend(rect(0.0, 0.0, wide, h), 0.0, (0.0, 0.0), (0.0, h), &[(0.0, Color(i, 0.30)), (1.0, Color(i, 0.0))]); }
-            if !clear && !pieces && !floats { g.rail(if low { 0.5 } else { h - 0.5 }, (0.0, wide), &gaps, super::hang::CURVE, &t.rail()); }
+            if !clear && !pieces && !floats && !framed { g.rail(if low { 0.5 } else { h - 0.5 }, (0.0, wide), &gaps, super::hang::CURVE, &t.rail()); }
             // Each item begins with this, so what follows is shifted along with it
             let home = g.here();
             let ride = |key: String, x: f32| { let (dx, p) = rides.borrow_mut().at(key, x); g.drift(&home, dx, (1.0 - p) * if low { h } else { -h }); g.fade.set(p); };
             let rest = || { g.drift(&home, 0.0, 0.0); g.fade.set(1.0); };
-            let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { ride(format!("{id:?}"), x + w); if hover == Some(id) { g.round(rect(x, 4.0, w, h - 9.0), t.corner.min(8.0), t.over()); } hots.push((rect(x, 0.0, w, h), id)); };
+            let hot = |hots: &mut Vec<(Rect, Hit)>, x: f32, w: f32, id: Hit| { ride(format!("{id:?}"), x + w); if hover == Some(id) { let r = rect(x, 4.0, w, h - 8.0); if framed { skin::button(g, r, t.fold, skin::Press::Over); } else { g.round(r, t.corner.min(8.0), t.over()); } } hots.push((rect(x, 0.0, w, h), id)); };
             let size = if t.linux { 13.5 } else { 13.0 };
             let (f, m, strong) = (text(size), medium(size), Font(Face::Text, size, if t.linux { 700 } else { 650 }));
 
             let names = c.get("bar_windows") == "names";
             let cells: Vec<(usize, usize, Option<isize>)> = self.apps.as_ref().map_or(vec![], |d| d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect());
+            let starts = c.on("bar_start");
+            let cells: Vec<_> = cells.into_iter().filter(|x| !starts || self.apps.as_ref().is_none_or(|d| d.list[x.0].id != "start")).collect();
+            let word = c.get("start_word").to_string();
+            let orb = t.frame == skin::Frame::Gloss;
+            let start_wide = if orb { h + 8.0 } else if word.is_empty() { 34.0 } else { width(&word, strong) + if t.frame == skin::Frame::Luna { 58.0 } else { 44.0 } };
             let n = desktops::places();
             let numbers = c.get("bar_desks_look") == "numbers";
             let dots = if c.on("bar_desks") && n > 1 { n as f32 * if numbers { 24.0 } else { 17.0 } + 36.0 } else { 14.0 };
-            let starts = c.on("bar_start") && self.apps.is_none();
             let time = time_text(false);
             let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
             let (tw, dw) = (width(&time, strong), if date.is_empty() { 0.0 } else { width(&date, f) + 10.0 });
             // Apps in the middle leave it no place there
             let centred = self.apps.is_some() && c.get("bar_apps_at") == "middle";
             let clock = (c.get("bar_clock") == "middle" && !centred).then_some(tw + dw + 16.0);
-            let floor = inset + dots + if starts { 34.0 } else { 0.0 } + clock.map_or(0.0, |w| w + 24.0) + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
+            let words = if c.on("bar_words") && wide > 900.0 { WORDS.map(|s| width(s, f) + 22.0).to_vec() } else { vec![] };
+            let floor = inset + dots + words.iter().sum::<f32>() + if starts { start_wide } else { 0.0 } + clock.map_or(0.0, |w| w + 24.0) + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
 
             let mut x = wide - inset - if t.linux { 19.0 } else { 16.0 };
             for part in c.bar_order() { match part {
@@ -357,14 +370,11 @@ impl Bar {
             let begin = inset + if t.linux { 18.0 } else { 14.0 };
             let mut x = begin;
             if starts {
-                hot(&mut hots, x - 6.0, 30.0, Hit::Start);
-                let r = rect(x, mid - 9.5, 18.0, 18.0);
-                if t.linux { super::dock::dots(g, r, t.mark()); } else { super::start_mark(g, r.inset(-1.0), t.strong, t.ring); }
-                rest();
-                x += 34.0;
+                x = self.start_button(g, &t, x, start_wide, &word, strong, hover == Some(Hit::Start), &mut hots);
             }
             if c.on("bar_desks") && n > 1 && numbers {
                 let (ink, k) = (if t.linux { t.mark() } else { t.accent }, t.corner.min(6.0));
+                if framed { for i in 0..n { let r = rect(x + i as f32 * 24.0, mid - 10.0, 22.0, 20.0); let here = (i as f32 - dot).abs() < 0.5; if t.frame == skin::Frame::Text { if here { g.fill(r, ink); } } else { skin::button(g, r, if here { t.fold } else { t.back.a(1.0) }, if here { skin::Press::Down } else if hover == Some(Hit::Desk(i)) { skin::Press::Over } else { skin::Press::Up }); } hots.push((rect(r.x - 1.0, 0.0, 24.0, h), Hit::Desk(i))); g.text(&(i + 1).to_string(), rect(r.x, r.y, r.w, r.h - 1.0), m, if here && t.frame == skin::Frame::Text { crate::ui::themes::ink_on(ink) } else { t.strong }, Align::Center); } } else {
                 for i in 0..n {
                     let r = rect(x + i as f32 * 24.0, mid - 10.5, 21.0, 20.0);
                     if hover == Some(Hit::Desk(i)) { g.round(r, k, t.over()); }
@@ -372,6 +382,7 @@ impl Bar {
                 }
                 g.round(rect(x + dot * 24.0, mid - 10.5, 21.0, 20.0), k, ink);
                 for i in 0..n { let near = (1.0 - (i as f32 - dot).abs()).clamp(0.0, 1.0); g.text(&(i + 1).to_string(), rect(x + i as f32 * 24.0, mid - 10.5, 21.0, 19.0), m, t.ash.mix(crate::ui::themes::ink_on(ink), near), Align::Center); }
+                }
                 x += n as f32 * 24.0 + 10.0;
             } else if c.on("bar_desks") && n > 1 {
                 for i in 0..n {
@@ -384,15 +395,17 @@ impl Bar {
                 }
                 x += 10.0;
             }
+            for (n, w) in words.iter().enumerate() { hot(&mut hots, x - 6.0, *w, Hit::Word(n)); g.text(WORDS[n], rect(x - 6.0, 0.0, *w, h - 1.0), f, t.strong, Align::Center); x += w; }
+            if !words.is_empty() { rest(); x += 6.0; }
             let mut left_piece = 8.0;
             if let Some(d) = &self.apps {
-                if x > begin { x += 2.0; } else { x = 6.0 + inset; }
+                if x > begin { x += 2.0; } else if !starts { x = 6.0 + inset; }
                 let edge = clock.map_or(edge, |w| (edge - w - 24.0).min((wide - w) / 2.0 - 12.0).max(x + 60.0));
                 let open = cells.iter().filter(|c| names && c.2.is_some()).count();
                 let most = edge - x;
                 // Shrink the names first, then the icons, then move the rest into a menu
                 let one = ((most - open as f32 * 60.0) / (cells.len() - open).max(1) as f32).clamp(TIGHT, (h - 4.0).clamp(TIGHT, 44.0));
-                let song = if names { 430.0 } else { 0.0 };
+                let song = if names && c.on("bar_media") { 430.0 } else { 0.0 };
                 let long = ((most - song - (cells.len() - open) as f32 * one).max(0.0) / open.max(1) as f32).clamp(TIGHT, 184.0);
                 let wide_of = |w: &Option<isize>| if names && w.is_some() { long } else { one };
                 let all: f32 = cells.iter().map(|c| wide_of(&c.2)).sum::<f32>() + 6.0;
@@ -419,7 +432,7 @@ impl Bar {
                     let lit = w.is_some() && if names { w == Some(front) } else { e.windows.contains(&front) };
                     let k = t.corner.min(9.0);
                     ride(format!("{}|{}", e.id, if names { w.unwrap_or(0) } else { 0 }), x);
-                    if hover == Some(id) { g.round(r, k, t.over()); } else if lit { g.round(r, k, t.fold); }
+                    if framed { let how = if lit { skin::Press::Down } else if hover == Some(id) { skin::Press::Over } else { skin::Press::Up }; if w.is_some() || how != skin::Press::Up { skin::button(g, Rect { w: r.w - 1.0, ..r }, if matches!(t.frame, skin::Frame::Luna | skin::Frame::Text) { t.fold } else { t.back.a(1.0) }, how); } } else if hover == Some(id) { g.round(r, k, t.over()); } else if lit { g.round(r, k, t.fold); }
                     hots.push((rect(x, 0.0, wd, h), id));
                     if i == 0 { seats[n] = POINT { x: self.place.left + ((x + wd / 2.0) * sc) as i32, y: if low { self.place.top - (4.0 * sc) as i32 } else { self.place.bottom + (4.0 * sc) as i32 } }; }
                     let ix = if wd > one { x + 9.0 } else { x + (wd - 2.0 - icon) / 2.0 };
@@ -428,7 +441,7 @@ impl Bar {
                     let px = (icon * sc).round() as i32;
                     if e.id == "start" { super::start_mark(g, z.inset(-2.0), t.strong, t.ring); } else if let Some(p) = super::icon(&a, px) { g.image(&p, z, 0.0, 1.0); } else if super::bare(&a, px) { super::tile(g, z, &e.name); }
                     if wd > one { g.text(&title(w.unwrap_or(0)), rect(ix + icon + 8.0, 0.0, wd - icon - 25.0, h - 1.0), f, if lit { t.strong } else { t.text }, Align::Left); }
-                    if w.is_some() { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
+                    if w.is_some() && (!framed || matches!(t.frame, skin::Frame::Text | skin::Frame::Ink)) { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
                     x += wd;
                 }
                 rest();
@@ -463,7 +476,7 @@ impl Bar {
                 middle = middle.min(r.x);
                 let ink = match n.ink { live::Ink::Plain => t.strong, live::Ink::Good => t.good, live::Ink::Warn => t.warn, live::Ink::Bad => t.bad };
                 ride("live".into(), 0.0);
-                if !pieces { g.round(r, t.corner.min(r.h / 2.0), if hover == Some(Hit::Live) { t.over() } else { t.fold }); }
+                if framed { skin::button(g, r, t.back.a(1.0), if hover == Some(Hit::Live) { skin::Press::Over } else { skin::Press::Down }); } else if !pieces { g.round(r, t.corner.min(r.h / 2.0), if hover == Some(Hit::Live) { t.over() } else { t.fold }); }
                 found.push(piece(r.x - 4.0, r.right() + 4.0));
                 hots.push((rect(r.x, 0.0, r.w, h), Hit::Live));
                 g.glyph(n.sign, rect(r.x + 6.0, 0.0, 26.0, h - 1.0), 13.0, ink);
@@ -527,6 +540,50 @@ impl Bar {
         self.surface.piece(&self.under, POINT::default(), POINT { x: p.left, y: p.top }, p.right - p.left, p.bottom - p.top);
         self.draw_sticks(self.bars);
         p
+    }
+    /// Each system has a Start button of its own. Returns where the next thing begins.
+    #[allow(clippy::too_many_arguments)]
+    fn start_button(&self, g: &Canvas, t: &crate::ui::Theme, x: f32, wide: f32, word: &str, f: Font, over: bool, hots: &mut Vec<(Rect, Hit)>) -> f32 {
+        use skin::{Frame, Press};
+        let h = self.high();
+        let mid = h / 2.0;
+        let down = win::visible(sh(|s| s.launcher));
+        let how = if down { Press::Down } else if over { Press::Over } else { Press::Up };
+        let mark = |r: Rect, c: Color| if t.linux { super::dock::dots(g, r, c) } else { super::start_mark(g, r, c, if t.frame == Frame::Flat { t.ring } else { c }) };
+        // Out to the corner, so nobody has to aim
+        hots.push((rect(0.0, 0.0, x + wide - 6.0, h), Hit::Start));
+        match t.frame {
+            Frame::Luna => {
+                let r = rect(-12.0, 0.0, x + wide + 2.0, h);
+                let green = Color(if down { 0x2F7A2B } else if over { 0x4BB145 } else { 0x3C9A37 }, 1.0);
+                skin::plainly(|| { g.blend(r, 12.0, (0.0, 0.0), (0.0, h), &[(0.0, green.mix(Color(0xFFFFFF, 1.0), 0.25)), (0.08, green.mix(Color(0xFFFFFF, 1.0), 0.55)), (0.18, green.mix(Color(0xFFFFFF, 1.0), 0.12)), (0.8, green), (1.0, green.mix(Color(0, 1.0), 0.38))]); g.edge(r, 12.0, Color(0x1D5C1A, 0.85), 1.0); });
+                let z = 20.0;
+                for (n, c) in [0xF0643C, 0x8CC63F, 0x4AA3F0, 0xFFC82E].into_iter().enumerate() { let (a, b) = ((n % 2) as f32, (n / 2) as f32); g.fill(rect(x - 2.0 + a * (z / 2.0 + 0.5), mid - z / 2.0 + b * (z / 2.0 + 0.5) - a * 1.5, z / 2.0 - 0.5, z / 2.0 - 0.5), Color(c, 1.0)); }
+                skin::raised_text(g, word, rect(x + 25.0, 0.0, wide, h - 1.0), f);
+                return r.right() + 8.0;
+            }
+            Frame::Gloss => {
+                let z = h - 4.0;
+                let r = rect(x - 6.0, 2.0, z, z);
+                skin::plainly(|| {
+                    if over || down { g.glow(r, z / 2.0, 6.0, Color(0x7FD6FF, 0.8)); }
+                    g.blend(r, z / 2.0, (0.0, r.y), (0.0, r.bottom()), &[(0.0, Color(0x9FC7E8, 1.0)), (0.48, Color(0x2D6DA8, 1.0)), (0.52, Color(0x0F3F73, 1.0)), (1.0, Color(0x3FC0F0, 1.0))]);
+                    g.edge(r, z / 2.0, Color(0x07182B, 0.8), 1.0);
+                    g.blend(rect(r.x + z * 0.14, r.y + 1.5, z * 0.72, z * 0.42), z * 0.2, (0.0, r.y), (0.0, r.y + z * 0.44), &[(0.0, Color(0xFFFFFF, 0.75)), (1.0, Color(0xFFFFFF, 0.08))]);
+                });
+                super::start_mark(g, r.inset(z * 0.20), Color(0xFFFFFF, 1.0), Color(0xFFFFFF, 1.0));
+            }
+            frame => {
+                let r = rect(x - 8.0, 3.0, wide - 6.0, h - 6.0);
+                if frame == Frame::Flat { if over { g.round(rect(r.x, 4.0, r.w, h - 9.0), t.corner.min(8.0), t.over()); } } else if frame == Frame::Text { if how != Press::Up { g.fill(rect(r.x, 0.0, r.w, h), t.accent); } } else if !(frame == Frame::Ink || frame == Frame::Gel) || how != Press::Up { skin::button(g, r, t.back.a(1.0), how); }
+                let ink = if frame == Frame::Text && how != Press::Up { crate::ui::themes::ink_on(t.accent) } else { t.strong };
+                let push = if frame.hard() && down { 1.0 } else { 0.0 };
+                let s = rect(x + push, mid - 9.0 + push, 18.0, 18.0);
+                if frame == Frame::Text { g.text("\u{2550}", s, f, ink, Align::Center); } else { mark(s, if t.linux && frame == Frame::Flat { t.mark() } else { ink }); }
+                g.text(word, rect(x + 23.0 + push, push, wide, h - 1.0), f, ink, Align::Left);
+            }
+        }
+        x + wide
     }
     /// Straight into the bitmap: Direct2D would wake its helper threads each time
     fn draw_sticks(&self, r: Rect) {
@@ -597,6 +654,10 @@ impl Bar {
         if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, self.low()); }
         match h {
             Hit::Start => win::post(sh(|s| s.hub), super::LAUNCHER, 0, 0),
+            Hit::Word(0) => sys::ourselves("--files"),
+            Hit::Word(1) => super::launcher::toggle(true),
+            Hit::Word(2) => win::post(sh(|s| s.hub), super::OVERVIEW, super::overview::TOGGLE, 0),
+            Hit::Word(_) => sys::ourselves("--settings"),
             Hit::Desk(n) if button == WM_MBUTTONUP => { if n == desktops::now() { desktops::close(); } }
             Hit::Desk(n) => if n == desktops::now() { desktops::overview() } else { desktops::go(n) },
             Hit::Back => media(Do::Back), Hit::Next => media(Do::Next),
@@ -980,7 +1041,7 @@ mod tests {
                     b.place = RECT { bottom: (b.high() * scale) as i32, ..screen.all };
                     b.surface.size(wide, b.place.bottom);
                     b.seat();
-                    let s = if config::cfg().get("bar_shape") == "pieces" { b.paint(); vec![] } else { monkey::smudges(|| b.paint()) };
+                    let s = monkey::smudges(|| b.paint());
                     let w = wide as f32 / scale;
                     for c in s { wrong.push(format!("{design} {apps} busy {busy} {w}: {c}")); }
                     for (r, h) in &b.hots { if r.x < -0.5 || r.right() > w + 0.5 { wrong.push(format!("{design} {apps} busy {busy} {w}: {h:?} leaves the bar at {:.0}", r.x)); } }

@@ -248,7 +248,7 @@ impl Notepad {
         let t = theme();
         ops::menus_dark(t.dark);
         let c = |c: Color| (c.0 & 255) << 16 | (c.0 & 0xFF00) | c.0 >> 16 & 255;
-        for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.back)), (DWMWA_BORDER_COLOR, c(t.line)), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(self.me, a, &v as *const u32 as _, 4); } }
+        for (a, v) in [(DWMWA_CAPTION_COLOR, c(t.win()[0])), (DWMWA_BORDER_COLOR, c(t.win()[2])), (DWMWA_USE_IMMERSIVE_DARK_MODE, t.dark as u32)] { unsafe { let _ = DwmSetWindowAttribute(self.me, a, &v as *const u32 as _, 4); } }
     }
     fn resize(&mut self) {
         let mut r = RECT::default();

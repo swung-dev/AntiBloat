@@ -253,7 +253,7 @@ pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } els
 /// Icon address with the chosen style. Contains the colours, so a theme change reloads it.
 pub fn dressed(address: String) -> String {
     let t = crate::ui::theme();
-    match cfg().get("icon_style") { "one" => format!("one:{:06x}:{:06x}|{address}", t.fold.0, if t.accent.0 == 0xFFFFFF || t.accent.0 == 0x111111 { t.strong.0 } else { t.accent.0 }), "tile" => format!("tile:{:06x}|{address}", t.raised.0), _ => address }
+    match cfg().get("icon_style") { "one" => format!("one:{:06x}:{:06x}|{address}", t.fold.0, if t.accent.0 == 0xFFFFFF || t.accent.0 == 0x111111 { t.strong.0 } else { t.accent.0 }), "tile" => format!("tile:{:06x}|{address}", t.raised.0), how @ ("pixel" | "vga" | "mono") => format!("{how}|{address}"), _ => address }
 }
 thread_local!(/** Last launched app, monitor, time */ static STARTED: RefCell<Option<(String, win::Screen, std::time::Instant)>> = const { RefCell::new(None) });
 /// Opens an app on the current desktop. If it only runs on another one: new window if it supports that, otherwise move its window here.
@@ -307,7 +307,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { /** Other windows have our title bars */ titled: bool, me: HWND, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     /// Every two seconds, every second while somebody looks at the numbers
@@ -337,7 +337,7 @@ impl Hub {
     fn scan(&mut self, w: &mut open::Watcher) {
         let list = w.list();
         let front = unsafe { GetForegroundWindow() }.0 as isize;
-        if let Some(t) = &self.edges { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), Some(t)); } } }
+        if let Some(t) = &self.edges { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), Some(t), false); } } }
         if let Some(c) = self.consoles.as_ref().filter(|c| !c.is_empty()) && list.iter().any(|x| win::class_of(HWND(x.h as _)) == "ConsoleWindowClass" && sh(|s| s.windows.iter().all(|o| o.h != x.h))) { crate::sys::ourselves(&format!("--consoles {c}")); }
         let other = sh(|s| s.front != front);
         // Windows from before the start stay where they are
@@ -489,7 +489,7 @@ impl Hub {
         scenes::renew();
     }
     fn picture(&self) -> String { let c = cfg(); if crate::sys::walls::on() { return format!("{:?}", crate::sys::walls::files(self.theme.dark)); }
-        if c.get("wall") == "own" { return String::new(); } format!("{}{}", c.get("wall"), c.wall_seed) }
+        if c.get("wall") == "own" { return String::new(); } format!("{}{}{}", c.get("wall"), c.wall_seed, if c.get("wall") == "template" { c.get("design") } else { "" }) }
     /// Rebuilds the blurred wallpaper if something uses it
     fn glass(&mut self) {
         let c = cfg();
@@ -507,8 +507,8 @@ impl Hub {
         let anew = anew || screens != self.screens && (screens.len() != self.screens.len() || screens.iter().zip(&self.screens).any(|(a, b)| a.all != b.all || a.scale != b.scale));
         self.screens = screens;
         self.theme = crate::ui::theme();
-        let edges = (c.on("borders") && self.theme.dark).then_some(self.theme);
-        if edges != self.edges { for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), edges.as_ref()); } self.edges = edges; }
+        let edges = (c.on("titles") || c.on("borders") && self.theme.dark).then_some(self.theme);
+        if (edges, c.on("titles")) != (self.edges, self.titled) { for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), edges.as_ref(), self.titled); } (self.edges, self.titled) = (edges, c.on("titles")); }
         let consoles = if c.on("look_consoles") && !self.theme.dark { format!("{:06X} {:06X}", self.theme.back.0, self.theme.strong.0) } else { String::new() };
         if self.consoles.as_ref() != Some(&consoles) {
             if !consoles.is_empty() || crate::sys::consoles::left() { crate::sys::ourselves(&format!("--consoles {consoles}")); }
@@ -873,7 +873,7 @@ pub fn run(tries: u32) {
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { titled: false, me: HWND::default(), consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Message-only windows don't receive broadcasts
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -896,7 +896,8 @@ pub fn run(tries: u32) {
         let new = config::first_time();
         view.borrow_mut().hub.build(true);
         // First start
-        if new { config::change(|c| c.set("design", "clean")); crate::sys::ourselves("--settings hello"); }
+        // Desktops and icons of a new user stay until they choose
+        if new { config::change(|c| { c.set("design", "linux"); c.set("desk_limit", "any"); c.set("desk_icons", "off"); }); crate::sys::ourselves("--settings hello"); }
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
         let v = env!("CARGO_PKG_VERSION");
         if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
@@ -928,7 +929,7 @@ pub fn run(tries: u32) {
         for b in sh(|s| { let mut l = std::mem::take(&mut s.bars); l.append(&mut s.docks); l.extend([std::mem::take(&mut s.dock), std::mem::take(&mut s.island)]); l }) { win::hide(b); win::close(b); }
         widgets::end();
         crate::alive::end();
-        for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), None); }
+        for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), None, cfg().on("titles")); }
         if let Ok(p) = power { let _ = UnregisterPowerSettingNotification(p); }
         desktops::end();
         // Free images before the drawing tools

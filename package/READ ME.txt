@@ -4,7 +4,7 @@ A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Ta
 START
 1. Unpack this folder anywhere and open AntiBloat.exe.
 2. Windows may say "Windows protected your PC", because the file is not signed yet. Click "More info", then "Run anyway".
-3. The settings open. Choose a look. There are 23, seven of our own and others like GNOME, Ubuntu or Plasma.
+3. The settings open. Choose a look. There are 32: WinLix, and systems like TempleOS, Windows 95, macOS or Ubuntu.
 4. To keep it: Settings, AntiBloat, Install. It then starts with Windows. No administrator rights needed.
 
 Nothing is removed from Windows by itself. Look at "Debloat" in the settings: you see each change before it is made, and "History and undo" takes it back.

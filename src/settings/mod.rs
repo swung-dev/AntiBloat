@@ -258,6 +258,7 @@ impl Settings {
         self.review = false;
         self.look = None;
         if page != "wall" { self.gallery = Default::default(); }
+        if page != "templates" { templates::rest(); }
         self.find.clear();
         self.write_in("");
         self.scroll.jump(0.0);
@@ -740,8 +741,10 @@ mod monkey {
     fn options_look() {
         crate::monkey::apart("optionslook");
         crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
-        for colors in std::env::var("AB_COLORS").unwrap_or("plain".into()).split(',') {
-            config::set_for_test("colors", colors);
+        // Colour themes, or whole templates
+        let (key, list) = std::env::var("AB_DESIGNS").map(|d| ("design", d)).unwrap_or_else(|_| ("colors", std::env::var("AB_COLORS").unwrap_or("plain".into())));
+        for colors in list.split(',') {
+            config::set_for_test(key, colors);
             for page in std::env::var("AB_PAGES").unwrap_or("look,bar,dock,launcher,files,keys,link,system".into()).split(',') {
                 let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
                 let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
@@ -809,7 +812,7 @@ mod monkey {
             assert_eq!(cfg().own.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["Work", "A name as long as it may be he"]);
             v.act(Act::WearOwn(0));
             v.act(Act::Opt("dock_size", "60".into()));
-            v.act(Act::Group(4));
+            v.act(Act::Group(GROUPS.len() - 1));
             assert!(v.hots.iter().any(|h| h.1 == Act::KeepOwn(0)) || { v.paint(); v.hots.iter().any(|h| h.1 == Act::KeepOwn(0)) }, "a change can be kept");
             look(&mut v, "own");
             v.act(Act::KeepOwn(0));
@@ -819,12 +822,12 @@ mod monkey {
             look(&mut v, "deleted");
             v.act(Act::Undrop);
             assert_eq!(cfg().own[0].name, "Work");
-            for id in ["ubuntu", "retro"] { v.act(Act::Opt("design", id.into())); }
+            for id in ["ubuntu", "win95"] { v.act(Act::Opt("design", id.into())); }
             assert!(cfg().get("dock") == "off" && v.hots.iter().any(|h| h.1 == Act::LookBefore) || { v.paint(); v.hots.iter().any(|h| h.1 == Act::LookBefore) });
             v.act(Act::LookBefore);
             assert!(cfg().get("dock_size") == "60" && cfg().linux());
             v.act(Act::CopyOwn(0));
-            for n in 1..4 { v.act(Act::Group(n)); look(&mut v, GROUPS[n]); }
+            for n in 1..GROUPS.len() { v.act(Act::Group(n)); look(&mut v, GROUPS[n].0); }
             drop(v);
             win::close(me);
         }

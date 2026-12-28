@@ -104,6 +104,7 @@ pub fn picture_of(address: &str, size: i32) -> Option<Pixels> {
         let mut p = how.split(':');
         return match p.next() {
             Some("one") => { let (low, high) = (ink(p.next()), ink(p.next())); picture_of(rest, size).map(|p| one_colour(p, low, high)) }
+            Some(how @ ("pixel" | "vga" | "mono")) => picture_of(rest, size).and_then(|p| in_pixels(p, size, how)),
             _ => { let back = ink(p.next()); picture_of(rest, size).and_then(|p| on_tile(p, size, back)) }
         };
     }
@@ -133,6 +134,29 @@ fn one_colour(mut p: Pixels, low: u32, high: u32) -> Pixels {
         for (k, s) in [0u32, 8, 16].into_iter().enumerate() { let (x, y) = ((low >> s & 255) as f32, (high >> s & 255) as f32); d[k] = ((x + (y - x) * (0.18 + 0.82 * l)) * a).round().min(d[3] as f32) as u8; }
     }
     p
+}
+/// Icons as old screens showed them: large pixels, and few colours that are mixed by a pattern
+fn in_pixels(p: Pixels, size: i32, how: &str) -> Option<Pixels> {
+    const VGA: [[f32; 3]; 16] = [[0.0, 0.0, 0.0], [0.0, 0.0, 170.0], [0.0, 170.0, 0.0], [0.0, 170.0, 170.0], [170.0, 0.0, 0.0], [170.0, 0.0, 170.0], [170.0, 85.0, 0.0], [170.0, 170.0, 170.0], [85.0, 85.0, 85.0], [85.0, 85.0, 255.0], [85.0, 255.0, 85.0], [85.0, 255.0, 255.0], [255.0, 85.0, 85.0], [255.0, 85.0, 255.0], [255.0, 255.0, 85.0], [255.0, 255.0, 255.0]];
+    const B: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
+    let n = size.max(8) as u32;
+    let k = ((n as f32 / if how == "pixel" { 32.0 } else { 26.0 }).round() as u32).max(1);
+    let m = n.div_ceil(k);
+    let s = crate::viewer::picture::smaller((p.w, p.h, &p.data), m, m)?;
+    let at = |x: u32, y: u32| { let i = ((y * m + x) * 4) as usize; let d = &s.data[i..i + 4]; let a = d[3] as f32 / 255.0; (if a > 0.0 { [d[2] as f32 / a, d[1] as f32 / a, d[0] as f32 / a] } else { [0.0; 3] }, a) };
+    let mut small = vec![[0u8; 4]; (m * m) as usize];
+    for y in 0..m { for x in 0..m {
+        let (c, a) = at(x, y);
+        if a < 0.5 { continue; }
+        let t = (B[(y % 4 * 4 + x % 4) as usize] + 0.5) / 16.0 - 0.5;
+        let to = match how {
+            "pixel" => c.map(|v| ((v / 51.0 + t * 0.35).round() * 51.0).clamp(0.0, 255.0)),
+            "vga" => { let c = c.map(|v| v + t * 72.0); *VGA.iter().min_by(|a, b| { let d = |q: &[f32; 3]| (q[0] - c[0]).powi(2) * 0.30 + (q[1] - c[1]).powi(2) * 0.59 + (q[2] - c[2]).powi(2) * 0.11; d(a).total_cmp(&d(b)) })? }
+            _ => { let edge = x == 0 || y == 0 || x + 1 == m || y + 1 == m || [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].iter().any(|(x, y)| at(*x, *y).1 < 0.5); let l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; [if !edge && l / 255.0 > t * 0.8 + 0.5 { 255.0 } else { 0.0 }; 3] }
+        };
+        small[(y * m + x) as usize] = [to[2] as u8, to[1] as u8, to[0] as u8, 255];
+    } }
+    Some(Pixels { w: n, h: n, data: (0..n * n).flat_map(|i| small[(i / n / k * m + i % n / k) as usize]).collect() })
 }
 /// Smaller icon on a rounded tile
 fn on_tile(p: Pixels, size: i32, back: u32) -> Option<Pixels> {

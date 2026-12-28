@@ -149,8 +149,10 @@ pub fn seen(h: HWND) -> Image { crate::ui::draw::SHOWN.with_borrow(|s| s.as_ref(
 pub fn furnish(linux: bool, theme: &str) -> Screen {
     crate::ui::draw::SHOWN.with_borrow_mut(|s| { s.get_or_insert_default(); });
     config::set_for_test("design", if linux { "linux" } else { "clean" });
+    // Another template, with Start and panel of the kind that is asked for
+    if std::env::var_os("AB_DESIGN").is_some() { config::set_for_test("style", if linux { "linux" } else { "clean" }); }
     // Tests choose material and letters themselves
-    for (k, v) in [("material", "solid"), ("font", ""), ("desk_icons", "off"), ("music_show", "bars")] { config::set_for_test(k, v); }
+    if std::env::var_os("AB_DESIGN").is_none() { for (k, v) in [("material", "solid"), ("font", ""), ("desk_icons", "off"), ("music_show", "bars")] { config::set_for_test(k, v); } }
     config::set_for_test("theme", theme);
     if let Ok(f) = std::env::var("AB_FONT") { config::set_for_test("font", &f); }
     let apps: Vec<crate::sys::apps::App> = (0..90).map(|n| crate::sys::apps::App { id: format!("test.app{n}"), name: format!("{}{}", ODD[n % ODD.len()], if n < 12 { String::new() } else { n.to_string() }), target: String::new(), kind: n % 13 }).collect();

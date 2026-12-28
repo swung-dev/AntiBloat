@@ -155,13 +155,14 @@ impl Settings {
         let (lx, lw) = (x + 14.0 + pw + 22.0, w - pw - 54.0);
         // The buttons may need more lines than the picture is high
         let mut l: Vec<(&str, bool, Act)> = vec![];
-        if cf.on("wall_auto") || !matches!(cf.get("wall"), "own" | "picked") { l.push(("Another one", true, Act::NextWall)); }
+        if cf.on("wall_auto") || !matches!(cf.get("wall"), "own" | "picked" | "template") { l.push(("Another one", true, Act::NextWall)); }
         if let Some(p) = &pick {
             l.push((if walls::liked(&p.id) { "Favourite" } else { "Like" }, false, Act::LikeThis));
             if cf.on("wall_auto") { l.push(("Never again", false, Act::NeverWall)); }
             l.push(("Keep a copy", false, Act::KeepWall));
             if !p.page.is_empty() { l.push(("Source", false, Act::WallPage)); }
         }
+        if (walls::on() || cf.get("wall") != "template") && crate::templates::find(cf.get("design")).is_some_and(|t| t.scene()) { l.push(("From the template", false, Act::Opt("wall", "template".into()))); }
         if walls::on() || cf.get("wall") != "own" { l.push(("Back to mine", false, Act::Mine)); }
         let (mut lines, mut used) = (1, 0.0);
         for (s, ..) in &l { let n = width(s, medium(12.5)) + 26.0; if used + n > lw && used > 0.0 { lines += 1; used = 0.0; } used += n + 7.0; }
@@ -170,7 +171,7 @@ impl Settings {
         let (p, round) = (rect(x + 14.0, y + 14.0, pw, ph), t.corner.min(10.0));
         match &self.shown { Some((_, i)) => c.image(i, p, round, 1.0), None => { c.round(p, round, t.fold); c.glyph("\u{E91B}", p, 26.0, t.ash); } }
         c.edge(p, round, t.line, 1.0);
-        let name = match &pick { Some(p) if !p.title.is_empty() => p.title.clone(), Some(p) => walls::name_of(&p.kind).into(), None if cf.on("wall_auto") => "Looking for the first one".into(), None => wall::KINDS.iter().find(|k| k.id == cf.get("wall")).map_or("Your own picture", |k| k.name).into() };
+        let name = match &pick { Some(p) if !p.title.is_empty() => p.title.clone(), Some(p) => walls::name_of(&p.kind).into(), None if cf.on("wall_auto") => "Looking for the first one".into(), None if cf.get("wall") == "template" => format!("Belongs to {}", crate::templates::find(cf.get("design")).map_or("the template", |t| t.name)), None => wall::KINDS.iter().find(|k| k.id == cf.get("wall")).map_or("Your own picture", |k| k.name).into() };
         c.text(&name, rect(lx, y + 14.0, lw, 24.0), bold(16.0), t.strong, Align::Left);
         let fx = |p: &Pick| wall::FX.iter().find(|f| f.0 == match cf.get("wall_fx") { "match" => p.fx.as_str(), x => x }).filter(|f| f.0 != "off").map(|f| f.1);
         let about = self.note.clone().unwrap_or_else(|| match &pick {
