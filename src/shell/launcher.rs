@@ -358,6 +358,14 @@ impl Launcher {
     }
     fn stands(&self) -> POINT {
         let (s, sc) = (self.screen, self.screen.scale);
+        if cfg().get("launcher_place") == "corner" {
+            // Beside a dock that stays, above or below the bar
+            let c = cfg();
+            let (low, bar) = (c.get("bar_edge") == "bottom", if c.on("bar") { c.num("bar_height") } else { 0.0 });
+            let dock = |edge: &str| if c.on("dock") && c.get("dock_edge") == edge && c.get("dock_hide") != "auto" { dock::high() + c.num("dock_float") } else { 0.0 };
+            let y = if low { s.all.bottom - self.surface.h - ((bar - EDGE + 10.0) * sc) as i32 } else { s.all.top + ((bar - EDGE + 10.0) * sc) as i32 };
+            return POINT { x: s.all.left + ((dock("left") - EDGE + 10.0) * sc) as i32, y };
+        }
         let x = (s.all.left + s.all.right - self.surface.w) / 2;
         let y = if self.linux && cfg().get("launcher_place") != "dock" { (s.work.top + s.work.bottom - self.surface.h) / 2 } else if cfg().get("launcher_place") == "dock" { s.all.bottom - self.surface.h - (((if cfg().on("dock") { dock::high() + cfg().num("dock_float") } else { 0.0 }) + (if cfg().on("bar") && cfg().get("bar_edge") == "bottom" { cfg().num("bar_height") } else { 0.0 }) - EDGE + 12.0) * sc) as i32 } else { (s.all.top + s.all.bottom - self.surface.h) / 2 };
         POINT { x, y }
@@ -617,6 +625,35 @@ mod answers_tests {
         h
     }
     fn view<T>(h: HWND, f: impl FnOnce(&mut Launcher) -> T) -> T { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }) }
+    /// In every template Start is on the screen, clear of the bar and of a dock that stays
+    #[test]
+    fn has_a_place_in_every_template() {
+        monkey::apart("startplace");
+        // One of each kind is enough, the place follows from the settings
+        for linux in [true, false] { for scale in [1.0f32, 1.25] {
+            let s = monkey::furnish(linux, "dark");
+            let all = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+            let h = open(Screen { all, work: all, scale, ..s }).unwrap();
+            view(h, |l| {
+                l.begin(0);
+                l.look();
+                l.paint();
+                for t in crate::templates::TEMPLATES.iter().filter(|t| t.linux == linux) {
+                    config::set_for_test("design", t.id);
+                    let (c, k) = (config::cfg(), |v: f32| (v * scale) as i32);
+                    let (bar, low) = (k(c.num("bar_height")), c.get("bar_edge") == "bottom");
+                    let work = if low { RECT { bottom: all.bottom - bar, ..all } } else { RECT { top: bar, ..all } };
+                    l.screen.work = work;
+                    let (at, e) = (l.stands(), k(EDGE));
+                    let r = RECT { left: at.x + e, top: at.y + e, right: at.x + l.surface.w - e, bottom: at.y + l.surface.h - e };
+                    assert!(r.left >= 0 && r.right <= all.right && r.top >= work.top && r.bottom <= work.bottom, "{} at {scale}: {r:?} in {work:?}", t.id);
+                    if c.on("dock") && c.get("dock_edge") == "left" && c.get("dock_hide") != "auto" { assert!(r.left >= k(dock::high()), "{}: {r:?}", t.id); }
+                    if c.get("launcher_place") == "corner" { assert!(r.left < k(60.0) && if low { work.bottom - r.bottom < k(24.0) } else { r.top - work.top < k(24.0) }, "{}: {r:?}", t.id); }
+                }
+            });
+            win::close(h);
+        } }
+    }
     #[test]
     fn answers_are_there() {
         monkey::apart("answers");

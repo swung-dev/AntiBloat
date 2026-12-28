@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.24.0
+
+**Templates**
+- 23 whole looks on a page of their own, each with a small preview. New ones after Linux: GNOME, Ubuntu, Plasma, Mint, Pop, elementary, Xfce, Hyprland, i3, bspwm and Garuda. And Glass, Sideways, Cupertino, Eleven, Paper, Terminal and Retro.
+- The Linux template is now WinLix: a clear bar with music and load, code letters, two desktops and no icons
+- A template now also sets colours, corners, material, font, Start and more, and nothing of the last one stays. Light or dark, your wallpaper and your apps are left alone. What you have now does not change until you choose one.
+- Save your own templates under a name, keep changes to them, delete them and bring them back, or copy one for another PC
+- *Go back* returns to the look you had before, also after trying several
+- Type the name of a template in Start
+
+**New for the bar, the dock and Start**
+- A floating bar, the clock in the middle, desktops as numbers, a Start button, and apps in the middle of the bar
+- A dock from corner to corner, and Start in the corner
+- Start and the panel can be chosen on their own: as a list and under the clock, or as pages
+- Six more colour themes: Dracula, Graphite, Breeze, Mint, Cosmic and Aubergine
+
+**Fixed**
+- A bar 28 px high with apps in it ended AntiBloat, again and again
+
 ## 1.23.1
 
 **Fixed**

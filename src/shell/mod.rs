@@ -518,7 +518,7 @@ impl Hub {
         let take = |all: bool, on: bool, f: &dyn Fn(&mut Shared) -> Vec<HWND>| if all || !on { for h in sh(f) { if !h.is_invalid() { win::close(h); } } };
         take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
         take(anew, c.on("dock"), &|s| vec![std::mem::take(&mut s.dock)]);
-        let corner = c.on("dock") && c.linux() && c.on("dock_corner");
+        let corner = c.on("dock") && c.linux() && c.on("dock_corner") && !(c.on("dock_long") && c.get("dock_edge") == "bottom");
         let everywhere = c.on("dock") && c.get("dock_screens") == "all";
         take(anew, everywhere, &|s| std::mem::take(&mut s.docks));
         take(anew, corner, &|s| vec![std::mem::take(&mut s.island)]);

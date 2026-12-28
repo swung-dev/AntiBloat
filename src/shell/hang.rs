@@ -122,7 +122,7 @@ mod tests {
         monkey::apart("hang");
         for (design, theme) in [("linux", "dark"), ("linux", "light"), ("clean", "dark")] {
             let s = monkey::furnish(design == "linux", theme);
-            config::set_for_test("design", design);
+            for (k, v) in [("design", design), ("material", "solid")] { config::set_for_test(k, v); }
             let b = bar::open(s).unwrap();
             sh(|x| x.bars = vec![b]);
             let p = panel::open(s).unwrap();

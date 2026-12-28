@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.23.1.zip
+Get-FileHash .\AntiBloat-1.24.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -99,17 +99,32 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 
 ## Desktop
 
-<img src="docs/images/looks.jpg" alt="Islands in Rosé Pine, Classic in the light theme, Islands in Forest, Linux in Tokyo Night" width="820">
+<img src="docs/images/templates.jpg" alt="Twelve templates: WinLix, GNOME, Ubuntu, Plasma, Mint, Pop, Hyprland, Garuda, elementary, Cupertino, Eleven, Terminal" width="820">
 
-- Five layouts (Clean, Linux, Islands, Classic, Bare) and thirteen themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine and Tokyo Night, or any colour of your own. They reach everything, or only the accents if you want black to stay black
-- Bar at the top or bottom with workspaces, media, tray, weather, load, or the output of your own script
-- Dock at the bottom or the sides, with previews, folders, unread counts and drag and drop
+- 23 templates that change the whole look at once, and room for your own (see below)
+- 19 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, or any colour of your own. They reach everything, or only the accents if you want black to stay black
+- Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, workspaces as dots or numbers, media, tray, weather, load, or the output of your own script
+- Dock at the bottom or the sides, floating or from corner to corner, with previews, folders, unread counts and drag and drop
 - Dark and light mode by hand or by time, also for Windows and other apps
 - Live activities in the bar for timers, volume, file copies, and microphone or camera use
 - Window overview, Alt + Tab replacement, snap zones, hot corners
 - Scenes that switch look, volume, VPN and open apps together
 - Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
 - Share your setup as one line of text
+
+### Templates
+
+| | |
+|---|---|
+| **AntiBloat** | Clean, WinLix, Islands, Glass, Classic, Sideways, Bare |
+| **Linux** | GNOME, Ubuntu, Plasma, Mint, Pop, elementary, Xfce, Hyprland, i3, bspwm, Garuda |
+| **More** | Cupertino, Eleven, Paper, Terminal, Retro |
+
+A template decides where the bar, the dock and Start are, how they are shaped, and the colours, corners, material and font. It leaves light or dark, your wallpaper and your apps alone. In Settings > *Templates* every one has a small preview, or type its name in Start.
+
+Save your own under a name, change it, copy it as one line of text for another PC. *Go back* returns to what you had before you tried a template, even after looking through several.
+
+The Linux ones are inspired by those desktops. They contain nothing from them and are not connected with their projects.
 
 ### Wallpapers
 

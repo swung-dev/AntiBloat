@@ -52,12 +52,33 @@ pub const LOOKS: &[Look] = &[
     Look { id: "tokyo", name: "Tokyo Night", code: [Some([0xBB9AF7, 0x2AC3DE, 0x7AA2F7, 0x9ECE6A, 0xFF9E64, 0xF7768E]), Some([0x7847BD, 0x006A83, 0x2E5FB5, 0x4B642C, 0xA3530A, 0xC0304A])],
         dark: [0x1A1B26, 0x16161E, 0x292E42, 0x343A55, 0x24283B, 0x4A5178, 0x9AA5CE, 0xC0CAF5, 0xEEF1FF, 0x7AA2F7, 0xBB9AF7, 0x9ECE6A, 0xE0AF68, 0xF7768E],
         light: [0xE6E7ED, 0xF4F5F9, 0xD6D8E3, 0xCACDDB, 0xCDD0DD, 0xAFB4C9, 0x4C5372, 0x343B58, 0x1A1E30, 0x2959AA, 0x7847BD, 0x4B642C, 0x7E5410, 0xB3283F] },
+    Look { id: "dracula", name: "Dracula", code: [Some([0xFF79C6, 0x8BE9FD, 0x50FA7B, 0xF1FA8C, 0xBD93F9, 0xFF79C6]), Some([0xA3144D, 0x036A96, 0x14710A, 0x7A6410, 0x644AC9, 0xA3144D])],
+        dark: [0x282A36, 0x21222C, 0x363949, 0x44475A, 0x3B3E50, 0x6272A4, 0xB3B9D6, 0xF0F0EA, 0xF8F8F2, 0xBD93F9, 0xFF79C6, 0x50FA7B, 0xF1FA8C, 0xFF8080],
+        light: [0xFFFBEB, 0xFFFFFF, 0xEFEBDA, 0xE4E0CE, 0xDDD9C6, 0xC0BBA6, 0x5F5B49, 0x2A2A26, 0x161616, 0x644AC9, 0xA3144D, 0x14710A, 0x7A6410, 0xCB3A2A] },
+    // In the spirit of the desktops they stand for, with values of our own
+    Look { id: "graphite", name: "Graphite", code: [None, None],
+        dark: [0x1D1D20, 0x26262A, 0x333338, 0x404046, 0x393940, 0x606068, 0xACACB4, 0xE6E6EA, 0xFFFFFF, 0x78AEED, 0x4A90E2, 0x6FD49A, 0xF8C65A, 0xFF8A7E],
+        light: [0xF6F5F4, 0xFFFFFF, 0xE7E6E5, 0xDEDDDA, 0xD6D4D1, 0xB8B5B1, 0x5A5957, 0x2A2A2A, 0x111111, 0x1C65BF, 0x3584E4, 0x1B7A3D, 0x8A5A05, 0xB8232C] },
+    Look { id: "breeze", name: "Breeze", code: [None, None],
+        dark: [0x1B1E20, 0x232629, 0x2F3439, 0x3B4248, 0x343A40, 0x59636C, 0xA6B0B8, 0xE1E6EA, 0xFCFCFC, 0x3DAEE9, 0x3DAEE9, 0x5FCB8A, 0xF6B453, 0xED7681],
+        light: [0xEFF0F1, 0xFCFCFC, 0xE0E3E6, 0xD4D9DD, 0xCDD2D7, 0xACB4BB, 0x4F5A63, 0x232629, 0x101214, 0x1873A6, 0x3DAEE9, 0x1C7A48, 0x865906, 0xB92D3C] },
+    Look { id: "mint", name: "Mint", code: [None, None],
+        dark: [0x1E211F, 0x272B28, 0x343A35, 0x414842, 0x393F3A, 0x5F6A61, 0xA8B3AA, 0xE1E8E2, 0xF8FBF8, 0x8FD14F, 0x6FB92F, 0x8FD14F, 0xE9C05C, 0xF28379],
+        light: [0xF3F6F1, 0xFFFFFF, 0xE3EADF, 0xD8E1D3, 0xD0DACB, 0xB0BFA9, 0x505F4A, 0x222B1E, 0x0F150C, 0x43740F, 0x6FA62F, 0x43740F, 0x7D5A08, 0xB23A30] },
+    Look { id: "cosmic", name: "Cosmic", code: [None, None],
+        dark: [0x1A1918, 0x232120, 0x302D2B, 0x3D3936, 0x36322F, 0x5F5853, 0xAFA69F, 0xE8E2DC, 0xFCF9F6, 0x63D0DF, 0xFAA41A, 0x7CC9A2, 0xFAC253, 0xF58A7E],
+        light: [0xF3F1EF, 0xFFFFFF, 0xE4E0DC, 0xDAD5D0, 0xD3CDC7, 0xB8AFA7, 0x5E5650, 0x2A2623, 0x151210, 0x0B6F7D, 0xC97A06, 0x23714F, 0x85560A, 0xB23A30] },
+    Look { id: "aubergine", name: "Aubergine", code: [None, None],
+        dark: [0x2C001E, 0x380A29, 0x481637, 0x5A2347, 0x4D1C3C, 0x7C4767, 0xC7A9BC, 0xF2E3EC, 0xFFFFFF, 0xF0703F, 0xE95420, 0x6FCF97, 0xF0B54A, 0xFF8A93],
+        light: [0xF8F4F6, 0xFFFFFF, 0xEEE5EA, 0xE4D7DE, 0xDDCED7, 0xC3ABB8, 0x6A4B5D, 0x3A1A2C, 0x240818, 0xBF3D0D, 0xE95420, 0x1F7A48, 0x8A5605, 0xB92D44] },
 ];
 
 pub fn find(id: &str) -> &'static Look { LOOKS.iter().find(|l| l.id == id).unwrap_or(&LOOKS[0]) }
 impl Look {
     /// For the previews
-    pub fn half(&self, dark: bool) -> Half { let h = if dark { self.dark } else { self.light }; if cfg().on("color_all") { h } else { std::array::from_fn(|n| if n < 9 { GREYS[!dark as usize][n] } else { h[n] }) } }
+    pub fn half(&self, dark: bool) -> Half { self.shades(dark, cfg().on("color_all")) }
+    /// `all`: not only the accents
+    pub fn shades(&self, dark: bool, all: bool) -> Half { let h = if dark { self.dark } else { self.light }; if all { h } else { std::array::from_fn(|n| if n < 9 { GREYS[!dark as usize][n] } else { h[n] }) } }
     /// Applies a theme and fixes contrast where needed. `own`: the user picked an accent. `all`: not only the accents.
     pub fn dress(&self, t: &mut Theme, own: bool, all: bool) {
         if self.id == "plain" { return; }
@@ -140,9 +161,8 @@ mod tests {
     /// Without "Colour everywhere" backgrounds, lines and texts have no colour, whatever theme, accent, wallpaper or song
     #[test]
     fn black_stays_black_if_wanted() {
-        config::set_for_test("color_all", "off");
         for l in LOOKS { for accent in ["FFFFFF", "4C8DFF"] { for half in ["dark", "light"] { for design in ["linux", "clean"] {
-            for (k, v) in [("design", design), ("theme", half), ("colors", l.id), ("accent", accent)] { config::set_for_test(k, v); }
+            for (k, v) in [("design", design), ("color_all", "off"), ("theme", half), ("colors", l.id), ("accent", accent)] { config::set_for_test(k, v); }
             let mut t = theme();
             for _ in 0..2 {
                 assert!(grounds(&t).iter().all(|c| c.0 >> 16 == c.0 >> 8 & 255 && c.0 >> 8 & 255 == c.0 & 255) && (half == "light" || t.back.0 == 0), "{} {half} {design}", l.name);

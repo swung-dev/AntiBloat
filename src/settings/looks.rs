@@ -1,5 +1,5 @@
 //! Wallpaper page and sharing of looks.
-use super::{Act, Settings, kit::Kit, pages::small_desktop};
+use super::{Act, Settings, kit::Kit, templates::{mini, plain}};
 use crate::{config::{self, cfg}, sys, ui::{draw::*, field, themes, wall}};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use windows::Win32::Foundation::HWND;
@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{F246}", "Templates, and your own", "WinLix, GNOME, Ubuntu, Plasma, Hyprland and more: 23 whole looks. Save yours under a name, and go back to what you had.", "page:templates"),
     ("\u{F406}", "A full snipping tool", "Win + Shift + S: rectangle, window, whole screen or freehand. Copied and saved at once, and a press on the card opens the editor.", "shot_save"),
     ("\u{E790}", "Colours go everywhere", "A theme or your own colour reaches the whole desktop and every window again. Switch it off to keep black as it is.", "color_all"),
     ("\u{E9D9}", "The debloater tells you what is left", "Changes that wait for a restart, and Defender when Tamper Protection keeps it on. Gaming Services can go, too.", "page:debloat"),
@@ -69,7 +70,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E896}", "Get apps", "49 good programs for a new PC. Tick them and press once.", "page:get"),
     ("\u{E72E}", "What it touches", "Every change, file and connection of AntiBloat on one page.", "page:trust"),
     ("\u{E895}", "New versions", "AntiBloat tells you when there is one. It asks GitHub once a day and sends nothing about you.", "updates"),
-    ("\u{E790}", "Themes for everything", "Fourteen themes, five templates, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
+    ("\u{E790}", "Themes for everything", "Nineteen themes, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
     ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),
     ("\u{E8D6}", "Music you can see", "The page Music moves with the real sound of your player. Press the cover for the whole page. A right click there changes the kind.", "music_show"),
     ("\u{E72E}", "Mullvad in the panel", "Change the location, connect and disconnect without opening Mullvad.", "page:vpn"),
@@ -116,7 +117,7 @@ impl Settings {
             let s = rect(r.x + 14.0, r.y + 14.0, 263.0, 148.0);
             let kind = wall::KINDS.iter().position(|n| n.id == get("wall")).unwrap_or(0);
             if let Some(p) = small(self.me, kind, o.iter().find(|v| v.0 == "seed").and_then(|v| v.1.parse().ok()).unwrap_or(2), crate::ui::wall::inks(dark)) { c.image(&p, s, t.corner.min(10.0), 1.0); } else { c.round(s, t.corner.min(10.0), t.fold); }
-            small_desktop(c, s, &look.half(dark), get("design") == "linux");
+            mini(c, s, &plain(|c| for (k, v) in o { c.set(k, v); }), dark);
             let tx = s.right() + 20.0;
             c.text(look.name, rect(tx, r.y + 18.0, w - 310.0, 24.0), bold(16.0), t.strong, Align::Left);
             c.lines(&format!("{} settings of the look, {}. Yours stays one press away.", o.len(), if dark { "dark" } else { "light" }), rect(tx, r.y + 46.0, w - 310.0, 60.0), text(12.5), t.ash);

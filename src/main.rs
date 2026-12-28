@@ -13,6 +13,7 @@ mod settings;
 mod shell;
 mod sys;
 mod tasks;
+mod templates;
 mod ui;
 mod viewer;
 

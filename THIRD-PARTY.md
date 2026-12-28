@@ -4,7 +4,7 @@ The debloat entries were compared with Win11Debloat, WinUtil, Sophia Script, Rem
 
 ## Colours
 
-Six themes use these palettes. Some values are adjusted for contrast.
+Seven themes use these palettes. Some values are adjusted for contrast.
 
 | Theme | By | Licence |
 |---|---|---|
@@ -14,6 +14,9 @@ Six themes use these palettes. Some values are adjusted for contrast.
 | [Everforest](https://github.com/sainnhe/everforest) | sainnhe | MIT |
 | [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | Rosé Pine | MIT |
 | [Tokyo Night](https://github.com/folke/tokyonight.nvim) | Folke Lemaitre | Apache 2.0 |
+| [Dracula](https://github.com/dracula/dracula-theme) | Dracula Theme | MIT |
+
+Some templates carry the names of Linux desktops and distributions, because they are arranged in a similar way. The names belong to their owners. No code, pictures or fonts come from them, and AntiBloat is not connected with them.
 
 ## Weather
 

@@ -28,7 +28,7 @@ impl Scene {
     }
 }
 /// Options that belong to the look
-fn looks(key: &str, page: &str) -> bool { matches!(page, "look" | "wall") && !matches!(key, "look_apps" | "look_guest" | "design") || matches!(key, "bar" | "dock" | "bar_hide" | "dock_hide") }
+fn looks(key: &str, page: &str) -> bool { matches!(page, "look" | "wall") && !matches!(key, "look_apps" | "look_guest" | "design" | "style") || matches!(key, "bar" | "dock" | "bar_hide" | "dock_hide") }
 fn capture(s: &mut Scene, part: &str, on: bool) {
     let c = cfg();
     match part {
