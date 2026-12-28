@@ -60,7 +60,7 @@ struct Files {
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, tabs: Vec<Tab>, tab: usize, hots: Vec<(Rect, Hit)>, hover: Option<Hit>,
     /** Path, name, icon, group */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** Hidden extension while renaming */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
-    /** Position and item of the mouse down */ press: Option<((f32, f32), Option<usize>)>, frame: Option<((f32, f32), (f32, f32))>, before: HashSet<PathBuf>, bar: Option<f32>,
+    /** Position and item of the mouse down, and whether pulling from there selects */ press: Option<((f32, f32), Option<usize>, bool)>, /** Selection frame: its start in the list, and the mouse in the window */ frame: Option<((f32, f32), (f32, f32))>, /** Chosen before the frame */ before: HashSet<PathBuf>, /** Ctrl: the frame turns what it touches around */ flip: bool, bar: Option<f32>,
     drop: Option<PathBuf>, /** Drop target and which files existed before */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Placement before full screen */ full: Option<WINDOWPLACEMENT>, over: Option<over::Over>, /** Second pane: tab index, on the left */ beside: Option<usize>, right: bool, /** Column being resized and its start */ edge: Option<(usize, f32, f32)>, peeks: Option<peek::Peek>, /** Entrance animation */ come: Glide,
 }
 
@@ -186,7 +186,7 @@ impl Files {
         Files {
             me: HWND::default(), scale: 1.0, w: 0.0, h: 0.0, surface: Surface::default(), tabs: vec![], tab: 0, hots: vec![], hover: None, side: vec![], drives: vec![],
             view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
-            press: None, frame: None, before: HashSet::new(), bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
+            press: None, frame: None, before: HashSet::new(), flip: false, bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
         }
     }
     fn tab(&self) -> &Tab { &self.tabs[self.tab] }
@@ -660,20 +660,27 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
     fn pull_frame(&mut self, at: (f32, f32)) {
         let Some((from, _)) = self.frame else { return };
         self.fit();
+        self.frame = Some((from, at));
+        // Scrolls on past the edge, faster further away. `frame` calls this again while it moves, also when the mouse rests.
+        let (p, low, end) = if self.lay.side { (at.0, self.body.x, self.body.right()) } else { (at.1, self.body.y, self.body.bottom()) };
+        let past = (p - end).max(0.0) + (p - low).min(0.0);
+        let (s, (all, room)) = (&self.tab().scroll, self.span());
+        let to = (s.now() + past.signum() * 12.0 + past * 0.4).clamp(0.0, (all - room).max(0.0));
+        if past != 0.0 && to != s.to { self.scroll_to(to, 120.0); }
         let (ox, oy) = self.off();
-        let to = (at.0 + ox, at.1 + oy);
-        self.frame = Some((from, to));
-        let r = rect(from.0.min(to.0), from.1.min(to.1), (from.0 - to.0).abs(), (from.1 - to.1).abs());
-        let l: Vec<PathBuf> = (0..self.tab().items.len()).filter(|n| !self.away(*n)).filter(|n| { let p = self.place(*n); let p = if self.grid() { p.inset(8.0) } else { p }; p.x < r.right() && p.right() > r.x && p.y < r.bottom() && p.bottom() > r.y }).map(|n| self.tab().items[n].path.clone()).collect();
+        let r = between(from, (at.0 + ox, at.1 + oy));
+        // Only what is drawn counts, not the strip beside the columns
+        let wide = if self.view == See::Details { self.table().2 } else { f32::MAX };
         let mut c = self.before.clone();
-        c.extend(l);
+        for (i, p) in self.tab().items.iter().zip(&self.lay.spots) {
+            let p = if self.grid() { p.inset(8.0) } else { *p };
+            if p.h <= 0.0 || p.x >= r.right() || p.x + p.w.min(wide) <= r.x || p.y >= r.bottom() || p.bottom() <= r.y { continue; }
+            if !(self.flip && c.remove(&i.path)) { c.insert(i.path.clone()); }
+        }
         self.tab_mut().chosen = c;
-        // Auto-scroll at the edges
-        let (p, from, end) = if self.lay.side { (at.0, self.body.x, self.body.right()) } else { (at.1, self.body.y, self.body.bottom()) };
-        if p < from { self.scroll_to(self.tab().scroll.to - 40.0, 90.0) } else if p > end { self.scroll_to(self.tab().scroll.to + 40.0, 90.0) }
-        self.pill();
         self.paint();
     }
+    fn frame_end(&mut self) { self.frame = None; self.press = None; self.weigh(); self.pill(); self.paint(); }
     fn button_down(&mut self, at: (f32, f32), double: bool) {
         let hit = self.hit(at);
         if let Some(Hit::Edge(n)) = hit { if double { config::change(|c| c.columns = None); return self.paint(); } self.edge = Some((n, at.0, self.columns()[n])); unsafe { SetCapture(self.me); } return; }
@@ -681,37 +688,36 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if !field.is_empty() { if self.typing != field { if self.typing == "name" { self.renamed(); } self.write_in(field); } self.line().down(at.0, double); unsafe { SetCapture(self.me); } return self.paint(); }
         if self.typing == "name" { self.renamed(); } else if !self.typing.is_empty() && hit != Some(Hit::FindClear) { self.write_in(""); }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
+        (self.before, self.flip) = (if ctrl || shift { self.tab().chosen.clone() } else { HashSet::new() }, ctrl);
         match hit {
             Some(Hit::Item(n)) => {
                 if double { return self.open_chosen(false); }
                 let inside = self.tab().items.get(n).is_some_and(|i| self.tab().chosen.contains(&i.path));
                 // Click on one of several selected: keep the selection until the button is released, it may be a drag
                 if !inside || ctrl || shift { self.choose(n, ctrl, shift); }
-                self.press = Some((at, Some(n)));
+                self.press = Some((at, Some(n), !inside && !self.grips(n, at)));
                 unsafe { SetCapture(self.me); }
             }
             Some(Hit::Bar) => { self.bar = Some(if self.lay.side { at.0 } else { at.1 }); unsafe { SetCapture(self.me); } }
-            None if self.body.has(at) && self.tab().place != Place::Home => {
-                self.before = if ctrl || shift { self.tab().chosen.clone() } else { HashSet::new() };
+            None if self.body.has(at) && self.tab().place != Place::Home && self.over.is_none() => {
                 if !ctrl && !shift { self.none(); }
-                self.press = Some((at, None));
+                self.press = Some((at, None, true));
                 unsafe { SetCapture(self.me); }
             }
-            _ => self.press = Some((at, None)),
+            // A click folds the group, pulling selects
+            Some(Hit::Fold(_)) => { self.press = Some((at, None, true)); unsafe { SetCapture(self.me); } }
+            _ => self.press = Some((at, None, false)),
         }
     }
     fn moved(&mut self, at: (f32, f32)) {
         if self.line().dragging() { self.line().drag(at.0); return self.paint(); }
         if let Some((n, from, was)) = self.edge { let mut l = self.columns(); l[n] = (was + from - at.0).clamp(50.0, 320.0); config::wear({ let mut c = (*cfg()).clone(); c.columns = Some(l.map(|v| v as u32)); c }); return self.paint(); }
         if let Some(was) = self.bar { let (all, room) = self.span(); let p = if self.lay.side { at.0 } else { at.1 }; let s = (self.tab().scroll.to + (p - was) * all / room).clamp(0.0, (all - room).max(0.0)); self.bar = Some(p); self.tab_mut().scroll.jump(s); return self.paint(); }
-        if let Some((from, what)) = self.press && win::pressed() {
+        if let Some((from, what, selects)) = self.press && win::pressed() {
             let far = (at.0 - from.0).hypot(at.1 - from.1) > 5.0;
-            match what {
-                Some(_) if far && self.tab().place != Place::Bin => { self.press = None; unsafe { let _ = ReleaseCapture(); } return win::post(self.me, DRAG, 0, 0); }
-                None if self.frame.is_some() => return self.pull_frame(at),
-                None if far && self.body.has(from) && self.hit(from).is_none() => { let (ox, oy) = self.off(); self.frame = Some(((from.0 + ox, from.1 + oy), (at.0 + ox, at.1 + oy))); return self.pull_frame(at); }
-                _ => {}
-            }
+            if self.frame.is_some() { return self.pull_frame(at); }
+            if far && selects { let (ox, oy) = self.off(); self.frame = Some(((from.0 + ox, from.1 + oy), at)); return self.pull_frame(at); }
+            if far && what.is_some() && self.tab().place != Place::Bin { self.press = None; unsafe { let _ = ReleaseCapture(); } return win::post(self.me, DRAG, 0, 0); }
         }
         let h = self.hit(at);
         if h != self.hover { self.hover = h; self.paint(); }
@@ -721,8 +727,8 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         unsafe { let _ = ReleaseCapture(); }
         if self.line().dragging() { return self.line().up(); }
         if self.edge.take().is_some() { let l = cfg().columns; config::change(|c| c.columns = l); return self.paint(); }
-        if self.bar.take().is_some() || self.frame.take().is_some() { self.press = None; self.weigh(); return self.paint(); }
-        let Some((from, what)) = self.press.take() else { return };
+        if self.bar.take().is_some() || self.frame.is_some() { return self.frame_end(); }
+        let Some((from, what, _)) = self.press.take() else { return };
         let hit = self.hit(at);
         if hit != self.hit(from) { return; }
         match hit {
@@ -860,6 +866,7 @@ pub fn in_order(d: &Path) -> Vec<PathBuf> {
 }
 /// Key for per-folder view settings
 fn known_as(p: &Place) -> Option<String> { match p { Place::Home => None, Place::Bin => Some("bin".into()), Place::Find(..) => Some("search".into()), Place::Dir(d) => Some(d.to_string_lossy().trim_end_matches('\\').to_lowercase()) } }
+fn between(a: (f32, f32), b: (f32, f32)) -> Rect { rect(a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()) }
 fn many(n: usize) -> String { if n == 1 { "1 item".into() } else { format!("{n} items") } }
 /// Windows Terminal, or conhost if it is missing
 fn terminal(d: &Path) {
@@ -964,6 +971,8 @@ impl View for Files {
             WM_LBUTTONDOWN | WM_RBUTTONUP | WM_LBUTTONDBLCLK if self.peeks.is_some() => self.peek(false),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.button_down(at, m == WM_LBUTTONDBLCLK),
             WM_LBUTTONUP => self.button_up(at),
+            // Another window took the mouse
+            WM_CAPTURECHANGED if self.frame.is_some() => self.frame_end(),
             WM_MBUTTONUP => match self.hit(at) { Some(Hit::Tab(n) | Hit::TabClose(n)) => self.close_tab(n), Some(Hit::Item(n)) => if let Some(i) = self.tab().items.get(n).cloned() && i.dir { self.open(&i.path, true); self.paint(); }, Some(h @ (Hit::Side(_) | Hit::Crumb(_) | Hit::Card(_))) => self.act(h, true), _ => {} },
             WM_RBUTTONUP if self.over.is_some() => if let Some(Hit::Over(n)) = self.hit(at) { self.space_menu(n); },
             WM_RBUTTONUP if matches!(self.hit(at), Some(Hit::Beside(_))) => if let Some(h) = self.hit(at) { self.act(h, false); if !self.tab().chosen.is_empty() { self.menu_items(); } },
@@ -997,7 +1006,7 @@ impl View for Files {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, Some(Hit::Edge(_)) => IDC_SIZEWE, Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(&n) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_) | Hit::Beside(_)) => IDC_ARROW, _ => IDC_HAND } }
     fn touched(&mut self) { self.paint(); }
-    fn frame(&mut self) -> bool { self.paint(); self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
+    fn frame(&mut self) -> bool { if let Some((_, at)) = self.frame { self.pull_frame(at); } else { self.paint(); } self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
 }
 impl Files {
     fn menu_side(&self, n: usize) {
@@ -1387,6 +1396,73 @@ mod tests {
         win::close(h);
         let _ = std::fs::remove_dir_all(&d);
     }
+    /// Selecting with the mouse, as in File Explorer
+    #[test]
+    fn a_frame_selects() {
+        crate::monkey::apart("frames");
+        crate::monkey::furnish(true, "dark");
+        config::set_for_test("files_details", "off");
+        let d = std::env::temp_dir().join(format!("antibloat-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let now = std::time::SystemTime::now();
+        for n in 0..60u64 { std::fs::File::create(d.join(if n == 7 { "07 an installer with a name that is far longer than all of the others in this folder_16.0.4.1016_native.exe".into() } else { format!("{n:02} picture.jpg") })).unwrap().set_modified(now - std::time::Duration::from_secs(if n < 6 { 0 } else { 400 * 86400 })).unwrap(); }
+        let (h, v) = window(&d.to_string_lossy(), 1.0).unwrap();
+        unsafe { let _ = SetWindowPos(h, None, 0, 0, 930, 560, SWP_NOZORDER | SWP_NOACTIVATE); }
+        pump(500);
+        let keys = |l: &[VIRTUAL_KEY]| { let mut k = [0u8; 256]; for x in l { k[x.0 as usize] = 0x80; } unsafe { SetKeyboardState(&k).unwrap(); } };
+        let send = |m: u32, l: (f32, f32)| { v.borrow_mut().message(m, WPARAM(0), LPARAM((l.0 as i16 as u16 as isize) | (l.1 as i16 as u16 as isize) << 16)); };
+        let pull = |with: &[VIRTUAL_KEY], a: (f32, f32), b: (f32, f32)| { keys(&[with, &[VK_LBUTTON]].concat()); send(WM_LBUTTONDOWN, a); send(WM_MOUSEMOVE, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)); send(WM_MOUSEMOVE, b); let on = v.borrow().frame.is_some(); keys(with); send(WM_LBUTTONUP, b); keys(&[]); on };
+        let chosen = || { let f = v.borrow(); (0..60).filter(|n| f.tab().chosen.contains(&f.tab().items[*n].path)).collect::<Vec<_>>() };
+        let show = |view: See, by: By| { let mut f = v.borrow_mut(); f.show_as((view, by, by == By::Time, by == By::Time)); f.none(); f.scroll_to(0.0, 0.0); f.pill.jump(0.0); f.come.jump(1.0); f.paint(); };
+
+        show(See::Details, By::Name);
+        let (b, all) = { let f = v.borrow(); (f.body, f.table().2) };
+        let line = |n: usize| { let f = v.borrow(); let r = f.place(n); r.y + r.h / 2.0 - f.off().1 };
+        let (free, name, size) = (b.right() - 40.0, b.x + 60.0, b.x + all - 60.0);
+        assert!(b.w - all > 110.0 && v.borrow().hit((free, line(3))).is_none(), "{} of {} is taken", all, b.w);
+        assert!(pull(&[], (free, line(5)), (size, line(2))) && chosen() == [2, 3, 4, 5], "{:?}", chosen());
+        assert!(pull(&[VK_SHIFT], (free, line(8)), (size, line(9))) && chosen() == [2, 3, 4, 5, 8, 9], "Shift adds {:?}", chosen());
+        assert!(pull(&[VK_CONTROL], (free, line(4)), (size, line(6))) && chosen() == [2, 3, 6, 8, 9], "Ctrl turns around {:?}", chosen());
+        assert!(pull(&[], (free, line(3)), (free + 9.0, line(9))) && chosen().is_empty(), "beside the columns is nothing");
+        // From within a row
+        assert!(pull(&[], (size, line(10)), (name, line(12))) && chosen() == [10, 11, 12], "{:?}", chosen());
+        assert!(!pull(&[], (size, line(11)), (name, line(13))) && chosen() == [10, 11, 12], "what is chosen is dragged");
+        assert!(!pull(&[], (name, line(3)), (name, line(6))) && chosen() == [3], "the name drags the file");
+        assert!(!pull(&[], (size, line(4)), (size, line(4))) && chosen() == [4], "a click chooses the row");
+        assert!(!pull(&[], (free, line(4)), (free, line(4))) && chosen().is_empty(), "a click beside it nothing");
+        // Below the window with a mouse that rests: to the end, and then nothing is drawn any more
+        keys(&[VK_LBUTTON]);
+        send(WM_LBUTTONDOWN, (free, line(1)));
+        send(WM_MOUSEMOVE, (size, b.bottom() + 60.0));
+        v.borrow().surface.save("frame-details.bmp");
+        let t = Instant::now();
+        while v.borrow_mut().frame() { assert!(t.elapsed().as_secs() < 20, "never ends"); std::thread::sleep(std::time::Duration::from_millis(10)); }
+        assert_eq!(chosen(), (1..60).collect::<Vec<_>>());
+        { let f = v.borrow(); assert!(f.tab().scroll.now() >= f.span().0 - f.span().1 - 0.5); }
+        // Another window takes the mouse
+        send(WM_CAPTURECHANGED, (0.0, 0.0));
+        assert!(v.borrow().frame.is_none() && v.borrow().press.is_none() && chosen().len() == 59);
+        keys(&[]);
+
+        // From the title of a group. A click still folds it.
+        show(See::Details, By::Time);
+        let title = { let f = v.borrow(); let r = f.hots.iter().find(|x| x.1 == Hit::Fold(1)).unwrap().0; (r.x + 300.0, r.y + r.h / 2.0) };
+        assert!(pull(&[], title, (size, line(4))) && chosen() == [4, 5] && v.borrow().tab().shut.is_empty(), "{:?}", chosen());
+        assert!(!pull(&[], title, title) && v.borrow().tab().shut.len() == 1);
+        v.borrow_mut().act(Hit::Fold(1), false);
+
+        for view in [See::List, See::Small, See::Tiles, See::Medium, See::Large, See::Huge] {
+            show(view, By::Name);
+            let r = v.borrow().place(0);
+            let (edge, z) = ((r.right() - 4.0, r.bottom() - 4.0), view.icon());
+            let icon = if matches!(view, See::List | See::Small | See::Tiles) { (r.x + 12.0, r.y + r.h / 2.0) } else { (r.x + r.w / 2.0, r.y + z / 2.0) };
+            assert!(pull(&[], edge, icon) && chosen() == [0], "{view:?} {:?}", chosen());
+            v.borrow_mut().none();
+            assert!(!pull(&[], icon, edge) && chosen() == [0], "{view:?}: the icon drags the file");
+        }
+        win::close(h);
+        let _ = std::fs::remove_dir_all(&d);
+    }
     #[test]
     fn on_a_large_screen() {
         crate::monkey::apart("large");
@@ -1527,6 +1603,14 @@ mod tests {
             part("thirty round boxes", &mut || f.surface.draw(1.0, |c| for n in 0..30 { c.round(rect(300.0, n as f32 * 30.0, 1400.0, 30.0), 8.0, Color(0x222222, 1.0)); }));
             let i = Image::new(64, 64, vec![200; 64 * 64 * 4]);
             part("thirty pictures", &mut || f.surface.draw(1.0, |c| for n in 0..30 { c.image(&i, rect(300.0, n as f32 * 30.0, 20.0, 20.0), 0.0, 1.0); }));
+            let (b, end) = (f.body, f.span().0 - f.span().1);
+            f.tab_mut().scroll.jump(end);
+            part("the end of the list", &mut || f.paint());
+            f.frame = Some(((b.right(), 0.0), (0.0, 0.0)));
+            part("a frame over everything", &mut || f.pull_frame((b.x, b.bottom() - 1.0)));
+            assert_eq!(f.tab().chosen.len(), f.tab().items.len());
+            f.frame = None;
+            f.none();
             let t = Instant::now();
             f.arrange();
             println!("{view} {place}: {} items, there after {ready:?}, a picture {one:.1} ms, sorting {:?}", f.tab().items.len(), t.elapsed());

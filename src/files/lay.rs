@@ -47,6 +47,31 @@ impl Files {
         l.long = y - b.y + 52.0; // the pill stands in front of the end
         l
     }
+    /// Columns of the details from the right (title, width, sort key), the width of the names, and the width of a row
+    pub fn table(&self) -> (Vec<(&'static str, f32, Option<By>)>, f32, f32) {
+        let (b, place, [size, kind, time]) = (self.body, &self.tab().place, self.columns());
+        let (bin, found) = (*place == Place::Bin, matches!(place, Place::Find(..)));
+        let mut cols = vec![("Size", size, Some(By::Size))];
+        if (bin || found) && b.w > 480.0 { cols.push((if bin { "Was in" } else { "Folder" }, (b.w * 0.3).min(260.0), None)); } else if b.w > 540.0 { cols.push(("Type", kind, Some(By::Kind))); }
+        if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, time, Some(By::Time))); }
+        let ends: f32 = cols.iter().map(|c| c.1).sum();
+        // The columns stand together at the left. The strip that stays free at the right is where a selection starts; one long name doesn't take it.
+        let room = b.w - ends;
+        let name = (room - (b.w * 0.18).min(180.0)).max((room - 12.0).min(200.0)).min(self.lay.name);
+        (cols, name, name + ends)
+    }
+    /// On the icon or the name, which drag the file. The rest of a row or cell starts a selection, as in File Explorer.
+    pub fn grips(&self, n: usize, at: (f32, f32)) -> bool {
+        let Some(i) = self.tab().items.get(n) else { return false };
+        let (r, (ox, oy), z) = (self.place(n), self.off(), self.view.icon());
+        let (x, y) = (at.0 + ox - r.x, at.1 + oy - r.y);
+        let long = width(i.shown(cfg().on("files_ext")), text(12.5));
+        match self.view {
+            See::Details => x < 33.0 + long.min(self.table().1 - 33.0),
+            See::List | See::Small | See::Tiles => x < z + 17.0 + long,
+            _ => { let x = (x - r.w / 2.0).abs() * 2.0; if y < z + 6.0 { x < z } else { x < long } }
+        }
+    }
     pub fn off(&self) -> (f32, f32) { let s = self.tab().scroll.now(); if self.lay.side { (s, 0.0) } else { (0.0, s) } }
     pub fn place(&self, n: usize) -> Rect { self.lay.spots.get(n).copied().unwrap_or_default() }
     pub fn seen(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {

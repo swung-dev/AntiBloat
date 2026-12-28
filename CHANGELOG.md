@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.30.0
+
+**Files: select with the mouse as in File Explorer**
+- The columns stand further to the left, and a strip at the right stays free. Press there and pull over the files to select them. One long name no longer pushes the columns to the edge.
+- Pulling also works from the empty part of a row, between the pictures, and from the title of a group. The icon and the name drag the file, as before.
+- Ctrl while pulling turns the selection around for what you touch, Shift adds to it
+- The list scrolls on while the mouse rests above or below it, faster further away. Before, it only moved while the mouse did.
+- Fixed: the frame could stay on the screen when another window came to the front while you pulled
+
 ## 1.29.0
 
 **X-Lite: fewer processes, and they stay off**

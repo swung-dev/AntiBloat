@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.29.0.zip
+Get-FileHash .\AntiBloat-1.30.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -184,7 +184,7 @@ If you use Mullvad, you can connect and switch locations without opening its app
 <td width="50%"><img src="docs/images/notepad.png" alt="Notepad"></td>
 </tr>
 <tr>
-<td><b>Files</b>: as clear as File Explorer, with tabs, split view, groups that fold, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
+<td><b>Files</b>: as clear as File Explorer, with tabs, split view, groups that fold, selecting with the mouse, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
 <td><b>Notepad</b>: over 40 languages, multiple cursors, regex search, command palette, Markdown preview, diff. Opens a 300 MB file in half a second and restores unsaved tabs</td>
 </tr>
 <tr>
@@ -235,7 +235,7 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 <details>
 <summary>Files, Notepad, viewer, Task Manager</summary>
 
-**Files:** Space preview, F2 rename (several files: batch rename), F8 split view, F5 / F6 copy / move to the other side, Tab switch side, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search, Ctrl + Shift + N new folder, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows navigate, F11 full screen
+**Files:** Space preview, F2 rename (several files: batch rename), F8 split view, F5 / F6 copy / move to the other side, Tab switch side, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search, Ctrl + Shift + N new folder, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows navigate, F11 full screen. Pull a frame from the free strip at the right or the empty part of a row to select, with Ctrl to turn the selection around, with Shift to add
 
 **Notepad:** Ctrl + Shift + P commands, Ctrl + P go to file, Ctrl + Shift + F search in files, Ctrl + B folder tree, Ctrl + F find, Ctrl + H replace, Ctrl + G go to line, Ctrl + D select next match, Alt + F3 select all matches, Ctrl + click add cursor, Alt + drag column selection, Alt + Up / Down move line, Ctrl + Shift + D duplicate, Ctrl + Shift + K delete line, Ctrl + J join lines, Ctrl + / comment, Ctrl + Shift + T reopen tab, F8 diff, F9 Markdown preview, Ctrl + M minimap, Alt + Z word wrap, F5 date and time, F11 full screen
 

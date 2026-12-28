@@ -253,16 +253,8 @@ impl Files {
 
     fn paint_list(&self, k: &Kit) {
         let (c, t, b, tab) = (k.c, k.t, self.body, self.tab());
-        let (bin, found) = (tab.place == Place::Bin, matches!(tab.place, Place::Find(..)));
-        // Columns from the right: title, width, sort key
-        let mut cols: Vec<(&str, f32, Option<By>)> = vec![("Size", self.columns()[0], Some(By::Size))];
-        if (bin || found) && b.w > 480.0 { cols.push((if bin { "Was in" } else { "Folder" }, (b.w * 0.3).min(260.0), None)); } else if b.w > 540.0 { cols.push(("Type", self.columns()[1], Some(By::Kind))); }
-        if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, self.columns()[2], Some(By::Time))); }
         let y = b.y - HEAD;
-        let ends: f32 = cols.iter().map(|c| c.1).sum();
-        // The columns stand together at the left, also in a wide window
-        let name = (b.w - ends - 12.0).min(self.lay.name);
-        let all = name + ends;
+        let (cols, name, all) = self.table();
         let head = |x: f32, w: f32, s: &str, by: Option<By>, right: bool| {
             let h = by.map(Hit::Head);
             if h.as_ref().is_some_and(|h| k.over(h)) { c.fill(rect(x + 1.0, y, w - 1.0, 22.0), t.fold); }
@@ -345,7 +337,7 @@ impl Files {
     }
     fn hot_item(&self, k: &Kit, n: usize, r: Rect) { let b = self.body; let (y, e) = (r.y.max(b.y), r.bottom().min(b.bottom())); if e > y { let naming = self.naming.is_some() && self.naming.as_ref() == self.tab().items.get(n).map(|i| &i.path); let h = (rect(r.x, y, r.w, e - y), Hit::Item(n)); if naming { let last = k.hots.borrow_mut().pop(); k.hots.borrow_mut().push(h); k.hots.borrow_mut().extend(last); } else { k.hots.borrow_mut().push(h); } } }
     fn draw_name(&self, k: &Kit, r: Rect) { k.c.round(r, k.round(6.0), k.t.back.a(1.0)); k.c.edge(r, k.round(6.0), k.t.accent, 1.5); self.name.draw(k.c, &k.t, rect(r.x + 6.0, r.y, r.w - 12.0, r.h), text(12.5), "", true); k.hot(r, Hit::Name); }
-    fn paint_frame(&self, k: &Kit) { if let Some((a, b)) = self.frame { let (ox, oy) = self.off(); let r = rect(a.0.min(b.0) - ox, a.1.min(b.1) - oy, (a.0 - b.0).abs(), (a.1 - b.1).abs()); k.c.round(r, 3.0, k.t.accent.a(0.12)); k.c.edge(r, 3.0, k.t.accent.a(0.6), 1.0); } }
+    fn paint_frame(&self, k: &Kit) { if let Some((a, b)) = self.frame { let (ox, oy) = self.off(); let r = between((a.0 - ox, a.1 - oy), b); k.c.round(r, 3.0, k.t.accent.a(0.12)); k.c.edge(r, 3.0, k.t.accent.a(0.6), 1.0); } }
     fn paint_heads(&self, k: &Kit) {
         let (b, t, (_, oy)) = (self.body, k.t, self.off());
         for (n, (name, count, y)) in self.lay.heads.iter().enumerate() {

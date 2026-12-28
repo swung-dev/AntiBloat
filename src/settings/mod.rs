@@ -1140,6 +1140,16 @@ mod monkey {
             }
         }
     }
+    /// Read only: what the levels would still change here, and what stays because it is in use
+    #[test]
+    #[ignore = "a look at this PC"]
+    fn what_is_open_here() {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        let v = Settings::new("debloat", 1.0);
+        for e in CATALOG.entries.iter().filter(|e| e.level != Level::Hand && matches!(v.state(&e.id), State::Open | State::Part)) {
+            println!("{:?} | {:?} | {} | {} | restart {:?} | {} | {}", e.level, v.state(&e.id), e.id, e.title, e.restart, v.kept(e).map_or(if v.may(e) { "free".into() } else { "locked".to_string() }, |k| format!("stays: {k}")), if e.danger.is_empty() { String::new() } else { format!("RED {}", e.danger) });
+        }
+    }
     /// Read only: entries whose steps don't apply to this Windows version
     #[test]
     #[ignore = "a look at this PC"]
