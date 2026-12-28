@@ -181,12 +181,12 @@ impl Settings {
         y = line(y, "The journal", "In C:\\ProgramData\\AntiBloat, where only administrators can write", Some(("Open", Act::Folder(1))));
         y = head(y, "On the internet");
         for (name, about, on) in [
-            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Wallpapers", "Searches wallhaven.cc for the kinds you picked and downloads one", cf.on("wall_auto") && cf.on("wall_web")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
+            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Wallpapers", "Searches wallhaven.cc for the kinds you picked and downloads one", cf.on("wall_auto") && cf.on("wall_web")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("New Spicetify", "Asks api.github.com once a day for the newest one", cf.on("spice_updates")), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false),
         ] {
             let r = rect(x, y, w, 50.0);
             k.card(r);
             c.text(name, rect(x + 18.0, y, 130.0, 50.0), medium(13.5), t.strong, Align::Left);
-            let when = if on { "On" } else if matches!(name, "New versions" | "Weather" | "Wallpapers" | "Your own text") { "Off" } else { "Only when you ask" };
+            let when = if on { "On" } else if matches!(name, "New versions" | "New Spicetify" | "Weather" | "Wallpapers" | "Your own text") { "Off" } else { "Only when you ask" };
             c.text(about, rect(x + 160.0, y, (w - 290.0).min(w - 192.0 - width(when, medium(12.0))), 50.0), text(12.0), t.ash, Align::Left);
             c.text(when, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
             y += 56.0;
@@ -198,18 +198,21 @@ impl Settings {
         y + 30.0
     }
     pub(super) fn version(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
-        let (c, t) = (k.c, k.t);
-        let r = rect(x, y, w, 62.0);
-        k.card(r);
         let (title, about, button) = match &self.fresh {
             None => ("Is there a newer version?".to_string(), "Asks GitHub once, now".to_string(), Some(("Look", Act::Fresh))),
             Some(Ok(None)) => ("This is the newest version".into(), concat!("AntiBloat ", env!("CARGO_PKG_VERSION")).into(), Some(("Look again", Act::Fresh))),
             Some(Ok(Some(n))) => (format!("AntiBloat {} is there", n.version), "Its sum is compared before it is installed. Your settings and open files stay".into(), Some(("Install", Act::TakeFresh))),
             Some(Err(e)) => (if e.is_empty() { "Looking".into() } else { "That did not work".into() }, e.clone(), if e.is_empty() { None } else { Some(("Try again", Act::Fresh)) }),
         };
-        c.text(&title, rect(x + 18.0, y + 10.0, w - 200.0, 21.0), medium(13.5), t.strong, Align::Left);
-        c.text(&about, rect(x + 18.0, y + 32.0, w - 170.0, 18.0), text(12.0), t.ash, Align::Left);
-        if let Some((s, a)) = button { let main = a == Act::TakeFresh; k.button(s, x + w - 16.0, y + 15.0, main, a); }
+        self.offer(k, x, y, w, &title, &about, button)
+    }
+    /// A card about a newer version
+    pub(super) fn offer(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str, button: Option<(&str, Act)>) -> f32 {
+        let (c, t) = (k.c, k.t);
+        k.card(rect(x, y, w, 62.0));
+        c.text(title, rect(x + 18.0, y + 10.0, w - 200.0, 21.0), medium(13.5), t.strong, Align::Left);
+        c.text(about, rect(x + 18.0, y + 32.0, w - 170.0, 18.0), text(12.0), t.ash, Align::Left);
+        if let Some((s, a)) = button { let main = matches!(a, Act::TakeFresh | Act::Spice(_)); k.button(s, x + w - 16.0, y + 15.0, main, a); }
         y + 78.0
     }
     pub(super) fn hand_on(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {

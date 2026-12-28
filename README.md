@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.22.1.zip
+Get-FileHash .\AntiBloat-1.23.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -197,7 +197,7 @@ AntiBloat makes no connections on its own. These features do, once you turn them
 | Feature | Connects to |
 |---|---|
 | Weather | open-meteo.com, with the place you typed in |
-| Update check | api.github.com |
+| Update checks, for AntiBloat and Spicetify | api.github.com |
 | Wallpapers | wallhaven.cc, when AntiBloat chooses them or you open *Browse* |
 
 Settings > *What it touches* lists every change, file and connection.

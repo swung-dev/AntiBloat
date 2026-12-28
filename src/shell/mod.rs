@@ -87,6 +87,7 @@ pub const STARTS: u32 = APP + 33; // something new in autostart, w: Box<Program>
 pub const OVERVIEW: u32 = APP + 34; // w: what of `overview`
 pub const CAPTURE: u32 = APP + 35; // w 0: an area, 1: the text in it, 2: a colour
 pub const NEWER: u32 = APP + 36; // a newer version, w: Box<fresh::News>
+const SPICED: u32 = APP + 45; // a newer Spicetify, w: Box<String>
 pub const WEATHER: u32 = APP + 37; // w 1: it could not be asked
 pub const OWN: u32 = APP + 38; // the text of the user's own command is another one
 pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and in the upper half what it does. l: its window
@@ -306,7 +307,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     /// Every two seconds, every second while somebody looks at the numbers
@@ -337,6 +338,7 @@ impl Hub {
         let list = w.list();
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         if let Some(t) = &self.edges { for x in &list { if sh(|s| s.windows.iter().all(|o| o.h != x.h)) { open::tint(HWND(x.h as _), Some(t)); } } }
+        if let Some(c) = self.consoles.as_ref().filter(|c| !c.is_empty()) && list.iter().any(|x| win::class_of(HWND(x.h as _)) == "ConsoleWindowClass" && sh(|s| s.windows.iter().all(|o| o.h != x.h))) { crate::sys::ourselves(&format!("--consoles {c}")); }
         let other = sh(|s| s.front != front);
         // Windows from before the start stay where they are
         let first = std::mem::replace(&mut self.scanned, true);
@@ -453,9 +455,13 @@ impl Hub {
     }
     /// Daily, if enabled
     fn look_for_news(&self) {
-        if !cfg().on("updates") || crate::DRY { return; }
+        if crate::DRY { return; }
         let h = self.me.0 as isize;
         win::timer(self.me, FRESH, 86_400_000);
+        if cfg().on("spice_updates") && !matches!(spicetify::state(), spicetify::State::None | spicetify::State::Missing) {
+            std::thread::spawn(move || match spicetify::look() { Ok((_, Some(n))) => win::post(HWND(h as _), SPICED, Box::into_raw(Box::new(n)) as usize, 0), Ok(_) => {} Err(e) => crate::log(&format!("new Spicetify: {e}")) });
+        }
+        if !cfg().on("updates") { return; }
         std::thread::spawn(move || match crate::sys::fresh::look() { Ok(Some(n)) => win::post(HWND(h as _), NEWER, Box::into_raw(Box::new(n)) as usize, 0), Ok(None) => {} Err(e) => crate::log(&format!("new version: {e}")) });
     }
     /// Announces location changes and unexpected disconnects
@@ -503,6 +509,11 @@ impl Hub {
         self.theme = crate::ui::theme();
         let edges = (c.on("borders") && self.theme.dark).then_some(self.theme);
         if edges != self.edges { for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), edges.as_ref()); } self.edges = edges; }
+        let consoles = if c.on("look_consoles") && !self.theme.dark { format!("{:06X} {:06X}", self.theme.back.0, self.theme.strong.0) } else { String::new() };
+        if self.consoles.as_ref() != Some(&consoles) {
+            if !consoles.is_empty() || crate::sys::consoles::left() { crate::sys::ourselves(&format!("--consoles {consoles}")); }
+            self.consoles = Some(consoles);
+        }
         self.painted = self.picture();
         let take = |all: bool, on: bool, f: &dyn Fn(&mut Shared) -> Vec<HWND>| if all || !on { for h in sh(f) { if !h.is_invalid() { win::close(h); } } };
         take(anew, c.on("bar"), &|s| std::mem::take(&mut s.bars));
@@ -684,6 +695,10 @@ impl View for HubView {
                 let n = *unsafe { Box::from_raw(w.0 as *mut crate::sys::fresh::News) };
                 live::say(live::News { rank: 5, sign: "\u{E896}", text: format!("AntiBloat {} is there", n.version), ms: 30_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E896}"); crate::sys::ourselves("--settings system"); })) });
             }
+            SPICED => {
+                let n = *unsafe { Box::from_raw(w.0 as *mut String) };
+                live::say(live::News { rank: 5, sign: "\u{E896}", text: format!("Spicetify {n} is there"), ms: 30_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E896}"); crate::sys::ourselves("--settings link"); })) });
+            }
             OVERVIEW => overview::tell(w.0),
             // Wait for Start to fade out before taking the picture
             CAPTURE => win::timer(me.me, SHOTS + w.0.min(4), if l.0 == 1 { 1 } else { 220 }),
@@ -850,7 +865,7 @@ pub fn run(tries: u32) {
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Message-only windows don't receive broadcasts
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -881,7 +896,7 @@ pub fn run(tries: u32) {
         crate::sys::discord::mend();
         win::timer(h, MINUTE, 60_000);
         win::post(h, WALLS, (cfg().get("wall_every") == "start") as usize, 0);
-        if cfg().on("updates") { win::timer(h, FRESH, 45_000); }
+        win::timer(h, FRESH, 45_000);
         win::run(|m| shelf::drag(m) || jot::key(m));
         calls(false, false);
         mullvad::want(false, h, VPN);

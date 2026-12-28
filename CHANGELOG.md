@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.23.0
+
+**Light terminals**
+- In the light theme, Command Prompt, PowerShell and every other classic console window are white with black text. Windows that are already open change too.
+- Your own console colours are kept: they get darker until they can be read on white, and in the dark theme they are exactly as before
+- Off switch: Settings > Look > *Terminals follow the theme*. Windows Terminal has its own button on the same page.
+
+**Spicetify updates**
+- Settings > Spotify looks for a newer Spicetify and installs it with one press. If Spotify doesn't come up with it, everything is taken back.
+- If you turn it on, AntiBloat asks GitHub once a day and tells you in the bar
+
 ## 1.22.1
 
 **Now playing in the bar**

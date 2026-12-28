@@ -26,6 +26,20 @@ fn of(apps: &Path, extension: &str) -> State {
     if std::fs::read_to_string(apps.join(r"xpui\extensions\antibloat.js")).is_ok_and(|t| t == extension) { State::On } else { State::Plain }
 }
 
+const NEWEST: &str = "https://api.github.com/repos/spicetify/cli/releases/latest";
+/// "v2.46.7", as GitHub and the tool itself say it
+fn number(s: &str) -> Option<String> { let n = s.trim().trim_start_matches('v'); (n.split('.').count() == 3 && n.split('.').all(|p| (1..6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))).then(|| n.to_string()) }
+fn version() -> Option<String> { let o = Command::new(tool()?).arg("-v").creation_flags(0x0800_0000).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?; plain(&String::from_utf8_lossy(&o.stdout)).lines().find_map(number) }
+/// What is installed, and the newest version if that is a newer one
+pub fn look() -> Result<(String, Option<String>), String> {
+    if crate::DRY { return Err("not in a test".into()); }
+    let have = version().ok_or("Spicetify is not on this PC")?;
+    let t = super::net::get(NEWEST, &["api.github.com"], 1 << 20)?;
+    let new = serde_json::from_slice::<serde_json::Value>(&t).ok().and_then(|v| number(v["tag_name"].as_str()?)).ok_or("GitHub said something else than expected")?;
+    let more = super::fresh::newer(&new, &have);
+    Ok((have, more.then_some(new)))
+}
+
 /// Updates our extension in place, Spotify loads it on its next start
 pub fn renew() {
     if crate::DRY || crate::config::cfg().spotify.is_none() { return; }
@@ -176,6 +190,7 @@ mod tests {
         let t = "[Setting]\nspotify_path           = C:\\Spotify\ncolor_scheme           = \n[AdditionalOptions]\nextensions            = a.js|antibloat.js\n";
         assert_eq!((setting(t, "spotify_path").as_deref(), setting(t, "color_scheme"), setting(t, "extensions").as_deref()), (Some("C:\\Spotify"), None, Some("a.js|antibloat.js")));
         assert!(replaces("// ours\nold", "// ours\nnew") && !replaces("// ours\nnew", "// ours\nnew") && !replaces("// theirs\nold", "// ours\nnew") && !replaces("", "\nnew"));
+        assert_eq!(["2.46.7", " v2.50.0\r", "2.46", "v2.46.x", "", "2..7", "Dev"].map(number), [Some("2.46.7".into()), Some("2.50.0".into()), None, None, None, None, None]);
         assert_eq!(plain("\u{1B}[32msuccess\u{1B}[0m  Done\r\n\r\n x "), "success  Done\nx");
     }
 }

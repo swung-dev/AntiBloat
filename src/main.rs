@@ -93,6 +93,7 @@ fn main() {
         "--view" => viewer::run(arg(1)),
         "--tasks" => tasks::run(arg(1)),
         "--edit" => notepad::run(&args[1..]),
+        "--consoles" => sys::consoles::run(arg(1), arg(2)),
         "--wallpaper" => alive::run(),
         "--capture" => capture::run(arg(1)),
         "--engine" => debloat::engine::run(arg(1)),

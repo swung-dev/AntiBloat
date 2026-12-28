@@ -675,7 +675,15 @@ impl Settings {
         if let Some((s, on)) = button { let busy = matches!(told, Some(Ok(_))); k.button(if busy { "Working" } else { s }, x + w - 16.0, y + 18.0, on && !busy, if busy { Act::Nothing } else { Act::Spice(on) }); }
         c.lines("Changes the look and the abilities of Spotify, and stays yours to set up in its Marketplace. Spotify restarts for it. If it does not come up as it should, everything is taken back. Spotify itself does not support changed versions.", rect(x + 18.0, y + 64.0, w - 36.0, 56.0), text(12.0), t.ash);
         y += 142.0;
-        y
+        if matches!(state, Spice::None | Spice::Missing) { return y; }
+        let busy = matches!(told, Some(Ok(_)));
+        let (title, about, button) = match &self.spice {
+            None => ("Is there a newer Spicetify?".to_string(), "Asks GitHub once, now".to_string(), Some(("Look", Act::SpiceLook))),
+            Some(Ok((v, None))) => ("This is the newest Spicetify".into(), format!("Version {v}"), Some(("Look again", Act::SpiceLook))),
+            Some(Ok((v, Some(n)))) => (format!("Spicetify {n} is there"), format!("You have {v}. Spotify restarts for it, and the song goes on"), Some(("Update", Act::Spice(true)))),
+            Some(Err(e)) => (if e.is_empty() { "Looking".into() } else { "That did not work".into() }, e.clone(), if e.is_empty() { None } else { Some(("Try again", Act::SpiceLook)) }),
+        };
+        self.offer(k, x, y, w, &title, &about, button.filter(|_| !busy))
     }
 
     fn vpn(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {

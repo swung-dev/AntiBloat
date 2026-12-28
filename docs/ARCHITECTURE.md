@@ -12,6 +12,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--files [path]` | File manager | User |
 | `--view <file>` | Image, video and music viewer | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
+| `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
 | `--tasks [page]` | Task Manager | User, or elevated on request |
 | `--capture [area, words, color, ruler, film]` | Screenshots, OCR, colour picker, ruler, recording | User |
 | `--wallpaper` | Animated wallpaper, only while it is on | User |

@@ -35,6 +35,7 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "colors", "Colours", "", Choice(&[("plain", "Black and white"), ("midnight", "Midnight"), ("forest", "Forest"), ("ember", "Ember"), ("rose", "Rose"), ("sand", "Sand"), ("phosphor", "Phosphor"), ("catppuccin", "Catppuccin"), ("nord", "Nord"), ("gruvbox", "Gruvbox"), ("everforest", "Everforest"), ("rosepine", "Ros\u{E9} Pine"), ("tokyo", "Tokyo Night")]), "plain"),
     o("look", "colors_from", "Colours come from", "The strongest colour of your wallpaper or of the song's cover", Choice(&[("theme", "Theme"), ("wallpaper", "Wallpaper"), ("song", "Song")]), "theme"),
     o("look", "look_apps", "Apps and Windows follow the theme", "Light and dark in Settings, File Explorer and every app that listens", Toggle, "on"),
+    o("look", "look_consoles", "Terminals follow the theme", "Command Prompt and PowerShell are white with black text in the light theme, open windows too", Toggle, "on"),
     o("look", "look_guest", "Windows' own parts as well", "File Explorer, right-click menus, quick settings and notifications. Runs a small library inside them", Toggle, "off"),
     o("look", "look_wallpaper", "Wallpaper follows the theme", "Light inverts the brightness of your picture. Dark brings the original back", Toggle, "on"),
     o("look", "accent", "Accent colour", "Your own colour instead of the one of the theme", Color, "FFFFFF"),
@@ -194,6 +195,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "wheel_volume", "Scroll over the sound icon to change the volume", "", Toggle, "on"),
     o("keys", "desk_limit", "Desktops", "Extra desktops close, and their windows move over", Choice(&[("1", "One"), ("2", "Two"), ("4", "Four"), ("any", "Any")]), "any"),
     o("keys", "desk_label", "Desktop name after switching", "The \"Desktop 2\" label Windows shows at the bottom", Toggle, "off"),
+    o("link", "spice_updates", "Tell me about new versions of Spicetify", "Asks api.github.com once a day. You decide when, because Spotify restarts for it", Toggle, "off"),
     o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "updates", "Tell me about new versions", "Asks api.github.com once a day and sends nothing about you. You decide whether to install", Toggle, "off"),
@@ -364,7 +366,7 @@ impl Config {
 }
 
 /// Options that are part of a shared look. Nothing that starts programs, reaches outside, or says something about the user.
-fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web" | "wall_live" | "wall_live_battery") && !matches!(o.kind, Words(..)) }
+fn shared(o: &Opt) -> bool { matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock" | "launcher") && !matches!(o.key, "look_apps" | "look_consoles" | "look_guest" | "find_files" | "find_settings" | "win_key" | "wall_auto" | "wall_web" | "wall_live" | "wall_live_battery") && !matches!(o.kind, Words(..)) }
 /// Parses a shared look. Unknown keys and values are dropped.
 pub fn read_look(s: &str) -> Result<Vec<(&'static str, String)>, String> {
     if s.len() > 4096 { return Err("This is too long for a look".into()); }

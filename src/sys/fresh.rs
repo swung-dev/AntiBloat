@@ -8,7 +8,7 @@ pub const WHERE: &str = "https://api.github.com/repos/swung-dev/AntiBloat/releas
 
 const HOSTS: [&str; 2] = ["api.github.com", "github.com"];
 /// 1.10.0 is newer than 1.9.3
-fn newer(a: &str, b: &str) -> bool { let p = |s: &str| s.trim_start_matches('v').split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); p(a) > p(b) }
+pub(super) fn newer(a: &str, b: &str) -> bool { let p = |s: &str| s.trim_start_matches('v').split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); p(a) > p(b) }
 fn read(t: &str) -> Option<News> {
     let v: serde_json::Value = serde_json::from_str(t).ok()?;
     let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();

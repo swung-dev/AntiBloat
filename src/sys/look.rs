@@ -54,6 +54,7 @@ pub fn apply() {
 }
 /// Blocks until done
 pub fn restore() {
+    super::consoles::restore();
     if !note().exists() { return; }
     let _ = std::thread::spawn(|| {
         let _one = ONE.lock();

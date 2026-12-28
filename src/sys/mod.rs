@@ -2,6 +2,7 @@ pub mod apps;
 pub mod audio;
 pub mod bridge;
 pub mod bright;
+pub mod consoles;
 pub mod desktops;
 pub mod discord;
 pub mod engine;
