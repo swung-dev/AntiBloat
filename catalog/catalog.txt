@@ -1722,7 +1722,7 @@ feature Containers-DisposableClientVM
 feature Microsoft-Windows-Subsystem-Linux
 feature VirtualMachinePlatform
 
-== security | Security | Recommended: keep all of these on. They are here for people who know the risk and want less running in the background, or fewer prompts.
+== security | Security | Recommended: keep all of these on. Only for people who know the risk.
 
 # security.defender | Microsoft Defender's real-time protection | xlite
 > Defender stops checking files, programs and downloads, and its scheduled scans stop. That saves CPU and disk activity. MsMpEng.exe itself keeps running, because Windows protects it.

@@ -91,21 +91,21 @@ impl Tools {
     /// The font changed, drop all cached layouts
     fn fresh(&self) {
         thread_local!(static NOW: RefCell<String> = const { RefCell::new(String::new()) });
-        let c = crate::config::cfg();
-        let want = c.get("font");
-        if NOW.with_borrow(|n| n == want) { return; }
-        NOW.set(want.into());
+        let want = letters();
+        if NOW.with_borrow(|n| *n == want) { return; }
+        NOW.set(want);
         self.fonts.borrow_mut().clear(); self.texts.borrow_mut().clear(); self.widths.borrow_mut().clear(); self.rows.borrow_mut().clear();
     }
     fn format(&self, f: Font) -> IDWriteTextFormat {
         self.fresh();
         let key = (f.0, (f.1 * 4.0) as u32, f.2);
         if let Some(t) = self.fonts.borrow().get(&key) { return t.clone(); }
-        let own = HSTRING::from(crate::config::cfg().get("font"));
+        let chosen = letters();
+        let own = HSTRING::from(chosen.as_str());
         let own = windows::core::PCWSTR(own.as_ptr());
         let code = HSTRING::from(CODE_FONT.with_borrow(|c| c.0.clone()));
         let code = windows::core::PCWSTR(code.as_ptr());
-        let family = match f.0 { Face::Mono if CODE_FONT.with_borrow(|c| !c.0.is_empty()) && self.has(code) => code, Face::Text if !crate::config::cfg().get("font").is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
+        let family = match f.0 { Face::Mono if CODE_FONT.with_borrow(|c| !c.0.is_empty()) && self.has(code) => code, Face::Text if !chosen.is_empty() && self.has(own) => own, Face::Text => w!("Segoe UI Variable Text"), Face::Icon => w!("Segoe Fluent Icons"), Face::Mono if self.has(w!("Cascadia Mono")) => w!("Cascadia Mono"), Face::Mono => w!("Consolas") };
         unsafe {
             let t = self.write.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT(f.2), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.1, w!("")).expect("font");
             let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -204,6 +204,11 @@ impl Rich {
         })
     }
 }
+thread_local!(static WINDOWS_FONT: Cell<bool> = const { Cell::new(false) });
+/// The windows of this thread keep the font of Windows
+pub fn windows_font() { WINDOWS_FONT.set(true); }
+/// The chosen font, empty for that of Windows
+fn letters() -> String { if WINDOWS_FONT.get() { String::new() } else { crate::config::cfg().get("font").into() } }
 /// Editor font and ligatures for this thread's windows
 pub fn code_font(name: &str, plain: bool) {
     let new = (name.to_string(), plain);

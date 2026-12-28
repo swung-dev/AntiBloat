@@ -183,11 +183,16 @@ pub fn taken(p: &Path) -> Option<String> {
 }
 pub fn size_text(n: u64) -> String {
     let mut v = n as f64;
-    for u in ["bytes", "KB", "MB", "GB", "TB"] { if v < 1000.0 || u == "TB" { return if u == "bytes" { format!("{n} bytes") } else if v < 10.0 { format!("{v:.1} {u}") } else { format!("{v:.0} {u}") }; } v /= 1024.0; }
+    // Three digits and never rounded up, as in File Explorer
+    let cut = |v: f64, by: f64| (v * by).floor() / by;
+    for u in ["bytes", "KB", "MB", "GB", "TB"] { if v < 1000.0 || u == "TB" { return if u == "bytes" { format!("{n} bytes") } else if v < 10.0 { format!("{:.2} {u}", cut(v, 100.0)) } else if v < 100.0 { format!("{:.1} {u}", cut(v, 10.0)) } else { format!("{:.0} {u}", v.floor()) }; } v /= 1024.0; }
     String::new()
 }
 /// "Today, 14:05", "Yesterday, 09:12", "3 Dec 2026, 18:40", in the user's time format
-pub fn time_text(t: u64) -> String {
+pub fn time_text(t: u64) -> String { when(t, false) }
+/// "12/28/2026 05:35", as this PC writes dates
+pub fn stamp_text(t: u64) -> String { when(t, true) }
+fn when(t: u64, short: bool) -> String {
     if t == 0 { return String::new(); }
     unsafe {
         let (mut u, mut s) = (SYSTEMTIME::default(), SYSTEMTIME::default());
@@ -197,6 +202,7 @@ pub fn time_text(t: u64) -> String {
         let (mut b, mut d) = ([0u16; 40], [0u16; 60]);
         let n = GetTimeFormatEx(None, TIME_NOSECONDS, Some(&s), None, Some(&mut b));
         let time = cut(&b, n);
+        if short { let n = GetDateFormatEx(None, DATE_SHORTDATE, Some(&s), None, Some(&mut d), None); return format!("{} {time}", cut(&d, n)); }
         let now = GetLocalTime();
         let day = |s: &SYSTEMTIME| { let mut f = FILETIME::default(); let _ = SystemTimeToFileTime(&SYSTEMTIME { wHour: 0, wMinute: 0, wSecond: 0, wMilliseconds: 0, ..*s }, &mut f); ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) / 864_000_000_000 };
         let date = match day(&now).checked_sub(day(&s)) { Some(0) => "Today".into(), Some(1) => "Yesterday".into(), _ => { let n = GetDateFormatEx(None, ENUM_DATE_FORMATS_FLAGS(0), Some(&s), w!("d MMM yyyy"), Some(&mut d), None); cut(&d, n) } };
@@ -315,7 +321,7 @@ mod tests {
     }
     #[test]
     fn texts() {
-        assert_eq!([size_text(0), size_text(999), size_text(1536), size_text(5_000_000_000)], ["0 bytes", "999 bytes", "1.5 KB", "4.7 GB"]);
+        assert_eq!([0, 999, 1536, 43_110, 593_000, 6_900_000, 5_000_000_000].map(size_text), ["0 bytes", "999 bytes", "1.50 KB", "42.0 KB", "579 KB", "6.58 MB", "4.65 GB"]);
         assert_eq!([f("a.tar.gz", false, 0).shown(false), f(".gitignore", false, 0).shown(false), f("x.y", true, 0).shown(false)], ["a.tar", ".gitignore", "x.y"]);
         assert_eq!([Place::Dir(r"C:\".into()).title(), Place::Dir(r"C:\Users\a".into()).title()], ["C:", "a"]);
     }

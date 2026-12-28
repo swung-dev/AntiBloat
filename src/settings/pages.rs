@@ -1,5 +1,5 @@
 //! Content of the settings pages.
-use super::{Act, NAV, PAGES, Settings, State, kit::Kit, options};
+use super::{Act, NAV, AREAS, PAGES, Settings, State, kit::Kit, options};
 use crate::{
     config::{Kind, cfg},
     debloat::{catalog::{CATALOG, Entry, Level, Step}, cleanup, engine::News, facts, measure, special, startup::Place, steps::Was},
@@ -50,8 +50,8 @@ impl Settings {
             let k = Kit { c, t, hots: RefCell::new(vec![]), s: self, view: std::cell::Cell::new(rect(0.0, 0.0, self.w, self.h)) };
             if self.page == "hello" && self.work.is_none() { *tall.borrow_mut() = self.hello(&k); hots.replace(k.hots.take()); return; }
             self.nav(&k);
-            let pending = self.page == "debloat" && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
-            let chosen = self.page == "get" && self.work.is_none() && !self.wish.is_empty() && self.getting.as_ref().is_none_or(|g| g.done.len() >= g.list.len());
+            let pending = self.page == "debloat" && self.seek.trim().is_empty() && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
+            let chosen = self.page == "get" && self.seek.trim().is_empty() && self.work.is_none() && !self.wish.is_empty() && self.getting.as_ref().is_none_or(|g| g.done.len() >= g.list.len());
             let foot = if pending || chosen { 64.0 } else { 0.0 };
             let view = rect(NAV, 0.0, self.w - NAV, self.h - foot);
             k.view.set(view);
@@ -59,10 +59,12 @@ impl Settings {
             let x = NAV + ((view.w - w) / 2.0).clamp(36.0, 60.0);
             let mut end = 0.0;
             let come = self.come.now();
+            let bare = self.work.is_some() || self.review || !self.seek.trim().is_empty();
+            let tabs = if bare { 0.0 } else { self.tabs(&k, x, 28.0 - self.scroll.now(), w, view) };
             c.fade.set(come);
             c.clipped(view, || c.moved(0.0, self.side_of * 46.0 * (1.0 - come), || {
-                let y = 30.0 - self.scroll.now();
-                end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else {
+                let y = 30.0 + tabs - self.scroll.now();
+                end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else if !self.seek.trim().is_empty() { self.sought(&k, x, y, w) } else {
                     match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "templates" => self.templates_page(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             }));
@@ -100,34 +102,101 @@ impl Settings {
         c.fill(rect(NAV - 1.0, 0.0, 1.0, self.h), t.line);
         c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
         c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
+        k.field(rect(12.0, 60.0, NAV - 25.0, 30.0), "seek", &self.seek, "Find a setting");
         let step = self.side_step();
-        let end = self.h - 40.0;
-        let all = 36.0 + step * (PAGES.iter().filter(|p| super::there(p.0)).count() - 1) as f32;
-        self.side_most.set((all - (end - 60.0)).max(0.0));
+        let (top, end) = (100.0, self.h - 40.0);
+        self.side_most.set((step * AREAS.len() as f32 + 8.0 - (end - top)).max(0.0));
         let off = self.side.now().min(self.side_most.get());
-        k.view.set(rect(0.0, 60.0, NAV, end - 60.0));
-        c.clipped(rect(0.0, 60.0, NAV - 1.0, end - 60.0), || {
-        let mut y = 64.0 - off;
-        for p in PAGES.iter().filter(|p| super::there(p.0)) {
-            if p.0.is_empty() { c.text(p.1, rect(22.0, y + 10.0, 160.0, 20.0), medium(11.5), t.ash, Align::Left); y += 36.0; continue; }
+        k.view.set(rect(0.0, top, NAV, end - top));
+        c.clipped(rect(0.0, top, NAV - 1.0, end - top), || for (n, (name, sign, pages)) in AREAS.iter().enumerate() {
+            let y = top + 4.0 - off + n as f32 * step;
             let r = rect(10.0, y, NAV - 21.0, step - 3.0);
-            let a = Act::Page(p.0);
-            let on = self.page == p.0;
+            // Back to the first tab, or stay
+            let on = pages.contains(&self.page) && self.seek.trim().is_empty();
+            let a = Act::Page(pages[0]);
             if on { c.round(r, t.corner.min(9.0), t.fold); } else if k.over(&a) { c.round(r, t.corner.min(9.0), t.card); }
             let color = if on { t.strong } else { t.ash };
-            if let "bar" | "dock" = p.0 { let b = rect(r.x + 12.5, y + (step - 15.0) / 2.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, if p.0 == "bar" { b.y + 2.8 } else { b.y + 7.2 }, 9.0, 2.0), 1.0, color); } else { c.glyph(p.2, rect(r.x + 6.0, y, 28.0, step - 3.0), 14.5, color); }
-            c.text(p.1, rect(r.x + 41.0, y, 140.0, step - 4.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
-            if p.0 == "new" && cfg().seen_news != env!("CARGO_PKG_VERSION") { c.round(rect(r.right() - 18.0, r.y + r.h / 2.0 - 3.5, 7.0, 7.0), 3.5, t.ring); }
+            if sign.is_empty() { let b = rect(r.x + 12.5, y + (step - 15.0) / 2.0, 15.0, 12.0); c.edge(b, 2.5, color, 1.2); c.round(rect(b.x + 3.0, b.y + 7.2, 9.0, 2.0), 1.0, color); } else { c.glyph(sign, rect(r.x + 6.0, y, 28.0, step - 3.0), 14.5, color); }
+            c.text(name, rect(r.x + 41.0, y, 140.0, step - 4.0), if on { medium(13.5) } else { text(13.5) }, if on { t.strong } else { t.text }, Align::Left);
+            if pages.contains(&"new") && self.fresh_news() { c.round(rect(r.right() - 18.0, r.y + r.h / 2.0 - 3.5, 7.0, 7.0), 3.5, t.ring); }
             k.hot(r, a);
-            y += step;
-        }
         });
         k.view.set(rect(0.0, 0.0, self.w, self.h));
-        if off > 0.0 { c.glyph(sign::UP, rect(NAV - 28.0, 44.0, 20.0, 14.0), 8.0, t.ash); }
+        if off > 0.0 { c.glyph(sign::UP, rect(NAV - 28.0, 88.0, 20.0, 12.0), 8.0, t.ash); }
         if off < self.side_most.get() - 1.0 { c.glyph(sign::DOWN, rect(NAV - 28.0, end, 20.0, 14.0), 8.0, t.ash); }
         c.text(concat!("Version ", env!("CARGO_PKG_VERSION")), rect(22.0, self.h - 34.0, 160.0, 20.0), text(11.5), t.ash, Align::Left);
     }
+    fn fresh_news(&self) -> bool { cfg().seen_news != env!("CARGO_PKG_VERSION") }
+    /// The pages of an area side by side. Returns the height they take.
+    fn tabs(&self, k: &Kit, x: f32, y: f32, w: f32, view: Rect) -> f32 {
+        let l: Vec<&(&str, &str, &str)> = AREAS.iter().find(|a| a.2.contains(&self.page)).map_or(vec![], |a| a.2.iter().filter(|p| super::there(p)).filter_map(|p| PAGES.iter().find(|x| x.0 == *p)).collect());
+        if l.len() < 2 { return 0.0; }
+        let names: Vec<String> = l.iter().map(|p| if p.0 == "new" && self.fresh_news() { format!("{} \u{2022}", p.1) } else { p.1.to_string() }).collect();
+        let p: Vec<(&str, bool, Act)> = l.iter().zip(&names).map(|(p, s)| (s.as_str(), p.0 == self.page, Act::Page(p.0))).collect();
+        k.c.clipped(view, || k.picks(x + Kit::picks_wide(&p).min(w), y, w, &p));
+        50.0
+    }
+    /// One line that opens and closes what is below it. `right`: a word about it
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn fold(&self, k: &Kit, id: &str, title: &str, about: &str, right: (&str, Color), x: f32, y: f32, w: f32) -> f32 { self.fold_at(k, id, title, about, right, 18.0, x, y, w) }
+    /// `inset`: where the text begins, for a box to tick before it
+    #[allow(clippy::too_many_arguments)]
+    fn fold_at(&self, k: &Kit, id: &str, title: &str, about: &str, right: (&str, Color), inset: f32, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t, a) = (k.c, k.t, Act::Unfold(id.into()));
+        let h = if about.is_empty() { 44.0 } else { 58.0 };
+        if !k.seen(y, h) { return h + 6.0; }
+        let r = rect(x, y, w, h);
+        c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+        let rw = width(right.0, text(12.5)) + 4.0;
+        let room = w - rw - 60.0 - inset;
+        if about.is_empty() { c.text(title, rect(x + inset, y, room, h), medium(13.5), t.text, Align::Left); } else {
+            c.text(title, rect(x + inset, y + 9.0, room, 21.0), medium(14.0), t.strong, Align::Left);
+            c.text(about, rect(x + inset, y + 31.0, room, 18.0), text(12.0), t.ash, Align::Left);
+        }
+        c.text(right.0, rect(x + w - 48.0 - rw, y, rw, h), text(12.5), right.1, Align::Right);
+        c.glyph(if self.open.contains(id) { sign::UP } else { sign::DOWN }, rect(x + w - 40.0, y, 24.0, h), 10.0, t.ash);
+        k.hot(r, a);
+        h + 6.0
+    }
+    /// What the search in the sidebar finds: pages, settings to change right here, and entries of the debloater
+    fn sought(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
+        let q = self.seek.trim().to_lowercase();
+        y = self.head(k, x, y, w, "Settings", "");
+        let fits = |s: &str| { let s = s.to_lowercase(); q.split_whitespace().all(|w| s.contains(w)) };
+        let mut found = 0;
+        for p in PAGES.iter().filter(|p| !p.0.is_empty() && super::there(p.0) && fits(p.1)) {
+            y += self.door(k, p.1, AREAS.iter().find(|a| a.2.contains(&p.0)).map_or("", |a| a.0), Act::Page(p.0), x, y, w);
+            found += 1;
+        }
+        let n = CATALOG.entries.iter().filter(|e| self.state(&e.id) != State::NotHere && fits(&format!("{} {}", e.title, e.about))).count();
+        if n > 0 { y += self.door(k, &format!("{} in the debloater", many(n, "entry")), "With what they do and what you lose", Act::ToDebloat, x, y, w); found += 1; }
+        for p in PAGES.iter().filter(|p| !p.0.is_empty()) {
+            let l: Vec<_> = options(p.0).filter(|o| self.shown_here(o) && fits(&format!("{} {} {}", o.title, o.about, p.1)) && !fits(p.1)).collect();
+            if l.is_empty() { continue; }
+            k.say(p.1, x, y + 8.0, w, bold(14.5), k.t.strong);
+            y += 38.0;
+            found += l.len();
+            for o in l { y = self.option(k, x, y, w, o); }
+        }
+        if found == 0 { k.say("Nothing has that name. Try another word.", x, y, w, text(13.5), k.t.ash); y += 30.0; }
+        y
+    }
+    /// A line that leads to a page
+    fn door(&self, k: &Kit, title: &str, about: &str, a: Act, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t, r) = (k.c, k.t, rect(x, y, w, 58.0));
+        if k.seen(y, 58.0) {
+            c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
+            c.text(title, rect(x + 18.0, y + 9.0, w - 70.0, 21.0), medium(14.0), t.strong, Align::Left);
+            c.text(about, rect(x + 18.0, y + 31.0, w - 70.0, 18.0), text(12.0), t.ash, Align::Left);
+            c.glyph(sign::RIGHT, rect(x + w - 40.0, y, 24.0, 58.0), 10.0, t.ash);
+            k.hot(r, a);
+        }
+        64.0
+    }
     pub(super) fn head(&self, k: &Kit, x: f32, y: f32, w: f32, title: &str, about: &str) -> f32 {
+        // The tab above says it already
+        let named = AREAS.iter().any(|a| a.2.len() > 1 && a.2.contains(&self.page)) && PAGES.iter().any(|p| p.0 == self.page && p.1 == title) && self.seek.trim().is_empty() && !self.review && self.work.is_none();
+        if named { return if about.is_empty() { y + 8.0 } else { y + 2.0 + k.c.lines(about, rect(x, y, w.min(640.0), 60.0), text(13.5), k.t.ash) + 18.0 }; }
         k.say(title, x, y, w, bold(25.0), k.t.strong);
         if about.is_empty() { return y + 56.0; }
         y + 44.0 + k.c.lines(about, rect(x, y + 42.0, w.min(640.0), 60.0), text(13.5), k.t.ash) + 18.0
@@ -140,14 +209,15 @@ impl Settings {
         let (n, f) = (self.now, self.first);
         let g = 12.0;
         let cw = (w - 4.0 * g) / 5.0;
+        let high = if n == f { 72.0 } else { 92.0 };
         for (i, (label, now, was, less)) in [("Processes", n.processes.to_string(), f.processes.to_string(), n.processes < f.processes), ("Services running", n.services.to_string(), f.services.to_string(), n.services < f.services), ("Memory in use", size(n.memory), size(f.memory), n.memory + (200 << 20) < f.memory), ("Startup programs", n.startup.to_string(), f.startup.to_string(), n.startup < f.startup), ("Free on C:", size(n.free), size(f.free), n.free > f.free + (200 << 20))].into_iter().enumerate() {
-            let r = rect(x + i as f32 * (cw + g), y, cw, 92.0);
+            let r = rect(x + i as f32 * (cw + g), y, cw, high);
             k.card(r);
             c.text(label, rect(r.x + 14.0, r.y + 12.0, cw - 20.0, 18.0), text(12.0), t.ash, Align::Left);
             c.text(&now, rect(r.x + 14.0, r.y + 31.0, cw - 20.0, 30.0), bold(21.0), t.strong, Align::Left);
-            c.text(&format!("was {was}"), rect(r.x + 14.0, r.y + 64.0, cw - 20.0, 18.0), text(11.5), if less { t.good } else { t.ash }, Align::Left);
+            if now != was { c.text(&format!("was {was}"), rect(r.x + 14.0, r.y + 64.0, cw - 20.0, 18.0), text(11.5), if less { t.good } else { t.ash }, Align::Left); }
         }
-        y += 106.0;
+        y += high + 14.0;
         if measure::uptime() < 5 { k.say("Windows has just started, so these numbers are still high.", x, y, w, text(12.0), t.ash); y += 24.0; }
         let back = self.returned;
         if back > 0 {
@@ -161,20 +231,20 @@ impl Settings {
         y += 18.0;
         k.say("Remove bloat", x, y, w, bold(16.0), t.strong);
         k.say("Nothing happens until you have seen the list. Everything can be undone.", x, y + 24.0, w, text(13.0), t.ash);
-        y += 58.0;
-        let per = if w < 740.0 { 3 } else { LEVELS.len() };
-        let cw = (w - (per - 1) as f32 * g) / per as f32;
-        for (i, (l, about)) in LEVELS.into_iter().enumerate() {
-            let r = rect(x + (i % per) as f32 * (cw + g), y + (i / per) as f32 * (176.0 + g), cw, 176.0);
-            let a = Act::Level(l);
-            c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
-            c.text(level_name(l), rect(r.x + 18.0, r.y + 16.0, cw - 30.0, 24.0), bold(16.0), t.strong, Align::Left);
-            c.lines(about, rect(r.x + 18.0, r.y + 44.0, cw - 32.0, 88.0), text(12.5), t.ash);
-            let left = self.left(l);
-            c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(r.x + 18.0, r.y + 140.0, cw - 30.0, 20.0), medium(13.0), if left == 0 { t.good } else { t.strong }, Align::Left);
-            k.hot(r, a);
-        }
-        y += 200.0 + ((LEVELS.len() - 1) / per) as f32 * (176.0 + g);
+        y += 56.0;
+        // One level at a time. Nobody is led to a stronger one than this.
+        let level = self.level.unwrap_or(Level::Recommended);
+        let about = LEVELS.iter().find(|l| l.0 == level).map_or("", |l| l.1);
+        let ha = height(about, text(13.0), w - 40.0);
+        let h = 124.0 + ha;
+        k.card(rect(x, y, w, h));
+        let l = LEVELS.map(|(l, _)| (level_name(l), l == level, Act::Show(l)));
+        k.picks(x + 18.0 + Kit::picks_wide(&l).min(w - 36.0), y + 16.0, w - 36.0, &l);
+        c.lines(about, rect(x + 20.0, y + 60.0, w - 40.0, ha + 4.0), text(13.0), t.text);
+        let left = self.left(level);
+        c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(x + 20.0, y + h - 50.0, 260.0, 32.0), medium(13.5), if left == 0 { t.good } else { t.strong }, Align::Left);
+        k.button("See the list", x + w - 18.0, y + h - 50.0, left > 0, Act::Level(level));
+        y += h + 28.0;
         k.say("Desktop", x, y, w, bold(16.0), t.strong);
         y += 34.0;
         let on = !win::hub().is_invalid();
@@ -186,7 +256,7 @@ impl Settings {
     }
 
     fn debloat(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
-        let (c, t) = (k.c, k.t);
+        let t = k.t;
         y = self.head(k, x, y, w, "Debloat", "Choose a level, then change what you like. A locked entry stays as it is, whatever level you choose.");
         let all = |l: Level| CATALOG.entries.iter().all(|e| !self.may(e) || self.kept(e).is_some() || self.taken(e) || e.level == Level::Hand || self.pick.contains(e.id.as_str()) == (e.level <= l));
         let level = LEVELS.into_iter().map(|l| l.0).find(|l| self.left(Level::XLite) > 0 && all(*l));
@@ -203,25 +273,24 @@ impl Settings {
             // Entries that don't apply are collapsed
             let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).collect();
             if l.is_empty() { continue; }
-            y += 10.0;
-            k.say(&g.title, x, y, w, bold(16.0), t.strong);
-            k.say(&g.about, x, y + 24.0, w, text(12.5), t.ash);
-            y += 52.0;
             let (done, todo): (Vec<&Entry>, Vec<&Entry>) = l.into_iter().partition(|e| q.is_empty() && e.one.is_empty() && self.state(&e.id) == State::Already);
-            for l in todo.chunk_by(|a, b| a.against(b)) { y += if l.len() > 1 { self.several(k, l, x, y, w) } else { self.entry(k, l[0], x, y, w) } + 6.0; }
-            if done.is_empty() { continue; }
-            let id = format!("group:{}", g.id);
-            let (a, open) = (Act::Unfold(id.clone()), self.open.contains(&id));
-            if k.seen(y, 40.0) {
-                c.round(rect(x, y, w, 40.0), t.corner.min(12.0), if k.over(&a) { t.card } else { t.back.a(1.0) });
-                c.edge(rect(x, y, w, 40.0), t.corner.min(12.0), t.line, 1.0);
-                c.glyph(sign::CHECK, rect(x + 12.0, y, 24.0, 40.0), 12.0, t.good);
-                c.text(&format!("{} already set", many(done.len(), "entry")), rect(x + 42.0, y, w - 100.0, 40.0), text(13.0), t.text, Align::Left);
-                c.glyph(if open { sign::UP } else { sign::DOWN }, rect(x + w - 42.0, y, 24.0, 40.0), 11.0, t.ash);
-                k.hot(rect(x, y, w, 40.0), a);
+            let chunks: Vec<&[&Entry]> = todo.chunk_by(|a, b| a.against(b)).collect();
+            if q.is_empty() {
+                // Closed: one line for each group, with what matters about it
+                let id = format!("group:{}", g.id);
+                let chosen = todo.iter().filter(|e| self.pick.contains(e.id.as_str()) && matches!(self.state(&e.id), State::Open | State::Part)).count();
+                let free = chunks.iter().filter(|l| l.len() == 1 && matches!(self.state(&l[0].id), State::Open | State::Part)).count();
+                let say = if chosen > 0 { (format!("{chosen} chosen"), t.strong) } else if free > 0 { (format!("{free} left"), t.ash) } else { ("Done".to_string(), t.good) };
+                y += self.fold(k, &id, &g.title, &g.about, (&say.0, say.1), x, y, w);
+                if !self.open.contains(&id) { continue; }
+            } else { k.say(&g.title, x, y + 10.0, w, bold(15.0), t.strong); y += 40.0; }
+            for l in chunks { y += if l.len() > 1 { self.several(k, l, x, y, w) } else { self.entry(k, l[0], x, y, w) } + 6.0; }
+            if !done.is_empty() {
+                let id = format!("done:{}", g.id);
+                y += self.fold(k, &id, &format!("{} already set", many(done.len(), "entry")), "", ("", t.ash), x, y, w);
+                if self.open.contains(&id) { for e in done { y += self.entry(k, e, x, y, w) + 6.0; } }
             }
-            y += 46.0;
-            if open { for e in done { y += self.entry(k, e, x, y, w) + 6.0; } }
+            y += 12.0;
         }
         if q.is_empty() { self.hand_on(k, x, y + 14.0, w) } else { y }
     }
@@ -240,6 +309,9 @@ impl Settings {
         let (state, lock, kept) = (self.state(&e.id), self.locked(e), self.kept(e));
         let tw = w - 250.0;
         let open = self.open.contains(&e.id);
+        // Short until it is chosen or opened. What one loses is said before anything happens, here and once more in the review.
+        let full = open || !self.find.is_empty() || self.pick.contains(e.id.as_str()) || self.blocked(e);
+        if !full { return self.brief(k, e, x, y, w); }
         let note = match (kept, state) { (Some(r), State::Open | State::Part) if self.blocked(e) => format!("{r}."), (Some(r), State::Open | State::Part) => format!("{r}. Levels leave this alone."), _ if !e.loss.is_empty() => format!("You lose: {}", e.loss), _ => String::new() };
         let (ha, hb) = (height(&e.about, text(12.5), tw), if note.is_empty() { 0.0 } else { height(&note, text(12.5), tw) + 2.0 });
         let hr = if e.danger.is_empty() { 0.0 } else { height(&e.danger, medium(12.5), tw - 20.0) + 3.0 };
@@ -272,6 +344,32 @@ impl Settings {
                 c.text(&was, rect(x + w - 18.0 - ww, yy, ww, 18.0), text(11.5), t.ash, Align::Right);
             }
             for (n, s) in e.ends.iter().enumerate() { c.text(&format!("Ends {s}"), rect(x + 18.0, y + 50.0 + ha + hb + (e.steps.len() + n) as f32 * 19.0, w - 36.0, 18.0), Font(Face::Mono, 11.0, 400), t.text, Align::Left); }
+        }
+        h
+    }
+
+    /// An entry nobody has touched: what it is, a red word if it needs care, and the switch
+    fn brief(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
+        let (c, t, h) = (k.c, k.t, 58.0);
+        if !k.seen(y, h) { return h; }
+        let (state, lock) = (self.state(&e.id), self.locked(e));
+        let (a, b, l) = (Act::Unfold(e.id.clone()), Act::Pick(e.id.clone()), Act::Lock(e.id.clone()));
+        let near = [&a, &b, &l].iter().any(|a| k.over(a));
+        c.round(rect(x, y, w, h), t.corner.min(12.0), if near { t.fold } else { t.card });
+        k.hot(rect(x, y, w - 70.0, h), a);
+        let (label, color) = match state { State::Ours => ("Done", t.good), State::Part => ("Partly", t.warn), State::Already => ("Already set", t.ash), State::NotHere => ("Not on this PC", t.ash), State::Open if lock => ("Locked", t.ash), State::Open if e.guarded() => ("Not recommended", t.bad), State::Open if !e.danger.is_empty() => ("Careful", t.bad), _ => ("", t.ash) };
+        let fixed = matches!(state, State::NotHere | State::Already);
+        let lw = if label.is_empty() { 0.0 } else { width(label, text(12.0)) + 12.0 };
+        let end = x + w - if fixed { 18.0 } else { 108.0 };
+        c.text(&e.title, rect(x + 18.0, y + 9.0, end - lw - x - 20.0, 21.0), medium(14.0), if state == State::NotHere { t.ash } else { t.strong }, Align::Left);
+        c.text(&e.about, rect(x + 18.0, y + 31.0, end - lw - x - 20.0, 18.0), text(12.0), t.ash, Align::Left);
+        c.text(label, rect(end - lw, y, lw, h), text(12.0), color, Align::Right);
+        if !fixed {
+            // The lock only shows up when the pointer is there
+            let r = rect(x + w - 104.0, y + 14.0, 30.0, 30.0);
+            if lock || near { c.glyph(if lock { sign::LOCK } else { "\u{E785}" }, r, 13.5, if k.over(&l) { t.strong } else { t.ash }); }
+            k.hot(r, l);
+            k.switch(x + w - 58.0, y + 18.0, false, !lock, b);
         }
         h
     }
@@ -426,7 +524,7 @@ impl Settings {
             if k.seen(y, 60.0) {
                 k.card(rect(x, y, w, 56.0));
                 c.text(&p.title, rect(x + 18.0, y + 8.0, w - 260.0, 20.0), medium(13.5), t.strong, Align::Left);
-                c.text(&p.command, rect(x + 18.0, y + 29.0, w - 260.0, 18.0), text(12.0), t.ash, Align::Left);
+                c.text(&super::split(&p.command).0, rect(x + 18.0, y + 29.0, w - 260.0, 18.0), text(12.0), t.ash, Align::Left);
                 c.text(if p.place.machine() { "All users" } else if p.place == Place::UserFolder { "Startup folder" } else { "" }, rect(x + w - 200.0, y, 120.0, 56.0), text(12.0), t.ash, Align::Right);
                 k.switch(x + w - 58.0, y + 17.0, p.on, true, Act::Start(n));
             }
@@ -449,8 +547,14 @@ impl Settings {
         if !self.clean.is_empty() { k.button("Clean up", x + w - 18.0, y + 22.0, true, Act::CleanGo); }
         y += 92.0;
         for (g, name) in cleanup::GROUPS.iter().enumerate() {
-            k.say(name, x, y, w, bold(15.0), t.strong);
-            y += 28.0;
+            let l: Vec<usize> = (0..cleanup::PLACES.len()).filter(|n| cleanup::PLACES[*n].group == g).collect();
+            let on = l.iter().filter(|n| self.clean.contains(n)).count();
+            let much: u64 = l.iter().filter_map(|n| self.sizes[*n].as_ref()?.bytes).sum();
+            let known = l.iter().all(|n| self.sizes[*n].is_some());
+            let id = format!("clean:{g}");
+            y += self.fold_at(k, &id, name, &format!("{on} of {} chosen", l.len()), (&if known { size(much) } else { "\u{2026}".into() }, t.text), 56.0, x, y, w);
+            k.tick(x + 18.0, y - 45.0, on > 0, Act::CleanAll(g));
+            if !self.open.contains(&id) { continue; }
             for (n, p) in cleanup::PLACES.iter().enumerate().filter(|p| p.1.group == g) {
                 let s = self.sizes[n].as_ref();
                 // Only few PCs have one
@@ -472,6 +576,7 @@ impl Settings {
             }
             y += 14.0;
         }
+        y += 18.0;
         k.say("Look through yourself", x, y, w, bold(15.0), t.strong);
         k.say("These are your files. Nothing is ticked, and what you tick goes to the Recycle Bin.", x, y + 23.0, w, text(12.5), t.ash);
         y += 52.0;
@@ -530,8 +635,12 @@ impl Settings {
         let cw = (w - gap * (n as f32 - 1.0)) / n as f32;
         // Your own desktop in each of them
         let mut mine = super::templates::plain(|c| c.wear_like(&cfg()));
-        for (i, l) in LOOKS.iter().enumerate() {
-            let r = rect(x + (i % n) as f32 * (cw + gap), y + (i / n) as f32 * high, cw, high - 14.0);
+        // Two rows and the one in use, the others on request
+        let (id, now) = ("more:colors", LOOKS.iter().position(|l| l.id == cfg().get("colors")).unwrap_or(0));
+        let list: Vec<usize> = if self.open.contains(id) { (0..LOOKS.len()).collect() } else { (0..9).chain([now.max(9)]).collect() };
+        for (at, i) in list.iter().copied().enumerate() {
+            let l = &LOOKS[i];
+            let r = rect(x + (at % n) as f32 * (cw + gap), y + (at / n) as f32 * high, cw, high - 14.0);
             if !k.seen(r.y, r.h) { continue; }
             let (a, on) = (Act::Opt("colors", l.id.into()), cfg().get("colors") == l.id);
             let s = rect(r.x, r.y, cw, 88.0);
@@ -544,7 +653,8 @@ impl Settings {
             c.text(l.name, rect(r.x, s.bottom() + 5.0, cw, 20.0), if on { medium(12.5) } else { text(12.5) }, if on { t.strong } else { t.text }, Align::Center);
             k.hot(rect(r.x, r.y, cw, r.h), a);
         }
-        y + LOOKS.len().div_ceil(n) as f32 * high + 14.0
+        let y = y + list.len().div_ceil(n) as f32 * high;
+        y + self.fold(k, id, &if self.open.contains(id) { "Fewer colours".to_string() } else { format!("{} more colours", LOOKS.len() - list.len()) }, "", ("", t.ash), x, y, w) + 14.0
     }
 
     /// Apps with their own theme setting
@@ -691,15 +801,21 @@ impl Settings {
     }
     /// Returns the bottom edge
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {
-        let cf = cfg();
-        for o in options(page) {
-            if matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") || (o.key == "look_guest" && !crate::sys::guest::able()) { continue; }
-            // Hides options that have no effect right now
-            if o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "bar_start" && cf.get("bar_windows") != "off" || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all" { continue; }
-            y = self.option(k, x, y, w, o);
-            if o.key == "bar_stats" { y = self.arrange_bar(k, x, y, w); }
-        }
+        let (few, id) = (super::first(page), format!("more:{page}"));
+        let (now, later): (Vec<_>, Vec<_>) = options(page).filter(|o| self.shown_here(o)).partition(|o| few.is_none_or(|f| f.contains(&o.key)));
+        for o in now { y = self.option(k, x, y, w, o); }
+        if later.is_empty() { return y; }
+        let open = self.open.contains(&id);
+        y += 8.0;
+        y += self.fold(k, &id, &if open { "Fewer settings".to_string() } else { format!("{} more settings", later.len()) }, "", ("", k.t.ash), x, y, w);
+        if open { for o in later { y = self.option(k, x, y, w, o); } if page == "bar" { y = self.arrange_bar(k, x, y, w); } }
         y
+    }
+    /// Not those with a place of their own, and none that has no effect right now
+    pub(super) fn shown_here(&self, o: &crate::config::Opt) -> bool {
+        let cf = cfg();
+        !(matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") || (o.key == "look_guest" && !crate::sys::guest::able()))
+            && !(o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "bar_start" && cf.get("bar_windows") != "off" || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all")
     }
     pub(super) fn option(&self, k: &Kit, x: f32, y: f32, w: f32, o: &'static crate::config::Opt) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());

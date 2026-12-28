@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.27.0
+
+**Calmer settings**
+- Ten areas instead of 21 pages, with the related pages as tabs
+- A search at the upper left finds every setting and every entry of the debloater. Typing anywhere starts it.
+- The debloater shows one line for each group, with what is chosen or left in it. An entry is short until you open or choose it, then it says what you lose. Red entries still need their second confirmation.
+- Each page shows the settings most people look for. The others are behind one line.
+- Clean up, Get apps, What's new and the colours are folded as well. A whole group of the clean-up can be ticked at once, and only what is harmless.
+- Home shows one level at a time and always starts with Recommended
+
+**Files looks like File Explorer**
+- Columns with lines between them that stand next to the names, the full date, and exact sizes
+- The icon of the type in lists, yellow folders, the font of Windows
+- Groups fold with a press on their title. What is folded can't be selected or deleted by accident.
+- The details pane only takes its place when the list has enough of it
+
+**Templates**
+- Both hide the icons of the desktop, also on the first start. They come back when AntiBloat closes, and the switch is under Look, On the wallpaper.
+
 ## 1.26.0
 
 **Simpler**

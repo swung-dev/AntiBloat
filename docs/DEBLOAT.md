@@ -375,7 +375,7 @@ Windows has them, but leaves them off.
 
 ## Security
 
-Recommended: keep all of these on. They are here for people who know the risk and want less running in the background, or fewer prompts.
+Recommended: keep all of these on. Only for people who know the risk.
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|

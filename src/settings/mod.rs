@@ -49,7 +49,7 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
-    Page(&'static str), /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
+    Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -63,7 +63,7 @@ pub struct Settings {
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, gallery: gallery::Gallery, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
-    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
+    now: Numbers, first: Numbers, startup: Vec<startup::Program>, sizes: Vec<Option<cleanup::Sum>>, /** Places that need administrator rights, cleaned after the others */ then: Vec<String>, look: Option<care::Look>, clean: BTreeSet<usize>, installed: Option<Vec<Installed>>, typing: &'static str, find: Field, /** Looks through all settings */ seek: Field, /** Shown on the first page */ level: Option<Level>, hex: Field, leaving: Option<care::Leaving>, setup: Option<care::Setup>, rights: Vec<crate::debloat::rights::Right>, step: usize, /** Open text option */ words: Field, /** Dragged part and the new order */ part: Option<(usize, Vec<String>)>, tiny: bool,
     offered: Option<looks::Offered>, mine: Option<looks::Offered>, note: Option<String>,
     wish: BTreeSet<usize>, have: BTreeSet<&'static str>, /** Only a part of it is here */ half: BTreeSet<&'static str>, getting: Option<more::Getting>, fresh: Option<Result<Option<sys::fresh::News>, String>>, /** Installed Spicetify, and a newer one */ spice: Option<Result<(String, Option<String>), String>>, /** Spicetify is being changed */ spicing: bool, /** Deleted template, to bring it back */ gone: templates::Gone, /** Option that was refused, and why */ clash: Option<(&'static str, &'static str)>,
     places: crate::shell::vpn::Places, /** Scroll position and range of the page list */ side: Glide, side_most: std::cell::Cell<f32>, /** Wallpaper preview */ shown: Option<(String, std::rc::Rc<Image>)>,
@@ -75,6 +75,25 @@ pub const PAGES: &[(&str, &str, &str)] = {
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "App permissions", "\u{E8D7}"), ("history", "History and undo", HISTORY),
       ("", "Desktop", ""), ("templates", "Templates", "\u{F246}"), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}")]
 };
+/// What the sidebar shows: name, icon, and the pages in it as tabs
+pub const AREAS: &[(&str, &str, &[&str])] = {
+    use crate::ui::sign::*;
+    &[("Home", HOME, &["home"]), ("Debloat", SHIELD, &["debloat", "rights", "history"]), ("Apps", APPS, &["apps", "startup", "get"]), ("Clean up", BROOM, &["clean"]),
+      ("Look", PAINT, &["templates", "look", "wall", "desk"]), ("Bar and Start", "", &["bar", "dock", "launcher"]), ("Windows and keys", KEYS, &["windows", "scenes", "keys"]), ("Files", FOLDER, &["files"]), ("Music and VPN", "\u{E8D6}", &["link", "vpn"]), ("AntiBloat", GEAR, &["system", "new", "trust"])]
+};
+/// The options most people look for. The others of the page are behind one line.
+fn first(page: &str) -> Option<&'static [&'static str]> {
+    Some(match page {
+        "look" => &["theme", "light_from", "light_to", "accent", "color_all", "corners", "material", "font", "icon_style"],
+        "bar" => &["bar", "bar_edge", "bar_shape", "bar_windows", "bar_height", "bar_desks", "bar_media", "bar_stats", "bar_tray", "weather", "weather_place"],
+        "dock" => &["dock", "dock_edge", "dock_hide", "dock_size", "dock_start", "dock_zoom", "dock_bin"],
+        "launcher" => &["win_key", "launcher_place", "find_files", "find_web", "web_search", "start_sort"],
+        "files" => &["files_dock", "files_viewer", "notepad", "files_view", "files_ext", "files_hidden", "files_details"],
+        "keys" => &["key_panel", "key_find", "key_files", "key_tasks", "key_snip", "key_desks", "desk_limit"],
+        "windows" => &["key_overview", "alt_tab", "zones", "arrange_auto"],
+        _ => return None,
+    })
+}
 /// Hides pages that make no sense on this PC
 pub fn there(page: &str) -> bool { static VPN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(sys::mullvad::here); page != "vpn" || *VPN }
 
@@ -118,7 +137,7 @@ impl Settings {
             places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
-            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false, clash: None, gone: None,
+            now: measure::now(), first: measure::first(), startup: startup::list(), sizes: vec![None; cleanup::PLACES.len()], then: vec![], look: None, clean: BTreeSet::new(), installed: None, level: None, seek: Field::default(), typing: "", find: Field::default(), leaving: None, setup: None, rights: vec![], step: 0, words: Field::default(), part: None, hex: Field::only(|c| c.is_ascii_hexdigit().then(|| c.to_ascii_uppercase()), 6), tiny: false, offered: None, mine: None, note: None, wish: BTreeSet::new(), have: BTreeSet::new(), half: BTreeSet::new(), getting: None, fresh: None, spice: None, spicing: false, clash: None, gone: None,
         };
         v.look();
         v
@@ -235,13 +254,12 @@ impl Settings {
         std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } win::post(HWND(me as _), LISTED, Box::into_raw(Box::new(installed())) as usize, 0); });
     }
     /// Row height, tighter in low windows
-    fn side_step(&self) -> f32 { ((self.h - 64.0 - 36.0 - 42.0) / (PAGES.iter().filter(|p| there(p.0)).count() - 1) as f32).clamp(24.0, 37.0) }
+    fn side_step(&self) -> f32 { ((self.h - 104.0 - 42.0) / AREAS.len() as f32).clamp(26.0, 39.0) }
     /// Scrolls the current page into view
     fn side_to(&mut self) {
-        let Some(n) = PAGES.iter().filter(|p| there(p.0)).position(|p| p.0 == self.page) else { return };
-        let head = PAGES.iter().position(|p| p.0.is_empty()).unwrap_or(0);
-        let (step, room) = (self.side_step(), self.h - 100.0);
-        let y = 4.0 + if n > head { 36.0 + (n - 1) as f32 * step } else { n as f32 * step };
+        let Some(n) = AREAS.iter().position(|a| a.2.contains(&self.page)) else { return };
+        let (step, room) = (self.side_step(), self.h - 144.0);
+        let y = 4.0 + n as f32 * step;
         self.side.jump(self.side.now().clamp((y + step - room).clamp(0.0, y), y));
     }
     /// The listener only runs while the page is open
@@ -260,6 +278,7 @@ impl Settings {
         if page != "wall" { self.gallery = Default::default(); }
         if page != "templates" { templates::rest(); }
         self.find.clear();
+        self.seek.clear();
         self.write_in("");
         self.scroll.jump(0.0);
         self.note = None;
@@ -303,6 +322,9 @@ impl Settings {
                 if p.place.machine() { self.begin(Job { startup: vec![c], ..Default::default() }); } else { if let Err(e) = startup::set(&c, &Whom(None)) { crate::log(&format!("startup: {e}")); } self.startup = startup::list(); }
             },
             Act::Clean(n) => if !self.clean.remove(&n) { self.clean.insert(n); },
+            Act::CleanAll(g) => { let l: Vec<usize> = (0..cleanup::PLACES.len()).filter(|n| cleanup::PLACES[*n].group == g).collect(); if l.iter().any(|n| self.clean.contains(n)) { self.clean.retain(|n| !l.contains(n)); } else { self.clean.extend(l.into_iter().filter(|n| cleanup::PLACES[*n].pick)); } }
+            Act::Show(l) => self.level = Some(l),
+            Act::ToDebloat => { let q = self.seek.to_string(); self.go("debloat"); self.find.put(&q); }
             Act::CleanGo => {
                 let (high, own): (Vec<&cleanup::Place>, Vec<&cleanup::Place>) = self.clean.iter().map(|n| &cleanup::PLACES[*n]).partition(|p| p.admin);
                 self.then = high.iter().map(|p| p.id.to_string()).collect();
@@ -324,6 +346,7 @@ impl Settings {
             Act::Reset(p) => { config::change(|c| c.reset(p)); self.set("theme", cfg().get("theme")); }
             Act::Shell(on) => { if on { sys::ourselves(""); } else { win::post(win::hub(), crate::shell::QUIT, 0, 0); } win::timer(self.me, NUMBERS, 700); }
             Act::Type(f) => self.write_in(f),
+            Act::Clear if !self.seek.is_empty() => { self.seek.clear(); self.write_in(""); self.scroll.jump(0.0); }
             Act::Clear => { self.find.clear(); if self.page == "wall" { self.shelve(true); } }
             Act::Explorer => {
                 self.work = Some(Work { running: None, total: 1, done: 0, now: "Restarting Explorer".into(), said: vec![], freed: 0, count: None, end: None, stores: vec![] });
@@ -385,10 +408,10 @@ impl Settings {
         self.typing = f;
         Field::beat(self.me, !f.is_empty());
     }
-    fn line(&mut self) -> &mut Field { match self.typing { "place" => &mut self.places.query, "hex" => &mut self.hex, "find" => &mut self.find, _ => &mut self.words } }
+    fn line(&mut self) -> &mut Field { match self.typing { "place" => &mut self.places.query, "hex" => &mut self.hex, "find" => &mut self.find, "seek" => &mut self.seek, _ => &mut self.words } }
     fn edited(&mut self, d: Did) {
         if d == Did::Changed {
-            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { if self.page == "wall" { win::timer(self.me, SEARCH, 600); } else { self.scroll.jump(0.0); } } else if self.typing == "place" { self.places.edited(d); }
+            if self.typing == "hex" { if self.hex.len() == 6 { let h = self.hex.to_string(); self.set("accent", &h); } } else if self.typing == "find" { if self.page == "wall" { win::timer(self.me, SEARCH, 600); } else { self.scroll.jump(0.0); } } else if self.typing == "seek" { self.scroll.jump(0.0); } else if self.typing == "place" { self.places.edited(d); }
         }
         if d != Did::No { self.paint(); }
     }
@@ -478,7 +501,9 @@ impl View for Settings {
             }
             WM_MOUSEWHEEL if self.side_most.get() > 0.0 && { let (p, r) = (win::pointer(), win::rect_of(self.me)); ((p.x - r.left) as f32) < NAV * self.scale } => { let to = (self.side.to - win::wheel(w) * 90.0).clamp(0.0, self.side_most.get()); self.side.go(to, 150.0); win::animate(self.me); }
             WM_MOUSEWHEEL => self.scroll_by(-win::wheel(w) * 110.0),
-            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && (matches!(self.page, "debloat" | "apps" | "get") || self.page == "wall" && self.gallery.tab == 1) && !self.review && self.work.is_none() { self.write_in("find"); }
+            WM_CHAR => { let c = w.0 as u32; if self.typing.is_empty() && c > 32 && c != 127 && (matches!(self.page, "debloat" | "apps" | "get") || self.page == "wall" && self.gallery.tab == 1) && !self.review && self.work.is_none() && self.seek.is_empty() { self.write_in("find"); }
+                // Anywhere else it looks through all settings
+                if self.typing.is_empty() && c > 32 && c != 127 && self.page != "hello" && !self.review && self.work.is_none() { self.write_in("seek"); }
                 if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); }
             }
             WM_KEYDOWN => match VIRTUAL_KEY(w.0 as u16) {
@@ -489,7 +514,7 @@ impl View for Settings {
                     self.write_in("");
                     self.paint();
                 }
-                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); self.scroll.jump(0.0); } else if self.typing == "place" { self.places.query.clear(); self.places.edited(Did::Changed); } else { let was = self.typing; if config::option(was).is_some() { self.words.put(cfg().get(was)); } } self.write_in(""); self.paint(); }
+                VK_ESCAPE if !self.typing.is_empty() => { if self.typing == "find" { self.find.clear(); self.scroll.jump(0.0); } else if self.typing == "seek" { self.seek.clear(); self.scroll.jump(0.0); } else if self.typing == "place" { self.places.query.clear(); self.places.edited(Did::Changed); } else { let was = self.typing; if config::option(was).is_some() { self.words.put(cfg().get(was)); } } self.write_in(""); self.paint(); }
                 VK_RETURN if self.typing == "template" => { self.act(Act::SaveLook); self.paint(); }
                 VK_RETURN if !self.typing.is_empty() => { self.write_in(""); self.paint(); }
                 k if !self.typing.is_empty() && { let me = self.me; let d = self.line().key(k, me); self.edited(d); d != Did::No } => {}
@@ -497,6 +522,7 @@ impl View for Settings {
                 VK_NEXT => self.scroll_by(self.h * 0.8), VK_PRIOR => self.scroll_by(-self.h * 0.8), VK_DOWN => self.scroll_by(60.0), VK_UP => self.scroll_by(-60.0), VK_END => self.scroll_by(1e6), VK_HOME => self.scroll_by(-1e6),
                 VK_ESCAPE if self.typing.is_empty() && self.review => self.act(Act::Cancel),
                 VK_F if win::held(VK_CONTROL) && (matches!(self.page, "debloat" | "apps" | "get") || self.page == "wall" && self.gallery.tab == 1) => { self.write_in("find"); self.find.all(); self.paint(); }
+                VK_F if win::held(VK_CONTROL) && self.page != "hello" && !self.review && self.work.is_none() => { self.write_in("seek"); self.seek.all(); self.paint(); }
                 _ => return None,
             },
             WM_SETTINGCHANGE => { self.frame_colors(); self.paint(); return None; }
@@ -573,6 +599,98 @@ mod monkey {
                 win::close(me);
             }
         }
+    }
+    /// Everything that can be opened
+    fn all_open(v: &mut Settings) {
+        for g in &CATALOG.groups { v.open.extend([format!("group:{}", g.id), format!("done:{}", g.id)]); }
+        for g in 0..cleanup::GROUPS.len() { v.open.insert(format!("clean:{g}")); }
+        for a in more::apps() { v.open.insert(format!("get:{}", a.group)); }
+        for p in PAGES { v.open.insert(format!("more:{}", p.0)); }
+        v.open.extend(["more:colors", "more:news"].map(String::from));
+    }
+    /// The page is short, but each page, option, entry, place and program is still there, and nothing lies on anything else
+    #[test]
+    fn nothing_got_lost() {
+        crate::monkey::apart("settingsall");
+        for p in PAGES.iter().filter(|p| !p.0.is_empty()) { assert_eq!(AREAS.iter().flat_map(|a| a.2).filter(|x| **x == p.0).count(), 1, "{} is in one area", p.0); }
+        assert!(AREAS.iter().flat_map(|a| a.2).all(|x| PAGES.iter().any(|p| p.0 == *x)));
+        for (page, keys) in PAGES.iter().filter_map(|p| Some((p.0, first(p.0)?))) { for k in keys { assert!(config::option(k).is_some_and(|o| o.page == page), "{page} {k}"); } }
+        for (w, font) in [(1080, ""), (860, "Cascadia Code")] {
+            crate::monkey::furnish(true, "dark");
+            config::set_for_test("font", font);
+            for (k, v) in [("weather", "on"), ("own_text", "x"), ("dock_screens", "all"), ("theme", "time"), ("mullvad", "on"), ("mullvad_bar", "on"), ("bar_windows", "icons"), ("wall_auto", "on")] { config::set_for_test(k, v); }
+            for p in PAGES.iter().map(|p| p.0).filter(|p| !p.is_empty() && *p != "wall") {
+                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 700 }, owner: None };
+                let (me, v) = win::open(Settings::new(p, 1.0), style).unwrap();
+                {
+                    let mut v = v.borrow_mut();
+                    v.me = me;
+                    v.resize();
+                    let e: Vec<&str> = CATALOG.entries.iter().map(|e| e.id.as_str()).collect();
+                    for (n, id) in e.into_iter().enumerate() { v.states.insert(id, if n % 5 == 0 { State::Already } else { State::Open }); }
+                    // Closed first: calm, and at most a few screens long
+                    v.paint();
+                    assert!(v.tall < 2000.0 || p == "startup", "{p} is {} long", v.tall);
+                    all_open(&mut v);
+                    v.paint();
+                    let tall = v.tall.max(700.0) + 40.0;
+                    v.h = tall;
+                    v.surface.size(w, tall as i32);
+                    let l = crate::monkey::smudges(|| v.paint());
+                    assert!(l.is_empty(), "{p} {w}: {l:?}");
+                    let has = |f: &dyn Fn(&Act) -> bool| v.hots.iter().any(|h| f(&h.1));
+                    for o in options(p).filter(|o| v.shown_here(o)) { assert!(has(&|a| matches!(a, Act::Opt(k, _) | Act::Slide(k) | Act::Type(k) if *k == o.key) || o.key == "accent" && *a == Act::Type("hex")), "{p}: {} is gone", o.key); }
+                    if p == "debloat" { for e in &CATALOG.entries { assert!(has(&|a| *a == Act::Pick(e.id.clone()) || *a == Act::Unfold(e.id.clone())), "{} is gone", e.id); } }
+                    if p == "clean" { for (n, c) in cleanup::PLACES.iter().enumerate() { assert!(has(&|a| *a == Act::Clean(n)) || c.id == "old", "{} is gone", c.id); } }
+                    if p == "get" { for (n, a) in more::apps().iter().enumerate() { assert!(has(&|x| *x == Act::Wish(n)) || v.have.contains(a.id), "{} is gone", a.name); } }
+                    if p == "look" { for l in crate::ui::themes::LOOKS { assert!(has(&|a| *a == Act::Opt("colors", l.id.into())), "{} is gone", l.id); } }
+                }
+                win::close(me);
+            }
+        }
+    }
+    /// The search at the upper left: every option by its own title, and typing anywhere starts it
+    #[test]
+    fn finds_every_setting() {
+        crate::monkey::apart("settingsseek");
+        crate::monkey::furnish(true, "dark");
+        config::set_for_test("font", "Cascadia Code");
+        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 860, bottom: 640 }, owner: None };
+        let (me, v) = win::open(Settings::new("home", 1.0), style).unwrap();
+        let mut v = v.borrow_mut();
+        v.me = me;
+        v.resize();
+        (v.h, v.w) = (3000.0, 860.0);
+        v.surface.size(860, 3000);
+        for o in config::OPTIONS.iter().filter(|o| o.page != "wall") {
+            v.seek.put(o.title);
+            if !v.shown_here(o) { continue; }
+            let l = crate::monkey::smudges(|| v.paint());
+            assert!(l.is_empty(), "{}: {l:?}", o.title);
+            let page = PAGES.iter().any(|p| p.0 == o.page && p.1.to_lowercase().contains(&o.title.to_lowercase()));
+            assert!(v.hots.iter().any(|h| matches!(&h.1, Act::Opt(k, _) | Act::Slide(k) | Act::Type(k) if *k == o.key) || page && h.1 == Act::Page(o.page) || o.key == "accent" && h.1 == Act::Type("hex")), "{} is not found", o.title);
+        }
+        v.seek.put("zzzz"); v.paint();
+        v.act(Act::Clear);
+        assert!(v.seek.is_empty() && v.page == "home");
+        v.typing = "";
+        for c in "dock".encode_utf16() { v.message(WM_CHAR, WPARAM(c as usize), LPARAM(0)); }
+        assert!(v.typing == "seek" && &*v.seek == "dock" && v.hots.iter().any(|h| h.1 == Act::Page("dock")));
+        v.act(Act::Page("dock"));
+        assert!(v.seek.is_empty() && v.page == "dock");
+        // Into the debloater with the same word
+        v.seek.put("telemetry");
+        v.act(Act::ToDebloat);
+        assert!(v.page == "debloat" && &*v.find == "telemetry" && v.seek.is_empty());
+        // One press for a group of the clean-up takes only what is harmless
+        v.go("clean");
+        v.clean.clear();
+        v.act(Act::CleanAll(0));
+        assert!(!v.clean.is_empty() && v.clean.iter().all(|n| cleanup::PLACES[*n].pick && cleanup::PLACES[*n].group == 0));
+        v.act(Act::CleanAll(0));
+        assert!(v.clean.is_empty());
+        drop(v);
+        win::close(me);
     }
     /// One choice per group, deselect on second click, levels don't override it
     #[test]
@@ -746,7 +864,7 @@ mod monkey {
                 let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
                 let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
                 let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
-                { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
+                { let mut v = v.borrow_mut(); v.me = me; v.resize(); if let Ok(q) = std::env::var("AB_SEEK") { v.seek.put(&q); } if let Ok(l) = std::env::var("AB_OPEN") { v.open.extend(l.split(',').map(String::from)); } v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
                 win::close(me);
             }
         }

@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.26.0.zip
+Get-FileHash .\AntiBloat-1.27.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -111,6 +111,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 - Scenes that switch look, volume, VPN and open apps together
 - Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
 - Share your setup as one line of text
+- Settings in ten areas, with a search that finds every option and debloat entry
 
 ### Templates
 
@@ -119,7 +120,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 | **WinLix** | Linux on Windows: a clear bar with music and load, code letters, two desktops, no icons |
 | **Windows 11** | Icons in the middle of a frosted bar, Start above them, soft corners, and a wallpaper of its own |
 
-A template sets the bar, the dock, Start, colours, corners, material and font. Light or dark and your apps stay as they are. If it brings a wallpaper, yours is noted and comes back. You find them in Settings > *Templates*, or type the name in Start.
+A template sets the bar, the dock, Start, colours, corners, material and font. Light or dark and your apps stay as they are. If it brings a wallpaper, yours is noted and comes back. You find them in Settings > Look > *Templates*, or type the name in Start.
 
 Everything can be changed afterwards. Save your own under a name, change it, or copy it as one line of text for another PC. *Go back* returns to what you had before you tried a template.
 
@@ -183,7 +184,7 @@ If you use Mullvad, you can connect and switch locations without opening its app
 <td width="50%"><img src="docs/images/notepad.png" alt="Notepad"></td>
 </tr>
 <tr>
-<td><b>Files</b>: tabs, split view, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
+<td><b>Files</b>: as clear as File Explorer, with tabs, split view, groups that fold, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
 <td><b>Notepad</b>: over 40 languages, multiple cursors, regex search, command palette, Markdown preview, diff. Opens a 300 MB file in half a second and restores unsaved tabs</td>
 </tr>
 <tr>
@@ -212,7 +213,7 @@ AntiBloat makes no connections on its own. These features do, once you turn them
 | Update checks, for AntiBloat and Spicetify | api.github.com |
 | Wallpapers | wallhaven.cc, when AntiBloat chooses them or you open *Browse* |
 
-Settings > *What it touches* lists every change, file and connection.
+Settings > AntiBloat > *What it touches* lists every change, file and connection.
 
 The option *Windows' own parts as well* loads a DLL into Explorer to theme it. It's off by default. Leave it off if you play games with anti-cheat.
 
@@ -229,7 +230,7 @@ The option *Windows' own parts as well* loads a DLL into Explorer to theme it. I
 | Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
 | Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
 
-All of them can be changed in Settings > Keys.
+All of them can be changed in Settings > Windows and keys > *Keys*.
 
 <details>
 <summary>Files, Notepad, viewer, Task Manager</summary>
@@ -255,7 +256,7 @@ Press Ctrl + Shift + Esc, choose *Run new task* and enter the full path of `Anti
 <details>
 <summary>How do I uninstall it?</summary>
 
-If you want your Windows changes reverted, do that first in Settings > *History and undo*. Then quit AntiBloat from the bar's context menu and uninstall it like any other app.
+If you want your Windows changes reverted, do that first in Settings > Debloat > *History and undo*. Then quit AntiBloat from the bar's context menu and uninstall it like any other app.
 </details>
 
 <details>

@@ -44,7 +44,7 @@ No taskbar after it was ended in Windows' Task Manager? Open AntiBloat again and
 No desktop at all? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
 
 SPOTIFY AND DISCORD
-Spicetify: Settings, Spotify. One click puts it into Spotify (the one from spotify.com, not from the Microsoft Store). The panel then shows likes, queue and lyrics. An update of Spotify throws it out again; the panel offers to put it back.
+Spicetify: Settings, Music and VPN, Spotify. One click puts it into Spotify (the one from spotify.com, not from the Microsoft Store). The panel then shows likes, queue and lyrics. An update of Spotify throws it out again; the panel offers to put it back.
 Discord calls: Alt + Space, page Call. Mute (M), deafen (D) and leave from there. Right click on a person: their volume, mute and the rest of Discord's menu. Nothing to set up. Discord, Canary and PTB can each be in a call: they stand next to each other. Discord itself does not come to the front for any of this.
 
 LIGHT AND DARK

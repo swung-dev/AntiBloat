@@ -132,13 +132,26 @@ impl Settings {
             xx += bw + 8.0;
         }
         y += if beside { 52.0 } else { 96.0 };
-        let mut last = "";
+        let (mut last, mut shown) = ("", true);
         let per = if w > 760.0 { 3 } else { 2 };
         let cw = (w - 10.0 * (per - 1) as f32) / per as f32;
         let mut col = 0;
         for (n, a) in apps().iter().enumerate() {
             if !q.is_empty() && !q.split_whitespace().all(|w| [a.name, a.about, a.group].iter().any(|s| s.to_lowercase().contains(w))) { continue; }
-            if a.group != last { if col > 0 { y += 46.0; } col = 0; y += if last.is_empty() { 0.0 } else { 12.0 }; k.say(a.group, x, y, w, bold(14.5), t.strong); y += 28.0; last = a.group; }
+            if a.group != last {
+                if col > 0 { y += 46.0; }
+                (col, last) = (0, a.group);
+                if !q.is_empty() { k.say(a.group, x, y + 6.0, w, bold(14.5), t.strong); y += 34.0; shown = true; } else {
+                    // Closed, unless something in it has just been installed or failed
+                    let l: Vec<usize> = (0..apps().len()).filter(|n| apps()[*n].group == a.group).collect();
+                    let told = self.getting.as_ref().is_some_and(|g| g.list.iter().any(|n| l.contains(n)));
+                    let (id, on) = (format!("get:{}", a.group), l.iter().filter(|n| self.wish.contains(n)).count());
+                    let say = if on > 0 { (format!("{on} chosen"), t.strong) } else { (format!("{}", l.len()), t.ash) };
+                    y += self.fold(k, &id, a.group, "", (&say.0, say.1), x, y, w);
+                    shown = told || self.open.contains(&id);
+                }
+            }
+            if !shown { continue; }
             let r = rect(x + col as f32 * (cw + 10.0), y, cw, 42.0);
             if k.seen(r.y, r.h) {
                 let here = self.have.contains(a.id);

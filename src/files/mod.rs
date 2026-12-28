@@ -47,11 +47,11 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize) }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize), /** Title of a group */ Fold(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
-struct Tab { place: Place, all: Vec<Rc<Item>>, items: Vec<Rc<Item>>, chosen: HashSet<PathBuf>, at: usize, anchor: usize, scroll: Glide, /** Title and count */ groups: Vec<(String, usize)>, back: Vec<Place>, forward: Vec<Place>, /** Request id, older answers are dropped */ turn: u64, waits: Option<Instant>, error: Option<String>, find: String, /** Select these after loading, and start renaming */ then: Option<(Vec<PathBuf>, bool)>, watch: Option<Watch> }
+struct Tab { place: Place, all: Vec<Rc<Item>>, items: Vec<Rc<Item>>, chosen: HashSet<PathBuf>, at: usize, anchor: usize, scroll: Glide, /** Title and count */ groups: Vec<(String, usize)>, /** Folded ones */ shut: HashSet<String>, back: Vec<Place>, forward: Vec<Place>, /** Request id, older answers are dropped */ turn: u64, waits: Option<Instant>, error: Option<String>, find: String, /** Select these after loading, and start renaming */ then: Option<(Vec<PathBuf>, bool)>, watch: Option<Watch> }
 /// Directory watcher, stops on drop
 struct Watch(isize);
 impl Drop for Watch { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self.0 as _)); } } }
@@ -108,6 +108,7 @@ fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::
     let size = cfg().window.filter(|_| scale == 0.0).map_or((900.0, 580.0), |w| ((w.0 as f32).max(600.0), (w.1 as f32).max(340.0)));
     let (w, h) = (((size.0 * s.scale) as i32).min(s.work.right - s.work.left), ((size.1 * s.scale) as i32).min(s.work.bottom - s.work.top));
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
+    crate::ui::draw::windows_font();
     let mut v = Files::new();
     v.scale = s.scale;
     let style = win::Style { class: "AntiBloat.Files", title: "Files", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -228,7 +229,7 @@ impl Files {
         if f.is_file() { self.tab_mut().then = Some((vec![f], false)); }
     }
     fn open_tab(&mut self, p: Place) {
-        let t = Tab { place: p, all: vec![], items: vec![], chosen: HashSet::new(), at: 0, anchor: 0, scroll: Glide::at(0.0), groups: vec![], back: vec![], forward: vec![], turn: 0, waits: None, error: None, find: String::new(), then: None, watch: None };
+        let t = Tab { place: p, all: vec![], items: vec![], chosen: HashSet::new(), at: 0, anchor: 0, scroll: Glide::at(0.0), groups: vec![], shut: HashSet::new(), back: vec![], forward: vec![], turn: 0, waits: None, error: None, find: String::new(), then: None, watch: None };
         self.over = None;
         self.leave();
         let n = if self.tabs.is_empty() { 0 } else { self.tab + 1 };
@@ -307,6 +308,7 @@ impl Files {
         let t = self.tab_mut();
         (t.all, t.items, t.groups, t.at, t.anchor, t.scroll, t.error) = (vec![], vec![], vec![], 0, 0, Glide::at(0.0), None);
         t.chosen.clear();
+        t.shut.clear();
         t.find.clear();
         self.weight = None;
         self.arrive();
@@ -385,18 +387,19 @@ impl Files {
     }
 
     fn choose(&mut self, n: usize, ctrl: bool, shift: bool) {
+        let away: HashSet<usize> = (0..self.tab().items.len()).filter(|n| self.away(*n)).collect();
         let t = self.tab_mut();
         let Some(i) = t.items.get(n).map(|i| i.path.clone()) else { return };
         if shift {
             if !ctrl { t.chosen.clear(); }
-            for k in t.anchor.min(n)..=t.anchor.max(n) { t.chosen.insert(t.items[k].path.clone()); }
+            for k in (t.anchor.min(n)..=t.anchor.max(n)).filter(|k| !away.contains(k)) { t.chosen.insert(t.items[k].path.clone()); }
         } else if ctrl { if !t.chosen.remove(&i) { t.chosen.insert(i); } t.anchor = n; } else { t.chosen.clear(); t.chosen.insert(i); t.anchor = n; }
         t.at = n;
         self.weigh();
         self.pill();
     }
     fn none(&mut self) { self.tab_mut().chosen.clear(); self.weight = None; self.pill(); }
-    fn all(&mut self) { let t = self.tab_mut(); t.chosen = t.items.iter().map(|i| i.path.clone()).collect(); self.weigh(); self.pill(); self.paint(); }
+    fn all(&mut self) { let l = (0..self.tab().items.len()).filter(|n| !self.away(*n)).map(|n| self.tab().items[n].path.clone()).collect(); self.tab_mut().chosen = l; self.weigh(); self.pill(); self.paint(); }
     fn pill(&mut self) { let on = !self.tab().chosen.is_empty() && !matches!(self.tab().place, Place::Home); self.pill.go(on as i32 as f32, 170.0); win::animate(self.me); }
     fn weigh(&mut self) {
         let l = self.chosen_items();
@@ -533,9 +536,11 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             Hit::FindClear => { self.find.clear(); self.write_in(""); if let Place::Find(p, _) = &self.tab().place { let p = p.clone(); self.go(Place::Dir(p)); } else { self.arrange(); } self.paint(); }
             Hit::Side(n) => { let Some(p) = self.side_place(n) else { return }; if new_tab { self.open_tab(p); self.paint(); } else { self.go(p) } }
             Hit::Head(b) => self.sort_by(b),
+            Hit::Fold(n) => if let Some(t) = self.lay.heads.get(n).map(|h| h.0.clone()) { self.fold(&t); },
             Hit::Sort => self.menu_sort(), Hit::More => self.menu_place(),
             Hit::View => self.menu_view(),
             Hit::See(v) => self.show_as((v, self.by, self.down, self.apart)),
+            Hit::Details if cfg().on("files_details") && self.pane() == 0.0 => self.say("The window is too narrow for the details beside the list"),
             Hit::Details => { let v = if cfg().on("files_details") { "off" } else { "on" }; self.set("files_details", v); self.weigh(); }
             Hit::Act(a) => match a {
                 Act::Open => self.open_chosen(false), Act::Copy => self.copy(false), Act::Cut => self.copy(true), Act::Rename => self.rename(), Act::Delete => self.delete(false), Act::Menu => self.menu_items(),
@@ -659,7 +664,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         let to = (at.0 + ox, at.1 + oy);
         self.frame = Some((from, to));
         let r = rect(from.0.min(to.0), from.1.min(to.1), (from.0 - to.0).abs(), (from.1 - to.1).abs());
-        let l: Vec<PathBuf> = (0..self.tab().items.len()).filter(|n| { let p = self.place(*n); let p = if self.grid() { p.inset(8.0) } else { p }; p.x < r.right() && p.right() > r.x && p.y < r.bottom() && p.bottom() > r.y }).map(|n| self.tab().items[n].path.clone()).collect();
+        let l: Vec<PathBuf> = (0..self.tab().items.len()).filter(|n| !self.away(*n)).filter(|n| { let p = self.place(*n); let p = if self.grid() { p.inset(8.0) } else { p }; p.x < r.right() && p.right() > r.x && p.y < r.bottom() && p.bottom() > r.y }).map(|n| self.tab().items[n].path.clone()).collect();
         let mut c = self.before.clone();
         c.extend(l);
         self.tab_mut().chosen = c;
@@ -746,7 +751,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
     }
     fn beside_scroll(&mut self, by: f32) { let Some(r) = self.beside_room() else { return }; if let Some(t) = self.beside.and_then(|b| self.tabs.get_mut(b)) { let most = (t.items.len() as f32 * paint::row() - r.h + 40.0).max(0.0); let to = (t.scroll.to - by * 3.0 * paint::row()).clamp(0.0, most); t.scroll.jump(to); } self.paint(); }
     fn pointer(&self) -> (f32, f32) { let mut p = win::pointer(); unsafe { let _ = ScreenToClient(self.me, &mut p); } (p.x as f32 / self.scale, p.y as f32 / self.scale) }
-    fn columns(&self) -> [f32; 3] { cfg().columns.map_or([70.0, 122.0, 124.0], |l| l.map(|v| v as f32)) }
+    fn columns(&self) -> [f32; 3] { cfg().columns.map_or([80.0, 146.0, 132.0], |l| l.map(|v| v as f32)) }
     fn menu_colors(&mut self, p: PathBuf) {
         let now = tint::of(&p);
         let mut l: Vec<Entry> = tint::COLORS.iter().enumerate().map(|(n, c)| { let p = p.clone(); let px = (16.0 * self.scale).round() as u32; let i = tint::picture(n, px); Entry { image: Some(Rc::new(Image::new(i.w, i.h, i.data))), ..self.entry("", c.0, move |f| f.tint(&p, Some(n))) } }).collect();
@@ -1338,6 +1343,49 @@ mod tests {
         assert!(gaps(&mut f).1 <= 340.0);
         drop(f);
         win::close(h);
+    }
+    /// A folded group: nothing in it can be reached, chosen or deleted by accident
+    #[test]
+    fn groups_fold() {
+        crate::monkey::apart("folds");
+        crate::monkey::furnish(true, "dark");
+        let d = std::env::temp_dir().join(format!("antibloat-folds-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let now = std::time::SystemTime::now();
+        for (n, days) in [("a.txt", 0), ("b.txt", 0), ("c.txt", 60), ("d.txt", 60), ("e.txt", 900)] { std::fs::File::create(d.join(n)).unwrap().set_modified(now - std::time::Duration::from_secs(days * 86400)).unwrap(); }
+        let (h, v) = window(&d.to_string_lossy(), 1.0).unwrap();
+        for view in [See::Details, See::Large, See::Tiles] {
+            v.borrow_mut().show_as((view, By::Time, true, true));
+            pump(500);
+            let mut f = v.borrow_mut();
+            f.paint();
+            let names = |f: &Files| f.tab().items.iter().map(|i| i.name.clone()).collect::<Vec<_>>().join(" ");
+            assert_eq!((f.lay.heads.len(), f.tab().items.len()), (3, 5), "{view:?} {}", names(&f));
+            let (long, title) = (f.lay.long, f.lay.heads[1].0.clone());
+            f.all();
+            assert_eq!(f.tab().chosen.len(), 5);
+            let at = f.hots.iter().find(|x| x.1 == Hit::Fold(1)).expect("a title to press").0;
+            assert_eq!(f.hit((at.x + 20.0, at.y + at.h / 2.0)), Some(Hit::Fold(1)));
+            f.act(Hit::Fold(1), false);
+            f.paint();
+            assert!(f.lay.long < long && f.tab().chosen.len() == 3 && f.hots.iter().filter(|x| matches!(x.1, Hit::Item(_))).count() == 3, "{view:?}");
+            f.all();
+            assert_eq!(f.tab().chosen.len(), 3, "all is what one sees");
+            f.choose(0, false, false);
+            f.choose(4, false, true);
+            assert_eq!(f.tab().chosen.len(), 3, "a range jumps over it");
+            // The arrows as well
+            let mut seen = vec![0];
+            f.tab_mut().at = 0;
+            for _ in 0..8 { let n = f.beside(0, 1) as usize; if n == f.tab().at { let n = f.beside(1, 0) as usize; f.tab_mut().at = n; } else { f.tab_mut().at = n; } seen.push(f.tab().at); }
+            assert!(seen.contains(&4) && !seen.contains(&2) && !seen.contains(&3), "{view:?} {seen:?}");
+            // Something in it that has to be shown opens it
+            f.tab_mut().at = 2;
+            f.see();
+            assert!(!f.tab().shut.contains(&title) && !f.away(2));
+        }
+        win::close(h);
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn on_a_large_screen() {

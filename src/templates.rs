@@ -18,8 +18,8 @@ pub const TEMPLATES: &[Template] = &[
     Template { id: "linux", name: "WinLix", linux: true, about: "Linux on Windows: a clear bar with music and load, code letters, two desktops, no icons. The dock and its corner stay away until you need them.", sets: &[
         ("material", "clear"), ("font", "Cascadia Code"), ("desk_icons", "on"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("dock_size", "32"), ("music_show", "ring"), ("desk_limit", "2"), ("key_find", "ctrl_e"), ("key_desks", "on"), ("key_panel", "alt_space")
     ] },
-    Template { id: "win11", name: "Windows 11", linux: false, about: "Icons in the middle of a frosted bar, Start above them, soft corners.", sets: &[
-        ("colors", "win11"), ("material", "frost"), ("solid", "85"), ("corners", "soft"), ("density", "normal"), ("bar_edge", "bottom"), ("bar_height", "48"), ("bar_windows", "icons"), ("bar_apps_at", "middle"), ("bar_desks", "off"), ("bar_stats", "off"), ("dock", "off"), ("dock_corner", "off"), ("launcher_place", "dock"), ("key_overview", "win_tab")
+    Template { id: "win11", name: "Windows 11", linux: false, about: "Icons in the middle of a frosted bar, Start above them, soft corners, nothing on the desktop.", sets: &[
+        ("colors", "win11"), ("material", "frost"), ("solid", "85"), ("corners", "soft"), ("density", "normal"), ("bar_edge", "bottom"), ("bar_height", "48"), ("bar_windows", "icons"), ("bar_apps_at", "middle"), ("bar_desks", "off"), ("bar_stats", "off"), ("dock", "off"), ("dock_corner", "off"), ("launcher_place", "dock"), ("desk_icons", "on"), ("key_overview", "win_tab")
     ] },
 ];
 pub fn find(id: &str) -> Option<&'static Template> { TEMPLATES.iter().find(|t| t.id == id) }

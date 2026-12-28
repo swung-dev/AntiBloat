@@ -8,7 +8,7 @@ const TOOLS: f32 = 32.0;
 const WIDE: f32 = 144.0; // the sidebar
 const FOOT: f32 = 20.0;
 const PANE: f32 = 212.0; // the details
-const HEAD: f32 = 22.0; // names of the columns
+const HEAD: f32 = 26.0; // names of the columns
 pub fn row() -> f32 { 23.0 + crate::ui::air() } // one file in a list
 fn side() -> f32 { 24.0 + crate::ui::air() * 0.6 } // one place in the sidebar
 const B: f32 = 26.0; // a button
@@ -29,8 +29,11 @@ impl Kit<'_> {
     }
 }
 
+/// The usual folder of Windows, taken from one that has no icon of its own
+fn folder() -> String { std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()) }
+
 impl Files {
-    fn pane(&self) -> f32 { if cfg().on("files_details") && self.over.is_none() && self.w > 760.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
+    pub(super) fn pane(&self) -> f32 { if cfg().on("files_details") && self.over.is_none() && self.w - WIDE - PANE > 620.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
     /// Everything right of the sidebar
     pub(super) fn whole(&self) -> Rect { rect(WIDE + 2.0, TOP + TOOLS, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - FOOT) }
     /// `other`: the pane with the second folder
@@ -217,7 +220,7 @@ impl Files {
         let inside = view && matches!(e.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "heic" | "heif" | "avif" | "jfif" | "jpe" | "jxl" | "svg" | "ico" | "psd" | "tga" | "dds" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" | "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "m4v" | "mpg" | "mpeg" | "3gp" | "flv" | "ts" | "m2ts" | "pdf" | "epub" | "ttf" | "otf" | "mp3" | "flac" | "m4a" | "wma" | "pptx" | "docx" | "xlsx");
         // The timestamp invalidates the cache after an edit
         if inside { let a = format!("view:{:x}:{p}", i.time); if !crate::shell::bare(&a, px) { return icon(&a, px); } }
-        if i.dir { return if i.tint > 0 { icon(&format!("own:folder-{}", i.tint - 1), px) } else { icon("own:folder", px) }; }
+        if i.dir { return if i.tint > 0 { icon(&format!("own:folder-{}", i.tint - 1), px) } else { icon(&folder(), px) }; }
         // Programs and shortcuts have their own icon, everything else one per extension
         if e.is_empty() || matches!(e.as_str(), "exe" | "lnk" | "ico" | "url" | "msi" | "scr" | "cur" | "appref-ms") { return icon(&p, px); }
         thread_local!(static ONE: RefCell<std::collections::HashMap<String, String>> = RefCell::default());
@@ -256,34 +259,36 @@ impl Files {
         if b.w > 380.0 { cols.push((if bin { "Deleted" } else { "Date modified" }, self.columns()[2], Some(By::Time))); }
         let y = b.y - HEAD;
         let ends: f32 = cols.iter().map(|c| c.1).sum();
-        let name = b.w - ends - 12.0;
+        // The columns stand together at the left, also in a wide window
+        let name = (b.w - ends - 12.0).min(self.lay.name);
+        let all = name + ends;
         let head = |x: f32, w: f32, s: &str, by: Option<By>, right: bool| {
             let h = by.map(Hit::Head);
-            if h.as_ref().is_some_and(|h| k.over(h)) { c.round(rect(x, y, w - 2.0, 20.0), k.round(6.0), t.fold); }
-            let on = by == Some(self.by);
-            let r = rect(x + 7.0, y, w - 14.0, 20.0);
-            c.text(s, r, medium(11.5), if on { t.strong } else { t.ash }, if right { Align::Right } else { Align::Left });
-            if on { let sw = width(s, medium(11.5)); c.glyph(if self.down { sign::DOWN } else { sign::UP }, rect(if right { r.right() - sw - 16.0 } else { r.x + sw + 3.0 }, y, 14.0, 20.0), 6.5, t.strong); }
-            if let Some(h) = h { k.hot(rect(x, y, w, 20.0), h); }
+            if h.as_ref().is_some_and(|h| k.over(h)) { c.fill(rect(x + 1.0, y, w - 1.0, 22.0), t.fold); }
+            c.text(s, rect(x + 7.0, y + 1.0, w - 14.0, 21.0), text(12.0), t.text, if right { Align::Right } else { Align::Left });
+            // The order is shown above the name, the line between two columns can be pulled
+            if by == Some(self.by) { c.glyph(if self.down { sign::DOWN } else { sign::UP }, rect(x + w / 2.0 - 7.0, y - 1.0, 14.0, 7.0), 6.0, t.ash); }
+            c.fill(rect(x + w, y, 1.0, 22.0), t.line);
+            if let Some(h) = h { k.hot(rect(x, y, w, 22.0), h); }
         };
         head(b.x, name, "Name", Some(By::Name), false);
-        let mut x = b.right() - 8.0;
-        for (s, w, by) in &cols { x -= w; head(x, *w, s, *by, *s == "Size"); if let Some(n) = match by { Some(By::Size) => Some(0), Some(By::Kind) => Some(1), Some(By::Time) => Some(2), _ => None } { let e = Hit::Edge(n); if k.over(&e) { c.fill(rect(x, y + 3.0, 1.0, 14.0), t.ash); } k.hot(rect(x - 3.0, y, 7.0, 20.0), e); } }
-        let ext = cfg().on("files_ext");
+        let mut x = b.x + all;
+        for (s, w, by) in &cols { x -= w; head(x, *w, s, *by, *s == "Size"); if let Some(n) = match by { Some(By::Size) => Some(0), Some(By::Kind) => Some(1), Some(By::Time) => Some(2), _ => None } { let e = Hit::Edge(n); if k.over(&e) { c.fill(rect(x, y, 1.0, 22.0), t.ash); } k.hot(rect(x - 3.0, y, 7.0, 22.0), e); } }
+        let (ext, quiet) = (cfg().on("files_ext"), t.ash.mix(t.text, 0.45));
         c.clipped(b, || {
             self.paint_heads(k);
             for (n, p) in self.seen() {
                 let i = &tab.items[n];
-                let r = rect(p.x, p.y, b.w - 8.0, row());
-                self.ground(k, n, i, r.x, r.y, r.w, r.h, 6.0);
-                self.draw_icon(k, i, rect(r.x + 7.0, r.y + 3.5, 16.0, 16.0), true);
+                let r = rect(p.x, p.y, all.min(b.w - 8.0), row());
+                self.ground(k, n, i, r.x, r.y, r.w, r.h, 4.0);
+                self.draw_icon(k, i, rect(r.x + 7.0, r.y + 3.5, 16.0, 16.0), false);
                 let nr = rect(r.x + 29.0, r.y, name - 33.0, r.h);
                 if self.naming.as_ref() == Some(&i.path) { self.draw_name(k, rect(nr.x - 6.0, r.y + 1.0, nr.w.min(380.0), row() - 2.0)); } else { k.say(i.shown(ext), nr, text(12.5), if i.hidden { t.ash } else { t.strong }); }
-                let mut x = b.right() - 8.0;
+                let mut x = b.x + all;
                 for (s, w, _) in &cols {
                     x -= w;
                     let cell = rect(x + 7.0, r.y, w - 14.0, r.h);
-                    match *s { "Size" => if !i.dir { c.text(&list::size_text(i.size), cell, text(12.0), t.ash, Align::Right) }, "Type" => k.say(&list::kind_text(i), cell, text(12.0), t.ash), "Date modified" | "Deleted" => k.say(&list::time_text(i.time), cell, text(12.0), t.ash), _ => k.say(&i.from, cell, text(12.0), t.ash) }
+                    match *s { "Size" => if !i.dir { c.text(&list::size_text(i.size), cell, text(12.0), quiet, Align::Right) }, "Type" => k.say(&list::kind_text(i), cell, text(12.0), quiet), "Date modified" | "Deleted" => k.say(&list::stamp_text(i.time), cell, text(12.0), quiet), _ => k.say(&i.from, cell, text(12.0), quiet) }
                 }
                 self.hot_item(k, n, r);
             }
@@ -319,7 +324,7 @@ impl Files {
                 let g = 1.0;
                 let r = rect(p.x + g, p.y + g / 2.0, p.w - 2.0 * g, p.h - g);
                 self.ground(k, n, i, r.x, r.y, r.w, r.h, if tiles { 8.0 } else { 6.0 });
-                self.draw_icon(k, i, rect(r.x + if tiles { 5.0 } else { 6.0 }, r.y + (r.h - z) / 2.0, z, z), true);
+                self.draw_icon(k, i, rect(r.x + if tiles { 5.0 } else { 6.0 }, r.y + (r.h - z) / 2.0, z, z), tiles);
                 let x = r.x + z + 12.0;
                 let (w, ink) = (r.right() - x - 6.0, if i.hidden { t.ash } else { t.strong });
                 let top = if tiles { rect(x, r.y + 5.0, w, 16.0) } else { rect(x, r.y, w, r.h) };
@@ -342,13 +347,17 @@ impl Files {
     fn paint_frame(&self, k: &Kit) { if let Some((a, b)) = self.frame { let (ox, oy) = self.off(); let r = rect(a.0.min(b.0) - ox, a.1.min(b.1) - oy, (a.0 - b.0).abs(), (a.1 - b.1).abs()); k.c.round(r, 3.0, k.t.accent.a(0.12)); k.c.edge(r, 3.0, k.t.accent.a(0.6), 1.0); } }
     fn paint_heads(&self, k: &Kit) {
         let (b, t, (_, oy)) = (self.body, k.t, self.off());
-        for (name, count, y) in &self.lay.heads {
-            let r = rect(b.x + 7.0, y - oy, b.w - 16.0, lay::TITLE);
+        for (n, (name, count, y)) in self.lay.heads.iter().enumerate() {
+            let r = rect(b.x, y - oy, b.w - 8.0, lay::TITLE - 2.0);
             if r.bottom() < b.y || r.y > b.bottom() { continue; }
-            let (f, n) = (medium(12.0), count.to_string());
+            let (f, shut) = (text(14.5), self.tab().shut.contains(name));
+            if k.over(&Hit::Fold(n)) { k.c.round(r, k.round(4.0), t.fold); }
+            k.c.glyph(if shut { sign::RIGHT } else { sign::DOWN }, rect(r.x + 5.0, r.y, 18.0, r.h), 8.0, t.text);
             let w = width(name, f);
-            k.say(name, rect(r.x, r.y, w + 4.0, r.h), f, t.ash);
-            k.say(&n, rect(r.x + w + 7.0, r.y, 60.0, r.h), text(11.5), t.ash.a(0.65));
+            k.say(name, rect(r.x + 29.0, r.y, w + 4.0, r.h), f, t.strong);
+            if shut { k.say(&count.to_string(), rect(r.x + w + 39.0, r.y, 60.0, r.h), text(12.0), t.ash); }
+            let (top, low) = (r.y.max(b.y), r.bottom().min(b.bottom()));
+            if low > top { k.hot(rect(r.x, top, r.w, low - top), Hit::Fold(n)); }
         }
     }
     fn paint_bar(&self, k: &Kit) {

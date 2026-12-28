@@ -68,8 +68,8 @@ impl Kit<'_> {
         let on = self.s.typing == name;
         self.c.round(r, self.t.corner.min(9.0), self.t.card);
         self.c.edge(r, self.t.corner.min(9.0), if on { self.t.ash } else { self.t.line }, 1.0);
-        let x = r.x + if name == "find" { self.c.glyph(sign::SEARCH, rect(r.x + 4.0, r.y, 28.0, r.h), 12.5, self.t.ash); 34.0 } else { 10.0 };
-        let clear = name == "find" && !value.is_empty();
+        let x = r.x + if matches!(name, "find" | "seek") { self.c.glyph(sign::SEARCH, rect(r.x + 4.0, r.y, 28.0, r.h), 12.5, self.t.ash); 34.0 } else { 10.0 };
+        let clear = matches!(name, "find" | "seek") && !value.is_empty();
         value.draw(self.c, &self.t, rect(x, r.y, r.right() - x - if clear { 34.0 } else { 8.0 }, r.h), text(13.0), empty, on);
         self.hot(r, Act::Type(name));
         if clear { self.small(sign::CLOSE, r.right() - 31.0, r.y + (r.h - 30.0) / 2.0, false, Act::Clear); }

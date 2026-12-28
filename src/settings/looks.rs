@@ -27,6 +27,8 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E8FD}", "Settings with room to breathe", "Ten areas instead of 21 pages, closed groups, the rare settings behind one line, and a search for all of them at the upper left.", "page:debloat"),
+    ("\u{E8B7}", "Files looks like File Explorer", "Columns with lines, exact sizes and dates, yellow folders, groups that fold, and the letters of Windows.", "page:files"),
     ("\u{F246}", "Two templates, and your own", "WinLix, or like Windows 11 with a wallpaper of its own. Save your look under a name, and go back to what you had.", "page:templates"),
     ("\u{F406}", "A full snipping tool", "Win + Shift + S: rectangle, window, whole screen or freehand. Copied and saved at once, and a press on the card opens the editor.", "shot_save"),
     ("\u{E790}", "Colours go everywhere", "A theme or your own colour reaches the whole desktop and every window again. Switch it off to keep black as it is.", "color_all"),
@@ -86,8 +88,11 @@ impl Settings {
     pub(super) fn news(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         y = self.head(k, x, y, w, "What's new", "Everything here is optional. What is off costs nothing.");
-        for (s, name, about, how) in NEWS {
+        let all = self.open.contains("more:news");
+        for (n, (s, name, about, how)) in NEWS.iter().enumerate() {
             if *how == "page:vpn" && !super::there("vpn") { continue; }
+            if n == 6 { y += self.fold(k, "more:news", if all { "Only the newest" } else { "From earlier versions" }, "", ("", t.ash), x, y, w); }
+            if n >= 6 && !all { break; }
             let r = rect(x, y, w, 72.0);
             k.card(r);
             c.glyph(s, rect(r.x + 8.0, r.y, 44.0, r.h), 18.0, t.strong);

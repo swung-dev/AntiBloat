@@ -908,8 +908,8 @@ pub fn run(tries: u32) {
         let new = config::first_time();
         view.borrow_mut().hub.build(true);
         // First start
-        // Desktops and icons of a new user stay until they choose
-        if new { config::change(|c| { c.set("design", "linux"); c.set("desk_limit", "any"); c.set("desk_icons", "off"); }); crate::sys::ourselves("--settings hello"); }
+        // The desktops of a new user stay until they choose
+        if new { config::change(|c| { c.set("design", "linux"); c.set("desk_limit", "any"); }); crate::sys::ourselves("--settings hello"); }
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
         let v = env!("CARGO_PKG_VERSION");
         if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
