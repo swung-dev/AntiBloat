@@ -107,7 +107,8 @@ impl Shelf {
                 if self.hover == Some(n) { c.round(r, t.corner.min(8.0), t.fold); }
                 let a = p.to_string_lossy().to_string();
                 let px = (18.0 * self.scale).round() as i32;
-                if let Some(i) = super::icon(&if self.from.is_some() { format!("view:0:{a}") } else { a.clone() }, px) { c.image(&i, rect(r.x + 7.0, r.y + 6.0, 18.0, 18.0), 0.0, 1.0); }
+                let view = format!("view:0:{a}");
+                if let Some(i) = super::icon(if self.from.is_some() && !super::bare(&view, px) { &view } else { &a }, px) { c.image(&i, rect(r.x + 7.0, r.y + 6.0, 18.0, 18.0), 0.0, 1.0); }
                 c.text(&p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(a), rect(r.x + 34.0, r.y, r.w - 40.0, r.h), text(13.0), if n + 1 == MOST && l.len() > MOST { t.ash } else { t.text }, Align::Left);
                 hots.push((r, n));
             }

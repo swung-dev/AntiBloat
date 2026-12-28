@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.28.0
+
+**Music, videos and pictures**
+- AntiBloat Viewer is a program Windows can choose now: under "Open with", and as the default app. A line under Settings, Files leads to the page in Windows' settings. Windows asks you once for each type, no program can do that for you.
+- Files shows a music note and "MP3 audio", or a film strip and "MP4 video", instead of a blank page and "VLC.mp3". That happened when the program Windows had for the type was removed, for example with the debloater. Photos in formats such as .webp, .heic and .dng have their icon as well.
+- A song or video without a preview shows its icon in the large views, the viewer's strip and the shelf
+- The debloater says that Media Player and Photos leave their files without a program until you choose another one
+
 ## 1.27.1
 
 - Fixed: an accent colour tinted backgrounds, lines and text as well. It only changes marks, switches, buttons and meters now, and everything else stays as the theme has it. Themes still colour everything.

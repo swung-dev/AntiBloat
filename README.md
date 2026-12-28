@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.27.1.zip
+Get-FileHash .\AntiBloat-1.28.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -238,6 +238,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **Files:** Space preview, F2 rename (several files: batch rename), F8 split view, F5 / F6 copy / move to the other side, Tab switch side, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search, Ctrl + Shift + N new folder, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows navigate, F11 full screen
 
 **Notepad:** Ctrl + Shift + P commands, Ctrl + P go to file, Ctrl + Shift + F search in files, Ctrl + B folder tree, Ctrl + F find, Ctrl + H replace, Ctrl + G go to line, Ctrl + D select next match, Alt + F3 select all matches, Ctrl + click add cursor, Alt + drag column selection, Alt + Up / Down move line, Ctrl + Shift + D duplicate, Ctrl + Shift + K delete line, Ctrl + J join lines, Ctrl + / comment, Ctrl + Shift + T reopen tab, F8 diff, F9 Markdown preview, Ctrl + M minimap, Alt + Z word wrap, F5 date and time, F11 full screen
+
+**Default app:** in Files the viewer opens music, videos and pictures by itself. For File Explorer and other programs, choose *AntiBloat Viewer* once for each type, under Settings, Files, Default app. Windows lets no program do that for you.
 
 **Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
 

@@ -776,6 +776,7 @@ impl Settings {
             y = self.gallery(k, x, y + 92.0, w);
         }
         y = self.table(k, x, y, w, page);
+        if page == "files" { y += self.door(k, "Default app for music, videos and pictures", "For File Explorer and other programs. Windows asks you for each type", Act::Defaults, x, y, w); }
         y += 8.0;
         if page == "windows" { y = self.rules(k, x, y + 14.0, w); }
         k.button("Reset this page", x + w, y, false, Act::Reset(page));

@@ -97,6 +97,23 @@ fn own(name: &str, size: i32) -> Option<Pixels> {
     let (w, at, long) = l.iter().find(|f| f.0 >= size).or(l.last())?;
     super::media::picture(&b[*at..at + long], size.min(*w) as u32).ok()
 }
+/// Windows' own icon for a kind of file, see `viewer::Kind::icon`
+fn stock(id: i32, size: i32) -> Option<Pixels> {
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, PrivateExtractIconsW};
+    unsafe {
+        let (mut i, mut h) = (stock_place(id)?, [HICON::default()]);
+        let size = size.clamp(8, 256);
+        PrivateExtractIconsW(&i.szPath, i.iIcon, size, size, Some(&mut h), None, 0);
+        i.hIcon = h[0];
+        if i.hIcon.is_invalid() { return None; }
+        let p = from_icon(i.hIcon, size);
+        let _ = DestroyIcon(i.hIcon);
+        p
+    }
+}
+fn stock_place(id: i32) -> Option<SHSTOCKICONINFO> { let mut i = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() }; unsafe { SHGetStockIconInfo(SHSTOCKICONID(id), SHGSI_ICONLOCATION, &mut i).ok()?; } Some(i) }
+/// The same for the registry: "file,number"
+pub fn stock_text(address: &str) -> Option<String> { let i = stock_place(address.strip_prefix("stock:")?.parse().ok()?)?; Some(format!("{},{}", unsafe { windows::core::PCWSTR(i.szPath.as_ptr()).to_string() }.ok()?, i.iIcon)) }
 /// `size` in physical pixels
 pub fn picture_of(address: &str, size: i32) -> Option<Pixels> {
     if let Some((how, rest)) = address.split_once('|') {
@@ -108,9 +125,10 @@ pub fn picture_of(address: &str, size: i32) -> Option<Pixels> {
         };
     }
     if let Some(name) = address.strip_prefix("own:") { return own(name, size); }
+    if let Some(id) = address.strip_prefix("stock:") { return stock(id.parse().ok()?, size); }
     unsafe {
-        // "view:" prefix: prefer a thumbnail
-        let (address, how) = match address.strip_prefix("view:") { Some(a) => (a.split_once(':').map_or(a, |a| a.1), SIIGBF_RESIZETOFIT), None => (address, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) };
+        // "view:" prefix: only a thumbnail. Without one the icon of the type is asked for.
+        let (address, how) = match address.strip_prefix("view:") { Some(a) => (a.split_once(':').map_or(a, |a| a.1), SIIGBF_THUMBNAILONLY), None => (address, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) };
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(address), None).ok()?;
         // Store apps don't report an icon index, but always have one
         if address.starts_with("shell:AppsFolder") && !address.contains('!') && nothing_of_its_own(&f) { return None; }
@@ -254,6 +272,10 @@ mod tests {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         for (size, want) in [(16, 16), (17, 17), (33, 33), (256, 256), (400, 256)] { for n in ["own:files", "own:folder", "own:view", "own:tasks", "own:notepad"] { let p = super::picture_of(n, size).unwrap(); assert!(p.w == want && p.data.iter().any(|b| *b > 0), "{n} {size}"); } }
         assert!(super::picture_of("own:nothing", 16).is_none());
+        for k in crate::viewer::ENDINGS.map(|k| k.0) {
+            for size in [16, 20, 56, 256] { let p = super::picture_of(k.icon(), size).unwrap(); assert!(p.w == size as u32 && p.data.chunks(4).any(|b| b[3] > 200) && p.data.chunks(4).any(|b| b[3] == 0), "{k:?} {size}"); }
+            assert!(super::stock_text(k.icon()).unwrap().contains(".dll,-"));
+        }
     }
     #[test]
     fn dead_shortcuts() {

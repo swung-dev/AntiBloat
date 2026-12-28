@@ -30,14 +30,18 @@ const TOAST: usize = 6;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Picture, Video, Music }
-pub fn kind(p: &Path) -> Option<Kind> {
-    Some(match p.extension()?.to_string_lossy().to_lowercase().as_str() {
-        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "dib" | "webp" | "tif" | "tiff" | "heic" | "heif" | "avif" | "jxl" | "ico" | "dds" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" => Kind::Picture,
-        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "wmv" | "mpg" | "mpeg" | "3gp" | "m2ts" | "mts" => Kind::Video,
-        "mp3" | "wav" | "flac" | "m4a" | "aac" | "wma" | "ogg" | "opus" => Kind::Music,
-        _ => return None,
-    })
+pub const ENDINGS: [(Kind, &str); 3] = [
+    (Kind::Picture, "jpg jpeg jpe jfif png gif bmp dib webp tif tiff heic heif avif jxl ico dds dng cr2 cr3 nef arw raf orf rw2"),
+    (Kind::Video, "mp4 m4v mov mkv webm avi wmv mpg mpeg 3gp m2ts mts"),
+    (Kind::Music, "mp3 wav flac m4a aac wma ogg opus"),
+];
+impl Kind {
+    /// Windows' own icon for it. The one of a type is blank when its program is gone.
+    pub fn icon(self) -> &'static str { match self { Kind::Picture => "stock:72", Kind::Video => "stock:73", Kind::Music => "stock:71" } }
 }
+/// `e` in lower case
+pub fn by_ending(e: &str) -> Option<Kind> { ENDINGS.iter().find(|k| k.1.split(' ').any(|x| x == e)).map(|k| k.0) }
+pub fn kind(p: &Path) -> Option<Kind> { by_ending(&p.extension()?.to_string_lossy().to_lowercase()) }
 
 struct Shot { film: Vec<(Image, u32)>, real: (u32, u32), clear: bool }
 struct Loaded { path: PathBuf, turn: usize, got: Result<(picture::Read, Option<Pixels>), String> }

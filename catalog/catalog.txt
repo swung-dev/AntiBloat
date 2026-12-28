@@ -620,6 +620,7 @@ app Microsoft.WindowsCamera
 
 # apps.media | Media Player | xlite
 > Removes the new player. The old Windows Media Player stays.
+! The program that music and videos open in. Windows asks once for another one, and AntiBloat Viewer is on that list.
 app Microsoft.ZuneMusic
 
 # apps.onedrive | OneDrive | max
@@ -650,7 +651,7 @@ app Microsoft.ScreenSketch
 
 # apps.photos | Photos | xlite
 > Removes the app.
-! The viewer that pictures open in, unless you have set another one.
+! The viewer that pictures open in. Windows asks once for another one, and AntiBloat Viewer is on that list.
 app Microsoft.Windows.Photos
 
 # apps.calculator | Calculator | xlite

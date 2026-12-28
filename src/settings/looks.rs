@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E8D6}", "A player Windows can choose", "AntiBloat Viewer stands under \"Open with\" for music, videos and pictures. Make it the default app under Files, for each type.", "page:files"),
     ("\u{E8FD}", "Settings with room to breathe", "Ten areas instead of 21 pages, closed groups, the rare settings behind one line, and a search for all of them at the upper left.", "page:debloat"),
     ("\u{E8B7}", "Files looks like File Explorer", "Columns with lines, exact sizes and dates, yellow folders, groups that fold, and the letters of Windows.", "page:files"),
     ("\u{F246}", "Two templates, and your own", "WinLix, or like Windows 11 with a wallpaper of its own. Save your look under a name, and go back to what you had.", "page:templates"),

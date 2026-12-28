@@ -1,5 +1,5 @@
 //! Per-user install and uninstall. The exe does it itself, no admin rights needed.
-use crate::{config, debloat::journal, sys::{self, reg::{self, Raw, Root}}, ui::win};
+use crate::{config, debloat::journal, sys::{self, reg::{self, Raw, Root}}, ui::win, viewer::{ENDINGS, Kind}};
 use std::path::PathBuf;
 use windows::{Win32::{System::Com::*, UI::Shell::*}, core::{HSTRING, Interface}};
 
@@ -9,6 +9,44 @@ fn local() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or
 fn home() -> PathBuf { local().join(r"Programs\AntiBloat") }
 fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\AntiBloat.lnk") }
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
+
+/// The page of AntiBloat in Windows' settings where it can be made the default app
+pub const DEFAULTS: &str = "ms-settings:defaultapps?registeredAppUser=AntiBloat";
+const ABOUT: &str = r"Software\AntiBloat\Capabilities";
+const KNOWN: &str = r"Software\RegisteredApplications";
+fn class(k: Kind) -> String { format!("AntiBloat.{k:?}") }
+/// Key, name and text of everything that makes the viewer a player Windows can choose. Which program opens what stays the user's choice.
+fn viewer(exe: &str) -> Vec<(String, String, String)> {
+    let mut l = vec![];
+    let mut put = |key: String, name: &str, text: String| l.push((key, name.to_string(), text));
+    put(ABOUT.into(), "ApplicationName", "AntiBloat".into());
+    put(ABOUT.into(), "ApplicationDescription", "Opens pictures, music and videos".into());
+    put(ABOUT.into(), "ApplicationIcon", format!("{exe},0"));
+    for (k, ends) in ENDINGS {
+        let c = format!(r"Software\Classes\{}", class(k));
+        // Without a name of its own the type stays "MP3 File"
+        if let Some(i) = sys::apps::stock_text(k.icon()) { put(format!(r"{c}\DefaultIcon"), "", i); }
+        put(format!(r"{c}\Application"), "ApplicationName", "AntiBloat Viewer".into());
+        put(format!(r"{c}\Application"), "ApplicationIcon", format!("{exe},-3"));
+        put(format!(r"{c}\shell\open"), "FriendlyAppName", "AntiBloat Viewer".into());
+        put(format!(r"{c}\shell\open\command"), "", format!("\"{exe}\" --view \"%1\""));
+        for e in ends.split(' ') {
+            put(format!(r"Software\Classes\.{e}\OpenWithProgids"), &class(k), String::new());
+            put(format!(r"{ABOUT}\FileAssociations"), &format!(".{e}"), class(k));
+        }
+    }
+    put(KNOWN.into(), "AntiBloat", ABOUT.into());
+    l
+}
+/// Takes back what `viewer` has written. Keys that others use as well stay.
+fn no_viewer() {
+    for (key, name, _) in viewer("") { let _ = reg::remove(Root::User, &key, &name); }
+    for (k, ends) in ENDINGS {
+        let _ = reg::remove_tree(Root::User, &format!(r"Software\Classes\{}", class(k)));
+        for e in ends.split(' ') { let top = format!(r"Software\Classes\.{e}"); reg::remove_empty(Root::User, &format!(r"{top}\OpenWithProgids"), &top); }
+    }
+    reg::remove_empty(Root::User, &format!(r"{ABOUT}\FileAssociations"), r"Software\AntiBloat");
+}
 
 /// Ends the shell and waits until the taskbar is back
 pub fn stop() { let h = win::hub(); if h.is_invalid() { return; } win::post(h, crate::shell::QUIT, 0, 0); for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(100)); if win::hub().is_invalid() { break; } } std::thread::sleep(std::time::Duration::from_millis(400)); }
@@ -54,6 +92,7 @@ pub fn install() -> Result<(), String> {
         reg::write(Root::User, APP, "FriendlyAppName", &Raw::text("Notepad of AntiBloat"))?;
         reg::write(Root::User, &format!(r"{APP}\shell\open\command"), "", &Raw::text(&format!("\"{exe}\" --edit \"%1\"")))?;
         reg::write(Root::User, &format!(r"{APP}\DefaultIcon"), "", &Raw::text(&format!("{exe},-5")))?;
+        for (key, name, text) in viewer(&exe.to_string()) { reg::write(Root::User, &key, &name, &Raw::text(&text))?; }
         for e in crate::notepad::endings() { reg::write(Root::User, &format!(r"{APP}\SupportedTypes"), &format!(".{e}"), &Raw::text(""))?; }
         Ok(())
     };
@@ -90,6 +129,7 @@ pub fn uninstall() {
     for n in reg::values(Root::User, LISTED) { let _ = reg::remove(Root::User, LISTED, &n); }
     reg::remove_empty(Root::User, LISTED, LISTED);
     for k in [r"\shell\open\command", r"\shell\open", r"\shell", r"\DefaultIcon", r"\SupportedTypes", ""] { let k = format!("{APP}{k}"); for n in reg::values(Root::User, &k) { let _ = reg::remove(Root::User, &k, &n); } reg::remove_empty(Root::User, &k, &k); }
+    no_viewer();
     let _ = std::fs::remove_dir_all(config::home());
     // Explorer may still have the look DLL loaded. It is deleted at the next sign-in.
     if std::fs::remove_dir_all(local().join("AntiBloat")).is_err() && local().join("AntiBloat").exists() { let _ = reg::write(Root::User, r"Software\Microsoft\Windows\CurrentVersion\RunOnce", "AntiBloat", &reg::Raw::text(&format!("cmd.exe /c rmdir /s /q \"{}\"", local().join("AntiBloat").display()))); }
@@ -98,5 +138,23 @@ pub fn uninstall() {
         use std::os::windows::process::CommandExt;
         let d = home().display().to_string();
         let _ = std::process::Command::new("cmd.exe").raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & del /q \"{d}\\AntiBloat.exe\" & rmdir \"{d}\"")).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Every type once, all below the user's own keys, and nothing that decides for the user
+    #[test]
+    fn the_viewer_can_be_chosen() {
+        let l = viewer(r"C:\x\AntiBloat.exe");
+        for (k, e) in ENDINGS.iter().flat_map(|k| k.1.split(' ').map(|e| (k.0, e))) {
+            assert_eq!(crate::viewer::kind(std::path::Path::new(&format!("a.{}", e.to_uppercase()))), Some(k));
+            assert_eq!(l.iter().filter(|x| x.1 == format!(".{e}") && x.2 == class(k)).count(), 1, "{e}");
+        }
+        for (key, name, text) in &l {
+            assert!(key.starts_with(r"Software\Classes\AntiBloat.") || key.starts_with(ABOUT) || key == KNOWN || key.ends_with(r"\OpenWithProgids") && text.is_empty() && name.starts_with("AntiBloat."), "{key} {name}");
+        }
+        assert!(l.iter().any(|x| x.0 == r"Software\Classes\AntiBloat.Music\shell\open\command" && x.2 == r#""C:\x\AntiBloat.exe" --view "%1""#));
     }
 }

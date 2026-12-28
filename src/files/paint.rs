@@ -221,6 +221,7 @@ impl Files {
         // The timestamp invalidates the cache after an edit
         if inside { let a = format!("view:{:x}:{p}", i.time); if !crate::shell::bare(&a, px) { return icon(&a, px); } }
         if i.dir { return if i.tint > 0 { icon(&format!("own:folder-{}", i.tint - 1), px) } else { icon(&folder(), px) }; }
+        if let Some(k) = list::viewed(&e) { return icon(k.icon(), px); }
         // Programs and shortcuts have their own icon, everything else one per extension
         if e.is_empty() || matches!(e.as_str(), "exe" | "lnk" | "ico" | "url" | "msi" | "scr" | "cur" | "appref-ms") { return icon(&p, px); }
         thread_local!(static ONE: RefCell<std::collections::HashMap<String, String>> = RefCell::default());

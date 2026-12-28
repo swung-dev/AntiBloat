@@ -50,7 +50,7 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, /** Windows' page for default apps */ Defaults, Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
@@ -297,7 +297,7 @@ impl Settings {
     fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
-        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source) { return; }
+        if crate::DRY && matches!(a, Act::Apply | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source | Act::Defaults) { return; }
         self.clash = None;
         match a {
             Act::Page(p) => self.go(p),
@@ -354,6 +354,7 @@ impl Settings {
                 std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), BACK, ok as usize, 0); });
             }
             Act::Pc => crate::shell::power("restart"),
+            Act::Defaults => sys::start(crate::install::DEFAULTS, ""),
             Act::Source => sys::start(env!("CARGO_PKG_REPOSITORY"), ""),
             Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
             Act::Close => self.work = None,

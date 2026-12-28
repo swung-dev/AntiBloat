@@ -35,6 +35,8 @@ Space ............... Play and pause
 F11 ................. Whole screen
 G / I ............... Small pictures, details
 To use another app: Settings, Files, "Built-in viewer" off.
+To use it in File Explorer as well: Settings, Files, "Default app for music,
+videos and pictures". Windows asks you once for each type.
 
 BACK TO NORMAL
 Close: right click on the bar, "Quit AntiBloat". The Windows taskbar is back at once.

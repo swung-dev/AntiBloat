@@ -146,12 +146,12 @@ Each can be installed again from the Store.
 | Sound Recorder and Alarms | Maximum | Removes both. | Alarms and timers you have set. |
 | Phone Link | Maximum | Removes the app and its background process. | Messages and calls of your phone on this PC. |
 | Camera | X-Lite | Removes the app. Other programs can still use the camera. |  |
-| Media Player | X-Lite | Removes the new player. The old Windows Media Player stays. |  |
+| Media Player | X-Lite | Removes the new player. The old Windows Media Player stays. | The program that music and videos open in. Windows asks once for another one, and AntiBloat Viewer is on that list. |
 | OneDrive | Maximum | Takes OneDrive out of autostart and stops it. The program stays, your files too. | Syncing, until you open OneDrive yourself. |
 | The OneDrive program | By hand | Runs OneDrive's own uninstaller. Files that are on this PC stay. | 🔴 Files that are only in the cloud vanish from this PC, and nothing backs up your folders any more. |
 | Paint | X-Lite | Removes the app. | Paint and its edits in Snipping Tool. |
 | Snipping Tool | X-Lite | Removes the app. On Win + Shift + S AntiBloat's own tool takes over, which also copies and saves the picture. | The Snipping Tool with its editor and recorder. While AntiBloat's desktop is off, Win + Shift + S only copies. |
-| Photos | X-Lite | Removes the app. | The viewer that pictures open in, unless you have set another one. |
+| Photos | X-Lite | Removes the app. | The viewer that pictures open in. Windows asks once for another one, and AntiBloat Viewer is on that list. |
 | Calculator | X-Lite | Removes the app. | The calculator, also on the key for it. |
 | Notepad | X-Lite | Removes the app. | The editor that text files open in, unless you have set another one. |
 | Whiteboard | Maximum | Removes the app. | Boards that are not synced with your account. |

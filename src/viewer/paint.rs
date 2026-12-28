@@ -204,7 +204,7 @@ impl Viewer {
             let (on, over) = (n == self.at, k.hover == Some(Hit::Thumb(n)));
             c.round(q, t.corner.min(8.0), if over { t.over() } else { t.card });
             let a = format!("view:0:{}", p.display());
-            let i = shell::icon(&a, px).or_else(|| shell::bare(&a, px).then(|| shell::icon(&p.to_string_lossy(), px)).flatten());
+            let i = shell::icon(&a, px).or_else(|| shell::bare(&a, px).then(|| shell::icon(kind(p)?.icon(), px)).flatten());
             if let Some(i) = i { let z = (q.w - 4.0) / i.w.max(i.h) as f32; let (w, h) = (i.w as f32 * z, i.h as f32 * z); c.image(&i, rect(q.x + (q.w - w) / 2.0, q.y + (q.h - h) / 2.0, w, h), 4.0, if on || over { 1.0 } else { 0.72 }); }
             if on { c.edge(q, t.corner.min(8.0), t.strong, 1.5); }
             k.hot(q, Hit::Thumb(n));

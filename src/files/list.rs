@@ -1,4 +1,5 @@
 //! Folder contents, drives, recycle bin, sorting and grouping.
+use crate::viewer::Kind;
 use std::{cell::RefCell, cmp::Ordering, collections::HashMap, os::windows::fs::MetadataExt, path::{Path, PathBuf}, rc::Rc};
 use windows::{
     Win32::{Foundation::*, Globalization::*, Storage::{EnhancedStorage::*, FileSystem::*}, System::{Com::CoTaskMemFree, SystemInformation::GetLocalTime, Time::*}, UI::Shell::*},
@@ -210,14 +211,24 @@ fn when(t: u64, short: bool) -> String {
     }
 }
 thread_local!(static KINDS: RefCell<HashMap<String, Rc<str>>> = RefCell::default());
+/// What the viewer opens from here is not called after another program: "MP3 audio", not "MP3 Audio File (VLC)". Windows itself has a name and an icon for the pictures in `KNOWN`.
+pub fn viewed(e: &str) -> Option<Kind> {
+    const KNOWN: [&str; 11] = ["jpg", "jpeg", "jpe", "jfif", "png", "gif", "bmp", "tif", "tiff", "ico", "dds"];
+    if KNOWN.contains(&e) || !crate::config::cfg().on("files_viewer") { None } else { crate::viewer::by_ending(e) }
+}
+/// Windows only knows the id of a class when its program is gone, such as "VLC.mp3"
+fn named(said: &str, e: &str) -> String { if !said.is_empty() && (said.contains(' ') || !said.contains('.')) { said.into() } else if e.is_empty() { "File".into() } else { format!("{} File", e.to_uppercase()) } }
+/// The names are read again, for a changed option or default app
+pub fn forget() { KINDS.with_borrow_mut(HashMap::clear); }
 /// "PNG file". Cached per extension.
 pub fn kind_text(i: &Item) -> Rc<str> {
     let e = if i.dir { "\\".into() } else { i.ext() };
     if let Some(k) = KINDS.with_borrow(|k| k.get(&e).cloned()) { return k; }
+    if let Some(k) = viewed(&e) { let t: Rc<str> = format!("{} {}", e.to_uppercase(), match k { Kind::Music => "audio", Kind::Video => "video", Kind::Picture => "image" }).into(); KINDS.with_borrow_mut(|k| k.insert(e, t.clone())); return t; }
     let mut f = SHFILEINFOW::default();
     unsafe { SHGetFileInfoW(&HSTRING::from(if i.dir { "x".into() } else { format!("x.{e}") }), if i.dir { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL }, Some(&mut f), size_of::<SHFILEINFOW>() as u32, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES); }
     let t = unsafe { PCWSTR(f.szTypeName.as_ptr()).to_string() }.unwrap_or_default();
-    let t: Rc<str> = if t.is_empty() { "File".into() } else { t.into() };
+    let t: Rc<str> = named(&t, if i.dir { "" } else { &e }).into();
     KINDS.with_borrow_mut(|k| k.insert(e, t.clone()));
     t
 }
@@ -252,6 +263,17 @@ mod tests {
         assert_eq!(names(&l), "1.txt ant.txt bee.txt Zoo rat.txt");
         assert_eq!(group(&mut l, By::Size, true).iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["Folders", "Medium", "Tiny", "Empty"]);
         assert!(group(&mut vec![], By::Time, true).is_empty());
+    }
+    /// Neither blank nor called after a program that is gone
+    #[test]
+    fn music_is_called_music() {
+        for (said, e, want) in [("VLC.mp3", "mp3", "MP3 File"), ("", "xyz", "XYZ File"), ("", "", "File"), ("JPEG image", "jpg", "JPEG image"), ("Paint.NET Image", "pdn", "Paint.NET Image"), ("Dateiordner", "", "Dateiordner")] { assert_eq!(named(said, e), want); }
+        for (on, mp3, mp4, webp) in [("on", Some("MP3 audio"), Some("MP4 video"), Some("WEBP image")), ("off", None, None, None)] {
+            crate::config::set_for_test("files_viewer", on);
+            forget();
+            for (n, want) in [("Gone.MP3", mp3), ("clip.mp4", mp4), ("a.webp", webp)] { let t = kind_text(&f(n, false, 1)); assert!(want.is_none_or(|w| *t == *w) && (t.contains(' ') || !t.contains('.')), "{n} {on}: {t}"); }
+            assert!(viewed("jpg").is_none() && viewed("txt").is_none() && viewed("").is_none());
+        }
     }
     #[test]
     fn shortcuts_have_no_ending() {

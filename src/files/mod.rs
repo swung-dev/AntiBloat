@@ -932,7 +932,7 @@ impl View for Files {
             WM_ACTIVATE => { self.active = w.0 & 0xFFFF != 0; if self.active { config::reload(); self.colors(); }
                 if !self.tabs.is_empty() { self.paint(); } return None; }
             WM_SETTINGCHANGE => { config::reload(); self.colors(); self.paint(); return None; }
-            shell::RELOAD => { config::reload(); self.colors(); self.arrange(); self.paint(); }
+            shell::RELOAD => { config::reload(); list::forget(); self.colors(); self.arrange(); self.paint(); }
             RENEW => {
                 let l = self.tabs.iter().map(|t| match &t.place { Place::Dir(p) | Place::Find(p, _) => p.to_string_lossy().to_string(), Place::Bin => "recycle bin".into(), Place::Home => "home".into() }).collect();
                 config::change(|c| c.tabs = l);
