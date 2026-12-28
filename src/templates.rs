@@ -142,6 +142,8 @@ impl Config {
         // Its wallpaper, and the way back to the one from before
         if t.scene() && self.on("wall_template") { self.scene_on(); } else { self.scene_off(); }
     }
+    /// The wallpaper that is asked for. One of a template that has none, for example from a scene: the user's own
+    pub fn wall_kind(&self) -> &str { match self.get("wall") { "template" if !find(self.get("design")).is_some_and(Template::scene) => "own", w => w } }
     fn scene_on(&mut self) {
         if self.get("wall") != "template" { self.wall_before = Some((self.get("wall").into(), self.get("wall_auto").into())); }
         self.put("wall", "template");
@@ -307,6 +309,13 @@ mod tests {
         c.set("wall", "moon");
         c.pick("design", "linux");
         assert_eq!(c.get("wall"), "moon");
+        // Nothing black if the template has no picture
+        c.set("wall", "template");
+        assert_eq!(c.wall_kind(), "own");
+        c.set("design", "xp");
+        assert_eq!(c.wall_kind(), "template");
+        c.set("design", "linux");
+        c.set("wall", "moon");
         // Switched off
         c.set("wall_template", "off");
         c.pick("design", "temple");

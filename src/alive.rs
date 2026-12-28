@@ -55,6 +55,8 @@ fn shows(n: usize, s: &Screen) -> Option<Show> {
         if !p.film.is_empty() && Path::new(&p.film).is_file() { return Some(Show::Film(p.film.clone().into())); }
         return Some(Show::Picture(p.path(), fx(if p.fx.is_empty() { walls::suits(&[], &p.kind, &p.id) } else { &p.fx })));
     }
+    // That of a template stands still
+    if c.wall_kind() == "template" { return None; }
     if let Some(kind) = motif(c.get("wall")) { return Some(Show::Motif { kind, seed: c.wall_seed }); }
     look::path_on(s).map(|p| Show::Picture(p.into(), fx("")))
 }

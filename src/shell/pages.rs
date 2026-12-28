@@ -543,7 +543,7 @@ impl Pages {
                     "awake" => { super::timers::awake(None); return self.paint(); }
                     "icons" => { flip("desk_icons"); return self.paint(); }
                     "wall" if cfg().on("wall_auto") => { win::post(hub, super::WALLS, 1, 0); return; }
-                    "wall" => { crate::config::change(|c| { c.wall_seed = c.wall_seed % 9999 + 1; if c.get("wall") == "own" { c.set("wall", "hills"); } }); win::post(hub, super::RELOAD, 0, 0); return; }
+                    "wall" => { crate::config::change(|c| { c.wall_seed = c.wall_seed % 9999 + 1; if matches!(c.get("wall"), "own" | "template") { c.set("wall", "hills"); } }); win::post(hub, super::RELOAD, 0, 0); return; }
                     "vpn" => { super::vpn::switch(!sys::mullvad::now().is_some_and(|v| v.stand != sys::mullvad::Stand::Off)); return self.paint(); }
                     _ => {}
                 }

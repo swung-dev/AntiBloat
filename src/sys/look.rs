@@ -32,7 +32,7 @@ pub fn apply() {
     let (theme, apps, picture) = (c.get("theme").to_string(), c.on("look_apps"), c.on("look_wallpaper"));
     let dark = crate::ui::dark();
     let auto = super::walls::on().then(|| super::walls::files(dark));
-    let paint = (c.get("wall") != "own" || auto.is_some()).then(|| {
+    let paint = (c.wall_kind() != "own" || auto.is_some()).then(|| {
         let i = crate::ui::wall::inks(dark);
         (if auto.is_some() { "planet".to_string() } else if c.get("wall") == "template" { format!("template-{}", c.get("design")) } else { c.get("wall").to_string() }, c.wall_seed, i)
     });
