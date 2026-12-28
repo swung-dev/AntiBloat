@@ -309,6 +309,11 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
 
 struct Hub { /** Other windows have our title bars */ titled: bool, me: HWND, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
+/// Ctrl + T means something in this window. The program decides: the title of a browser is that of the page, and that can be "YouTube" or "Discord".
+fn uses_ctrl_t(class: &str, title: &str, exe: &str) -> bool {
+    let its_own = |title: &str| matches!(kinds::KINDS[kinds::guess("", title, exe).min(kinds::OTHER)].0, "web" | "code" | "make" | "work" | "games");
+    matches!(class, "CabinetWClass" | "AntiBloat.Files" | "AntiBloat.Notepad") || !matches!(class, "Progman" | "WorkerW") && (its_own("") || its_own(title))
+}
 impl Hub {
     /// Every two seconds, every second while somebody looks at the numbers
     fn pace(&self) -> u32 { if self.ticks < 3 { 350 } else if win::visible(sh(|s| s.panel)) || cfg().on("meter") { 1000 } else { 2000 } }
@@ -379,17 +384,24 @@ impl Hub {
     fn front_program(&self) -> String { if self.dark { String::new() } else { sh(|s| s.windows.iter().find(|w| w.h == s.front).map(|w| w.exe.clone())).unwrap_or_default() } }
     /// Ctrl + T opens Files, but not in programs that use it themselves
     fn files_key(&mut self) {
-        let c = cfg();
-        let on = match c.get("key_files") {
-            "off" => false,
-            how => {
-                let front = sh(|s| s.windows.iter().find(|w| w.h == s.front).cloned());
-                let free = front.as_ref().is_none_or(|w| !matches!(kinds::KINDS[kinds::guess("", &w.title, &w.exe).min(kinds::OTHER)].0, "web" | "code" | "make" | "work" | "games"));
-                (how == "always" || free && !self.screens.first().is_some_and(win::covered)) && front.is_none_or(|w| !matches!(win::class_of(HWND(w.h as _)).as_str(), "AntiBloat.Files" | "AntiBloat.Notepad"))
-            }
-        };
+        let on = self.takes_ctrl_t();
         if on == self.files_key { return; }
         unsafe { self.files_key = if on { RegisterHotKey(Some(self.me), 14, MOD_CONTROL | MOD_NOREPEAT, VK_T.0 as u32).is_ok() } else { let _ = UnregisterHotKey(Some(self.me), 14); false }; }
+    }
+    fn takes_ctrl_t(&self) -> bool {
+        let c = cfg();
+        let how = c.get("key_files");
+        if how == "off" { return false; }
+        let h = unsafe { GetForegroundWindow() };
+        let class = win::class_of(h);
+        if how == "always" { return !matches!(class.as_str(), "AntiBloat.Files" | "AntiBloat.Notepad"); }
+        !self.screens.first().is_some_and(win::covered) && !uses_ctrl_t(&class, &win::title_of(h), &open::path_of(open::process_of(h)))
+    }
+    /// The window in front may have changed a moment ago: look again, and hand the key on if it is not ours
+    fn files_pressed(&mut self) {
+        if self.takes_ctrl_t() { return crate::sys::ourselves("--files"); }
+        self.files_key();
+        if win::down(VK_CONTROL) { win::keys(&[(VK_T, false), (VK_T, true)]); } else { win::keys(&[(VK_CONTROL, false), (VK_T, false), (VK_T, true), (VK_CONTROL, true)]); }
     }
     // Pause everything during full screen and while the display is off
     fn rest(&mut self) {
@@ -626,7 +638,7 @@ impl View for HubView {
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
-            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => crate::sys::ourselves("--files"), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
+            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
             SONG => {
                 let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
                 sh(|s| {
@@ -967,6 +979,20 @@ pub fn power(what: &str) {
 mod tests {
     use super::*;
     /// Read only: window to app mapping
+    /// Whatever page is open, a browser keeps Ctrl + T
+    #[test]
+    fn ctrl_t_stays_in_browsers() {
+        let pf = r"c:\program files";
+        let browsers = [(format!(r"{pf}\mozilla firefox\firefox.exe"), "\u{2014} Mozilla Firefox"), (r"c:\program files\windowsapps\mozilla.firefox_144.0.0.0_x64__n80bbvh6b1yt2\vfs\programfiles\firefox package root\firefox.exe".into(), "\u{2014} Mozilla Firefox"), (format!(r"{pf}\google\chrome\application\chrome.exe"), "- Google Chrome"), (format!(r"{pf} (x86)\microsoft\edge\application\msedge.exe"), "- Microsoft Edge"), (format!(r"{pf}\bravesoftware\brave-browser\application\brave.exe"), "- Brave"), (r"c:\users\a\appdata\local\programs\opera gx\opera.exe".into(), "- Opera"), (format!(r"{pf}\zen browser\zen.exe"), "\u{2014} Zen Browser"), (r"c:\users\a\appdata\local\vivaldi\application\vivaldi.exe".into(), "- Vivaldi"), (format!(r"{pf}\librewolf\librewolf.exe"), "\u{2014} LibreWolf")];
+        for (exe, end) in &browsers { for page in ["", "New Tab", "YouTube", "Discord | #general", "Spotify - Web Player", "ChatGPT", "Claude", "WhatsApp", "GitHub", "Twitch", "Steam Community", "Settings", "File Explorer", "Terminal"] {
+            assert!(uses_ctrl_t("MozillaWindowClass", &format!("{page} {end}"), exe), "{page} {end}");
+        } }
+        // Tabs of File Explorer and of ours, and programs that are only known by their title
+        assert!(uses_ctrl_t("CabinetWClass", "Downloads - File Explorer", r"c:\windows\explorer.exe") && uses_ctrl_t("AntiBloat.Files", "Home - Files", "") && uses_ctrl_t("AntiBloat.Notepad", "a.txt", ""));
+        assert!(uses_ctrl_t("Chrome_WidgetWin_1", "main.rs - shop - Visual Studio Code", r"c:\users\a\appdata\local\programs\microsoft vs code\code.exe"));
+        // Free on the desktop and where nothing uses it
+        for (class, title, exe) in [("Progman", "Program Manager", r"c:\windows\explorer.exe"), ("WorkerW", "", r"c:\windows\explorer.exe"), ("", "", ""), ("Chrome_WidgetWin_1", "#general | Server - Discord", r"c:\users\a\appdata\local\discord\app-1.0.9\discord.exe"), ("Chrome_WidgetWin_0", "Spotify Premium", r"c:\users\a\appdata\roaming\spotify\spotify.exe")] { assert!(!uses_ctrl_t(class, title, exe), "{title}"); }
+    }
     #[test]
     fn windows_and_their_apps() {
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }

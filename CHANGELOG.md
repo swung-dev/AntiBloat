@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.25.1
+
+**Fixed**
+- Ctrl + T opened Files instead of a new tab in Firefox, Chrome and other browsers when the title of the page began with the name of a program, such as YouTube, Discord or ChatGPT. The program decides now, not the title.
+- Ctrl + T in File Explorer opens a tab there again
+- Right after a switch to another window, Ctrl + T goes to that window
+
 ## 1.25.0
 
 **Your PC as another system**
