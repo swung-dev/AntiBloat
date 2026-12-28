@@ -21,8 +21,11 @@ pub struct Machine { pub cpu: f32, pub cores: Vec<f32>, pub mhz: f32, pub proces
 struct Work { read: i64, written: i64, read_time: i64, write_time: i64, idle: i64, reads: u32, writes: u32, queue: u32, split: u32, at: i64, number: u32, name: [u16; 8] }
 struct Drive { disk: Disk, open: procs::Open, was: Option<Work> }
 
+/// An engine of a graphics card when it was asked last
+#[derive(Clone, Default)]
+struct Ran { was: Option<(u64, std::time::Instant)>, load: f32 }
 #[derive(Default)]
-pub struct Watch { looks: u32, cores: Vec<(u64, u64)>, drives: Vec<Drive>, traffic: HashMap<u64, (u64, u64)>, address: HashMap<u64, Vec<String>>, cards: Vec<stats::Card>, pub engines: Vec<([u32; 2], u32)>, ran: Vec<u64>, clock: Option<Clock> }
+pub struct Watch { looks: u32, cores: Vec<(u64, u64)>, drives: Vec<Drive>, traffic: HashMap<u64, (u64, u64)>, address: HashMap<u64, Vec<String>>, cards: Vec<stats::Card>, pub engines: Vec<([u32; 2], u32)>, ran: Vec<Ran>, heat: u32, clock: Option<Clock> }
 
 /// Actual clock speed from the performance counters
 struct Clock { query: PDH_HQUERY, counter: PDH_HCOUNTER, base: f32 }
@@ -130,11 +133,20 @@ impl Watch {
             m.nets.push(Net { id, name: text(&r.Alias), model: text(&r.Description), radio: r.Type == IF_TYPE_IEEE80211, speed: r.ReceiveLinkSpeed.max(r.TransmitLinkSpeed), down: each(r.InOctets, was.map(|w| w.0)), up: each(r.OutOctets, was.map(|w| w.1)), address: self.address.get(&id).cloned().unwrap_or_default() });
         }
         m.nets.sort_by_key(|n| n.id);
+        // Every question takes the driver almost a millisecond, so idle engines take turns
+        self.ran.resize(self.engines.len(), Ran::default());
+        let first = self.ran.iter().any(|r| r.was.is_none()) || self.looks < 4;
+        for (n, (e, r)) in self.engines.iter().zip(&mut self.ran).enumerate() {
+            if !first && r.load < 0.01 && !(n as u32 + self.looks).is_multiple_of(5) { continue; }
+            let (now, at) = (stats::engine_ran(e.0, e.1, 0).unwrap_or(0), std::time::Instant::now());
+            r.load = r.was.map_or(0.0, |w| (now.saturating_sub(w.0) as f64 / 1e7 / at.duration_since(w.1).as_secs_f64().max(0.001)).clamp(0.0, 1.0) as f32);
+            r.was = Some((now, at));
+        }
+        if self.looks % 5 == 1 { self.heat = stats::heat(); }
         // The busiest engine is the load of the GPU, as in Task Manager
-        let ran: Vec<u64> = self.engines.iter().map(|e| stats::engine_ran(e.0, e.1, 0).unwrap_or(0)).collect();
         for c in &self.cards {
-            let mut x = Card { name: c.name.clone(), heat: stats::heat(), ..Default::default() };
-            for (kind, load) in self.engines.iter().enumerate().filter(|e| e.1.0 == c.luid).map(|(n, e)| (c.engines.iter().find(|x| x.0 == e.1).map_or("", |x| x.1), self.ran.get(n).filter(|w| **w > 0 && span.is_some()).map_or(0.0, |w| (ran[n].saturating_sub(*w) as f64 / 1e7 / s).clamp(0.0, 1.0) as f32))) {
+            let mut x = Card { name: c.name.clone(), heat: self.heat, ..Default::default() };
+            for (kind, load) in self.engines.iter().zip(&self.ran).filter(|e| e.0.0 == c.luid).map(|(e, r)| (c.engines.iter().find(|x| x.0 == e.1).map_or("", |x| x.1), r.load)) {
                 match x.engines.iter_mut().find(|e| e.0 == kind) { Some(e) => e.1 = e.1.max(load), None => x.engines.push((kind, load)) }
             }
             x.load = x.engines.iter().fold(0.0, |a, e| a.max(e.1));
@@ -144,7 +156,6 @@ impl Watch {
             }
             m.cards.push(x);
         }
-        self.ran = ran;
         m
     }
 }
@@ -212,6 +223,16 @@ const RSMB: FIRMWARE_TABLE_PROVIDER = FIRMWARE_TABLE_PROVIDER(0x5253_4D42);
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn no_engine_is_forgotten() {
+        let mut w = Watch::default();
+        for _ in 0..5 { w.look(Some(1.0)); }
+        let was: Vec<_> = w.ran.iter().map(|r| r.was.map(|w| w.1)).collect();
+        let t = std::time::Instant::now();
+        for _ in 0..5 { let m = w.look(Some(1.0)); assert!(m.cards.iter().all(|c| (0.0..=1.0).contains(&c.load))); }
+        println!("{} engines, {:?} each look", w.engines.len(), t.elapsed() / 5);
+        assert!(w.ran.len() == w.engines.len() && w.ran.iter().zip(&was).all(|(r, w)| r.was.map(|x| x.1) > *w));
+    }
     #[test]
     fn reads_the_modules() {
         let slot = |size: u16| { let mut s = vec![0u8; 0x28]; (s[0], s[1], s[0x0E], s[0x12]) = (17, 0x28, 9, 0x1A); s[0x0C..0x0E].copy_from_slice(&size.to_le_bytes()); s[0x20..0x22].copy_from_slice(&3200u16.to_le_bytes()); s.extend(b"Slot\0Maker\0\0"); s };

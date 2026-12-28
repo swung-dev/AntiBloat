@@ -111,6 +111,7 @@ const DRAGS: usize = 11;
 const FINDS: usize = 12;
 const FRESH: usize = 13;
 const VERSE: usize = 14;
+const GLANCE: usize = 15;
 const SHOTS: usize = 40; // and the four after it
 type Glass = (Vec<(RECT, Pixels)>, Option<u32>);
 
@@ -305,7 +306,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, /** Event hook of the active window */ watch_front: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 impl Hub {
     /// Every two seconds, every second while somebody looks at the numbers
@@ -357,14 +358,20 @@ impl Hub {
         self.files_key();
         self.rest();
     }
-    /// Location events of the active window only (F11 in browsers), all windows would be too many
+    /// Notices when the active window changes its size by itself (F11 in browsers)
     fn follow_front(&mut self, h: HWND) {
-        unsafe {
-            if !self.watch_front.is_invalid() { let _ = UnhookWinEvent(self.watch_front); }
-            let mut id = 0;
-            let thread = GetWindowThreadProcessId(h, Some(&mut id));
-            self.watch_front = if thread == 0 { HWINEVENTHOOK::default() } else { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(event), id, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
-        }
+        let mut id = 0;
+        let thread = unsafe { GetWindowThreadProcessId(h, Some(&mut id)) };
+        AHEAD.with(|f| { f.listen(false); f.of.set((h.0 as isize, id, thread)); f.listen(true); });
+        win::stop(self.me, GLANCE);
+    }
+    /// Instead of the events while the pointer moves
+    fn glance(&self) {
+        AHEAD.with(|f| {
+            let (at, p) = (win::rect_of(HWND(f.of.get().0 as _)), win::pointer());
+            if f.at.replace(at) != at { win::timer(self.me, SCAN, 40); }
+            if f.pointer.replace(p) == p { win::stop(self.me, GLANCE); f.listen(true); }
+        });
     }
     /// Empty while the display is off
     fn front_program(&self) -> String { if self.dark { String::new() } else { sh(|s| s.windows.iter().find(|w| w.h == s.front).map(|w| w.exe.clone())).unwrap_or_default() } }
@@ -592,6 +599,7 @@ impl View for HubView {
                 COUNT => timers::count(),
                 VERSE => me.verse(),
                 DRAGS => zones::look(),
+                GLANCE => me.glance(),
                 n if (SHOTS..SHOTS + 5).contains(&n) => { win::stop(me.me, n); crate::capture::begin(["area", "words", "color", "ruler", "film"][n - SHOTS]); }
                 FINDS => { win::stop(me.me, FINDS); let s = arrange::screens(&me.screens); if let Some(l) = me.spots.get(&s) { arrange::back(&sh(|x| x.windows.clone()), l); } me.settled = s; }
                 NEWSOVER => { live::beat(); tell_all(REDRAW); }
@@ -743,7 +751,22 @@ impl View for HubView {
 }
 
 /// Explorer sometimes shows its taskbar again, and not every window change reaches the shell hook
+/// Location events of the active window. All windows would be too many.
+#[derive(Default)]
+struct Front { hook: std::cell::Cell<HWINEVENTHOOK>, /** Window, process, thread */ of: std::cell::Cell<(isize, u32, u32)>, at: std::cell::Cell<RECT>, pointer: std::cell::Cell<POINT> }
+thread_local!(static AHEAD: Front = Front::default());
+impl Front {
+    fn listen(&self, on: bool) {
+        let old = self.hook.take();
+        if !old.is_invalid() { unsafe { let _ = UnhookWinEvent(old); } }
+        let (h, id, thread) = self.of.get();
+        self.at.set(win::rect_of(HWND(h as _)));
+        if on && thread != 0 { self.hook.set(unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(event), id, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) }); }
+    }
+}
 extern "system" fn event(_: HWINEVENTHOOK, e: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    // Windows mixes every step of the mouse into the events of the active window, 1000 a second with a fast one. So nobody listens while it moves, and a look now and then is enough.
+    if object == OBJID_CURSOR.0 { return AHEAD.with(|f| if !f.hook.get().is_invalid() { f.listen(false); f.pointer.set(win::pointer()); win::timer(sh(|s| s.hub), GLANCE, 250); }); }
     if object != 0 { return; }
     if e == EVENT_OBJECT_SHOW { if (cfg().on("dock") || cfg().on("bar") && cfg().get("bar_windows") != "off") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
     // Ignore child objects
@@ -827,7 +850,7 @@ pub fn run(tries: u32) {
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), watch_front: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Message-only windows don't receive broadcasts
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
@@ -871,8 +894,9 @@ pub fn run(tries: u32) {
         if cfg().on("history") { crate::tasks::history::save(); }
 
         // Clean exit: taskbar hooks first, then the taskbar, then the rest
-        let (bar, front) = { let v = view.borrow(); (v.hub.watch_bar, v.hub.watch_front) };
-        for x in hooks.into_iter().chain([bar, front]) { let _ = UnhookWinEvent(x); }
+        AHEAD.with(|f| f.listen(false));
+        let bar = view.borrow().hub.watch_bar;
+        for x in hooks.into_iter().chain([bar]) { let _ = UnhookWinEvent(x); }
         tray::end();
         // Make sure Explorer is running
         if !crate::sys::explorer::there() { crate::sys::explorer::ensure(); }

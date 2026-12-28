@@ -2,7 +2,7 @@
 //! Own thread, because programs block until they get an answer.
 use super::{NEWS, REDRAW, menu, sh};
 use crate::{config::cfg, sys::{apps, kinds, media::Pixels, taskbar, windows as open}, ui::{draw::Image, sign, win}};
-use std::{rc::Rc, sync::atomic::{AtomicIsize, Ordering::SeqCst}};
+use std::{cell::{Cell, RefCell}, rc::Rc, sync::atomic::{AtomicIsize, Ordering::SeqCst}, time::{Duration, Instant}};
 use windows::{
     Win32::{Foundation::*, System::DataExchange::COPYDATASTRUCT, UI::{Shell::*, WindowsAndMessaging::*}},
     core::{GUID, w},
@@ -36,21 +36,158 @@ fn parcel(m: u32, l: LPARAM) -> Option<(Parcel, COPYDATASTRUCT)> {
     (p.sign == 0x3475_3423).then_some((p, c))
 }
 
+/// What an icon looks like after everything it sent. `own`: copy of an icon that still has to be passed on, `waits`: something has not been passed on.
+struct Last { p: Parcel, at: Instant, waits: bool, own: HICON }
+#[derive(PartialEq, Debug)]
+enum Turn { Now, /** Nothing new in it */ Same, /** Soon, together with what may still come */ Later }
+/// Programs with a moving icon send up to 50 changes a second. Everybody else notices a change at once, they get two a second.
+const PACE: Duration = Duration::from_millis(500);
+#[derive(Default)]
+struct Calm(Vec<Last>);
+impl Calm {
+    fn find(&self, d: &Data) -> Option<usize> { self.0.iter().position(|l| if d.flags & NIF_GUID.0 != 0 && d.guid != GUID::zeroed() { l.p.data.guid == d.guid } else { l.p.data.owner == d.owner && l.p.data.id == d.id }) }
+    fn turn(&mut self, p: &Parcel, now: Instant) -> Turn {
+        let d = &p.data;
+        let at = self.find(d);
+        // New ones, deleted ones and balloons always go through
+        if p.act != 1 || d.flags & NIF_INFO.0 != 0 {
+            if matches!(p.act, 0 | 2) && let Some(n) = at { self.drop(n); }
+            if p.act == 0 { self.0.push(Last { p: *p, at: now, waits: false, own: HICON::default() }); }
+            return Turn::Now;
+        }
+        let Some(l) = at.map(|n| &mut self.0[n]) else {
+            // Closed programs don't always say goodbye
+            if self.0.len() > 200 { for n in (0..self.0.len()).rev() { self.drop(n); } }
+            self.0.push(Last { p: *p, at: now, waits: false, own: HICON::default() });
+            return Turn::Now;
+        };
+        let has = |f: NOTIFY_ICON_DATA_FLAGS| d.flags & f.0 != 0;
+        let k = &mut l.p.data;
+        let icon = has(NIF_ICON) && d.icon != k.icon;
+        if d.flags & !k.flags == 0 && !icon && (!has(NIF_TIP) || d.tip == k.tip) && (!has(NIF_MESSAGE) || d.message == k.message) && (!has(NIF_STATE) || (d.state, d.mask) == (k.state, k.mask)) { return Turn::Same; }
+        k.flags |= d.flags;
+        if has(NIF_ICON) { k.icon = d.icon; }
+        if has(NIF_TIP) { k.tip = d.tip; }
+        if has(NIF_MESSAGE) { k.message = d.message; }
+        if has(NIF_STATE) { (k.state, k.mask) = (d.state, d.mask); }
+        if now.duration_since(l.at) >= PACE && !l.waits { l.at = now; return Turn::Now; }
+        l.waits = true;
+        // The program may destroy its icon as soon as we answer
+        if icon { unsafe { let old = std::mem::replace(&mut l.own, CopyIcon(HICON(d.icon as usize as _)).unwrap_or_default()); if !old.is_invalid() { let _ = DestroyIcon(old); } } }
+        Turn::Later
+    }
+    /// What is due, each with the copy of its icon. `true`: more is waiting.
+    fn due(&mut self, now: Instant) -> (Vec<(Parcel, HICON)>, bool) {
+        let mut out = vec![];
+        for l in self.0.iter_mut().filter(|l| l.waits && now.duration_since(l.at) >= PACE) {
+            (l.waits, l.at) = (false, now);
+            let own = std::mem::take(&mut l.own);
+            let mut p = Parcel { act: 1, ..l.p };
+            if own.is_invalid() { p.data.flags &= !NIF_ICON.0; } else { p.data.icon = own.0 as usize as u32; }
+            out.push((p, own));
+        }
+        (out, self.0.iter().any(|l| l.waits))
+    }
+    fn drop(&mut self, n: usize) { let l = self.0.remove(n); if !l.own.is_invalid() { unsafe { let _ = DestroyIcon(l.own); } } }
+}
+thread_local!(static CALM: RefCell<Calm> = RefCell::default());
+const DUE: usize = 1;
+
 /// Not a `View`: it must be reentrant while waiting for Explorer
 extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m == WM_TIMER && w.0 == DUE {
+        let (l, more) = CALM.with_borrow_mut(|c| c.due(Instant::now()));
+        if !more { win::stop(h, DUE); }
+        for (mut p, own) in l {
+            let c = COPYDATASTRUCT { dwData: 1, cbData: size_of::<Parcel>() as u32, lpData: &mut p as *mut Parcel as _ };
+            pass(h, WM_COPYDATA, WPARAM(p.data.owner as usize), LPARAM(&c as *const _ as isize));
+            if !own.is_invalid() { unsafe { let _ = DestroyIcon(own); } }
+        }
+        return LRESULT(0);
+    }
+    BUSY.with_borrow_mut(|b| b.count(m, w, l));
+    if let Some((p, _)) = parcel(m, l) {
+        match CALM.with_borrow_mut(|c| c.turn(&p, Instant::now())) { Turn::Now => {} Turn::Same => return LRESULT(1), Turn::Later => { win::timer(h, DUE, 250); return LRESULT(1); } }
+        let r = pass(h, m, w, l);
+        // Explorer doesn't know it, so the program has to hear that each time
+        if r.0 == 0 && p.act < 2 { CALM.with_borrow_mut(|c| if let Some(n) = c.find(&p.data) { c.drop(n); }); }
+        return r;
+    }
+    if (WM_USER..WM_APP).contains(&m) {
+        if let Some(r) = AGAIN.with_borrow_mut(|a| a.known(m, w, l, Instant::now())) { return LRESULT(r); }
+        let r = pass(h, m, w, l);
+        AGAIN.with_borrow_mut(|a| a.learn(m, w, l, r.0, Instant::now()));
+        return r;
+    }
+    pass(h, m, w, l)
+}
+/// Some programs ask the taskbar the same question more than a hundred times a second. They get Explorer's last answer, and a new one twice a second.
+#[derive(Default)]
+struct Again(Vec<Asked>);
+struct Asked { what: (u32, usize, isize), since: Instant, n: u32, often: bool, answer: isize, at: Instant }
+thread_local!(static AGAIN: RefCell<Again> = RefCell::default());
+impl Again {
+    fn known(&mut self, m: u32, w: WPARAM, l: LPARAM, now: Instant) -> Option<isize> {
+        let Some(a) = self.0.iter_mut().find(|a| a.what == (m, w.0, l.0)) else {
+            if self.0.len() > 30 { self.0.clear(); }
+            self.0.push(Asked { what: (m, w.0, l.0), since: now, n: 1, often: false, answer: 0, at: now });
+            return None;
+        };
+        a.n += 1;
+        let s = now.duration_since(a.since).as_millis();
+        if s >= 1000 { (a.often, a.n, a.since) = (a.n > 20 && s < 2000, 0, now); }
+        (a.often && now.duration_since(a.at) < PACE).then_some(a.answer)
+    }
+    fn learn(&mut self, m: u32, w: WPARAM, l: LPARAM, r: isize, now: Instant) { if let Some(a) = self.0.iter_mut().find(|a| a.what == (m, w.0, l.0)) { (a.answer, a.at) = (r, now); } }
+}
+/// Explorer's taskbar. Looking for it costs more than asking it.
+fn real() -> Option<HWND> {
+    thread_local!(static REAL: Cell<isize> = const { Cell::new(0) });
+    let h = HWND(REAL.get() as _);
+    if !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool() { return Some(h); }
+    let h = taskbar::bars().first().copied();
+    REAL.set(h.map_or(0, |h| h.0 as isize));
+    h
+}
+/// Finds programs that keep the taskbar busy. Each one is written to the log once.
+#[derive(Default)]
+struct Busy { since: Option<Instant>, l: Vec<((u32, usize, u32, u32), u32)>, told: Vec<u32> }
+thread_local!(static BUSY: RefCell<Busy> = RefCell::default());
+impl Busy {
+    fn count(&mut self, m: u32, w: WPARAM, l: LPARAM) {
+        let (mut kind, mut more, mut who) = (0, 0, open::process_of(HWND(w.0 as _)));
+        if m == WM_COPYDATA && l.0 != 0 {
+            let c = unsafe { *(l.0 as *const COPYDATASTRUCT) };
+            let at = |n: usize| if !c.lpData.is_null() && c.cbData as usize >= n + 4 { unsafe { (c.lpData as *const u8).add(n).cast::<u32>().read_unaligned() } } else { 0 };
+            kind = c.dwData;
+            // 0: app bars, with the question and the process. 1 and 3: icons, with their window.
+            match kind { 0 => (more, who) = (at(40), at(56)), 1 | 3 => (more, who) = (at(4), open::process_of(HWND(at(if kind == 1 { 12 } else { 8 }) as usize as _))), _ => {} }
+        }
+        let key = (m, kind, more, who);
+        match self.l.iter_mut().find(|x| x.0 == key) { Some(x) => x.1 += 1, None => self.l.push((key, 1)) }
+        let since = *self.since.get_or_insert_with(Instant::now);
+        let s = since.elapsed().as_secs_f32();
+        if s < 10.0 { return; }
+        for ((m, kind, more, who), n) in std::mem::take(&mut self.l) {
+            if n as f32 / s > 10.0 && !self.told.contains(&who) { self.told.push(who); crate::log(&format!("the taskbar is asked {:.0} times a second by {} ({m} {kind} {more})", n as f32 / s, open::path_of(who).rsplit('\\').next().unwrap_or_default())); }
+        }
+        self.since = None;
+    }
+}
+fn pass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if let Some((p, _)) = parcel(m, l) {
         let image = (p.data.flags & NIF_ICON.0 != 0 && p.act < 2).then(|| apps::from_icon(HICON(p.data.icon as usize as _), 32)).flatten();
         win::post(HWND(HUB.load(SeqCst) as _), NEWS, Box::into_raw(Box::new(Mail { parcel: p, image })) as usize, 0);
     }
     if m == WM_DESTROY { unsafe { PostQuitMessage(0); } }
-    if (m == WM_COPYDATA || (WM_USER..WM_APP).contains(&m) || m == WM_ACTIVATE) && let Some(real) = taskbar::bars().first() {
+    if (m == WM_COPYDATA || (WM_USER..WM_APP).contains(&m) || m == WM_ACTIVATE) && let Some(real) = real() {
         let mut out = 0;
-        unsafe { SendMessageTimeoutW(*real, m, w, l, SMTO_ABORTIFHUNG, 2000, Some(&mut out)); }
+        unsafe { SendMessageTimeoutW(real, m, w, l, SMTO_ABORTIFHUNG, 2000, Some(&mut out)); }
         // NIM_ADD fails if Explorer already has the icon, and Qt programs then skip NIM_SETVERSION. Report success for them.
         if out == 0 && let Some((mut p, c)) = parcel(m, l) && p.act == 0 {
             p.act = 1;
             let again = COPYDATASTRUCT { dwData: c.dwData, cbData: c.cbData.min(size_of::<Parcel>() as u32), lpData: &mut p as *mut Parcel as _ };
-            unsafe { SendMessageTimeoutW(*real, m, w, LPARAM(&again as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None); }
+            unsafe { SendMessageTimeoutW(real, m, w, LPARAM(&again as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None); }
             out = 1;
         }
         return LRESULT(out as isize);
@@ -164,5 +301,56 @@ pub fn click(n: usize, button: u32, at: POINT) {
         WM_LBUTTONDBLCLK => { send(WM_LBUTTONDBLCLK); send(WM_LBUTTONUP); }
         WM_RBUTTONUP => { send(WM_RBUTTONDOWN); send(WM_RBUTTONUP); if version >= 3 { send(WM_CONTEXTMENU); } }
         _ => { send(WM_MBUTTONDOWN); send(WM_MBUTTONUP); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn said(act: u32, flags: NOTIFY_ICON_DATA_FLAGS, icon: u32, tip: &str) -> Parcel {
+        let mut p: Parcel = unsafe { std::mem::zeroed() };
+        (p.sign, p.act, p.data.owner, p.data.id, p.data.flags, p.data.icon) = (0x3475_3423, act, 77, 3, flags.0, icon);
+        for (to, c) in p.data.tip.iter_mut().zip(tip.encode_utf16()) { *to = c; }
+        p
+    }
+    /// Only who asks all the time gets an answer that is up to half a second old
+    #[test]
+    fn the_same_question_is_answered_from_memory() {
+        let (mut a, start) = (Again::default(), Instant::now());
+        let (q, l) = (WPARAM(1), LPARAM(2));
+        let mut asked = |every: u64, many: u64, from: u64| (0..many).filter(|n| { let t = start + Duration::from_millis(from + n * every); match a.known(1263, q, l, t) { Some(r) => { assert_eq!(r, 7); false } None => { a.learn(1263, q, l, 7, t); true } } }).count();
+        assert_eq!(asked(200, 20, 0), 20, "now and then");
+        let n = asked(6, 1000, 10_000);
+        assert!((160..200).contains(&n), "{n} of 1000 in six seconds");
+        assert_eq!(asked(300, 10, 20_000), 10, "calm again");
+    }
+    /// A program that sends 50 changes a second: few get through, and the last one always does
+    #[test]
+    fn a_busy_icon_is_calmed() {
+        let mut c = Calm::default();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let own = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap().0 as usize as u32;
+        assert_eq!(c.turn(&said(0, NIF_ICON | NIF_TIP, 1, "a"), at(0)), Turn::Now);
+        // The same again, whole or in part
+        for ms in [1, 900] { assert_eq!([said(1, NIF_ICON | NIF_TIP, 1, "a"), said(1, NIF_TIP, 0, "a")].map(|p| c.turn(&p, at(ms))), [Turn::Same, Turn::Same]); }
+        // The version of the protocol comes in between
+        assert_eq!([said(4, NIF_TIP, 0, ""), said(1, NIF_TIP, 0, "a")].map(|p| c.turn(&p, at(950))), [Turn::Now, Turn::Same]);
+        // A single change is passed on at once
+        assert_eq!(c.turn(&said(1, NIF_TIP, 0, "b"), at(2000)), Turn::Now);
+        let (mut now, mut sent) = (0, vec![]);
+        for n in 0..100u64 {
+            let ms = 2010 + n * 20;
+            match c.turn(&said(1, NIF_ICON | NIF_TIP, own + (n % 2) as u32, &format!("{n}")), at(ms)) { Turn::Now => now += 1, Turn::Later => {} Turn::Same => panic!("{n} is new") }
+            if n % 12 == 0 { sent.extend(c.due(at(ms)).0); }
+        }
+        assert!(now == 0 && (2..=5).contains(&sent.len()), "{now} {}", sent.len());
+        let (last, more) = c.due(at(6000));
+        assert!(last.len() == 1 && !more && last[0].0.data.tip[..3] == [57, 57, 0], "the last change is lost");
+        assert_eq!(c.due(at(9000)).0.len(), 0);
+        // Balloons and goodbyes don't wait
+        assert_eq!([said(1, NIF_INFO, 0, ""), said(2, NIF_ICON, 0, "")].map(|p| c.turn(&p, at(9001))), [Turn::Now, Turn::Now]);
+        assert!(c.0.is_empty());
+        for (_, i) in sent.into_iter().chain(last) { unsafe { let _ = DestroyIcon(i); } }
     }
 }
