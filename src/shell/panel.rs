@@ -97,11 +97,13 @@ impl Panel {
             c.text(&bar::date_text(w!("dddd, d MMMM yyyy")), rect(x + 5.0, 52.0, w, 22.0), text(13.5), t.ash, Align::Left);
             let mut y = 86.0;
             let k = w / 6.0;
+            // With a wide font the names would touch
+            let small = text(11.0 * ((k - 3.0) / QUICK.iter().map(|q| width(q.1, text(11.0))).fold(1.0, f32::max)).min(1.0));
             for (n, q) in QUICK.iter().enumerate() {
                 let r = rect(x + n as f32 * k + (k - 44.0) / 2.0, y, 44.0, 44.0);
                 c.round(r, t.corner.min(14.0), if hover == Some(Hit::Quick(n)) { t.over() } else { t.card });
                 c.glyph(if n == 0 { bar::net_sign(sh(|s| s.net)) } else { q.0 }, r, 16.0, t.strong);
-                c.text(q.1, rect(x + n as f32 * k - 4.0, y + 47.0, k + 8.0, 18.0), text(11.0), t.ash, Align::Center);
+                c.text(q.1, rect(x + n as f32 * k - 4.0, y + 47.0, k + 8.0, 18.0), small, t.ash, Align::Center);
                 hots.push((r, Hit::Quick(n)));
             }
             y += 84.0;

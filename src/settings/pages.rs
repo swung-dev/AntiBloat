@@ -211,7 +211,7 @@ impl Settings {
         let all = |l: Level| CATALOG.entries.iter().all(|e| !self.may(e) || self.kept(e).is_some() || self.taken(e) || e.level == Level::Hand || self.pick.contains(e.id.as_str()) == (e.level <= l));
         let level = LEVELS.into_iter().map(|l| l.0).find(|l| self.left(Level::XLite) > 0 && all(*l));
         k.field(rect(x, y, (w - 440.0).clamp(110.0, 260.0), 32.0), "find", &self.find, "Find an entry");
-        k.picks(x + w, y, &LEVELS.map(|(l, _)| (level_name(l), level == Some(l), Act::Level(l))));
+        k.picks(x + w, y, w, &LEVELS.map(|(l, _)| (level_name(l), level == Some(l), Act::Level(l))));
         y += 50.0;
         if level == Some(Level::XLite) { self.red(k, "X-Lite also turns off protection and pauses updates. Take out what you want to keep, or confirm it on the next page.", x + 2.0, y - 4.0, w); y += 26.0; }
         let wait = self.waiting(&self.started);
@@ -301,7 +301,7 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         let on = l.iter().find(|e| self.pick.contains(e.id.as_str())).or_else(|| l.iter().find(|e| self.state(&e.id) == State::Already));
         let labels: Vec<(&str, bool, Act)> = l.iter().map(|e| (e.choice().1, on.is_some_and(|o| o.id == e.id), Act::Pick(e.id.clone()))).collect();
-        let pw = labels.iter().map(|p| width(p.0, medium(12.5)) + 24.0).sum::<f32>() + 6.0;
+        let pw = Kit::picks_wide(&labels);
         let below = pw > w * 0.6;
         let tw = if below { w - 36.0 } else { w - pw - 48.0 };
         let note = on.filter(|e| !e.loss.is_empty()).map(|e| format!("You lose: {}", e.loss)).unwrap_or_default();
@@ -319,7 +319,7 @@ impl Settings {
         c.lines(&l[0].about, rect(x + 18.0, y + 34.0, tw, 80.0), text(12.5), t.ash);
         if !note.is_empty() { c.lines(&note, rect(x + 18.0, y + 36.0 + ha, tw, 80.0), text(12.5), t.warn.mix(t.ash, 0.25)); }
         if hr > 0.0 { self.red(k, danger, x + 18.0, y + 36.0 + ha + hb - hr, tw); }
-        k.picks(if below { x + 18.0 + pw } else { x + w - 14.0 }, if below { y + 42.0 + ha + hb } else { y + (48.0 + ha + hb - 32.0) / 2.0 }, &labels);
+        k.picks(if below { x + 18.0 + pw.min(tw) } else { x + w - 14.0 }, if below { y + 42.0 + ha + hb } else { y + (48.0 + ha + hb - 32.0) / 2.0 }, if below { tw } else { pw }, &labels);
         if open {
             let mut yy = y + 44.0 + ha + hb + if below { 40.0 } else { 0.0 };
             c.fill(rect(x + 18.0, yy, w - 36.0, 1.0), t.line);
@@ -767,19 +767,24 @@ impl Settings {
         let (c, t, cf) = (k.c, k.t, cfg());
         static WATCHDOG: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(crate::sys::guest::watchdog);
         let note = WATCHDOG.filter(|_| o.key == "look_guest").map(|n| format!("{n} is on this PC and may object to that. If a game complains, switch this off."));
-        let h = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
+        let v = cf.get(o.key);
+        let l: Vec<(&str, bool, Act)> = if let Kind::Choice(p) = o.kind { p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect() } else { vec![] };
+        let pw = Kit::picks_wide(&l);
+        // The buttons go below a title that would not fit next to them
+        let below = !l.is_empty() && width(o.title, medium(13.5)) > w - pw - 48.0;
+        let top = if o.about.is_empty() { 52.0 } else { 62.0 } + if note.is_some() { 19.0 } else { 0.0 };
+        let h = top + if below { 38.0 } else { 0.0 };
         k.card(rect(x, y, w, h));
-        let tw = w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 };
-        if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, tw, h), medium(13.5), t.strong, Align::Left); } else {
+        let tw = w - if matches!(o.kind, Kind::Toggle) { 100.0 } else if below { 36.0 } else if l.is_empty() { 330.0 } else { pw + 48.0 };
+        if o.about.is_empty() { c.text(o.title, rect(x + 18.0, y, tw, top), medium(13.5), t.strong, Align::Left); } else {
             c.text(o.title, rect(x + 18.0, y + 10.0, tw, 21.0), medium(13.5), t.strong, Align::Left);
-            c.text(o.about, rect(x + 18.0, y + 32.0, w - if matches!(o.kind, Kind::Toggle) { 100.0 } else { 330.0 }, 18.0), text(12.0), t.ash, Align::Left);
+            c.text(o.about, rect(x + 18.0, y + 32.0, tw, 18.0), text(12.0), t.ash, Align::Left);
             if let Some(n) = &note { c.text(n, rect(x + 18.0, y + 50.0, w - 100.0, 18.0), text(12.0), t.warn, Align::Left); }
         }
-        let v = cf.get(o.key);
         let mid = y + h / 2.0;
         match o.kind {
             Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
-            Kind::Choice(p) => { let l: Vec<(&str, bool, Act)> = p.iter().filter(|p| o.key != "font" || has_font(p.0)).map(|p| (p.1, p.0 == v, Act::Opt(o.key, p.0.into()))).collect(); k.picks(x + w - 18.0, mid - 16.0, &l); }
+            Kind::Choice(_) => if below { k.picks(x + 18.0 + pw.min(tw), y + top - 6.0, tw, &l) } else { k.picks(x + w - 18.0, mid - 16.0, pw, &l) },
             Kind::Range(a, b, _, unit) => {
                 let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);
                 let r = rect(x + w - 280.0, mid - 14.0, 196.0, 28.0);

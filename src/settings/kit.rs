@@ -47,8 +47,11 @@ impl Kit<'_> {
         self.hot(rect(x - 8.0, y - 8.0, 36.0, 36.0), a);
     }
     /// Segmented control, right-aligned at `right`
-    pub fn picks(&self, right: f32, y: f32, l: &[(&str, bool, Act)]) {
-        let w: Vec<f32> = l.iter().map(|p| width(p.0, medium(12.5)) + 24.0).collect();
+    pub fn picks_wide(l: &[(&str, bool, Act)]) -> f32 { l.iter().map(|p| width(p.0, medium(12.5)) + 24.0).sum::<f32>() + 6.0 }
+    /// `most`: the room there is, the buttons move closer together for it
+    pub fn picks(&self, right: f32, y: f32, most: f32, l: &[(&str, bool, Act)]) {
+        let less = ((Self::picks_wide(l) - most) / l.len().max(1) as f32).clamp(0.0, 20.0);
+        let w: Vec<f32> = l.iter().map(|p| width(p.0, medium(12.5)) + 24.0 - less).collect();
         let all = w.iter().sum::<f32>() + 6.0;
         let mut x = right - all;
         self.c.round(rect(x, y, all, 32.0), self.t.corner.min(9.0), self.t.fold);

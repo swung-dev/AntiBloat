@@ -27,7 +27,7 @@ impl Settings {
                 k.card(rect(x, y, w, 62.0));
                 c.text("Light or dark", rect(x + 18.0, y, 200.0, 62.0), medium(13.5), t.strong, Align::Left);
                 let now = cf.get("theme");
-                k.picks(x + w - 18.0, y + 15.0, &[("As Windows", now == "system", Act::Opt("theme", "system".into())), ("Dark", now == "dark", Act::Opt("theme", "dark".into())), ("Light", now == "light", Act::Opt("theme", "light".into())), ("By time", now == "time", Act::Opt("theme", "time".into()))]);
+                k.picks(x + w - 18.0, y + 15.0, w - 36.0, &[("As Windows", now == "system", Act::Opt("theme", "system".into())), ("Dark", now == "dark", Act::Opt("theme", "dark".into())), ("Light", now == "light", Act::Opt("theme", "light".into())), ("By time", now == "time", Act::Opt("theme", "time".into()))]);
                 y += 68.0;
                 k.card(rect(x, y, w, 62.0));
                 c.text("Colours", rect(x + 18.0, y, 200.0, 62.0), medium(13.5), t.strong, Align::Left);

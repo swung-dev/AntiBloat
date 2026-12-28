@@ -428,23 +428,25 @@ impl Bar {
                 if let Some(p) = n.part.filter(|_| line > 0.0) { let l = rect(r.x + 34.0 + tw + 12.0, mid - 2.0, 62.0, 3.0); g.round(l, 1.5, t.faint); if p > 0.01 { g.round(Rect { w: l.w * p.clamp(0.0, 1.0), ..l }, 1.5, if t.linux { t.strong } else { t.accent }); } }
             } else if c.on("bar_media") && self.apps.is_none() && !song.title.is_empty() && let fixed = (wide / 2.0).min(edge - 204.0) && fixed - end > 130.0 {
                 let sticks = if c.on("bar_moves") { 40.0 } else { 0.0 };
-                let room = fixed - end - 58.0 - sticks;
+                // Without a length there is no line, and the title stands next to the buttons
+                let to = if song.length > 1.0 { fixed } else { fixed + 119.0 };
+                let room = to - end - 58.0 - sticks;
                 let words = sung();
-                let (tw, aw) = match &words { Some(l) => (width(l, m).min(390.0).min(room), 0.0), None => { let tw = width(&song.title, m).min(230.0).min(room); (tw, Some(width(&song.artist, f).min(150.0).min(room - tw - 10.0)).filter(|w| *w > 60.0).unwrap_or(0.0)) } };
-                let mut x = fixed - 14.0 - tw - if aw > 0.0 { aw + 10.0 } else { 0.0 } - 32.0;
+                let (tw, aw) = match &words { Some(l) => (width(l, m).min(390.0).min(room), 0.0), None => { let tw = width(&song.title, m).min(230.0).min(room); let (aw, most) = (width(&song.artist, f), (room - tw - 10.0).min(150.0)); (tw, if aw <= most { aw } else if most > 60.0 { most } else { 0.0 }) } };
+                let mut x = to - 14.0 - tw - if aw > 0.0 { aw + 10.0 } else { 0.0 } - 32.0;
                 middle = x - 6.0 - sticks;
                 found.push(piece(x - if c.on("bar_moves") { 46.0 } else { 14.0 }, fixed + 119.0 + 75.0 + 10.0));
-                hots.push((rect(x - 6.0, 0.0, fixed - x, h), Hit::Track));
+                hots.push((rect(x - 6.0, 0.0, to - x, h), Hit::Track));
                 ride("song".into(), 0.0);
                 if c.on("bar_moves") { let whole = |v: f32| (v * sc).round() / sc; bars = rect(whole(x - 33.0), whole(mid - 9.0), 23.0, 17.0); hots.push((rect(x - 39.0, 0.0, 33.0, h), Hit::Track)); if flat { sound(g, bars, &level, t.sound.a(if song.playing { 1.0 } else { 0.5 })); } }
                 let r = rect(x, mid - 11.5, 22.0, 22.0);
                 match sh(|s| s.cover.clone()) { Some(i) => { g.image(&i, r, t.corner.min(5.0), 1.0); g.edge(r, t.corner.min(5.0), t.strong.a(0.1), 1.0); } None => { g.round(r, t.corner.min(5.0), t.fold); g.glyph(sign::NOTE, r, 11.0, t.ash); } }
                 x += 32.0;
                 g.text(words.as_ref().unwrap_or(&song.title), rect(x, 0.0, tw + 1.0, h - 1.0), m, t.strong, Align::Left);
-                if words.is_none() { g.text(&song.artist, rect(x + tw + 10.0, 0.0, aw + 1.0, h - 1.0), f, t.ash, Align::Left); }
+                if aw > 0.0 { g.text(&song.artist, rect(x + tw + 10.0, 0.0, aw + 1.0, h - 1.0), f, t.ash, Align::Left); }
                 if song.length > 1.0 {
                     let part = seek.unwrap_or((song.position() / song.length) as f32);
-                    let k = if hover == Some(Hit::Seek) || seek.is_some() { 2.5 } else { 1.5 };
+                    let k = if hover == Some(Hit::Seek) && song.can_seek || seek.is_some() { 2.5 } else { 1.5 };
                     g.round(rect(fixed, mid - k - 0.5, 110.0, 2.0 * k), k, t.faint);
                     if part > 0.005 { g.round(rect(fixed, mid - k - 0.5, 110.0 * part, 2.0 * k), k, t.accent); }
                     hots.push((rect(fixed, 0.0, 110.0, h), Hit::Seek));
@@ -460,8 +462,12 @@ impl Bar {
         self.hots = hots;
         self.rides = rides.into_inner();
         self.rides.end();
-        // The sound bars are copied to a fixed place, so they wait
-        if self.rides.moving() { bars = Rect::default(); if !self.me.is_invalid() { win::animate(self.me); } }
+        // While something moves every picture is a new one, so nothing is kept for the sound bars. They fall in with the song.
+        if self.rides.moving() {
+            if !flat && bars.w > 0.0 && self.rides.list.get("song").is_some_and(|r| !r.fall.moving()) { self.draw_sticks(bars); }
+            bars = Rect::default();
+            if !self.me.is_invalid() { win::animate(self.me); }
+        }
         (self.bars, self.steps) = (bars, [-1; 6]);
         if !flat && bars.w > 0.0 {
             let p = self.around(bars);
@@ -474,12 +480,15 @@ impl Bar {
     fn around(&self, r: Rect) -> RECT { let k = self.screen.scale; RECT { left: (r.x * k) as i32, top: (r.y * k) as i32, right: (r.right() * k).ceil() as i32, bottom: (r.bottom() * k).ceil() as i32 } }
     /// Redraws the bars over the saved background. Returns the changed area.
     fn sticks(&self) -> RECT {
-        let (t, p) = (theme(), self.around(self.bars));
+        let p = self.around(self.bars);
         self.surface.piece(&self.under, POINT::default(), POINT { x: p.left, y: p.top }, p.right - p.left, p.bottom - p.top);
-        let ink = t.sound.a(if sh(|s| s.song.playing) { 1.0 } else { 0.5 });
-        // Straight into the bitmap: Direct2D would wake its helper threads each time
-        self.surface.sticks(self.screen.scale, self.level.iter().enumerate().map(|(i, l)| (post(self.bars.x + i as f32 * 4.0, self.bars.y, *l), ink)));
+        self.draw_sticks(self.bars);
         p
+    }
+    /// Straight into the bitmap: Direct2D would wake its helper threads each time
+    fn draw_sticks(&self, r: Rect) {
+        let ink = theme().sound.a(if sh(|s| s.song.playing) { 1.0 } else { 0.5 });
+        self.surface.sticks(self.screen.scale, self.level.iter().enumerate().map(|(i, l)| (post(r.x + i as f32 * 4.0, r.y, *l), ink)));
     }
     /// One animation step, normalised to the loudest moment of the last seconds
     fn hum(&mut self) {
@@ -629,6 +638,8 @@ impl View for Bar {
             WM_WINDOWPOSCHANGED => { tray::ask(ABM_WINDOWPOSCHANGED, &mut self.data()); return None; }
             WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_MOUSEMOVE => {
+                // Another window can take the pointer away in the middle of a drag
+                if self.seek.is_some() && w.0 & 1 == 0 { self.seek = None; self.pressed = None; self.paint(); }
                 if self.seek.is_some() { self.seek = Some(self.part_of(l)); self.paint(); return DONE; }
                 let h = self.hit(l);
                 if h != self.hover { self.hover = h; self.update(); }
@@ -752,6 +763,71 @@ mod tests {
         let now = b.surface.pixels();
         let most = (p.top as usize..p.bottom as usize).flat_map(|y| y * wide + p.left as usize * 4..y * wide + p.right as usize * 4).map(|i| now[i].abs_diff(copied[i])).max();
         assert!(most.is_some_and(|m| m < 60), "{material}: {most:?}");
+        }
+    }
+    /// Names of every length, with and without a progress line: nothing lies on the line, and what fits is not cut
+    #[test]
+    fn the_song_stays_off_its_line() {
+        use crate::monkey;
+        monkey::apart("barsong");
+        let first = monkey::furnish(true, "dark");
+        for (k, v) in [("bar_media", "on"), ("bar_moves", "on"), ("live", "off"), ("bar_windows", "off")] { crate::config::set_for_test(k, v); }
+        let mut wrong = vec![];
+        for font in ["", "Cascadia Code"] { crate::config::set_for_test("font", font); for wide in [1280, 1920] { for scale in [1.0f32, 1.5] { for title in ["A", "Relentless", "A title that is much longer than the place there is for it in the bar"] { for artist in ["", "U2", "PRXSXNT", "Somebody Else", "An artist with friends, and all of them have to be named"] { for length in [0.0, 200.0] {
+            sh(|s| { (s.song.title, s.song.artist, s.song.length, s.song.at, s.song.playing) = (title.into(), artist.into(), length, 140.0, false); });
+            let screen = Screen { all: RECT { left: 0, top: 0, right: wide, bottom: wide * 9 / 16 }, scale, ..first };
+            let mut b = fresh(screen);
+            b.place = RECT { bottom: (b.high() * scale) as i32, ..screen.all };
+            b.surface.size(wide, b.place.bottom);
+            let l = monkey::texts(|| b.paint());
+            let what = format!("\"{font}\" {wide}@{scale} {title:.12} / {artist:.12} / {length}");
+            let of = |h: Hit| b.hots.iter().find(|x| x.1 == h).map(|x| x.0);
+            // A narrow bar has no song
+            let (Some(back), Some(track)) = (of(Hit::Back), of(Hit::Track)) else { assert!(wide as f32 / scale < 1000.0, "{what}: no song"); continue };
+            let end = of(Hit::Seek).map_or(back.x, |r| r.x);
+            assert_eq!(of(Hit::Seek).is_some(), length > 1.0);
+            let names: Vec<_> = l.iter().filter(|t| !t.1 && (t.2 == title || t.2 == artist)).collect();
+            for t in &names { if t.0.right() > end - 4.0 { wrong.push(format!("{what}: \"{:.12}\" ends at {:.0}, the line begins at {end:.0}", t.2, t.0.right())); } }
+            let last = names.iter().map(|t| t.0.right()).fold(0.0, f32::max);
+            if end - last > 40.0 { wrong.push(format!("{what}: a hole of {:.0}", end - last)); }
+            if track.right() > end + 0.5 { wrong.push(format!("{what}: the title takes clicks of the line")); }
+            if wide == 1920 && title.len() < 20 && artist.len() < 20 { for (s, f) in [(title, medium(13.5)), (artist, text(13.5))] { if !s.is_empty() && names.iter().find(|t| t.2 == s).is_none_or(|t| t.0.w < width(s, f) - 1.0) { wrong.push(format!("{what}: \"{s}\" is cut")); } } }
+            if wide == 1920 && scale == 1.0 && title == "Relentless" { b.surface.save(&format!("barsong-{}-{}-{length}.bmp", if font.is_empty() { "windows" } else { "cascadia" }, artist.len())); }
+        } } } } } }
+        assert!(wrong.is_empty(), "{} places: {}", wrong.len(), wrong.iter().take(30).cloned().collect::<Vec<_>>().join("\n"));
+    }
+    /// The sound bars stay while something else in the bar moves, and the background that is kept for them has none in it
+    #[test]
+    fn sound_bars_stay_while_the_bar_moves() {
+        crate::monkey::apart("barride");
+        let screen = crate::monkey::furnish(true, "dark");
+        for (k, v) in [("bar_media", "on"), ("bar_moves", "on"), ("live", "off"), ("bar_windows", "off")] { crate::config::set_for_test(k, v); }
+        for material in ["solid", "clear", "paper"] {
+            crate::config::set_for_test("material", material);
+            sh(|s| { s.song.title = "A".into(); s.song.playing = true; });
+            let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
+            let mut b = v.borrow_mut();
+            b.me = h;
+            b.settle();
+            let look = |b: &Bar, p: RECT| { let (all, wide) = (b.surface.pixels(), b.surface.w as usize * 4); (p.top as usize..p.bottom as usize).flat_map(|y| all[y * wide + p.left as usize * 4..y * wide + p.right as usize * 4].to_vec()).collect::<Vec<u8>>() };
+            let far = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 40).count();
+            b.level = [0.0; 6];
+            b.paint();
+            let place = b.around(b.bars);
+            let low = look(&b, place);
+            b.level = [1.0; 6];
+            b.paint();
+            let high = look(&b, place);
+            assert!(b.bars.w > 0.0 && far(&low, &high) > 100, "{material}: they can be seen");
+            let key = b.rides.list.keys().find(|k| *k != "song").unwrap().clone();
+            b.rides.list.get_mut(&key).unwrap().x = Glide::at(0.0); // it has a long way back
+            b.paint();
+            assert!(b.rides.moving(), "{material}");
+            assert!(far(&look(&b, place), &high) < 40, "{material}: gone while something moves");
+            for r in b.rides.list.values_mut() { let to = r.x.to; r.x.jump(to); r.fall.jump(1.0); }
+            b.level = [0.0; 6];
+            b.paint();
+            assert!(!b.rides.moving() && far(&look(&b, place), &low) < 40, "{material}: an old picture of them is left");
         }
     }
     #[test]

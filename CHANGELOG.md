@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.22.1
+
+**Now playing in the bar**
+- Short artist names were squeezed onto the progress line. They have their own place now, and a name that fits is never cut.
+- Songs, streams and videos without a length: no more hole between the title and the buttons
+- The progress line and the play button no longer jump back and forth after a click, a pause or a jump to another place. They follow the player again if it ends up somewhere else.
+- The sound bars stay visible while something else in the bar moves
+- A drag on the line ends when another window takes the pointer
+
+**Settings**
+- With a wide font, the choices no longer cover the title of an option. They go below it when there is no room.
+- The same for the names under the round buttons of the quick panel
+
 ## 1.22.0
 
 **Files**

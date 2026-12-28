@@ -186,8 +186,9 @@ impl Settings {
             let r = rect(x, y, w, 50.0);
             k.card(r);
             c.text(name, rect(x + 18.0, y, 130.0, 50.0), medium(13.5), t.strong, Align::Left);
-            c.text(about, rect(x + 160.0, y, w - 290.0, 50.0), text(12.0), t.ash, Align::Left);
-            c.text(if on { "On" } else if matches!(name, "New versions" | "Weather" | "Wallpapers" | "Your own text") { "Off" } else { "Only when you ask" }, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
+            let when = if on { "On" } else if matches!(name, "New versions" | "Weather" | "Wallpapers" | "Your own text") { "Off" } else { "Only when you ask" };
+            c.text(about, rect(x + 160.0, y, (w - 290.0).min(w - 192.0 - width(when, medium(12.0))), 50.0), text(12.0), t.ash, Align::Left);
+            c.text(when, rect(x, y, w - 18.0, 50.0), medium(12.0), if on { t.strong } else { t.ash }, Align::Right);
             y += 56.0;
         }
         y = head(y, "What it never does");

@@ -740,7 +740,9 @@ mod monkey {
     fn no_text_over_another() {
         crate::monkey::apart("settingstexts");
         let mut wrong = vec![];
-        for (theme, colors, w, h) in [("dark", "plain", 860, 520), ("light", "nord", 1080, 740), ("dark", "plain", 1900, 1000)] {
+        // Cascadia is the widest of the fonts to choose from
+        for (theme, colors, w, h, font) in [("dark", "plain", 860, 520, ""), ("dark", "plain", 860, 520, "Cascadia Code"), ("light", "nord", 1080, 740, ""), ("dark", "plain", 1900, 1000, "")] {
+            config::set_for_test("font", font);
             crate::monkey::furnish(true, theme);
             config::set_for_test("colors", colors);
             for (k, v) in [("weather", "on"), ("own_text", "x"), ("dock_screens", "all"), ("theme", if theme == "dark" { "dark" } else { "light" }), ("mullvad_bar", "on")] { config::set_for_test(k, v); }
