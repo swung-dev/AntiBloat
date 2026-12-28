@@ -38,8 +38,10 @@ To use another app: Settings, Files, "Built-in viewer" off.
 
 BACK TO NORMAL
 Close: right click on the bar, "Quit AntiBloat". The Windows taskbar is back at once.
+No bar, or no menu? Open AntiBloat.exe again: while it runs, that opens the settings.
 Remove: Windows Settings, Apps, AntiBloat, Uninstall.
-No taskbar or wallpaper? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
+No taskbar after it was ended in Windows' Task Manager? Open AntiBloat again and close it as above.
+No desktop at all? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
 
 SPOTIFY AND DISCORD
 Spicetify: Settings, Spotify. One click puts it into Spotify (the one from spotify.com, not from the Microsoft Store). The panel then shows likes, queue and lyrics. An update of Spotify throws it out again; the panel offers to put it back.

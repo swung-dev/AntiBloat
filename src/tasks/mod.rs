@@ -249,6 +249,13 @@ impl Tasks {
             return self.ask("Restart Windows Explorer?".into(), "The desktop and open folders disappear for a moment and come back.".into(), "Restart", |v| { v.say("Restarting Windows Explorer", false); let me = v.me.0 as isize; if !crate::DRY { std::thread::spawn(move || { let ok = sys::explorer::restart(); win::post(HWND(me as _), SAID, Box::into_raw(Box::new(if ok { Ok("Windows Explorer is back".to_string()) } else { Err(No::Other("Windows Explorer did not come back. Run explorer.exe".into())) })) as usize, 0); }); } });
         }
         let ids = if tree { let all: Vec<Raw> = self.snap.procs.iter().map(|p| p.raw.clone()).collect(); ids.iter().flat_map(|w| act::tree(w.0, &all)).collect() } else { ids };
+        let shell = sys::windows::process_of(win::hub());
+        if shell != 0 && ids.iter().any(|w| w.0 == shell) {
+            let ids: Vec<Who> = ids.into_iter().filter(|w| w.0 != std::process::id() && !self.snap.procs.iter().any(|p| p.raw.id == w.0 && p.facts.command.contains(" --guard "))).collect();
+            let me = self.me.0 as isize;
+            let quit = move |v: &mut Tasks| { v.say("Ending AntiBloat", false); if !crate::DRY { std::thread::spawn(move || win::post(HWND(me as _), SAID, Box::into_raw(Box::new(act::end_ours(&ids).map(|_| "AntiBloat has ended. The taskbar of Windows is back".to_string()))) as usize, 0)); } };
+            return if tree { self.ask("End AntiBloat?".into(), "Programs you have opened with it end as well. Work that is not saved in them is lost.".into(), "End", quit) } else { quit(self) };
+        }
         if act::critical(&ids) { return self.ask(format!("End {name}?"), "Windows needs this. The PC stops at once with a blue screen, and everything that is not saved is lost.".into(), "End anyway", move |v| { let r = act::end(&ids); v.told(r, "") }); }
         if system || tree && ids.len() > 1 { return self.ask(format!("End {name}?"), if tree { format!("{} processes end at once. Work that is not saved in them is lost.", ids.len()) } else { "This belongs to Windows. Something may stop working until the next start.".into() }, "End", move |v| { let r = act::end(&ids); v.told(r, "Ended") }); }
         let r = act::end(&ids);
@@ -256,7 +263,7 @@ impl Tasks {
         if let Some(s) = &self.sampler { s.pace(self.every()); }
     }
     fn ask(&mut self, title: String, text: String, yes: &'static str, what: impl FnOnce(&mut Tasks) + 'static) { self.sheet = Some(Sheet::Ask { title, text, yes, what: Box::new(what) }); self.paint(); }
-    fn rest(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.raw.asleep); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::rest(*w, on))); self.told(r, if on { "Suspended" } else { "Running again" }); }
+    fn rest(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.raw.asleep); let ids = Self::ids(&l); let r = first(ids.iter().filter(|w| w.0 != std::process::id()).map(|w| act::rest(*w, on))); self.told(r, if on { "Suspended" } else { "Running again" }); }
     fn ease(&mut self) { let l = self.chosen(); let on = !l.iter().all(|p| p.eased); let ids = Self::ids(&l); let r = first(ids.iter().map(|w| act::ease(*w, on))); self.told(r, if on { "Efficiency mode on" } else { "Efficiency mode off" }); }
     fn file(&self) -> Option<String> {
         match self.sel.as_ref()? {
@@ -693,6 +700,33 @@ mod tests {
         v.surface.save("tasks-online.bmp");
         drop(v);
         win::close(h);
+    }
+    /// Its windows share one group with this one, which must not end first
+    #[test]
+    fn ends_antibloat_as_a_whole() {
+        struct Shell;
+        impl View for Shell { fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None } }
+        monkey::apart("tasksours");
+        monkey::furnish(true, "dark");
+        let (hub, _shell) = win::open(Shell, win::floating("AntiBloat.Hub")).unwrap();
+        let (h, v) = window(1.0, Some(0)).unwrap();
+        let mut v = v.borrow_mut();
+        v.sampler = None;
+        let p = |id: u32, exe: &str| Proc { raw: Raw { id, name: exe.into(), ..Default::default() }, facts: std::sync::Arc::new(data::Facts { title: exe.into(), path: format!(r"C:\Apps\{exe}"), ..Default::default() }), ..Default::default() };
+        // The process of the made-up shell is this one
+        v.heard(Snap { procs: vec![p(std::process::id(), "AntiBloat.exe"), p(4_000_001, "AntiBloat.exe"), p(4_000_002, "Other.exe")], pc: Default::default() });
+        let said = |v: &Tasks| v.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+        v.sel = Some(Key::Group(r"c:\apps\other.exe".into()));
+        v.end(false);
+        assert_eq!(said(&v), "Other.exe ended");
+        v.sel = Some(Key::Group(r"c:\apps\antibloat.exe".into()));
+        v.end(false);
+        assert_eq!(said(&v), "Ending AntiBloat");
+        v.end(true);
+        assert!(matches!(&v.sheet, Some(Sheet::Ask { title, .. }) if title == "End AntiBloat?"));
+        drop(v);
+        win::close(h);
+        win::close(hub);
     }
     #[test]
     fn nothing_overlaps() {

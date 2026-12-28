@@ -17,9 +17,20 @@ fn the_one(who: Who, rights: PROCESS_ACCESS_RIGHTS) -> Result<Open, No> {
 }
 /// Ends all of them and returns the first error
 pub fn end(l: &[Who]) -> Result<(), No> { if crate::DRY { return Ok(()); } really_end(l) }
+/// This process is the last one, or the others would stay
+fn in_order(l: &[Who]) -> Vec<Who> { let mut l = l.to_vec(); l.sort_by_key(|w| w.0 == std::process::id()); l }
+/// Ends AntiBloat the way "Quit" does, so the taskbar, the wallpaper and the colours of Windows come back. `l`: what has to be gone afterwards, without this process and the guard.
+pub fn end_ours(l: &[Who]) -> Result<(), No> {
+    // Notepad and Files keep their tabs
+    if l.len() > 1 { crate::install::close_windows(); }
+    crate::install::stop();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    // A shell that hangs. The guard sees that and puts the taskbar back.
+    really_end(l)
+}
 fn really_end(l: &[Who]) -> Result<(), No> {
     let mut r = Ok(());
-    for w in l {
+    for w in &in_order(l) {
         let one = the_one(*w, PROCESS_TERMINATE).and_then(|h| unsafe { TerminateProcess(h.0, 1) }.map_err(no));
         // May have ended together with its parent
         if r.is_ok() && one.as_ref().is_err_and(|e| *e != No::Gone) { r = one; }
@@ -101,6 +112,33 @@ mod tests {
         assert!(c.try_wait().unwrap().is_none(), "the wrong one was ended");
         assert_eq!(really_end(&[w]), Ok(()));
         assert_eq!(c.wait().unwrap().code(), Some(1));
+    }
+    #[test]
+    fn this_process_ends_last() { let me = std::process::id(); assert_eq!(in_order(&[(5, 1), (me, 2), (3, 3), (9, 4)]), [(5, 1), (3, 3), (9, 4), (me, 2)]); }
+    /// Like "Quit": the shell is asked first, then the rest is ended, and this process goes on
+    #[test]
+    fn our_own_shell_quits_by_itself() {
+        use crate::ui::win;
+        struct Shell(std::sync::Arc<std::sync::atomic::AtomicU32>);
+        impl win::View for Shell { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { if m == crate::shell::QUIT { self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst); unsafe { windows::Win32::UI::WindowsAndMessaging::PostQuitMessage(0); } } None } }
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (tell, ready) = std::sync::mpsc::channel();
+        let n = asked.clone();
+        let shell = std::thread::spawn(move || {
+            crate::monkey::apart("ours");
+            let (h, _v) = win::open(Shell(n), win::floating("AntiBloat.Hub")).unwrap();
+            tell.send(()).unwrap();
+            win::run(|_| false);
+            win::close(h);
+        });
+        ready.recv().unwrap();
+        crate::monkey::apart("ours");
+        assert!(!win::hub().is_invalid());
+        let mut c = stand_in();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(end_ours(&[who(c.id())]), Ok(()));
+        assert_eq!((asked.load(std::sync::atomic::Ordering::SeqCst), c.wait().unwrap().code(), win::hub().is_invalid()), (1, Some(1), true));
+        shell.join().unwrap();
     }
     #[test]
     fn a_tree_has_only_younger_ones() {

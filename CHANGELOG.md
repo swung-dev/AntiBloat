@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.1
+
+**Fixed**
+- Opening AntiBloat while it is already running did nothing. It shows the settings now, as it should.
+- Ending AntiBloat in its own Task Manager closed the Task Manager and left the rest running, or left the PC without a taskbar. It quits properly now: the taskbar, wallpaper and colours of Windows come back, and the Task Manager stays open.
+- Suspending AntiBloat in its own Task Manager no longer freezes that window
+
 ## 1.23.0
 
 **Light terminals**

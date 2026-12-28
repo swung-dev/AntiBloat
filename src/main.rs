@@ -101,7 +101,8 @@ fn main() {
         "--report" => ui::win::post(ui::win::hub(), shell::REPORT, 0, 0),
         "--quit" => ui::win::post(ui::win::hub(), shell::QUIT, 0, 0),
         "" | "--again" => {
-            if !first("AntiBloat.Shell") { return sys::ourselves("--settings"); }
+            // Not `ourselves`: this process would be gone before its thread has started anything
+            if !first("AntiBloat.Shell") { if let Ok(me) = std::env::current_exe() { sys::start_now(&me.to_string_lossy(), "--settings", None, false); } return; }
             shell::run(arg(1).parse().unwrap_or(0));
             std::process::exit(0);
         }

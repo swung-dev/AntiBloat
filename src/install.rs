@@ -11,7 +11,7 @@ fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_defau
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
 
 /// Ends the shell and waits until the taskbar is back
-fn stop() { let h = win::hub(); if h.is_invalid() { return; } win::post(h, crate::shell::QUIT, 0, 0); for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(100)); if win::hub().is_invalid() { break; } } std::thread::sleep(std::time::Duration::from_millis(400)); }
+pub fn stop() { let h = win::hub(); if h.is_invalid() { return; } win::post(h, crate::shell::QUIT, 0, 0); for _ in 0..50 { std::thread::sleep(std::time::Duration::from_millis(100)); if win::hub().is_invalid() { break; } } std::thread::sleep(std::time::Duration::from_millis(400)); }
 
 pub fn install() -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -69,7 +69,7 @@ pub fn install() -> Result<(), String> {
 
 /// Removes the program, not the changes made to Windows
 /// Open windows lock the exe
-fn close_windows() {
+pub fn close_windows() {
     use windows::Win32::UI::WindowsAndMessaging::*;
     for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Settings"] { if let Ok(h) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(h, WM_CLOSE, 0, 0); } }
 }
