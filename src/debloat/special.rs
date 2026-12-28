@@ -1,16 +1,16 @@
 //! Changes that need code. Each one reports its state, records the old one and restores it.
-use super::steps::{Back, How, Was, Whom, text};
+use super::{keep, steps::{Back, How, Was, Whom, text}};
 use crate::sys::reg::{self, Raw, Root};
 use std::path::{Path, PathBuf};
 use windows::{Win32::{Foundation::*, Security::{Authorization::*, *}}, core::{HSTRING, PWSTR}};
 
-pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive"];
+pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep"];
 pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").or_else(|| name.strip_prefix("off:")).is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
 pub fn words(name: &str) -> String {
     match name {
         "hibernate" => "Hibernation file: removed".into(), "numlock.on" => "Num Lock: on, here and on the sign-in screen".into(), "numlock.off" => "Num Lock: off, here and on the sign-in screen".into(),
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
-        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(),
+        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task AntiBloat Keep: a check after signing in".into(),
         f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
 }
@@ -156,6 +156,7 @@ pub fn how(name: &str, whom: &Whom) -> How {
         "pins" | "pins.all" => match if name == "pins" { home(whom).filter(|h| h.join(PINS).parent().is_some_and(Path::is_dir)) } else { new_ones() } { None => How::Missing, Some(h) => done(std::fs::read(h.join(PINS)).is_ok_and(|b| b == BLANK)) },
         "storesearch" => match home(whom).map(|h| h.join(STORE)).filter(|f| f.parent().is_some_and(Path::is_dir)) { None => How::Missing, Some(f) => done(rights(&f).is_some_and(|r| r.contains(NOBODY))) },
         "edge" => there(reg::exists(Root::Machine, EDGE)),
+        "keep" => done(keep::there()),
         "onedrive" => { let (r, p) = whom.place(true, ONEDRIVE); there(reg::exists(r, &p)) }
         f => match part(f).and_then(|(f, on)| Some((reg::dword(Root::Machine, &format!("{PARTS}\\{f}"), "Selection")?, on))) { None => How::Missing, Some((n, on)) => done((n != 0) == on) },
     }
@@ -164,6 +165,7 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
     let file = |h: PathBuf| { let b = std::fs::read(h.join(PINS)); (h.to_string_lossy().to_string(), b.ok().map(|b| to_hex(&b))) };
     Some(match name {
         "hibernate" => Was::Special { on: how(name, whom) == How::Open },
+        "keep" => Was::Special { on: false },
         "numlock.on" | "numlock.off" => Was::Values { list: keyboards(whom).iter().map(|(r, p)| reg::read(*r, p, NUM)).collect() },
         "pins" => { let h = home(whom)?; if !straight(&h, PINS) { return None; } Was::Files { list: vec![file(h)] } }
         "pins.all" => Was::Files { list: homes().into_iter().filter(|h| straight(h, PINS)).map(file).collect() },
@@ -175,6 +177,7 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
 pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
     match (name, was) {
         ("hibernate", _) => hibernate(false)?,
+        ("keep", _) => keep::on(whom)?,
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { reg::write(*r, p, NUM, &with_num(v, name == "numlock.on")).map_err(text)?; },
         ("pins" | "pins.all", Was::Files { list }) => clear(&list.iter().map(|l| l.0.clone().into()).collect::<Vec<_>>())?,
         ("storesearch", _) => { let h = home(whom).ok_or("no folder")?; if !straight(&h, STORE) { return Err("a folder of the Store leads somewhere else".into()); } close(&h.join(STORE))? }
@@ -199,6 +202,7 @@ pub fn undo(name: &str, whom: &Whom, was: &Was) -> Result<Back, String> {
     if how(name, whom) == How::Open && !waits(name) { return Ok(Back::Changed); }
     match (name, was) {
         ("hibernate", Was::Special { on }) => if *on { hibernate(true)? },
+        ("keep", _) => keep::off()?,
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { match v { Some(v) => { reg::write(*r, p, NUM, v).map_err(text)?; } None => reg::remove(*r, p, NUM).map_err(text)? } },
         ("pins" | "pins.all", Was::Files { list }) => put_back(list)?,
         ("storesearch", Was::Rights { sddl }) => { let h = home(whom).ok_or("no folder")?; if !straight(&h, STORE) { return Err("a folder of the Store leads somewhere else".into()); } open_again(&h.join(STORE), sddl)? }

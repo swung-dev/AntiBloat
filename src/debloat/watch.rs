@@ -1,5 +1,5 @@
 //! Checks after a Windows update whether removed things came back.
-use super::{facts, journal, packages, steps::{self, How, Whom}};
+use super::{facts, journal, keep, packages, steps::{self, How, Whom}};
 use crate::{config::cfg, shell::RETURNED, ui::win};
 use windows::Win32::{Foundation::HWND, System::Com::*};
 
@@ -16,8 +16,9 @@ pub fn after_update(hub: HWND) {
     if !cfg().on("watch") || cfg().seen_build == facts::exact_build() { return; }
     let hub = hub.0 as isize;
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(25)); // signing in is busy enough
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        // Signing in is busy enough. What the task puts right a minute later is no news.
+        std::thread::sleep(std::time::Duration::from_secs(if keep::there() { 150 } else { 25 }));
         let l = returned();
         let before = cfg().seen_build.split('.').next().and_then(|b| b.parse().ok()).unwrap_or(0);
         if before > 0 { let u = crate::config::Update { build: facts::exact_build(), before, at: crate::stamp().chars().take(10).collect(), returned: l.clone() }; crate::config::change(|c| { c.updates_seen.push(u); while c.updates_seen.len() > 12 { c.updates_seen.remove(0); } }); }

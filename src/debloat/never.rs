@@ -6,7 +6,7 @@ pub const SERVICES: &[&str] = &[
     "wlidsvc", "TokenBroker", "VaultSvc", "NgcSvc", "NgcCtnrSvc", "KeyIso", "SamSs", "Netlogon", "ProfSvc", "UserManager", "gpsvc", "WbioSrvc",
     "WinDefend", "WdNisSvc", "Sense", "SecurityHealthService", "wscsvc", "mpssvc", "BFE", "webthreatdefsvc",
     "RpcSs", "RpcEptMapper", "DcomLaunch", "LSM", "Schedule", "EventLog", "EventSystem", "PlugPlay", "Power", "Winmgmt", "SystemEventsBroker", "TimeBrokerSvc", "BrokerInfrastructure", "CoreMessagingRegistrar", "Themes", "FontCache", "W32Time", "sppsvc",
-    "Dhcp", "Dnscache", "nsi", "NlaSvc", "netprofm", "WlanSvc", "Wcmsvc", "LanmanWorkstation", "WinHttpAutoProxySvc", "bthserv", "BTAGService", "DeviceAssociationService",
+    "Dhcp", "Dnscache", "nsi", "NlaSvc", "netprofm", "WlanSvc", "Wcmsvc", "WinHttpAutoProxySvc", "bthserv", "BTAGService", "DeviceAssociationService",
     "Audiosrv", "AudioEndpointBuilder", "DispBrokerDesktopSvc", "hidserv", "TabletInputService", "TextInputManagementService", "vgc", "EasyAntiCheat", "BEService",
 ];
 
@@ -44,7 +44,7 @@ pub const RISKY_SERVICES: &[&str] = &["webthreatdefsvc", "webthreatdefusersvc"];
 
 /// Entries that touch these must carry a red warning
 #[cfg(test)]
-pub const CAREFUL: &[&str] = &[r"ux\settings|pause", r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
+pub const CAREFUL: &[&str] = &[r"ux\settings|pause", r"windows defender\real-time protection", "smartscreen", "|consentpromptbehavioradmin", "|promptonsecuredesktop", "service|spooler", "service|lanmanworkstation", "service|rasman", "service|wsearch", "service|termservice", "deviceguard", "nt\\systemrestore|disablesr", "|preventdeviceencryption", "|maintenancedisabled", "|submitsamplesconsent", "pushnotifications|toastenabled", "|windowarrangementactive", "|nostartmenumoreprograms", r"accessibility\keyboard response", r"accessibility\highcontrast"];
 #[cfg(test)]
 pub fn careful(what: &str) -> bool { let w = what.to_lowercase(); CAREFUL.iter().any(|c| w.contains(c)) }
 

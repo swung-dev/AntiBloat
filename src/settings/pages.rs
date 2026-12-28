@@ -11,7 +11,7 @@ use std::cell::RefCell;
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
 fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
 fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::XLite => "X-Lite", Level::Hand => "By hand" } }
-const LEVELS: [(Level, &str); 5] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list."), (Level::XLite, "What Windows X-Lite removes: also Edge, built-in apps, indexing and protection.")];
+const LEVELS: [(Level, &str); 5] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list."), (Level::XLite, "As few processes as Windows allows, and they stay off: also Edge, built-in apps, printing, shared folders, indexing and protection.")];
 
 /// Describes a step with its registry path or name
 fn words(s: &Step) -> String {

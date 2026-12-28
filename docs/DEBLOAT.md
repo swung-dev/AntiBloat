@@ -2,7 +2,7 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-263 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+271 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
@@ -10,10 +10,10 @@
 | Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
 | Strong | 28 | Also background services and features that some people use |
 | Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
-| X-Lite | 18 | What Windows X-Lite removes: also Edge, the built-in apps, indexing, Defender, SmartScreen, UAC and updates |
-| By hand | 92 | Your choice, never part of a level |
+| X-Lite | 28 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
+| By hand | 90 | Your choice, never part of a level |
 
-🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 22 of them.
+🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 24 of them.
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -90,7 +90,7 @@ What Windows tells Microsoft, and apps tell each other.
 | Backup of your apps and settings to Microsoft | Strong | Windows no longer keeps a list of your apps and settings in your Microsoft account. | A new PC does not offer you the apps and settings of this one. |
 | Family safety in the background | Maximum | The tasks that report to the family of a Microsoft account stay off. | Parental controls on this PC. |
 | Energy reports | Maximum | Windows no longer examines the energy use of this PC when it is idle. | The report that Windows makes by itself. You can still make one with powercfg. |
-| Windows Health and Optimized Experiences | By hand | A newer service that watches this PC "for a better user experience". Microsoft does not say what it reports. | Nobody has described what else it does. If something feels odd afterwards, take this back first. |
+| Windows Health and Optimized Experiences | X-Lite | A newer service that watches this PC "for a better user experience". Microsoft does not say what it reports. | Nobody has described what else it does. If something feels odd afterwards, take this back first. |
 | Text messages in the cloud | Light | Windows stores no text messages on Microsoft's servers. |  |
 | Listening for a wake word | Recommended | No app listens to your microphone while it waits for its name. | Starting an assistant by voice, such as "Hey Copilot". |
 | Steps Recorder | Recommended | Takes away the old tool that records your clicks and screens for support. | Steps Recorder. |
@@ -290,7 +290,7 @@ Nothing here touches the games themselves.
 | Looking for devices on the network | Maximum | No search for TVs, media servers and similar devices in the background. | Casting to a TV from Windows, and routers that open ports for games by UPnP. |
 | Intel's helper services | Maximum | Three small programs that come with Intel's drivers. The drivers work without them. | Messages from Intel's storage and management tools. |
 | Parental controls | Strong | The service behind Family Safety. | Time limits for children's accounts. |
-| Printing | By hand | Stops the print service, which several attacks have used. | 🔴 You cannot print any more, not even to a PDF file. |
+| Printing | X-Lite | Stops the print service, which several attacks have used. | 🔴 You cannot print any more, not even to a PDF file. |
 | Search index | X-Lite | No indexing in the background. | 🔴 The Windows search gets slow and misses files. Outlook no longer finds old mail. |
 | Preloading apps (SysMain) | By hand | Helps PCs with a hard disk. With an SSD it changes little either way. | Apps you use often may open a moment later. |
 | Collectors for diagnosis | Strong | Two services that gather data for Microsoft's support and for developers. | The troubleshooters in the Settings app. |
@@ -298,6 +298,12 @@ Nothing here touches the games themselves.
 | Sensors | Maximum | For tablets and laptops that turn the picture and adapt the brightness. | Turning the picture and adapting the brightness by themselves. |
 | Windows Mixed Reality | Strong | Starts only for headsets of this kind. SteamVR and Quest do not need it. |  |
 | Remote Desktop to this PC | By hand | Nobody can sign in to this PC over the network, even with your password. | 🔴 If you control this PC from elsewhere, you lock yourself out. Connecting from here to others still works. |
+| Services that start again by themselves | X-Lite | "Only when needed" is not enough for these: Windows finds a need at almost every start. They are switched off for good: the compatibility assistant, calls, payment by NFC, links to moved files and the AI service. | Calls on the PC, also through Phone Link, paying by NFC, and AI functions of Windows and its apps. |
+| Shared folders in the network | X-Lite | The two services for folders and drives of other PCs, and for sharing your own. | 🔴 Network drives, a NAS and shared folders no longer open, and nobody reaches yours. Programs that keep their files there stop working. |
+| VPN and dial-up of Windows | X-Lite | The services for VPN connections made in the Windows settings, and for internet through a modem with a user name. VPN programs with a driver of their own, such as Mullvad, do not need them. | 🔴 Such connections no longer work, and neither do VPN programs that use the VPN of Windows. A PC that goes online that way loses its internet. |
+| Service of the clipboard history | X-Lite | Copy and paste work without it. | Win + V, and pasting what you copied on another device. |
+| Measuring the network for streams | X-Lite | Helps a few programs that send video through your home network. | Casting and streaming games to another device can stutter more often. |
+| MIDI | X-Lite | For keyboards and other instruments that are connected to the PC. | Such instruments, and music programs that use them. |
 
 ## Windows Update
 
@@ -348,6 +354,8 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Messages while Windows starts and stops | By hand | Windows says what it is doing instead of "Please wait". |  |
 | Keys for accessibility | By hand | Holding Shift, holding Num Lock and similar no longer ask anything in the middle of a game. | 🔴 People who need filter keys, toggle keys, mouse keys or high contrast can no longer switch them on from the keyboard. The Settings app still can. |
 | Saving power for programs in the back | X-Lite | Windows no longer slows down programs you do not look at. | A laptop runs shorter on its battery and gets warmer. |
+| Icon of Windows Security | X-Lite | The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start. | The icon, and the warning sign on it when something is wrong. |
+| Keep it switched off | X-Lite | Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. | What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in AntiBloat instead. Your own settings, apps and protection are not part of this. |
 | Automatic maintenance | By hand | Windows does nothing by itself at night. | 🔴 Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late. |
 | System Restore | By hand | Frees the space that restore points take. | 🔴 If a driver or an update breaks Windows, you have no earlier state to go back to. AntiBloat's own undo keeps working. |
 

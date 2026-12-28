@@ -4,7 +4,8 @@ Please report security problems through [GitHub's private form](https://github.c
 
 ## Relevant parts
 
-- `src/debloat/engine.rs` is the only code that runs elevated. It accepts ids from the built-in catalogue, never commands.
+- `src/debloat/engine.rs` runs elevated. It accepts ids from the built-in catalogue, never commands.
+- `src/debloat/keep.rs` is the only other code that runs elevated: a scheduled task after signing in, if you chose "Keep it switched off". It repeats steps from the journal only if they are in the catalogue as well, and never those that turn off protection. Its program is a copy in `C:\ProgramData\AntiBloat`.
 - `src/debloat/never.rs` lists what the debloater never touches, such as the firewall and the update services. Defender, SmartScreen, UAC and updates are only turned off or paused after two confirmations.
 - The journal in `C:\ProgramData\AntiBloat` is writable by administrators only.
 - The Spicetify extension connects to 127.0.0.1 with a random key. Other origins are rejected.

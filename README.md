@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.28.0.zip
+Get-FileHash .\AntiBloat-1.29.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -68,7 +68,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [262 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [271 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -76,20 +76,20 @@ There are [262 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 | Recommended | Also AI, widgets and preinstalled apps hardly anyone opens |
 | Strong | Also background services and features some people use |
 | Maximum | Also apps and conveniences you might miss |
-| X-Lite | What Windows X-Lite removes: also Edge, the built-in apps, Gaming Services, indexing, Defender, SmartScreen, UAC and updates. Not recommended for most people |
+| X-Lite | As few processes as Windows allows, and they stay off: also Edge, the built-in apps, Gaming Services, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates. Not recommended for most people |
 
 - Every entry says what you lose. Entries that can break something are red and need a second confirmation. Only X-Lite includes them.
 - The previous value of each setting is saved, and undo restores exactly that value.
 - Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
 - What it switches off also stops right away: services, leftovers of removed apps and helper processes. Processes that Windows needs and programs with an open window are never ended.
 - Each change is read back after it was made. You get a list of what didn't work.
-- After a Windows update, AntiBloat tells you what came back.
+- After a Windows update, AntiBloat tells you what came back. With X-Lite, a scheduled task also looks once after each sign-in, switches off again what Windows has switched on, and ends. It leaves your own settings, apps and protection alone, and removes itself when AntiBloat is gone.
 - The firewall and the update services are never touched. There's a test for that.
 - Defender's real-time protection, SmartScreen and UAC can be turned off and updates can be paused, but I recommend keeping all of them on. They need an extra confirmation, and a setup file can't include them. For Defender you have to turn off Tamper Protection in Windows Security yourself first.
 
 <img src="docs/images/careful.png" alt="Second confirmation for red entries" width="820">
 
-The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider) and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
+The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider), its [guidance on services](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services), and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
 
 There are also pages for leftovers of uninstalled programs, app permissions, autostart, and a setup file to repeat everything on another PC.
 

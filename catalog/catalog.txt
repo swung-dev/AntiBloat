@@ -299,7 +299,7 @@ task \Microsoft\Windows\Shell\FamilySafetyRefreshTask
 ! The report that Windows makes by itself. You can still make one with powercfg.
 task \Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem
 
-# privacy.health | Windows Health and Optimized Experiences | hand
+# privacy.health | Windows Health and Optimized Experiences | xlite
 > A newer service that watches this PC "for a better user experience". Microsoft does not say what it reports.
 ! Nobody has described what else it does. If something feels odd afterwards, take this back first.
 svc whesvc disabled
@@ -1424,7 +1424,7 @@ svc jhi_service manual
 ! Time limits for children's accounts.
 svc WpcMonSvc manual
 
-# services.printer | Printing | hand
+# services.printer | Printing | xlite
 > Stops the print service, which several attacks have used.
 !! You cannot print any more, not even to a PDF file.
 ? keep printer
@@ -1469,6 +1469,47 @@ svc MixedRealityOpenXRSvc manual
 !! If you control this PC from elsewhere, you lock yourself out. Connecting from here to others still works.
 svc TermService disabled
 svc UmRdpService disabled
+
+# services.again | Services that start again by themselves | xlite
+> "Only when needed" is not enough for these: Windows finds a need at almost every start. They are switched off for good: the compatibility assistant, calls, payment by NFC, links to moved files and the AI service.
+! Calls on the PC, also through Phone Link, paying by NFC, and AI functions of Windows and its apps.
+svc PcaSvc disabled
+svc PhoneSvc disabled
+svc SEMgrSvc disabled
+svc TrkWks disabled
+svc WSAIFabricSvc disabled
+reg HKLM\~POL\Windows\AppCompat :: DisablePCA = dword:1
+task \Microsoft\Windows\Application Experience\PcaPatchDbTask
+
+# services.sharing | Shared folders in the network | xlite
+> The two services for folders and drives of other PCs, and for sharing your own.
+!! Network drives, a NAS and shared folders no longer open, and nobody reaches yours. Programs that keep their files there stop working.
+? keep share
+svc LanmanWorkstation disabled
+svc LanmanServer disabled
+
+# services.dialup | VPN and dial-up of Windows | xlite
+> The services for VPN connections made in the Windows settings, and for internet through a modem with a user name. VPN programs with a driver of their own, such as Mullvad, do not need them.
+!! Such connections no longer work, and neither do VPN programs that use the VPN of Windows. A PC that goes online that way loses its internet.
+? keep dialup
+svc RasMan disabled
+svc SstpSvc disabled
+svc RasAuto disabled
+
+# services.clipboard | Service of the clipboard history | xlite
+> Copy and paste work without it.
+! Win + V, and pasting what you copied on another device.
+svc cbdhsvc disabled
+
+# services.streams | Measuring the network for streams | xlite
+> Helps a few programs that send video through your home network.
+! Casting and streaming games to another device can stutter more often.
+svc QWAVE disabled
+
+# services.midi | MIDI | xlite
+> For keyboards and other instruments that are connected to the PC.
+! Such instruments, and music programs that use them.
+svc midisrv disabled
 
 == updates | Windows Update | Updates stay on, unless you pause them under Security.
 
@@ -1660,6 +1701,17 @@ reg HKCU\Control Panel\Accessibility\HighContrast :: Flags = sz:122
 ! A laptop runs shorter on its battery and gets warmer.
 ? keep battery
 reg HKLM\System\CurrentControlSet\Control\Power\PowerThrottling :: PowerThrottlingOff = dword:1
+
+# system.shield | Icon of Windows Security | xlite
+> The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start.
+! The icon, and the warning sign on it when something is wrong.
+reg HKLM\~CV\Explorer\StartupApproved\Run :: SecurityHealth = hex:03,00,00,00,00,00,00,00,00,00,00,00
+end SecurityHealthSystray.exe
+
+# system.keep | Keep it switched off | xlite
+> Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background.
+! What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in AntiBloat instead. Your own settings, apps and protection are not part of this.
+special keep
 
 # system.care | Automatic maintenance | hand
 > Windows does nothing by itself at night.

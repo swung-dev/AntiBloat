@@ -99,6 +99,25 @@ mod tests {
         // Everything that would stop the PC is on the list or is refused as critical
         for p in procs::Lister::default().read().iter().filter(|p| p.id > 4) { if procs::open(p.id, PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|h| h.critical()) { assert!(!may(&p.name), "{} is critical", p.name); } }
     }
+    /// Read only. Counts the running processes that would end with a level: hosts with nothing but switched off services in them, and the helpers.
+    #[test]
+    #[ignore = "only counts, for a look"]
+    fn what_the_levels_free_here() {
+        use crate::debloat::{catalog::{CATALOG, Level, Step}, facts};
+        let (procs, here) = (procs::Lister::default().read(), facts::look());
+        let hosts = list(&Handle(unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE) }.unwrap()));
+        println!("{} processes, {} services running", procs.len(), hosts.len());
+        for level in [Level::Max, Level::XLite] {
+            let l: Vec<_> = CATALOG.entries.iter().filter(|e| e.level <= level && !e.keep.iter().any(|k| here.get(k.as_str()) == Some(&true))).collect();
+            let off = |s: &str| l.iter().flat_map(|e| &e.steps).any(|x| matches!(x, Step::Service { name, start: 4 } if is(s, name)));
+            let gone: Vec<String> = procs.iter().filter_map(|p| {
+                let s: Vec<&str> = hosts.iter().filter(|h| h.id == p.id).map(|h| h.name.as_str()).collect();
+                if !s.is_empty() { return s.iter().all(|s| off(s)).then(|| format!("{} ({})", p.name, s.join(", "))); }
+                l.iter().flat_map(|e| &e.ends).any(|x| x.eq_ignore_ascii_case(&p.name)).then(|| p.name.clone())
+            }).collect();
+            println!("{level:?}: {} would end: {}", gone.len(), gone.join("; "));
+        }
+    }
     #[test]
     fn a_service_and_its_copies() {
         assert!(is("PhoneSvc", "phonesvc") && is("webthreatdefusersvc_9453d", "webthreatdefusersvc") && !is("UserDataSvcX", "UserDataSvc") && !is("Phone", "PhoneSvc") && !is("PhoneSvc_", "PhoneSvc_x") && !is("BITS_backup", "BITS"));

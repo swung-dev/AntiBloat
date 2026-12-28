@@ -6,8 +6,8 @@
 5 ICON "notepad.ico"
 1 24 "antibloat.manifest"
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,28,0,0
-PRODUCTVERSION 1,28,0,0
+FILEVERSION 1,29,0,0
+PRODUCTVERSION 1,29,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -17,10 +17,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "swung-dev"
       VALUE "FileDescription", "AntiBloat"
-      VALUE "FileVersion", "1.28.0"
+      VALUE "FileVersion", "1.29.0"
       VALUE "LegalCopyright", "Copyright (c) 2026 swung-dev, MIT licence"
       VALUE "ProductName", "AntiBloat"
-      VALUE "ProductVersion", "1.28.0"
+      VALUE "ProductVersion", "1.29.0"
       VALUE "OriginalFilename", "AntiBloat.exe"
     END
   END

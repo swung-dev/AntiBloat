@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.29.0
+
+**X-Lite: fewer processes, and they stay off**
+- "Keep it switched off" is new. Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. Your own settings, your apps, and protection such as Defender are not part of it.
+- Some services were set to "only when needed", and Windows started them at almost every start anyway. X-Lite switches these off: the compatibility assistant, calls, payment by NFC, links to moved files and the AI service.
+- More that Windows X-Lite switches off: printing and shared folders. Both are red and stay as they are when you have a printer, a network drive or a shared folder.
+- Also new in X-Lite: the services for VPN and dial-up of Windows, the clipboard history, streams and MIDI, the icon of Windows Security, and "Windows Health and Optimized Experiences"
+- If you have used X-Lite before, open Debloat and choose it again to get the new entries
+- Not taken over from Windows X-Lite: switching off the firewall and the update service. That frees no process, and the Store stops working without them.
+
+**Debloater**
+- The folder of the journal is asked from Windows now, and no longer from a variable that programs can change
+
 ## 1.28.0
 
 **Music, videos and pictures**

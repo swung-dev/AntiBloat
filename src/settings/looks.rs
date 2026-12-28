@@ -45,7 +45,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E790}", "Black is black", "Themes can leave the background alone and only change the accents.", "color_all"),
     ("\u{E896}", "Many more apps to get", "Over 130 programs, with Discord PTB and Canary.", "page:get"),
     ("\u{E7BA}", "Defender, SmartScreen and UAC", "They can be turned off now, at the end of the debloater. Recommended: keep them on.", "page:debloat"),
-    ("\u{EA99}", "X-Lite level", "Removes what Windows X-Lite removes, on top of Maximum. Read the red lines first.", "page:debloat"),
+    ("\u{EA99}", "X-Lite level", "As few processes as Windows allows, and they stay off. Read the red lines first.", "page:debloat"),
     ("\u{E916}", "Smoother animations", "Everything slides out of the bar in one movement. You can turn them down here.", "page:look"),
     ("\u{E91B}", "AntiBloat picks your wallpaper", "Black pictures in the dark theme, white ones in the light theme. Anime, space, nature and more, changed as often as you like.", "page:wall"),
     ("\u{E72E}", "Mullvad moved", "It has its own page in the panel and here in the settings. The lock in the bar is optional now.", "page:vpn"),

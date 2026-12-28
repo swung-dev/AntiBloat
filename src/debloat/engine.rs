@@ -1,5 +1,5 @@
 //! Applies changes with administrator rights. It only accepts ids from the catalogue, never commands.
-use super::{catalog::{CATALOG, Restart}, cleanup, facts, journal, packages, quiet, startup, steps::{self, Back, How, Whom}};
+use super::{catalog::{CATALOG, Entry, Restart}, cleanup, facts, journal, keep, packages, quiet, startup, steps::{self, Back, How, Whom}};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
 use windows::{
@@ -67,17 +67,24 @@ fn told(good: bool, text: impl Into<String>) { say(News::Said { good, text: text
 
 pub fn is_admin() -> bool { unsafe { IsUserAnAdmin().as_bool() } }
 
+/// Belongs to the administrators or to Windows, so nobody else can change its rights
+pub(super) fn trusted(path: &std::path::Path) -> windows::core::Result<bool> {
+    unsafe {
+        let (mut owner, mut d) = (PSID::default(), PSECURITY_DESCRIPTOR::default());
+        GetNamedSecurityInfoW(&HSTRING::from(path.as_os_str()), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(&mut owner), None, None, None, &mut d).ok()?;
+        let good = IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool() || IsWellKnownSid(owner, WinLocalSystemSid).as_bool();
+        LocalFree(Some(HLOCAL(d.0)));
+        Ok(good)
+    }
+}
+
 /// Journal folder, writable by administrators only. A folder planted by someone else is moved away.
-fn folder() -> windows::core::Result<()> {
+pub(super) fn folder() -> windows::core::Result<()> {
     let dir = journal::folder();
     let name = HSTRING::from(dir.as_os_str());
     unsafe {
         if dir.exists() {
-            let (mut owner, mut d) = (PSID::default(), PSECURITY_DESCRIPTOR::default());
-            GetNamedSecurityInfoW(&name, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(&mut owner), None, None, None, &mut d).ok()?;
-            let good = IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool() || IsWellKnownSid(owner, WinLocalSystemSid).as_bool();
-            LocalFree(Some(HLOCAL(d.0)));
-            if good { return Ok(()); }
+            if trusted(&dir)? { return Ok(()); }
             std::fs::rename(&dir, dir.with_extension(format!("moved-{}", std::process::id())))?;
         }
         let mut d = PSECURITY_DESCRIPTOR::default();
@@ -106,6 +113,7 @@ pub fn run(path: &str) {
     if let Err(e) = folder() { return crate::log(&format!("journal folder: {e}")); }
     let _ = std::fs::remove_file(progress());
     work(&job);
+    keep::renew();
 }
 
 pub fn work(job: &Job) {
@@ -153,18 +161,21 @@ pub fn work(job: &Job) {
         if changed { restart = restart.max(e.restart); told(true, e.title.clone()); }
     }
     // Whatever belongs to entries that are switched off, also from earlier runs, ends now and not only after a restart
-    if made + undone > 0 {
-        let mut ids: Vec<String> = journal::standing().into_iter().map(|r| r.entry).collect();
-        ids.sort(); ids.dedup();
-        for e in ids.iter().filter_map(|i| CATALOG.get(i)) {
-            for s in &e.steps { if let super::catalog::Step::Service { name, .. } = s && steps::how(s, &whom, &[]) == How::Done { quiet::service(name); } }
-            quiet::programs(&e.ends);
-        }
-    }
+    if made + undone > 0 { sweep(&whom, 3, |_| true); }
     for c in &job.clean { let b = cleanup::clean(c); say(News::Freed { bytes: b }); say(News::Step); }
     for c in &job.startup { match startup::set(c, &whom) { Ok(()) => made += 1, Err(x) => { failed += 1; told(false, format!("{}: {x}", c.name)); } } say(News::Step); }
     say(News::Count { before, after: quiet::count() });
     say(News::End { made, undone, failed, explorer: restart == Restart::Explorer, pc: restart == Restart::Pc });
+}
+
+/// Ends the services and helpers of the entries that are switched off. `least`: start type, 3 includes services that may run when something needs them. Returns how many programs that were.
+pub(super) fn sweep(whom: &Whom, least: u32, of: impl Fn(&Entry) -> bool) -> usize {
+    let mut ids: Vec<String> = journal::standing().into_iter().map(|r| r.entry).collect();
+    ids.sort(); ids.dedup();
+    ids.iter().filter_map(|i| CATALOG.get(i)).filter(|e| of(e)).map(|e| {
+        for s in &e.steps { if let super::catalog::Step::Service { name, start } = s && *start >= least && steps::how(s, whom, &[]) == How::Done { quiet::service(name); } }
+        quiet::programs(&e.ends)
+    }).sum()
 }
 
 #[cfg(test)]
@@ -267,6 +278,16 @@ mod tests {
             assert_eq!(before, after, "odd values: {odd}");
             println!("{} changes there and back, odd values: {odd}", steps.len());
         }
+        let l = ["services.split", "privacy.devices", "security.updates"].map(String::from).to_vec();
+        work(&Job { sign: "k".into(), sid: sid(), make: l.clone(), unprotect: true, ..Default::default() });
+        let steps = || l.iter().flat_map(|i| &CATALOG.get(i).unwrap().steps);
+        for s in steps() { if let Step::Reg { user, path, name, .. } = s { reg::write(if *user { Root::User } else { Root::Machine }, path, name, &Raw::dword(5)).unwrap(); } }
+        let ours = steps().take_while(|s| !matches!(s, Step::Reg { name, .. } if name == "FlightSettingsMaxPauseDays")).filter(|s| matches!(s, Step::Reg { user: false, .. })).count();
+        assert!(ours >= 3 && keep::mend(&me) == ours && keep::mend(&me) == 0);
+        for s in steps() { if let Step::Reg { user, path, .. } = s { assert_eq!(how(s, &me, &[]) == How::Done, !user && !path.contains("WindowsUpdate"), "{s:?}"); } }
+        work(&Job { sign: "l".into(), sid: sid(), undo: l.clone(), ..Default::default() });
+        let _ = std::fs::remove_dir_all(journal::folder());
+        std::fs::create_dir_all(journal::folder()).unwrap();
         let s = |i: &str| CATALOG.get(i).unwrap().steps[0].clone();
         let Step::Reg { path, name, .. } = s("start.combine.full") else { unreachable!() };
         let now = || reg::dword(Root::User, &path, &name);

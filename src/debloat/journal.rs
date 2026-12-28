@@ -10,7 +10,8 @@ enum Line { Made(Record), /** Topmost registry key that was created */ Key { n: 
 
 pub fn folder() -> PathBuf {
     if cfg!(test) { return std::env::temp_dir().join(format!("AntiBloat.Test.{}.{:?}", std::process::id(), std::thread::current().id()).replace('(', "").replace(')', "")); }
-    PathBuf::from(std::env::var_os("ProgramData").unwrap_or("C:\\ProgramData".into())).join("AntiBloat")
+    // Asked from Windows: a user can set the variable to a folder of their own, and the engine trusts what is in here
+    crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or("C:\\ProgramData".into()).join("AntiBloat")
 }
 fn file() -> PathBuf { folder().join("journal.jsonl") }
 
