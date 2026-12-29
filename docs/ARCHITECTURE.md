@@ -10,7 +10,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--guard <pid>` | Watchdog. Restarts the shell after a crash (up to three times) and restores the taskbar | User |
 | `--settings [page]` | Settings and debloater UI | User |
 | `--files [path]` | File manager | User |
-| `--view <file>` | Image, video and music viewer | User |
+| `--view <file>` | Image, video and music viewer, edits clips | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
 | `--tasks [page]` | Task Manager | User, or elevated on request |

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.33.0
+
+**Clips**
+- The viewer edits videos: the pencil in its bar, or X. Drag over a part of the picture to blur it, or press "Whole picture". As many areas as you like, each with its own look: blur, pixels or black, how strong, square or round.
+- Each area has a line below the clip. Pull its ends to hide something only for a while.
+- "Follow" lets an area move along: put it in place at two moments and it glides in between, or hold it with the mouse while the clip plays
+- Cut the start and the end, and leave out the sound
+- What you see is what is saved. The result is an MP4 beside the original, which is never changed. Every sound track stays, and clips of phones stay upright.
+- The graphics card decodes and encodes where it can, so the processor has little to do
+- A blur can sometimes be undone. For names, addresses and passwords choose black.
+
 ## 1.32.1
 
 - The boost finds out which program is in front without opening it, so it also notices games whose anti-cheat does not allow that

@@ -39,6 +39,8 @@ Mouse wheel ......... Zoom, or volume
 Space ............... Play and pause
 F11 ................. Whole screen
 G / I ............... Small pictures, details
+X ................... Cut a picture, or edit a video: blur parts of it, cut the
+                      start and the end, leave out the sound
 To use another app: Settings, Files, "Built-in viewer" off.
 To use it in File Explorer as well: Settings, Files, "Default app for music,
 videos and pictures". Windows asks you once for each type.

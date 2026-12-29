@@ -1,7 +1,10 @@
 //! Viewer for pictures, video and music. The arrow keys follow the order of the folder in Files.
+mod blur;
+mod clip;
 mod paint;
 pub mod picture;
 pub mod play;
+mod save;
 mod trim;
 
 use crate::{
@@ -21,6 +24,7 @@ const LOADED: u32 = win::APP + 120; // w: Box<Loaded>
 const MEDIA: u32 = win::APP + 121; // w: what the engine says, l: turn
 const ABOUT: u32 = win::APP + 122; // w: Box<(turn, lines)>
 const OVER: u32 = win::APP + 123; // the pointer on the bar that floats in full screen. w: message, l: place
+const SAVED: u32 = win::APP + 124; // w: Box<Told>, l: which one
 const HIDE: usize = 1;
 const CLOCK: usize = 2;
 const SHARP: usize = 3;
@@ -48,9 +52,10 @@ struct Loaded { path: PathBuf, turn: usize, got: Result<(picture::Read, Option<P
 enum Want { /** Current picture */ See(PathBuf, usize, (u32, u32)), /** Preload */ Ahead(PathBuf, (u32, u32)), About(PathBuf, usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Back, Next, Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Crop: ratio, size, result */ Ratio(usize), Size(usize), Cancel, Save, Line }
+enum Hit { Min, Max, Close, Back, Next, Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Crop: ratio, size, result */ Ratio(usize), Size(usize), Cancel, Save, Line,
+    /** Editing a clip: everything, the look of an area, its line, and the ends of the clip and of an area */ Edit, All, Undo, How(usize), Strong, Round, Follow, Gone, Lane(usize), Start, End, From, To }
 #[derive(Clone, Copy, PartialEq)]
-enum Drag { Pan((f32, f32)), Seek, Loud, Line }
+enum Drag { Pan((f32, f32)), Seek, Loud, Line, Strong, Start, End, From, To }
 
 /// Host window for the video, transparent for the mouse
 struct Stage;
@@ -75,8 +80,8 @@ struct Viewer {
     list: Vec<PathBuf>, at: usize, turn: usize, now: Arc<AtomicUsize>, to: Sender<Want>, kept: Vec<(PathBuf, Rc<Shot>)>,
     shot: Option<Rc<Shot>>, /** Scaled exactly to the displayed size */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
     /** `None`: fit to window */ zoom: Option<f32>, /** Picture point at the centre */ mid: (f32, f32), frame: usize,
-    play: Option<Player>, shape: Option<(u32, u32)>, about: Vec<(&'static str, String)>,
-    trim: Option<trim::Trim>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
+    play: Option<Player>, shape: Option<(u32, u32)>, /** Where to go on, once the player is ready */ from: Option<f64>, about: Vec<(&'static str, String)>,
+    trim: Option<trim::Trim>, clip: Option<clip::Clip>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
 }
 
 pub fn run(path: &str) {
@@ -102,8 +107,8 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
     let v = Viewer {
         me: HWND::default(), stage: HWND::default(), lid: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), float: Surface::default(),
         hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, now: now.clone(), to, kept: vec![],
-        shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, about: vec![],
-        trim: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
+        shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, from: None, about: vec![],
+        trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
     };
     // WS_CLIPCHILDREN, don't paint over the video
     let style = win::Style { class: "AntiBloat.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -182,7 +187,7 @@ impl Viewer {
         self.at = n.min(self.list.len() - 1);
         self.turn = self.now.fetch_add(1, SeqCst) + 1;
         (self.shot, self.sharp, self.wrong, self.play, self.shape, self.zoom, self.frame, self.drag) = (None, None, None, None, None, None, 0, None);
-        (self.trim, self.pair) = (None, None);
+        (self.trim, self.clip, self.pair, self.from) = (None, None, None, None);
         self.about.clear();
         self.since = Instant::now();
         for t in [FILM, CLOCK] { win::stop(self.me, t); }
@@ -204,7 +209,7 @@ impl Viewer {
         if self.slides { win::timer(self.me, SLIDE, 4000); }
         self.paint();
     }
-    fn go(&mut self, by: isize) { let n = self.list.len() as isize; if n > 1 { self.show((self.at as isize + by).rem_euclid(n) as usize); } }
+    fn go(&mut self, by: isize) { let n = self.list.len() as isize; if n > 1 && self.clip.is_none() { self.show((self.at as isize + by).rem_euclid(n) as usize); } }
     fn take(&mut self, s: Rc<Shot>, fit: Option<Pixels>) {
         self.mid = (s.real.0 as f32 / 2.0, s.real.1 as f32 / 2.0);
         if s.film.len() > 1 { win::timer(self.me, FILM, s.film[0].1); }
@@ -241,7 +246,7 @@ impl Viewer {
         self.say("Moved to the Recycle Bin");
         self.show(self.at);
     }
-    fn say(&mut self, s: &str) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 2200); self.paint(); }
+    fn say(&mut self, s: &str) { self.toast = Some(s.into()); win::timer(self.me, TOAST, (s.len() as u32 * 60).max(2200)); self.paint(); }
 
     /// Scale that fits the window, never above 100 %
     fn whole(&self) -> f32 { let (Some(s), (w, h)) = (&self.shot, self.space()) else { return 1.0 }; (w as f32 / s.real.0 as f32).min(h as f32 / s.real.1 as f32).min(1.0) }
@@ -298,6 +303,7 @@ impl Viewer {
     }
 
     fn set_stage(&mut self) {
+        if self.clip.is_some() { win::hide(self.stage); return self.clip_sized(); }
         let Some(e) = &self.play else { return };
         let Some((vw, vh)) = self.shape else { return win::hide(self.stage) };
         let (r, sc) = (self.inner(), self.scale);
@@ -310,8 +316,9 @@ impl Viewer {
     }
     fn heard(&mut self, what: i32) {
         match MF_MEDIA_ENGINE_EVENT(what) {
-            MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA | MF_MEDIA_ENGINE_EVENT_FORMATCHANGE => { self.shape = self.play.as_ref().and_then(|e| e.shape()); self.set_stage(); }
-            MF_MEDIA_ENGINE_EVENT_ERROR => { self.play = None; self.shape = None; win::hide(self.stage); self.wrong = Some("Windows cannot play this file. It may need another app.".into()); }
+            MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA | MF_MEDIA_ENGINE_EVENT_FORMATCHANGE => { self.shape = self.play.as_ref().and_then(|e| e.shape()); self.set_stage(); if let (Some(e), Some(t)) = (&self.play, self.from.take()) { e.seek(t); } self.clip_heard(); }
+            MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY | MF_MEDIA_ENGINE_EVENT_FRAMESTEPCOMPLETED | MF_MEDIA_ENGINE_EVENT_SEEKED | MF_MEDIA_ENGINE_EVENT_PLAYING if self.clip.is_some() => self.clip_heard(),
+            MF_MEDIA_ENGINE_EVENT_ERROR => { (self.play, self.clip) = (None, None); self.shape = None; win::hide(self.stage); self.wrong = Some("Windows cannot play this file. It may need another app.".into()); }
             MF_MEDIA_ENGINE_EVENT_ENDED if self.slides => return self.go(1),
             MF_MEDIA_ENGINE_EVENT_PLAYING | MF_MEDIA_ENGINE_EVENT_PAUSE | MF_MEDIA_ENGINE_EVENT_ENDED | MF_MEDIA_ENGINE_EVENT_SEEKED | MF_MEDIA_ENGINE_EVENT_DURATIONCHANGE => {}
             _ => return,
@@ -322,11 +329,11 @@ impl Viewer {
     /// Keeps the display on during video and slideshows
     fn awake(&self) {
         if crate::DRY { return; }
-        let on = self.slides || self.shape.is_some() && self.play.as_ref().is_some_and(|e| e.plays());
+        let on = self.slides || self.clip.as_ref().is_some_and(|c| c.saving.is_some()) || self.shape.is_some() && self.play.as_ref().is_some_and(|e| e.plays());
         unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }); }
     }
     fn pause(&mut self) { if let Some(e) = &self.play { e.play(!e.plays()); self.awake(); self.paint(); } }
-    fn louder(&mut self, to: f32, mute: bool) { self.loud = (to.clamp(0.0, 1.0), mute); if let Some(e) = &self.play { e.loud(self.loud.0, mute); } self.paint(); }
+    fn louder(&mut self, to: f32, mute: bool) { self.loud = (to.clamp(0.0, 1.0), mute); let none = self.clip.as_ref().is_some_and(|c| c.plan.mute); if let Some(e) = &self.play { e.loud(self.loud.0, mute || none); } self.paint(); }
     fn seek_by(&mut self, s: f64) { if let Some(e) = &self.play { e.seek(e.at() + s); self.paint(); } }
 
     fn whole_screen(&mut self) {
@@ -339,7 +346,8 @@ impl Viewer {
     fn slideshow(&mut self) { self.slides ^= true; if self.slides { win::timer(self.me, SLIDE, 4000); if self.full.is_none() { self.whole_screen(); } } else { win::stop(self.me, SLIDE); } self.awake(); let on = self.slides; self.say(if on { "Slideshow. F5 ends it" } else { "Slideshow ended" }); }
     fn strip_to(&mut self) { let (all, room) = (self.list.len() as f32 * paint::THUMB, self.w - 20.0); self.strip.go(((self.at as f32 + 0.5) * paint::THUMB - room / 2.0).clamp(0.0, (all - room).max(0.0)), 220.0); win::animate(self.me); }
     fn keep(&self, f: impl FnOnce(&mut config::Viewer)) { config::change(|c| f(&mut c.viewer)); }
-    fn menu(&self) {
+    fn menu(&mut self) {
+        if self.clip.is_some() { return self.clip_menu(); }
         let p = self.path().to_path_buf();
         if p.as_os_str().is_empty() { return; }
         let (me, name) = (self.me.0 as isize, |f: &Path| f.to_string_lossy().to_string());
@@ -352,12 +360,16 @@ impl Viewer {
             act("\u{E71B}", "Copy path", |v| { let t = v.path().to_string_lossy().to_string(); crate::ui::field::copy(v.me, &t); v.say("Path copied"); }),
         ];
         if self.kind() == Kind::Picture { l.extend([act("\u{E7A8}", "Cut and make smaller", |v| v.trim_begin()), act("\u{E89F}", if self.pair.is_some() { "End comparing" } else { "Compare with the next one" }, |v| v.pair_begin())]); }
+        if self.shape.is_some() { l.push(act("\u{E70F}", "Hide parts and cut", |v| v.clip_begin())); }
         if self.kind() == Kind::Picture { l.push(item("\u{E771}", "Set as background", move || { if let Err(e) = background(&d) { crate::log(&format!("background: {e}")); } })); }
         l.extend([act("\u{E786}", if self.slides { "End slideshow" } else { "Slideshow" }, |v| v.slideshow()), line(), act(sign::BIN, "Delete", |v| v.delete()), act("\u{E946}", "Properties", |v| ops::properties(v.me, &[v.path().to_path_buf()]))]);
         menu::show(l, win::pointer(), true);
     }
     fn act(&mut self, h: Hit) {
         match h {
+            Hit::Play if self.clip.is_some() => self.clip_play(),
+            Hit::Edit => self.clip_begin(),
+            Hit::Cancel | Hit::Save | Hit::Mute | Hit::All | Hit::Undo | Hit::How(_) | Hit::Round | Hit::Follow | Hit::Gone if self.clip.is_some() => self.clip_act(h),
             Hit::Min => unsafe { let _ = ShowWindow(self.me, SW_MINIMIZE); },
             Hit::Max if self.full.is_some() => self.whole_screen(),
             Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
@@ -372,11 +384,12 @@ impl Viewer {
             Hit::Full => self.whole_screen(), Hit::More => self.menu(), Hit::Bin => self.delete(),
             Hit::Other => { let p = self.path().to_string_lossy().to_string(); sys::start(&p, ""); }
             Hit::Ratio(_) | Hit::Size(_) | Hit::Cancel | Hit::Save => self.trim_act(h),
-            Hit::Seek | Hit::Loud | Hit::Line => {}
+            _ => {}
         }
     }
     fn changed(&mut self) { self.set_stage(); self.sharpen_soon(); self.strip_to(); self.paint(); }
     fn key(&mut self, k: VIRTUAL_KEY) -> bool {
+        if self.clip.is_some() { return self.clip_key(k); }
         let (ctrl, shift, media) = (win::held(VK_CONTROL), win::held(VK_SHIFT), self.play.is_some());
         match k {
             VK_ESCAPE if self.trim.is_some() => self.trim_act(Hit::Cancel), VK_RETURN if self.trim.is_some() => self.trim_act(Hit::Save), _ if self.trim.is_some() && !ctrl => {}
@@ -391,7 +404,7 @@ impl Viewer {
             VK_C if ctrl => { ops::put(self.me, &[self.path().to_path_buf()], false); self.say("Copied"); } VK_W if ctrl => self.act(Hit::Close),
             _ if ctrl => return false,
             VK_R if !media => self.turn(if shift { WICBitmapTransformRotate270 } else { WICBitmapTransformRotate90 }), VK_H if !media => self.act(Hit::Flip),
-            VK_X if !media => self.trim_begin(), VK_C if !media => self.pair_begin(),
+            VK_X | VK_E if self.shape.is_some() => self.clip_begin(), VK_X if !media => self.trim_begin(), VK_C if !media => self.pair_begin(),
             VK_M => self.act(Hit::Mute), VK_L => self.act(Hit::Again), VK_G => self.act(Hit::Strip), VK_I => self.act(Hit::Info),
             VK_F | VK_F11 | VK_RETURN => self.whole_screen(), VK_F5 => self.slideshow(), VK_DELETE => self.delete(), VK_APPS => self.menu(),
             VK_ESCAPE if self.full.is_some() => { if self.slides { self.slideshow(); } self.whole_screen(); } VK_ESCAPE => self.act(Hit::Close),
@@ -406,16 +419,19 @@ impl Viewer {
     fn along(&self, h: Hit, x: f32, lid: bool) -> f32 { let l = if lid { &self.lids } else { &self.hots }; l.iter().find(|x| x.1 == h).map_or(0.0, |r| ((x - r.0.x) / r.0.w).clamp(0.0, 1.0)) }
     fn pull(&mut self, at: (f32, f32), lid: bool) {
         match self.drag {
+            Some(d @ (Drag::Seek | Drag::Start | Drag::End | Drag::From | Drag::To)) if self.clip.is_some() => { let p = self.along(Hit::Seek, at.0, lid); self.clip_line(d, p); }
+            Some(Drag::Strong) => { let p = self.along(Hit::Strong, at.0, lid); self.clip_strong(p); }
             Some(Drag::Seek) => { let p = self.along(Hit::Seek, at.0, lid) as f64; if let Some(e) = &self.play { e.seek(p * e.long()); } self.paint(); }
             Some(Drag::Loud) => { let p = self.along(Hit::Loud, at.0, lid); self.louder(p, false); }
             Some(Drag::Pan(was)) => { let k = self.scale / self.z(); let l = self.lies(); let r = self.inner(); self.mid = ((r.x + r.w / 2.0 - l.x) * k - (at.0 - was.0) * k, (r.y + r.h / 2.0 - l.y) * k - (at.1 - was.1) * k); self.drag = Some(Drag::Pan(at)); self.paint(); }
             Some(Drag::Line) => { let r = self.inner(); if let Some(p) = &mut self.pair { p.line = ((at.0 - r.x) / r.w).clamp(0.02, 0.98); } self.paint(); }
-            None => {}
+            _ => {}
         }
     }
     fn point(&mut self, m: u32, at: (f32, f32), lid: bool) {
         let h = if lid { self.over(at) } else { self.hit(at) };
         if self.trim.is_some() && !lid && (h.is_none() || self.trim.as_ref().is_some_and(|t| t.held.is_some())) && self.trim_point(m, at) { return; }
+        if !lid && self.drag.is_none() && (h.is_none() || !matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK)) && self.clip_point(m, at) { return; }
         match m {
             WM_MOUSEMOVE => {
                 // WM_MOUSEMOVE also arrives without movement
@@ -426,7 +442,7 @@ impl Viewer {
             }
             WM_LBUTTONDBLCLK if h.is_none() && !lid && at.1 > self.stage_top() => { if self.kind() == Kind::Picture && self.full.is_none() && self.wrong.is_none() { let to = if self.zoom.is_some() { None } else { Some(if self.whole() < 0.99 { 1.0 } else { 2.0 }) }; match to { Some(z) => self.zoom_to(z, Some(at)), None => { self.zoom = None; self.sharpen_soon(); self.paint(); } } } else { self.whole_screen() } }
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                self.drag = match h { Some(Hit::Seek) => Some(Drag::Seek), Some(Hit::Loud) => Some(Drag::Loud), Some(Hit::Line) => Some(Drag::Line), None if !lid && self.shot.is_some() => Some(Drag::Pan(at)), _ => None };
+                self.drag = match h { Some(Hit::Seek) => Some(Drag::Seek), Some(Hit::Loud) => Some(Drag::Loud), Some(Hit::Line) => Some(Drag::Line), Some(h) if self.clip.is_some() => self.clip_grab(h), None if !lid && self.shot.is_some() => Some(Drag::Pan(at)), _ => None };
                 unsafe { SetCapture(if lid { self.lid } else { self.me }); }
                 if !matches!(self.drag, Some(Drag::Pan(_))) { self.pull(at, lid); }
                 self.was = at;
@@ -434,7 +450,7 @@ impl Viewer {
             WM_LBUTTONUP => {
                 unsafe { let _ = ReleaseCapture(); }
                 if self.drag.take().is_some() { return self.paint(); }
-                if let Some(h) = h { self.act(h); } else if !lid && self.shape.is_some() && at.1 > self.stage_top() { self.pause(); }
+                if let Some(h) = h { self.act(h); } else if !lid && self.shape.is_some() && self.clip.is_none() && at.1 > self.stage_top() { self.pause(); }
             }
             _ => {}
         }
@@ -480,6 +496,7 @@ impl View for Viewer {
             shell::ICON => { shell::icon_arrived(w); self.paint(); }
             LOADED => { let l = *unsafe { Box::from_raw(w.0 as *mut Loaded) }; self.loaded(l); }
             ABOUT => { let (t, l) = *unsafe { Box::from_raw(w.0 as *mut (usize, Vec<(&'static str, String)>)) }; if t == self.turn { self.about = l; self.paint(); } }
+            SAVED => { let t = *unsafe { Box::from_raw(w.0 as *mut clip::Told) }; self.clip_told(t, l.0 as usize); }
             MEDIA => if l.0 as usize == self.turn { self.heard(w.0 as i32); },
             OVER => { let s = self.scale; self.point(w.0 as u32, win::spot(l, s), true); }
             WM_TIMER => match w.0 {
@@ -505,7 +522,10 @@ impl View for Viewer {
                 else if self.play.is_some() { self.louder(self.loud.0 + by * 0.05, false); } else { self.zoom_by(1.2f32.powf(by), Some(at)); }
             }
             WM_KEYDOWN => if !self.key(VIRTUAL_KEY(w.0 as u16)) { return None; },
-            WM_CLOSE => { let (l, m) = self.loud; self.keep(|v| (v.loud, v.mute) = (Some((l * 100.0).round() as u32), m)); if let Some((w, h, big)) = win::size_to_keep(self.me, &self.full, self.scale) { self.keep(|v| v.size = Some((w, h, big))); } self.play = None; return None; }
+            WM_CLOSE => {
+                if self.clip_warns() { return DONE; }
+                if let Some(c) = self.clip.take() { c.end(); }
+                let (l, m) = self.loud; self.keep(|v| (v.loud, v.mute) = (Some((l * 100.0).round() as u32), m)); if let Some((w, h, big)) = win::size_to_keep(self.me, &self.full, self.scale) { self.keep(|v| v.size = Some((w, h, big))); } self.play = None; return None; }
             WM_DESTROY => unsafe { PostQuitMessage(0); },
             _ => return None,
         }
@@ -514,17 +534,18 @@ impl View for Viewer {
     fn cursor(&self, l: LPARAM) -> PCWSTR {
         if self.full.is_some() && !self.lit { return PCWSTR::null(); }
         // Resize cursors
-        if self.hit(win::spot(l, self.scale)).is_none() && let Some(e) = self.trim_edges(win::spot(l, self.scale)) { return match e { [1, 1, 1, 1] => IDC_SIZEALL, [1, 1, 0, 0] | [0, 0, 1, 1] => IDC_SIZENWSE, [0, 1, 1, 0] | [1, 0, 0, 1] => IDC_SIZENESW, [_, 0, _, 0] => IDC_SIZEWE, _ => IDC_SIZENS }; }
+        if self.hit(win::spot(l, self.scale)).is_none() && let Some(e) = self.trim_edges(win::spot(l, self.scale)) { return trim::arrows(e); }
+        if self.clip.is_some() && self.hit(win::spot(l, self.scale)).is_none() { return self.clip_cursor(win::spot(l, self.scale)); }
         match self.hit(win::spot(l, self.scale)) { Some(Hit::Line) => IDC_SIZEWE, Some(_) => IDC_HAND, None => if self.shot.is_some() && self.zoom.is_some_and(|z| z > self.whole()) { IDC_SIZEALL } else { IDC_ARROW } }
     }
-    fn frame(&mut self) -> bool { self.paint(); self.strip.moving() }
+    fn frame(&mut self) -> bool { if self.clip.is_some() { return self.clip_frame(); } self.paint(); self.strip.moving() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn pump(ms: u64) { crate::monkey::pump(ms); }
-    fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 10, "never: {what}"); pump(15); } }
+    pub fn until(what: &str, f: impl Fn() -> bool) { let t = Instant::now(); while !f() { assert!(t.elapsed().as_secs() < 10, "never: {what}"); pump(15); } }
     fn bmp(p: &Path, w: i32, h: i32) {
         let row = (w * 3 + 3) / 4 * 4;
         let mut b = b"BM".to_vec();
@@ -643,13 +664,23 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         for n in 0..24 { bmp(&d.join(format!("{}{n}.bmp", crate::monkey::ODD[n % 9].trim())), 40 + n as i32 * 90, 900 - n as i32 * 30); }
         for n in ["x.png", "y.mp4", "z.mp3"] { std::fs::write(d.join(n), "broken").unwrap(); }
+        save::tests::film(&d.join("w.mp4"), (320, 200), 2, 0);
         for (seed, (linux, theme, w, h)) in [(true, "dark", 960, 640), (false, "light", 520, 340), (true, "light", 1900, 1000)].into_iter().enumerate() {
             crate::monkey::furnish(linux, theme);
             let (me, v) = window(&d.join("x.png"), 1.0).unwrap();
             unsafe { let _ = SetWindowPos(me, None, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE); }
             pump(200);
-            drop(v);
             crate::monkey::play(me, (w, h), seed as u64 + 71, 500);
+            win::close(me);
+            drop(v);
+            // The same in the editor of a clip. It opens again when a key has closed it.
+            let (me, v) = window(&d.join("w.mp4"), 1.0).unwrap();
+            unsafe { let _ = SetWindowPos(me, None, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE); }
+            for round in 0..25 {
+                if !unsafe { IsWindow(Some(me)) }.as_bool() { break; }
+                if v.borrow().clip.is_none() { let n = v.borrow().list.iter().position(|p| p.ends_with("w.mp4")); if let Some(n) = n { v.borrow_mut().show(n); until("its size", || v.borrow().shape.is_some()); v.borrow_mut().clip_begin(); } }
+                crate::monkey::play(me, (w, h), seed as u64 * 100 + round + 171, 40);
+            }
             win::close(me);
         }
         std::fs::remove_dir_all(&d).unwrap();

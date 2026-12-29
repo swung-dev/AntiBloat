@@ -14,7 +14,7 @@ const FILM: usize = 192 << 20;
 /// `film`: frames with their duration in ms. Stills have one.
 pub struct Read { pub film: Vec<(Pixels, u32)>, /** Original size, after rotation */ pub real: (u32, u32), pub clear: bool }
 
-fn factory() -> windows::core::Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }
+pub fn factory() -> windows::core::Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }
 fn number(r: &IWICMetadataQueryReader, name: &str) -> Option<u32> {
     unsafe {
         let mut v = PROPVARIANT::default();

@@ -1,6 +1,6 @@
 [package]
 name = "antibloat"
-version = "1.32.1"
+version = "1.33.0"
 edition = "2024"
 rust-version = "1.100"
 authors = ["swung-dev"]

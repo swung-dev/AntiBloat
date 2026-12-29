@@ -17,10 +17,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "swung-dev"
       VALUE "FileDescription", "AntiBloat"
-      VALUE "FileVersion", "1.32.1"
+      VALUE "FileVersion", "1.33.0"
       VALUE "LegalCopyright", "Copyright (c) 2026 swung-dev, MIT licence"
       VALUE "ProductName", "AntiBloat"
-      VALUE "ProductVersion", "1.32.1"
+      VALUE "ProductVersion", "1.33.0"
       VALUE "OriginalFilename", "AntiBloat.exe"
     END
   END

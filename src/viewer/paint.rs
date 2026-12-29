@@ -9,20 +9,28 @@ const STRIP: f32 = 60.0;
 pub const THUMB: f32 = 54.0; // one small picture in the strip
 const SIDE: f32 = 44.0; // the arrows left and right
 const INFO: f32 = 224.0;
-const B: f32 = 30.0; // a button
+pub(super) const B: f32 = 30.0; // a button
 const EDGE: f32 = 18.0; // room for the shadow of the bar that floats
 
 pub(super) struct Kit<'a> { pub(super) c: &'a Canvas<'a>, pub(super) t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit> }
 impl Kit<'_> {
     pub(super) fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
     pub(super) fn hot(&self, r: Rect, h: Hit) { self.hots.borrow_mut().push((r, h)); }
-    fn button(&self, s: &str, x: f32, y: f32, size: f32, lit: bool, h: Hit) {
+    pub(super) fn button(&self, s: &str, x: f32, y: f32, size: f32, lit: bool, h: Hit) {
         let (r, over) = (rect(x, y, B, B), self.hover == Some(h));
         if over { self.c.round(r, self.t.corner.min(8.0), self.t.over()); } else if lit { self.c.round(r, self.t.corner.min(8.0), self.t.fold); }
         self.c.glyph(s, r, size * self.t.give(over), if h == Hit::Bin && over { self.t.bad } else { self.t.strong });
         self.hot(r, h);
     }
-    fn slider(&self, r: Rect, part: f32, h: Hit) {
+    /// A word to press. Returns where the next one goes.
+    pub(super) fn chip(&self, s: &str, x: f32, y: f32, on: bool, h: Hit) -> f32 {
+        let r = rect(x, y, width(s, medium(12.0)) + 20.0, 28.0);
+        self.c.round(r, self.t.corner.min(8.0), if on { self.t.accent } else if self.over(h) { self.t.over() } else { self.t.fold });
+        self.c.text(s, r, medium(12.0), if on { self.t.on_accent } else { self.t.text }, Align::Center);
+        self.hot(r, h);
+        r.right() + 4.0
+    }
+    pub(super) fn slider(&self, r: Rect, part: f32, h: Hit) {
         let (over, y) = (self.hover == Some(h), r.y + r.h / 2.0);
         let thick = if over { 5.0 } else { 3.0 };
         self.c.round(rect(r.x, y - thick / 2.0, r.w, thick), thick / 2.0, self.t.faint);
@@ -35,10 +43,11 @@ impl Kit<'_> {
 fn clock(s: f64) -> String { let s = s.max(0.0) as u64; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 
 impl Viewer {
-    fn info(&self) -> f32 { if cfg().viewer.info && self.full.is_none() && self.w > 640.0 { INFO } else { 0.0 } }
+    fn info(&self) -> f32 { if cfg().viewer.info && self.clip.is_none() && self.full.is_none() && self.w > 640.0 { INFO } else { 0.0 } }
+    fn bar(&self) -> f32 { if self.clip.is_some() { clip::BARS } else { BAR } }
     pub fn stage_top(&self) -> f32 { if self.full.is_some() { 0.0 } else { TOP } }
-    pub fn strip_at(&self) -> Option<Rect> { (cfg().viewer.strip && self.full.is_none() && self.list.len() > 1).then(|| rect(0.0, self.h - BAR - STRIP, self.w, STRIP)) }
-    fn room(&self) -> Rect { if self.full.is_some() { return rect(0.0, 0.0, self.w, self.h); } rect(0.0, TOP, self.w - self.info(), (self.h - TOP - BAR - self.strip_at().map_or(0.0, |s| s.h)).max(1.0)) }
+    pub fn strip_at(&self) -> Option<Rect> { (cfg().viewer.strip && self.clip.is_none() && self.full.is_none() && self.list.len() > 1).then(|| rect(0.0, self.h - BAR - STRIP, self.w, STRIP)) }
+    fn room(&self) -> Rect { if self.full.is_some() { return rect(0.0, 0.0, self.w, self.h); } rect(0.0, TOP, self.w - self.info(), (self.h - TOP - self.bar() - self.strip_at().map_or(0.0, |s| s.h)).max(1.0)) }
     pub fn inner(&self) -> Rect { let r = self.room(); if self.full.is_some() { return r; } rect(r.x + SIDE, r.y + 2.0, (r.w - 2.0 * SIDE).max(1.0), (r.h - 10.0).max(1.0)) }
 
     pub fn paint(&mut self) {
@@ -54,7 +63,7 @@ impl Viewer {
                 self.paint_sides(&k);
                 self.paint_info(&k);
                 self.paint_strip(&k);
-                self.paint_bar(&k, rect(0.0, self.h - BAR, self.w, BAR));
+                self.paint_bar(&k, rect(0.0, self.h - self.bar(), self.w, self.bar()));
                 self.paint_top(&k);
             } else if let Some(s) = self.toast.as_ref().filter(|_| self.shape.is_none()) { let w = width(s, medium(13.0)) + 32.0; let r = rect((self.w - w) / 2.0, 28.0, w, 32.0); c.round(r, 10.0, t.back.a(0.85)); c.text(s, r, medium(13.0), t.strong, Align::Center); }
             hots.replace(k.hots.into_inner());
@@ -105,7 +114,7 @@ impl Viewer {
         c.text(&after, rect(14.0 + n + 12.0, 0.0, more + 4.0, TOP), text(12.0), if self.toast.is_some() { t.strong } else { t.ash }, Align::Left);
     }
     fn paint_sides(&self, k: &Kit) {
-        if self.list.len() < 2 || self.trim.is_some() { return; }
+        if self.list.len() < 2 || self.trim.is_some() || self.clip.is_some() { return; }
         let r = self.room();
         for (s, x, h) in [(sign::LEFT, r.x, Hit::Left), (sign::RIGHT, r.right() - SIDE, Hit::Right)] {
             let over = k.hover == Some(h);
@@ -136,6 +145,7 @@ impl Viewer {
             self.paint_pair(k);
             return self.paint_trim(k);
         }
+        if self.clip.is_some() { return self.paint_clip(k); }
         if self.kind() != Kind::Music { return; }
         let z = (r.h * 0.62).clamp(60.0, 300.0).min(r.w);
         let a = rect(mid + (r.w - z) / 2.0, y - z / 2.0 - 28.0, z, z);
@@ -153,6 +163,7 @@ impl Viewer {
 
     fn paint_bar(&self, k: &Kit, r: Rect) {
         if self.trim.is_some() { return self.paint_trim_bar(k, r); }
+        if self.clip.is_some() { return self.paint_clip_bar(k, r); }
         let (c, t) = (k.c, k.t);
         let y = r.y + (r.h - B) / 2.0;
         let (mut l, mut e) = (r.x + 8.0, r.right() - 8.0);
@@ -165,6 +176,7 @@ impl Viewer {
         }
         if let Some(p) = &self.play {
             let (at, long, wide) = (p.at(), p.long(), r.w > 600.0);
+            if self.shape.is_some() && self.full.is_none() { right("\u{E70F}", 12.5, false, Hit::Edit); }
             right("\u{E8EE}", 12.5, self.again, Hit::Again);
             if wide { e -= 78.0; k.slider(rect(e, y + 5.0, 64.0, 20.0), if self.loud.1 { 0.0 } else { self.loud.0 }, Hit::Loud); e -= 6.0; }
             e -= B; k.button(crate::shell::sound_sign(Some(self.loud)), e, y, 13.5, false, Hit::Mute);

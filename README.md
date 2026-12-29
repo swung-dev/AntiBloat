@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.32.1.zip
+Get-FileHash .\AntiBloat-1.33.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -233,11 +233,19 @@ If you use Mullvad, you can connect and switch locations without opening its app
 </tr>
 <tr>
 <td><b>Task Manager</b>: everything Windows' has, plus network connections and a page that explains why the PC is slow</td>
-<td><b>Viewer</b>: images, video and music. Crop and compare</td>
+<td><b>Viewer</b>: images, video and music. Crop and compare pictures, blur and cut clips</td>
 </tr>
 </table>
 
 <img src="docs/images/space.png" alt="Disk usage map" width="820">
+
+### Blur a clip
+
+<img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
+
+Open a video in the viewer and press the pencil, or X. Drag over what nobody should see: a face, a name, a chat. Each area can be a blur, pixels or black, square or round, for the whole clip or only a part of it. With *Follow* it moves along. *Whole picture* blurs everything. You can also cut the start and the end and leave out the sound.
+
+*Save a copy* writes an MP4 beside the original, which stays as it is. A blur can sometimes be undone, so use black for passwords, names and addresses.
 
 ## Resource use
 
@@ -282,6 +290,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **Default app:** in Files the viewer opens music, videos and pictures by itself. For File Explorer and other programs, choose *AntiBloat Viewer* once for each type, under Settings, Files, Default app. Windows lets no program do that for you.
 
 **Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
+
+**Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
 
 **Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 

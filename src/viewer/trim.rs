@@ -8,15 +8,16 @@ pub const SIZES: [(&str, u32); 4] = [("Full size", 0), ("2560", 2560), ("1920", 
 /// `line`: position of the divider, 0 to 1
 pub struct Pair { pub path: PathBuf, pub shot: Option<Rc<Shot>>, pub beside: bool, pub line: f32 }
 
+/// Smallest side of an area
+pub(super) const LEAST: f32 = 0.02;
 /// Moves edges and keeps the aspect ratio. `how`: which edges move. `wide`: aspect ratio of the picture.
-fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f32) -> [f32; 4] {
-    const LEAST: f32 = 0.02;
+pub(super) fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f32) -> [f32; 4] {
     let [mut l, mut t, mut r, mut b] = was;
-    if how == [1; 4] { let (dx, dy) = (dx.clamp(-l, 1.0 - r), dy.clamp(-t, 1.0 - b)); return [l + dx, t + dy, r + dx, b + dy]; }
-    if how[0] == 1 { l = (l + dx).clamp(0.0, r - LEAST); }
-    if how[2] == 1 { r = (r + dx).clamp(l + LEAST, 1.0); }
-    if how[1] == 1 { t = (t + dy).clamp(0.0, b - LEAST); }
-    if how[3] == 1 { b = (b + dy).clamp(t + LEAST, 1.0); }
+    if how == [1; 4] { let (dx, dy) = (dx.min(1.0 - r).max(-l), dy.min(1.0 - b).max(-t)); return [l + dx, t + dy, r + dx, b + dy]; }
+    if how[0] == 1 { l = (l + dx).min(r - LEAST).max(0.0); }
+    if how[2] == 1 { r = (r + dx).max(l + LEAST).min(1.0); }
+    if how[1] == 1 { t = (t + dy).min(b - LEAST).max(0.0); }
+    if how[3] == 1 { b = (b + dy).max(t + LEAST).min(1.0); }
     if ratio > 0.0 {
         let k = wide / ratio;
         let (mut w, mut h) = (r - l, b - t);
@@ -30,6 +31,15 @@ fn pulled(was: [f32; 4], how: [i8; 4], (dx, dy): (f32, f32), ratio: f32, wide: f
     }
     [l, t, r, b]
 }
+/// Edges of `r` under the pointer. All four: move it.
+pub(super) fn under(r: Rect, at: (f32, f32)) -> Option<[i8; 4]> {
+    let near = |a: f32, b: f32| (a - b).abs() < 11.0;
+    if at.0 < r.x - 11.0 || at.0 > r.right() + 11.0 || at.1 < r.y - 11.0 || at.1 > r.bottom() + 11.0 { return None; }
+    let (l, t) = (near(at.0, r.x), near(at.1, r.y));
+    let e = [l, t, !l && near(at.0, r.right()), !t && near(at.1, r.bottom())].map(|b| b as i8);
+    Some(if e == [0; 4] { [1; 4] } else { e })
+}
+pub(super) fn arrows(e: [i8; 4]) -> PCWSTR { match e { [1, 1, 1, 1] => IDC_SIZEALL, [1, 1, 0, 0] | [0, 0, 1, 1] => IDC_SIZENWSE, [0, 1, 1, 0] | [1, 0, 0, 1] => IDC_SIZENESW, [_, 0, _, 0] => IDC_SIZEWE, _ => IDC_SIZENS } }
 /// Largest centred area with this ratio
 fn shaped(a: [f32; 4], ratio: f32, wide: f32) -> [f32; 4] {
     if ratio <= 0.0 { return a; }
@@ -55,12 +65,7 @@ impl Viewer {
     fn trim_rect(&self, t: &Trim) -> Rect { let l = self.lies(); rect(l.x + l.w * t.area[0], l.y + l.h * t.area[1], l.w * (t.area[2] - t.area[0]), l.h * (t.area[3] - t.area[1])) }
     /// Edges under the pointer. All four: move the area.
     pub(super) fn trim_edges(&self, at: (f32, f32)) -> Option<[i8; 4]> {
-        let r = self.trim_rect(self.trim.as_ref()?);
-        let near = |a: f32, b: f32| (a - b).abs() < 11.0;
-        if at.0 < r.x - 11.0 || at.0 > r.right() + 11.0 || at.1 < r.y - 11.0 || at.1 > r.bottom() + 11.0 { return None; }
-        let (l, t) = (near(at.0, r.x), near(at.1, r.y));
-        let e = [l, t, !l && near(at.0, r.right()), !t && near(at.1, r.bottom())].map(|b| b as i8);
-        Some(if e == [0; 4] { [1; 4] } else { e })
+        under(self.trim_rect(self.trim.as_ref()?), at)
     }
     /// `true`: handled
     pub(super) fn trim_point(&mut self, m: u32, at: (f32, f32)) -> bool {
@@ -115,9 +120,8 @@ impl Viewer {
     }
     pub(super) fn paint_trim_bar(&self, k: &Kit, r: Rect) {
         let Some(tr) = &self.trim else { return };
-        let (c, t) = (k.c, k.t);
         let y = r.y + (r.h - 28.0) / 2.0;
-        let chip = |s: &str, x: f32, on: bool, h: Hit| -> f32 { let w = width(s, medium(12.0)) + 20.0; let b = rect(x, y, w, 28.0); c.round(b, t.corner.min(8.0), if on { t.accent } else if k.over(h) { t.over() } else { t.fold }); c.text(s, b, medium(12.0), if on { t.on_accent } else { t.text }, Align::Center); k.hot(b, h); x + w + 4.0 };
+        let chip = |s: &str, x: f32, on: bool, h: Hit| k.chip(s, x, y, on, h);
         let mut x = r.x + 10.0;
         let end = r.right() - 178.0;
         for (n, s) in RATIOS.iter().enumerate() { if x > end - 40.0 { break; } x = chip(s.0, x, tr.ratio == n, Hit::Ratio(n)); }
@@ -196,6 +200,7 @@ mod tests {
         assert!(near(pulled(all, [0, 0, 1, 1], (-2.0, -2.0), 0.0, 1.5), [0.0, 0.0, 0.02, 0.02]), "never nothing");
         assert!(near(pulled([0.2, 0.2, 0.6, 0.6], [1; 4], (0.9, -0.9), 0.0, 1.5), [0.6, 0.0, 1.0, 0.4]), "it stays inside");
         for (how, by) in [([0, 0, 1, 0], (-0.4, 0.0)), ([0, 0, 0, 1], (0.0, -0.3)), ([1, 1, 0, 0], (0.3, 0.1)), ([0, 1, 1, 0], (0.5, 0.0))] { let a = pulled(shaped(all, 1.0, 1.5), how, by, 1.0, 1.5); assert!((((a[2] - a[0]) * 1.5) / (a[3] - a[1]) - 1.0).abs() < 0.01, "{how:?} {a:?}"); assert!(a.iter().all(|v| (-0.001..=1.001).contains(v))); }
+        for a in [[0.99, 0.0, 1.0, 1.0], [0.0, 0.0, 0.001, 0.001], [0.98, 0.98, 1.0, 1.0]] { for how in [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1; 4]] { for by in [-2.0, 0.0, 2.0] { let p = pulled(a, how, (by, by), 0.0, 1.5); assert!(p.iter().all(|v| (0.0..=1.0).contains(v)), "{a:?} {how:?} {by}: {p:?}"); } } }
         assert!(near(shaped(all, 1.0, 2.0), [0.25, 0.0, 0.75, 1.0]) && near(shaped(all, 16.0 / 9.0, 16.0 / 9.0), all));
     }
     #[test]
