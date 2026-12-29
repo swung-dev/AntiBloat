@@ -278,6 +278,17 @@ mod tests {
             assert_eq!(before, after, "odd values: {odd}");
             println!("{} changes there and back, odd values: {odd}", steps.len());
         }
+        // One setting in a text with others, which may change in the meantime
+        let place = (r"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings");
+        let now = || reg::string(Root::User, place.0, place.1);
+        let one = |make: bool| { let l = vec!["games.windowed".to_string()]; work(&if make { Job { sign: "w".into(), sid: sid(), make: l, ..Default::default() } } else { Job { sign: "w".into(), sid: sid(), undo: l, ..Default::default() } }); now() };
+        reg::remove(Root::User, place.0, place.1).unwrap();
+        assert_eq!((one(true).as_deref(), one(false)), (Some("SwapEffectUpgradeEnable=1;"), None));
+        reg::write(Root::User, place.0, place.1, &Raw::text("SwapEffectUpgradeEnable=0;VRROptimizeEnable=0;")).unwrap();
+        assert_eq!(one(true).as_deref(), Some("VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;"));
+        reg::write(Root::User, place.0, place.1, &Raw::text("SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;")).unwrap();
+        assert_eq!(one(false).as_deref(), Some("VRROptimizeEnable=1;SwapEffectUpgradeEnable=0;"));
+        assert!(journal::standing().is_empty());
         let l = ["services.split", "privacy.devices", "security.updates"].map(String::from).to_vec();
         work(&Job { sign: "k".into(), sid: sid(), make: l.clone(), unprotect: true, ..Default::default() });
         let steps = || l.iter().flat_map(|i| &CATALOG.get(i).unwrap().steps);

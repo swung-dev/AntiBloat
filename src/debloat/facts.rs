@@ -1,6 +1,7 @@
 //! Hardware, edition and installed software, used to hide or lock entries.
 use crate::sys::reg::{self, Root};
 use std::{collections::BTreeMap, path::Path};
+use windows::Win32::System::SystemInformation::*;
 
 /// Name and the reason shown for a locked entry
 pub const KNOWN: &[(&str, &str)] = &[
@@ -14,6 +15,8 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("insider", "This PC gets test versions of Windows"),
     ("onlyedge", "Edge is the only browser here"),
     ("tamper", "Turn off Tamper Protection in Windows Security first, Defender ignores this otherwise"),
+    ("x3d", "This processor asks Game Bar which program is a game, to keep it on its faster half"),
+    ("lowmem", "This PC has 8 GB of memory or less"),
     ("edge", ""), ("brave", ""), ("chrome", ""), ("firefox", ""), ("office", ""), ("nvidia", ""),
 ];
 pub type Facts = BTreeMap<&'static str, bool>;
@@ -33,18 +36,39 @@ pub fn look() -> Facts {
         || std::fs::read_dir(Path::new(&std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Network Shortcuts")).is_ok_and(|mut l| l.any(|e| e.is_ok_and(|e| e.path().is_dir())));
     let dialup = ["APPDATA", "ProgramData"].iter().any(|v| std::fs::metadata(Path::new(&std::env::var_os(v).unwrap_or_default()).join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk")).is_ok_and(|m| m.len() > 0));
     BTreeMap::from([
+        ("x3d", two_halves(&reg::string(Root::Machine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default())), ("lowmem", memory() <= SMALL),
         ("dialup", dialup), ("share", share), ("xbox", games), ("printer", printer), ("onedrive", onedrive), ("battery", crate::sys::stats::battery().is_some()),
         ("spotlight", reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(3)),
         ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")), ("firefox", program("firefox.exe")), ("office", program("winword.exe") || program("excel.exe")),
         ("tamper", tamper()), ("onlyedge", !other), ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
     ])
 }
+/// Ryzen with two groups of cores, of which only one has the large cache
+fn two_halves(processor: &str) -> bool { ["900X3D", "950X3D", "945HX3D", "955HX3D"].iter().any(|n| processor.contains(n)) }
+/// 8 GB, of which the graphics unit may have taken some, or a little more is shown
+const SMALL: u64 = 8_800 << 20;
+fn memory() -> u64 { let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() }; unsafe { if GlobalMemoryStatusEx(&mut m).is_err() { return u64::MAX; } } m.ullTotalPhys }
+/// Games that Windows has seen on this PC: whole paths, lower case
+pub fn games() -> Vec<String> {
+    const SEEN: &str = r"System\GameConfigStore\Children";
+    reg::keys(Root::User, SEEN).iter().filter_map(|k| reg::string(Root::User, &format!(r"{SEEN}\{k}"), "MatchedExeFullPath")).map(|p| p.to_lowercase()).collect()
+}
+/// The goal that fits this PC, see `catalog::GOALS`
+pub fn goal() -> &'static str { suits(memory(), std::thread::available_parallelism().map_or(4, |n| n.get()), games().len()) }
+fn suits(memory: u64, threads: usize, games: usize) -> &'static str { if memory <= SMALL || threads <= 4 { "weak" } else if games > 0 { "games" } else { "daily" } }
 /// Only the user can turn it off, in Windows Security. Odd values mean on.
 pub fn tamper() -> bool { reg::dword(Root::Machine, r"SOFTWARE\Microsoft\Windows Defender\Features", "TamperProtection").is_none_or(|v| v & 1 == 1) }
 pub fn reason(name: &str) -> &'static str { KNOWN.iter().find(|k| k.0 == name).map_or("", |k| k.1) }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_goal_for_each_pc() {
+        let g = |gb: u64, threads, games| super::suits(gb << 30, threads, games);
+        assert_eq!([g(4, 4, 0), g(8, 16, 3), g(16, 4, 3), g(16, 12, 3), g(32, 16, 0)], ["weak", "weak", "weak", "games", "daily"]);
+        for (n, yes) in [("AMD Ryzen 9 7950X3D 16-Core Processor", true), ("AMD Ryzen 9 9955HX3D", true), ("AMD Ryzen 7 7800X3D 8-Core Processor", false), ("12th Gen Intel(R) Core(TM) i5-12400", false)] { assert_eq!(super::two_halves(n), yes, "{n}"); }
+        println!("{} for this PC, {} games", super::goal(), super::games().len());
+    }
     #[test]
     fn answers_for_every_name() {
         let f = super::look();

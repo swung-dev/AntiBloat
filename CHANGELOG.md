@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.31.0
+
+**Optimize**
+- A new page with three goals: Everyday, Games and Weak PC. AntiBloat suggests the one that fits the PC, shows the list, and does it with a restore point and undo, as in the debloater. Each goal also lowers the number of processes. Nothing red is ever chosen for you.
+- "Boost while you play", off until you switch it on: programs behind a game run at a lower priority and on the efficient cores, and Windows gives full power while the PC is plugged in. All of it goes back when you leave the game. The game, sound, recorders, controllers, anti-cheat, services and programs of the administrator are left alone. It is not a process of its own.
+- "Keep AntiBloat light" switches off animations, sound bars and moving wallpapers in one go, and brings them back as you had them
+
+**New in the debloater, and in its levels**
+- Quieter scans of Defender: they aim for a fifth of the processor instead of half, at low priority, while you are away. The protection stays as it is.
+- Game Mode, games in a window, Chrome and Brave in the background, and sleeping tabs for Edge, Chrome and Brave
+- By hand: GPU scheduling, and the Virtual Machine Platform
+- "Saving power for programs in the back" is no longer a part of X-Lite. It made background programs use more of the processor. If you have it, take it back under History and undo.
+- Game Bar and its recording stay on processors such as the Ryzen 9 7950X3D, which ask Game Bar for the faster half of their cores
+- Preloading apps (SysMain) stays on PCs with 8 GB or less, because Windows compresses memory with it
+
+**Lighter on slow PCs**
+- Settings open about a quarter faster, and Home no longer reads the list of startup programs every two seconds
+- Animations draw fewer pictures when the processor can't keep up, so that a part of its time stays free. They also reach their end there: the last picture could be missing, and Files could stop scrolling while you pulled a frame.
+- Clean up looks for files on half of the cores at most, behind everything else
+
 ## 1.30.0
 
 **Files: select with the mouse as in File Explorer**

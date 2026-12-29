@@ -160,10 +160,15 @@ pub fn animate(h: HWND) {
     MOVING.with(|m| { let mut m = m.borrow_mut(); if !m.contains(&(h.0 as isize)) { m.push(h.0 as isize); } });
 }
 
+/// How long to wait after the start of a picture that took `cost`. A slow processor draws fewer of them and has a fifth of its time left for messages and other programs.
+fn pause(cost: std::time::Duration) -> std::time::Duration { FRAME.max(cost + cost / 4) }
+
 /// `before`: sees every message first, `true` if it handled it
 pub fn run(mut before: impl FnMut(&MSG) -> bool) {
     let mut m = MSG::default();
-    let mut last = std::time::Instant::now();
+    let (mut last, mut wait) = (std::time::Instant::now(), FRAME);
+    // Windows that get one more picture, see below
+    let mut ending: Vec<isize> = vec![];
     loop {
         unsafe {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
@@ -177,14 +182,19 @@ pub fn run(mut before: impl FnMut(&MSG) -> bool) {
             // Every refresh of the screen, on fast screens every second or third: 60 to 80 pictures a second are smooth, 240 only cost more
             loop {
                 if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)); } // no screen to wait for, as in a remote session
-                if last.elapsed() >= FRAME { break; }
+                if last.elapsed() >= wait { break; }
             }
             last = std::time::Instant::now();
             for h in moving {
-                let h = HWND(h as _);
+                let (h, t) = (HWND(h as _), std::time::Instant::now());
                 let more = find(h).is_some_and(|v| v.try_borrow_mut().map(|mut v| v.frame()).unwrap_or(true));
-                if more { animate(h); }
+                // An animation can end while its last picture is being drawn. That one shows it almost at the end, so it is drawn once more.
+                let again = !more && t.elapsed().as_millis() > 3 && !ending.contains(&(h.0 as isize));
+                ending.retain(|e| *e != h.0 as isize);
+                if again { ending.push(h.0 as isize); }
+                if more || again { animate(h); }
             }
+            wait = pause(last.elapsed());
         }
     }
 }
@@ -273,3 +283,37 @@ pub fn hand(on: bool) -> PCWSTR { if on { IDC_HAND } else { IDC_ARROW } }
 pub fn held(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
 pub fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(k.0 as i32) < 0 } }
 pub fn hub() -> HWND { unsafe { FindWindowW(w!("AntiBloat.Hub"), None).unwrap_or_default() } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Full speed as long as the pictures are cheap, and never the whole processor for them
+    #[test]
+    fn a_slow_pc_draws_fewer_pictures() {
+        let ms = |n: f32| std::time::Duration::from_secs_f32(n / 1000.0);
+        assert_eq!((pause(ms(0.0)), pause(ms(5.0)), pause(ms(7.0))), (FRAME, FRAME, FRAME));
+        for n in [10.0, 20.0, 80.0] { assert!(ms(n).as_secs_f32() / pause(ms(n)).as_secs_f32() <= 0.801, "{n}"); }
+    }
+    /// Draws slowly and ends by the clock, like all our animations
+    struct Slow { glide: crate::ui::Glide, drawn: Rc<RefCell<Vec<f32>>> }
+    impl View for Slow {
+        fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None }
+        fn frame(&mut self) -> bool { self.drawn.borrow_mut().push(self.glide.now()); std::thread::sleep(std::time::Duration::from_millis(70)); self.glide.moving() }
+    }
+    #[test]
+    fn the_last_picture_is_the_end() {
+        crate::monkey::apart("lastpicture");
+        let drawn = Rc::new(RefCell::new(vec![]));
+        let mut glide = crate::ui::Glide::at(0.0);
+        glide.go(1.0, 150.0);
+        let style = Style { class: "AntiBloat.SlowTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 50, bottom: 50 }, owner: None };
+        let (h, _v) = open(Slow { glide, drawn: drawn.clone() }, style).unwrap();
+        animate(h);
+        timer(h, 1, 800);
+        run(|m| { if m.message == WM_TIMER { unsafe { PostQuitMessage(0); } } false });
+        let l = drawn.borrow().clone();
+        println!("{l:?}");
+        assert!(*l.last().unwrap() == 1.0 && l.len() <= 5, "the end is drawn, and nothing after it: {l:?}");
+        close(h);
+    }
+}

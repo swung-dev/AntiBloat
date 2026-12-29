@@ -147,6 +147,23 @@ pub fn channels() -> Vec<Channel> {
     l.sort_by_key(|c| (c.exe.is_empty(), c.name.to_lowercase()));
     l
 }
+/// Programs that play or record sound right now, on any device: whole paths, lower case. Needs COM.
+pub fn heard() -> std::collections::HashSet<String> {
+    let mut l = std::collections::HashSet::new();
+    let mut look = |way| -> windows::core::Result<()> {
+        unsafe {
+            let devices = all()?.EnumAudioEndpoints(way, DEVICE_STATE_ACTIVE)?;
+            for i in 0..devices.GetCount()? {
+                let Ok(s) = devices.Item(i).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)).and_then(|m| m.GetSessionEnumerator()) else { continue };
+                for n in 0..s.GetCount()? { if let Ok(c) = s.GetSession(n).and_then(|c| c.cast::<IAudioSessionControl2>()) && c.GetState().is_ok_and(|s| s == AudioSessionStateActive) { l.insert(path_of(c.GetProcessId().unwrap_or(0)).to_lowercase()); } }
+            }
+            Ok(())
+        }
+    };
+    let _ = look(eRender);
+    let _ = look(eCapture);
+    l
+}
 fn called(exe: &str) -> String { let p = player_name(exe.rsplit('\\').next().unwrap_or("")); if p.contains(' ') || p.chars().next().is_some_and(|c| c.is_uppercase()) && !p.to_lowercase().starts_with("discord") && ["Spotify", "Chrome", "Edge", "Firefox", "Brave", "VLC"].contains(&p.as_str()) { p } else { super::apps::name_of(exe) } }
 
 #[derive(Clone, PartialEq, Debug)]

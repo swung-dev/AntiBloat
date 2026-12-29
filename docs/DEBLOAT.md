@@ -2,18 +2,20 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-271 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+281 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
 | Light | 36 | Ads, suggestions, telemetry. Nothing you use stops working |
-| Recommended | 58 | Also AI, widgets and preinstalled apps that few people open |
-| Strong | 28 | Also background services and features that some people use |
+| Recommended | 63 | Also AI, widgets and preinstalled apps that few people open |
+| Strong | 31 | Also background services and features that some people use |
 | Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
-| X-Lite | 28 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
-| By hand | 90 | Your choice, never part of a level |
+| X-Lite | 27 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
+| By hand | 93 | Your choice, never part of a level |
 
 🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 24 of them.
+
+The page Optimize chooses by goal instead: Everyday (15 entries), Games (19 entries), Weak PC (25 entries).
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -246,10 +248,15 @@ Extras in the programs you have. Pages, passwords and extensions are not touched
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|
 | Edge in the background | Light | Edge does not start with Windows or keep running after you close it. |  |
+| Tabs of Edge go to sleep | Strong | A tab you have not looked at for five minutes gives its memory and processor time back. | Such a tab needs a moment when you go back to it. Edge says that it is managed by somebody. |
 | Ads and shopping in Edge | Recommended | No shopping offers, rewards, news or "make Edge your default". |  |
 | Usage data of Edge | Recommended | Edge sends no diagnostic data and does not personalise ads. |  |
 | Copilot in Edge | Recommended | No sidebar, and Copilot does not read your pages. | Copilot and the sidebar in Edge. |
+| Brave in the background | Recommended | Brave does not start with Windows or keep running after you close it. | Apps and extensions of Brave that work without a window. |
+| Memory Saver of Brave | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. Brave says that it is managed by somebody. |
 | Extras in Brave | Maximum | No wallet, VPN, rewards, news, Talk or AI chat. | These parts of Brave. If you use the wallet, lock this. |
+| Chrome in the background | Recommended | Chrome does not start with Windows or keep running after you close it. | Apps and extensions of Chrome that work without a window. |
+| Memory Saver of Chrome | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. Chrome says that it is managed by somebody. |
 | AI in Chrome | Maximum | No Gemini, and no AI model of several gigabytes on your disk. | Gemini and the help with writing in Chrome. |
 | Usage data of Firefox | Recommended | Firefox sends no usage data, runs no studies, and stops asking to be your standard browser. |  |
 | Usage data of Office | Recommended | Word, Excel and the others send neither required nor optional diagnostic data. |  |
@@ -269,6 +276,10 @@ Nothing here touches the games themselves.
 | Xbox app | Maximum | Removes the app. You can still sign in to games. | Game Pass on this PC. |
 | Xbox services | Strong | They start only when a game asks for them. |  |
 | Gaming Services | X-Lite | The package behind Game Pass, and the two input services it installs. All of them start with Windows, also without a single Xbox game. The input services stay, but start only when something asks for them. | 🔴 Game Pass and games from the Xbox app no longer start. A few new games may not see a controller. The Store has the package under "Gaming Services". |
+| Game Mode | Recommended | Makes sure it is on. While you play, Windows installs no drivers and does not ask for a restart. |  |
+| Games in a window | Recommended | Older games (DirectX 10 and 11) in a window or without a border show their pictures in the newer way of Windows. They answer faster, and screens with a variable rate can follow them. |  |
+| The graphics card plans its own work | By hand | "Hardware-accelerated GPU scheduling". It takes a little work off the processor, and DLSS needs it for generated frames. Some games gain from it, some lose, so compare. Old cards ignore it. |  |
+| Virtual Machine Platform | By hand | A layer below Windows for virtual PCs. Microsoft names it, next to memory integrity, as something that can cost frames in games. | Linux (WSL), Docker, Windows Sandbox and Android emulators that use it no longer start. |
 | Mouse acceleration | By hand | Turns it off, so the pointer moves exactly as far as your hand. Many players want this. |  |
 | Memory integrity | By hand | Takes away a shield around the core of Windows. Microsoft names it as a way to get more frames in games. | 🔴 A bad driver can take over the whole PC. Some games with anti-cheat and some work PCs ask for this shield and refuse to start without it. |
 
@@ -292,7 +303,7 @@ Nothing here touches the games themselves.
 | Parental controls | Strong | The service behind Family Safety. | Time limits for children's accounts. |
 | Printing | X-Lite | Stops the print service, which several attacks have used. | 🔴 You cannot print any more, not even to a PDF file. |
 | Search index | X-Lite | No indexing in the background. | 🔴 The Windows search gets slow and misses files. Outlook no longer finds old mail. |
-| Preloading apps (SysMain) | By hand | Helps PCs with a hard disk. With an SSD it changes little either way. | Apps you use often may open a moment later. |
+| Preloading apps (SysMain) | By hand | Helps PCs with a hard disk. With an SSD it changes little either way. | Apps you use often may open a moment later. Windows compresses its memory with the help of this service, and with 8 GB or less it needs that. |
 | Collectors for diagnosis | Strong | Two services that gather data for Microsoft's support and for developers. | The troubleshooters in the Settings app. |
 | Offline files | Strong | For folders of a company server that go along on a laptop. | Working on files of a company server without a connection to it. |
 | Sensors | Maximum | For tablets and laptops that turn the picture and adapt the brightness. | Turning the picture and adapting the brightness by themselves. |
@@ -353,7 +364,8 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Details on the blue screen | By hand | A crash shows its numbers, which helps when you look for the reason. |  |
 | Messages while Windows starts and stops | By hand | Windows says what it is doing instead of "Please wait". |  |
 | Keys for accessibility | By hand | Holding Shift, holding Num Lock and similar no longer ask anything in the middle of a game. | 🔴 People who need filter keys, toggle keys, mouse keys or high contrast can no longer switch them on from the keyboard. The Settings app still can. |
-| Saving power for programs in the back | X-Lite | Windows no longer slows down programs you do not look at. | A laptop runs shorter on its battery and gets warmer. |
+| Saving power for programs in the back | By hand | Windows no longer slows down programs you do not look at. Only for people whose long tasks run in the background. | Those programs take more of the processor while you play or work, and the boost for games does less. A laptop runs shorter on its battery and gets warmer. |
+| Quieter scans of Microsoft Defender | Recommended | Scheduled scans aim for a fifth of the processor instead of half of it, at low priority, and wait until you are away. The protection itself stays exactly as it is. | A full scan takes longer. |
 | Icon of Windows Security | X-Lite | The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start. | The icon, and the warning sign on it when something is wrong. |
 | Keep it switched off | X-Lite | Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. | What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in AntiBloat instead. Your own settings, apps and protection are not part of this. |
 | Automatic maintenance | By hand | Windows does nothing by itself at night. | 🔴 Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late. |

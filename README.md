@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.30.0.zip
+Get-FileHash .\AntiBloat-1.31.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -68,7 +68,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [271 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [281 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -91,6 +91,29 @@ There are [271 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 
 The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider), its [guidance on services](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services), and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
 
+### Optimize
+
+<img src="docs/images/optimize.png" alt="The page Optimize with the goal Games" width="820">
+
+Instead of a level you pick a goal, and AntiBloat suggests the one that fits the PC:
+
+| Goal | |
+|---|---|
+| Everyday | Fewer processes and less work in the background |
+| Games | Also Game Mode, the newer way to show games in a window, and no recording in the background |
+| Weak PC | For 8 GB of memory or less, or four threads: browsers give the memory of old tabs back, no effects |
+
+All goals keep the number of processes low and make the scans of Defender quieter without switching anything off in it. What has a cost, such as memory integrity or hardware-accelerated GPU scheduling, is listed but never chosen for you.
+
+**Boost while you play** is off until you switch it on. While a game is in front:
+
+- Programs behind it run at a lower priority, on the efficient cores if there are any, and Windows takes their memory first when it gets short
+- Windows uses its power mode "Best performance", if the PC is plugged in and has the Balanced plan
+- Programs that play or record sound, recorders, overlays, tools for mouse, keyboard and controller, and anti-cheat are left alone. The game is never touched, and neither are services or programs that run as administrator
+- What was there before is written down first. It comes back as soon as another window is in front, and after a crash at the next start
+
+It is a part of the desktop and not a process of its own, so there is nothing more in the background. Not included, because I found no reliable measurement that shows a gain on current Windows: memory cleaners, network tweaks, timer resolution, `Win32PrioritySeparation` and "ultimate" power plans.
+
 There are also pages for leftovers of uninstalled programs, app permissions, autostart, and a setup file to repeat everything on another PC.
 
 **Clean up** covers 20 places: temporary files, logs and old updates of Windows, caches of all browsers and of programs like Discord and Spotify, game launchers, driver installers, and downloads of npm, pip or cargo. Passwords, cookies, history and chats stay, programs that are open are left out, and crypto wallets and password managers are never touched. Your own files are never part of it. You can look through old installers, large files and duplicates yourself, and what you tick goes to the Recycle Bin. There's no registry cleaner, because those don't free anything worth the risk.
@@ -111,7 +134,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 - Scenes that switch look, volume, VPN and open apps together
 - Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
 - Share your setup as one line of text
-- Settings in ten areas, with a search that finds every option and debloat entry
+- Settings in eleven areas, with a search that finds every option and debloat entry
 
 ### Templates
 

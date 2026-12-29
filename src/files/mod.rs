@@ -657,8 +657,9 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             _ => here.filter(|_| self.body.has(at)),
         }
     }
-    fn pull_frame(&mut self, at: (f32, f32)) {
-        let Some((from, _)) = self.frame else { return };
+    /// `true`: the list has further to scroll. Asked for here and not from the time that is left, because one slow picture can take longer than a step.
+    fn pull_frame(&mut self, at: (f32, f32)) -> bool {
+        let Some((from, _)) = self.frame else { return false };
         self.fit();
         self.frame = Some((from, at));
         // Scrolls on past the edge, faster further away. `frame` calls this again while it moves, also when the mouse rests.
@@ -666,7 +667,8 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         let past = (p - end).max(0.0) + (p - low).min(0.0);
         let (s, (all, room)) = (&self.tab().scroll, self.span());
         let to = (s.now() + past.signum() * 12.0 + past * 0.4).clamp(0.0, (all - room).max(0.0));
-        if past != 0.0 && to != s.to { self.scroll_to(to, 120.0); }
+        let on = past != 0.0 && to != s.to;
+        if on { self.scroll_to(to, 120.0); }
         let (ox, oy) = self.off();
         let r = between(from, (at.0 + ox, at.1 + oy));
         // Only what is drawn counts, not the strip beside the columns
@@ -679,6 +681,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         }
         self.tab_mut().chosen = c;
         self.paint();
+        on
     }
     fn frame_end(&mut self) { self.frame = None; self.press = None; self.weigh(); self.pill(); self.paint(); }
     fn button_down(&mut self, at: (f32, f32), double: bool) {
@@ -715,8 +718,8 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if let Some(was) = self.bar { let (all, room) = self.span(); let p = if self.lay.side { at.0 } else { at.1 }; let s = (self.tab().scroll.to + (p - was) * all / room).clamp(0.0, (all - room).max(0.0)); self.bar = Some(p); self.tab_mut().scroll.jump(s); return self.paint(); }
         if let Some((from, what, selects)) = self.press && win::pressed() {
             let far = (at.0 - from.0).hypot(at.1 - from.1) > 5.0;
-            if self.frame.is_some() { return self.pull_frame(at); }
-            if far && selects { let (ox, oy) = self.off(); self.frame = Some(((from.0 + ox, from.1 + oy), at)); return self.pull_frame(at); }
+            if self.frame.is_some() { self.pull_frame(at); return; }
+            if far && selects { let (ox, oy) = self.off(); self.frame = Some(((from.0 + ox, from.1 + oy), at)); self.pull_frame(at); return; }
             if far && what.is_some() && self.tab().place != Place::Bin { self.press = None; unsafe { let _ = ReleaseCapture(); } return win::post(self.me, DRAG, 0, 0); }
         }
         let h = self.hit(at);
@@ -1006,7 +1009,7 @@ impl View for Files {
     }
     fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, Some(Hit::Edge(_)) => IDC_SIZEWE, Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(&n) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_) | Hit::Beside(_)) => IDC_ARROW, _ => IDC_HAND } }
     fn touched(&mut self) { self.paint(); }
-    fn frame(&mut self) -> bool { if let Some((_, at)) = self.frame { self.pull_frame(at); } else { self.paint(); } self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
+    fn frame(&mut self) -> bool { let on = if let Some((_, at)) = self.frame { self.pull_frame(at) } else { self.paint(); false }; on || self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
 }
 impl Files {
     fn menu_side(&self, n: usize) {
@@ -1607,7 +1610,7 @@ mod tests {
             f.tab_mut().scroll.jump(end);
             part("the end of the list", &mut || f.paint());
             f.frame = Some(((b.right(), 0.0), (0.0, 0.0)));
-            part("a frame over everything", &mut || f.pull_frame((b.x, b.bottom() - 1.0)));
+            part("a frame over everything", &mut || { f.pull_frame((b.x, b.bottom() - 1.0)); });
             assert_eq!(f.tab().chosen.len(), f.tab().items.len());
             f.frame = None;
             f.none();

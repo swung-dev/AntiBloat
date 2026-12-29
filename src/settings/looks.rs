@@ -27,8 +27,10 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{EC4A}", "Optimize", "For games, for everyday use or for a weak PC. One list, chosen for this PC, with few processes and nothing that cannot be undone.", "page:optimize"),
+    ("\u{E7FC}", "A boost while you play", "Programs behind the game step back, and Windows gives full power. What you hear, record or steer with is left alone, and so is the game.", "boost"),
     ("\u{E8D6}", "A player Windows can choose", "AntiBloat Viewer stands under \"Open with\" for music, videos and pictures. Make it the default app under Files, for each type.", "page:files"),
-    ("\u{E8FD}", "Settings with room to breathe", "Ten areas instead of 21 pages, closed groups, the rare settings behind one line, and a search for all of them at the upper left.", "page:debloat"),
+    ("\u{E8FD}", "Settings with room to breathe", "Eleven areas instead of 21 pages, closed groups, the rare settings behind one line, and a search for all of them at the upper left.", "page:debloat"),
     ("\u{E8B7}", "Files looks like File Explorer", "Columns with lines, exact sizes and dates, yellow folders, groups that fold, and the letters of Windows.", "page:files"),
     ("\u{F246}", "Two templates, and your own", "WinLix, or like Windows 11 with a wallpaper of its own. Save your look under a name, and go back to what you had.", "page:templates"),
     ("\u{F406}", "A full snipping tool", "Win + Shift + S: rectangle, window, whole screen or freehand. Copied and saved at once, and a press on the card opens the editor.", "shot_save"),

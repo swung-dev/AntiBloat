@@ -6,13 +6,15 @@ use windows::{Win32::{Storage::FileSystem::GetDiskFreeSpaceExW, System::{Process
 #[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq)]
 pub struct Numbers { pub processes: u32, pub services: u32, pub memory: u64, pub startup: u32, pub free: u64 }
 
-pub fn now() -> Numbers {
+pub fn now() -> Numbers { quick(super::startup::list().iter().filter(|s| s.on).count() as u32) }
+/// With a known number of startup programs, because reading those takes the longest
+pub fn quick(startup: u32) -> Numbers {
     unsafe {
         let mut p = PERFORMANCE_INFORMATION::default();
         let _ = GetPerformanceInfo(&mut p, size_of::<PERFORMANCE_INFORMATION>() as u32);
         let mut free = 0;
         let _ = GetDiskFreeSpaceExW(w!("C:\\"), None, None, Some(&mut free));
-        Numbers { processes: p.ProcessCount, memory: (p.PhysicalTotal - p.PhysicalAvailable) as u64 * p.PageSize as u64, services: services(), startup: super::startup::list().iter().filter(|s| s.on).count() as u32, free }
+        Numbers { processes: p.ProcessCount, memory: (p.PhysicalTotal - p.PhysicalAvailable) as u64 * p.PageSize as u64, services: services(), startup, free }
     }
 }
 unsafe fn services() -> u32 {

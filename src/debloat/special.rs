@@ -4,13 +4,13 @@ use crate::sys::reg::{self, Raw, Root};
 use std::path::{Path, PathBuf};
 use windows::{Win32::{Foundation::*, Security::{Authorization::*, *}}, core::{HSTRING, PWSTR}};
 
-pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep"];
+pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep", "windowed"];
 pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").or_else(|| name.strip_prefix("off:")).is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
 pub fn words(name: &str) -> String {
     match name {
         "hibernate" => "Hibernation file: removed".into(), "numlock.on" => "Num Lock: on, here and on the sign-in screen".into(), "numlock.off" => "Num Lock: off, here and on the sign-in screen".into(),
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
-        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task AntiBloat Keep: a check after signing in".into(),
+        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task AntiBloat Keep: a check after signing in".into(), "windowed" => "Optimizations for windowed games: on, the other settings beside it stay".into(),
         f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
 }
@@ -36,6 +36,20 @@ const NUM: &str = "InitialKeyboardIndicators";
 fn keyboards(whom: &Whom) -> [(Root, String); 2] { [whom.place(true, r"Control Panel\Keyboard"), (Root::Users, r".DEFAULT\Control Panel\Keyboard".into())] }
 fn lamps(v: &Option<Raw>) -> Option<u32> { v.as_ref()?.as_text()?.trim().parse().ok() }
 fn with_num(v: &Option<Raw>, on: bool) -> Raw { let n = lamps(v).unwrap_or(0); Raw::text(&(if on { n | 2 } else { n & !2 }).to_string()) }
+
+
+/// Several settings of graphics in one text: "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;"
+const GRAPHICS: (&str, &str) = (r"Software\Microsoft\DirectX\UserGpuPreferences", "DirectXUserGlobalSettings");
+const NEWER: &str = "SwapEffectUpgradeEnable";
+fn part_of<'a>(all: &'a str, name: &str) -> Option<&'a str> { all.split(';').find_map(|p| p.trim().split_once('=').filter(|p| p.0.eq_ignore_ascii_case(name)).map(|p| p.1)) }
+/// The same text with one of its settings changed. `None`: without it
+fn with_part(all: &str, name: &str, to: Option<&str>) -> String {
+    let mut l: Vec<String> = all.split(';').map(str::trim).filter(|p| !p.is_empty() && !p.split_once('=').is_some_and(|p| p.0.eq_ignore_ascii_case(name))).map(String::from).collect();
+    if let Some(v) = to { l.push(format!("{name}={v}")); }
+    l.iter().map(|p| format!("{p};")).collect()
+}
+fn graphics(whom: &Whom) -> (Root, String, Option<Raw>) { let (r, p) = whom.place(true, GRAPHICS.0); let v = reg::read(r, &p, GRAPHICS.1); (r, p, v) }
+fn as_words(v: &Option<Raw>) -> String { v.as_ref().and_then(Raw::as_text).unwrap_or_default() }
 
 
 const LIST: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
@@ -157,6 +171,7 @@ pub fn how(name: &str, whom: &Whom) -> How {
         "storesearch" => match home(whom).map(|h| h.join(STORE)).filter(|f| f.parent().is_some_and(Path::is_dir)) { None => How::Missing, Some(f) => done(rights(&f).is_some_and(|r| r.contains(NOBODY))) },
         "edge" => there(reg::exists(Root::Machine, EDGE)),
         "keep" => done(keep::there()),
+        "windowed" => done(part_of(&as_words(&graphics(whom).2), NEWER) == Some("1")),
         "onedrive" => { let (r, p) = whom.place(true, ONEDRIVE); there(reg::exists(r, &p)) }
         f => match part(f).and_then(|(f, on)| Some((reg::dword(Root::Machine, &format!("{PARTS}\\{f}"), "Selection")?, on))) { None => How::Missing, Some((n, on)) => done((n != 0) == on) },
     }
@@ -166,6 +181,7 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
     Some(match name {
         "hibernate" => Was::Special { on: how(name, whom) == How::Open },
         "keep" => Was::Special { on: false },
+        "windowed" => Was::Values { list: vec![graphics(whom).2] },
         "numlock.on" | "numlock.off" => Was::Values { list: keyboards(whom).iter().map(|(r, p)| reg::read(*r, p, NUM)).collect() },
         "pins" => { let h = home(whom)?; if !straight(&h, PINS) { return None; } Was::Files { list: vec![file(h)] } }
         "pins.all" => Was::Files { list: homes().into_iter().filter(|h| straight(h, PINS)).map(file).collect() },
@@ -178,6 +194,7 @@ pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
     match (name, was) {
         ("hibernate", _) => hibernate(false)?,
         ("keep", _) => keep::on(whom)?,
+        ("windowed", _) => { let (r, p, v) = graphics(whom); reg::write(r, &p, GRAPHICS.1, &Raw::text(&with_part(&as_words(&v), NEWER, Some("1")))).map_err(text)?; }
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { reg::write(*r, p, NUM, &with_num(v, name == "numlock.on")).map_err(text)?; },
         ("pins" | "pins.all", Was::Files { list }) => clear(&list.iter().map(|l| l.0.clone().into()).collect::<Vec<_>>())?,
         ("storesearch", _) => { let h = home(whom).ok_or("no folder")?; if !straight(&h, STORE) { return Err("a folder of the Store leads somewhere else".into()); } close(&h.join(STORE))? }
@@ -203,6 +220,13 @@ pub fn undo(name: &str, whom: &Whom, was: &Was) -> Result<Back, String> {
     match (name, was) {
         ("hibernate", Was::Special { on }) => if *on { hibernate(true)? },
         ("keep", _) => keep::off()?,
+        // Only this one setting. Others in the same text may have been changed since.
+        ("windowed", Was::Values { list }) => {
+            let (r, p, now) = graphics(whom);
+            let old = as_words(&list.first().cloned().flatten());
+            let back = with_part(&as_words(&now), NEWER, part_of(&old, NEWER));
+            if back.is_empty() && list.first().is_none_or(Option::is_none) { reg::remove(r, &p, GRAPHICS.1).map_err(text)? } else { reg::write(r, &p, GRAPHICS.1, &Raw::text(&back)).map_err(text)?; }
+        }
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { match v { Some(v) => { reg::write(*r, p, NUM, v).map_err(text)?; } None => reg::remove(*r, p, NUM).map_err(text)? } },
         ("pins" | "pins.all", Was::Files { list }) => put_back(list)?,
         ("storesearch", Was::Rights { sddl }) => { let h = home(whom).ok_or("no folder")?; if !straight(&h, STORE) { return Err("a folder of the Store leads somewhere else".into()); } open_again(&h.join(STORE), sddl)? }
@@ -222,6 +246,14 @@ mod tests {
     fn num_lock_is_one_bit() {
         let t = |s: &str| Some(Raw::text(s));
         for (v, on, want) in [(t("2147483648"), true, "2147483650"), (t("2147483650"), false, "2147483648"), (t("0"), true, "2"), (t("2"), true, "2"), (None, true, "2"), (t("odd"), false, "0")] { assert_eq!(with_num(&v, on).as_text().as_deref(), Some(want)); }
+    }
+    #[test]
+    fn one_setting_among_others() {
+        for (all, on, off) in [("", "SwapEffectUpgradeEnable=1;", ""), ("VRROptimizeEnable=1;", "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;", "VRROptimizeEnable=1;"), ("SwapEffectUpgradeEnable=0;AutoHDREnable=1", "AutoHDREnable=1;SwapEffectUpgradeEnable=1;", "AutoHDREnable=1;")] {
+            assert_eq!((with_part(all, NEWER, Some("1")).as_str(), with_part(all, NEWER, None).as_str()), (on, off));
+            assert_eq!(part_of(on, "swapeffectupgradeenable"), Some("1"));
+        }
+        assert_eq!((part_of("SwapEffectUpgradeEnable=0;", NEWER), part_of("odd", NEWER)), (Some("0"), None));
     }
     #[test]
     fn pins_go_and_come_back() {

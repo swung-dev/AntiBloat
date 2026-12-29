@@ -3,6 +3,7 @@
 // # id | name | level            light, recommended, strong, max, hand
 // > what it does     ! what you lose     !! what can break: shown in red, and only possible with the level hand     ? a condition: build N, needs X, keep X, restart explorer|pc
 // reg KEY :: NAME = dword:N | sz:TEXT | hex:.. | -     svc NAME manual|disabled     task PATH     app NAME     special NAME
+//                     for G / also G: goals of the page Optimize, daily, games or weak. "for" chooses the entry, "also" only shows it there
 //                     one NAME: only one of the entries with this name can be chosen. Their titles are "What: Choice", and they stand next to each other
 // gone KEY: the key is taken away     feature NAME: an optional part of Windows is switched on     off NAME: it is switched off
 // ~CV = Software\Microsoft\Windows\CurrentVersion, ~POL = Software\Policies\Microsoft
@@ -103,6 +104,7 @@ svc dmwappushservice disabled
 
 # privacy.tasks | Tasks that collect usage data | light
 > Switches off the compatibility appraiser and the customer experience program. They also cause sudden disk and processor load.
+? for daily games weak
 task \Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser
 task \Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser Exp
 task \Microsoft\Windows\Application Experience\ProgramDataUpdater
@@ -177,6 +179,7 @@ end wermgr.exe
 
 # privacy.inventory | App inventory | light
 > Windows no longer compiles a list of your programs for Microsoft.
+? for daily games weak
 reg HKLM\~POL\Windows\AppCompat :: DisableInventory = dword:1
 reg HKLM\~POL\Windows\AppCompat :: AITEnable = dword:0
 
@@ -195,6 +198,7 @@ svc lfsvc disabled
 # privacy.background | Store apps in the background | strong
 > Apps from the Store only work while they are open.
 ! Notifications from closed apps: mail, chats, alarms.
+? also daily games weak
 reg HKLM\~POL\Windows\AppPrivacy :: LetAppsRunInBackground = dword:2
 reg HKCU\~CV\BackgroundAccessApplications :: GlobalUserDisabled = dword:1
 reg HKCU\~CV\Search :: BackgroundAppGlobalToggle = dword:0
@@ -225,6 +229,7 @@ reg HKLM\~POL\Windows\DataCollection :: DisableEnterpriseAuthProxy = dword:1
 
 # privacy.usage | Tasks that count what you use | light
 > Windows no longer counts in the background which of its features you use, how much energy that takes, and what this PC is made of.
+? for daily games weak
 task \Microsoft\Windows\Flighting\FeatureConfig\UsageDataFlushing
 task \Microsoft\Windows\Flighting\FeatureConfig\UsageDataReceiver
 task \Microsoft\Windows\Flighting\FeatureConfig\BootstrapUsageDataReporting
@@ -275,6 +280,8 @@ task \Microsoft\Windows\Diagnosis\RecommendedTroubleshootingScanner
 # privacy.appraisal | Check of your programs for large updates | strong
 > The service that makes a list of your programs and devices for Microsoft stays off.
 ! Windows warns you no longer before a large update that a program will not work with it.
+? for games weak
+? also daily
 svc InventorySvc disabled
 
 # privacy.ink | Windows Ink Workspace | strong
@@ -402,6 +409,7 @@ app Microsoft.Windows.Copilot
 # ai.recall | Recall | recommended
 > Windows takes and stores no pictures of your screen.
 ! Recall, on PCs that have it.
+? for daily games weak
 reg HKCU\~POL\Windows\WindowsAI :: DisableAIDataAnalysis = dword:1
 reg HKLM\~POL\Windows\WindowsAI :: DisableAIDataAnalysis = dword:1
 reg HKLM\~POL\Windows\WindowsAI :: AllowRecallEnablement = dword:0
@@ -424,6 +432,7 @@ reg HKLM\~POL\Windows\WindowsAI :: DisableSettingsAgent = dword:1
 # ai.service | AI service at startup | recommended
 > Starts only when a program asks for it.
 ? build 26100
+? for daily games weak
 svc WSAIFabricSvc manual
 
 # ai.paint | AI in Paint | recommended
@@ -538,6 +547,8 @@ app microsoft.windowscommunicationsapps
 > Removes the news and weather board with its background processes.
 ! The Widgets board.
 ? restart explorer
+? for games weak
+? also daily
 app MicrosoftWindows.Client.WebExperience
 app Microsoft.WidgetsPlatformRuntime
 app Microsoft.StartExperiencesApp
@@ -802,6 +813,7 @@ app LGElectronics.LGMonitorApp
 > Search finds what is on this PC and does not send every letter to Bing.
 ! Answers from the web in Windows search.
 ? restart explorer
+? for daily games weak
 reg HKCU\~POL\Windows\Explorer :: DisableSearchBoxSuggestions = dword:1
 reg HKCU\~CV\Search :: BingSearchEnabled = dword:0
 reg HKLM\~POL\Windows\Windows Search :: AllowCortana = dword:0
@@ -990,6 +1002,8 @@ special storesearch
 > The search window no longer keeps a browser in memory.
 ! Pictures and web content in that window.
 ? restart pc
+? for weak
+? also daily games
 reg HKLM\System\CurrentControlSet\Control\FeatureManagement\Overrides\8\1694661260 :: EnabledState = dword:1
 end SearchHost.exe
 
@@ -1141,6 +1155,8 @@ reg HKCU\~CV\Explorer\Advanced :: Hidden = dword:1
 > Saves memory.
 ! The first folder opens slightly slower.
 ? build 26100
+? for weak
+? also daily games
 reg HKCU\~CV\Explorer\Advanced :: ShouldPrelaunchFileExplorer = dword:0
 
 # explorer.autoplay | AutoPlay | strong
@@ -1153,6 +1169,7 @@ reg HKLM\~CV\Policies\Explorer :: NoDriveTypeAutoRun = dword:255
 > All folders open in the same view. Folders with many files open faster.
 ! Large pictures by themselves in folders with photos.
 ? restart explorer
+? also daily weak
 reg HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell :: FolderType = sz:NotSpecified
 
 # explorer.compact | Less space between files | hand
@@ -1170,9 +1187,19 @@ reg HKCU\~CV\Explorer\Advanced :: AutoCheckSelect = dword:0
 # edge.background | Edge in the background | light
 > Edge does not start with Windows or keep running after you close it.
 ? needs edge
+? for daily games weak
 reg HKLM\~POL\Edge :: StartupBoostEnabled = dword:0
 reg HKLM\~POL\Edge :: BackgroundModeEnabled = dword:0
 end msedge.exe
+
+# edge.sleep | Tabs of Edge go to sleep | strong
+> A tab you have not looked at for five minutes gives its memory and processor time back.
+! Such a tab needs a moment when you go back to it. Edge says that it is managed by somebody.
+? needs edge
+? for weak
+? also daily games
+reg HKLM\~POL\Edge :: SleepingTabsEnabled = dword:1
+reg HKLM\~POL\Edge :: SleepingTabsTimeout = dword:300
 
 # edge.ads | Ads and shopping in Edge | recommended
 > No shopping offers, rewards, news or "make Edge your default".
@@ -1218,6 +1245,22 @@ reg HKLM\~POL\Edge :: CopilotNewTabPageEnabled = dword:0
 reg HKLM\~POL\Edge :: AllowBrowsingWithCopilot = dword:0
 reg HKLM\~POL\Edge :: M365LinksAutoOpenCopilotEnabled = dword:0
 
+# brave.background | Brave in the background | recommended
+> Brave does not start with Windows or keep running after you close it.
+! Apps and extensions of Brave that work without a window.
+? needs brave
+? for daily games weak
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BackgroundModeEnabled = dword:0
+
+# brave.sleep | Memory Saver of Brave | strong
+> Tabs you have not looked at for a while give their memory back.
+! Such a tab loads again when you go back to it. Brave says that it is managed by somebody.
+? needs brave
+? for weak
+? also daily games
+reg HKLM\Software\Policies\BraveSoftware\Brave :: HighEfficiencyModeEnabled = dword:1
+reg HKLM\Software\Policies\BraveSoftware\Brave :: MemorySaverModeSavings = dword:1
+
 # brave.extras | Extras in Brave | max
 > No wallet, VPN, rewards, news, Talk or AI chat.
 ! These parts of Brave. If you use the wallet, lock this.
@@ -1228,6 +1271,22 @@ reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveRewardsDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveNewsDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveTalkDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveAIChatEnabled = dword:0
+
+# chrome.background | Chrome in the background | recommended
+> Chrome does not start with Windows or keep running after you close it.
+! Apps and extensions of Chrome that work without a window.
+? needs chrome
+? for daily games weak
+reg HKLM\Software\Policies\Google\Chrome :: BackgroundModeEnabled = dword:0
+
+# chrome.sleep | Memory Saver of Chrome | strong
+> Tabs you have not looked at for a while give their memory back.
+! Such a tab loads again when you go back to it. Chrome says that it is managed by somebody.
+? needs chrome
+? for weak
+? also daily games
+reg HKLM\Software\Policies\Google\Chrome :: HighEfficiencyModeEnabled = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: MemorySaverModeSavings = dword:1
 
 # chrome.ai | AI in Chrome | max
 > No Gemini, and no AI model of several gigabytes on your disk.
@@ -1300,6 +1359,8 @@ svc NvTelemetryContainer disabled
 # games.dvr | Background recording | recommended
 > Games are not recorded all the time.
 ! "Record what happened" in Game Bar.
+? for daily games weak
+? keep x3d
 reg HKCU\System\GameConfigStore :: GameDVR_Enabled = dword:0
 reg HKCU\~CV\GameDVR :: AppCaptureEnabled = dword:0
 reg HKLM\~POL\Windows\GameDVR :: AllowGameDVR = dword:0
@@ -1309,6 +1370,7 @@ reg HKCU\Software\Microsoft\GameBar :: ShowStartupPanel = dword:0
 > Removes the overlay on Win + G, and the message that asks for it when a game starts.
 ! The overlay, its screenshots and recordings.
 ? keep xbox
+? keep x3d
 app Microsoft.XboxGamingOverlay
 app Microsoft.XboxGameOverlay
 app Microsoft.XboxSpeechToTextOverlay
@@ -1348,8 +1410,33 @@ svc GameInputRedistService manual
 app Microsoft.GamingServices
 end GameInputRawInputProxy.exe
 
+# games.mode | Game Mode | recommended
+> Makes sure it is on. While you play, Windows installs no drivers and does not ask for a restart.
+? for games
+reg HKCU\Software\Microsoft\GameBar :: AutoGameModeEnabled = dword:1
+reg HKCU\Software\Microsoft\GameBar :: AllowAutoGameMode = dword:1
+
+# games.windowed | Games in a window | recommended
+> Older games (DirectX 10 and 11) in a window or without a border show their pictures in the newer way of Windows. They answer faster, and screens with a variable rate can follow them.
+? for games
+special windowed
+
+# games.hags | The graphics card plans its own work | hand
+> "Hardware-accelerated GPU scheduling". It takes a little work off the processor, and DLSS needs it for generated frames. Some games gain from it, some lose, so compare. Old cards ignore it.
+? also games
+? restart pc
+reg HKLM\System\CurrentControlSet\Control\GraphicsDrivers :: HwSchMode = dword:2
+
+# games.machine | Virtual Machine Platform | hand
+> A layer below Windows for virtual PCs. Microsoft names it, next to memory integrity, as something that can cost frames in games.
+! Linux (WSL), Docker, Windows Sandbox and Android emulators that use it no longer start.
+? also games weak
+? restart pc
+off VirtualMachinePlatform
+
 # games.mouse | Mouse acceleration | hand
 > Turns it off, so the pointer moves exactly as far as your hand. Many players want this.
+? also games
 reg HKCU\Control Panel\Mouse :: MouseSpeed = sz:0
 reg HKCU\Control Panel\Mouse :: MouseThreshold1 = sz:0
 reg HKCU\Control Panel\Mouse :: MouseThreshold2 = sz:0
@@ -1358,6 +1445,7 @@ reg HKCU\Control Panel\Mouse :: MouseThreshold2 = sz:0
 > Takes away a shield around the core of Windows. Microsoft names it as a way to get more frames in games.
 !! A bad driver can take over the whole PC. Some games with anti-cheat and some work PCs ask for this shield and refuse to start without it.
 ? restart pc
+? also games
 reg HKLM\System\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity :: Enabled = dword:0
 
 == services | Background services | "Manual" means that Windows starts a service only when something needs it.
@@ -1393,17 +1481,21 @@ svc TrkWks manual
 # services.compat | Compatibility assistant | strong
 > Watches old programs and suggests fixes.
 ! The prompt that asks whether an old program was installed correctly.
+? for weak
+? also daily games
 svc PcaSvc manual
 
 # services.split | One process for each service | strong
 > Windows gives every service a process of its own. This puts them together again, which saves 30 to 60 processes. The services stay the same.
 ! If one service crashes, others in the same process stop with it.
 ? restart pc
+? for daily games weak
 reg HKLM\System\CurrentControlSet\Control :: SvcHostSplitThresholdInKB = dword:4294967295
 
 # services.datause | Counting data per app | max
 > Windows no longer counts how much each app sends and receives.
 ! The page "Data usage" in the settings, and data limits.
+? also weak
 svc DusmSvc disabled
 
 # services.discovery | Looking for devices on the network | max
@@ -1433,17 +1525,21 @@ svc Spooler disabled
 # services.search | Search index | xlite
 > No indexing in the background.
 !! The Windows search gets slow and misses files. Outlook no longer finds old mail.
+? also weak
 svc WSearch disabled
 end SearchHost.exe
 
 # services.sysmain | Preloading apps (SysMain) | hand
 > Helps PCs with a hard disk. With an SSD it changes little either way.
-! Apps you use often may open a moment later.
+! Apps you use often may open a moment later. Windows compresses its memory with the help of this service, and with 8 GB or less it needs that.
+? keep lowmem
 svc SysMain disabled
 
 # services.diagnosis | Collectors for diagnosis | strong
 > Two services that gather data for Microsoft's support and for developers.
 ! The troubleshooters in the Settings app.
+? for weak
+? also daily games
 svc diagnosticshub.standardcollector.service disabled
 svc diagsvc disabled
 
@@ -1520,6 +1616,7 @@ reg HKLM\~POL\Windows\WindowsUpdate\AU :: AUOptions = dword:4
 
 # updates.share | Sending updates to other PCs | light
 > Your connection is not used to pass updates on to strangers.
+? for daily games weak
 reg HKLM\~POL\Windows\DeliveryOptimization :: DODownloadMode = dword:0
 
 # updates.early | Early access to new features | recommended
@@ -1542,6 +1639,7 @@ reg HKLM\~CV\Device Installer :: DisableCoInstallers = dword:1
 
 # system.delay | Startup delay for apps | light
 > Startup apps open right after you sign in.
+? for daily games
 reg HKCU\~CV\Explorer\Serialize :: StartupDelayInMSec = dword:0
 reg HKCU\~CV\Explorer\Serialize :: WaitForIdleState = dword:0
 
@@ -1549,6 +1647,7 @@ reg HKCU\~CV\Explorer\Serialize :: WaitForIdleState = dword:0
 > Frees several gigabytes on the system drive.
 ! Hibernating and fast startup. Sleep stays.
 ? keep battery
+? also weak
 special hibernate
 
 # system.fast | Fast startup | hand
@@ -1558,10 +1657,13 @@ reg HKLM\System\CurrentControlSet\Control\Session Manager\Power :: HiberbootEnab
 
 # system.sticky | Sticky Keys after pressing Shift five times | recommended
 > The prompt no longer interrupts games. You can still turn Sticky Keys on in Accessibility.
+? for games
 reg HKCU\Control Panel\Accessibility\StickyKeys :: Flags = sz:506
 
 # system.transparency | Transparency effects | xlite
 > The Desktop Window Manager of Windows has less to draw. Menus and the taskbar get plain colours.
+? for weak
+? also daily games
 reg HKCU\~CV\Themes\Personalize :: EnableTransparency = dword:0
 
 # system.maker | Software hidden in the firmware | recommended
@@ -1588,6 +1690,8 @@ special numlock.off
 # system.animations | Animations of Windows | hand
 > Windows opens and closes everything at once. AntiBloat has a setting of its own for this.
 ? restart pc
+? for weak
+? also daily
 reg HKCU\Control Panel\Desktop :: UserPreferencesMask = hex:90,12,07,80,10,00,00,00
 reg HKCU\Control Panel\Desktop\WindowMetrics :: MinAnimate = sz:0
 reg HKCU\~CV\Explorer\Advanced :: TaskbarAnimations = dword:0
@@ -1654,6 +1758,7 @@ reg HKLM\~POL\Windows\System :: DisableAcrylicBackgroundOnLogon = dword:1
 # system.menus | Delay before a menu opens | hand
 > Menus of Windows open at once instead of after 0.4 seconds.
 ? restart pc
+? for daily weak
 reg HKCU\Control Panel\Desktop :: MenuShowDelay = sz:0
 
 # system.wallpaper | Compressing the wallpaper | hand
@@ -1691,16 +1796,25 @@ reg HKLM\~CV\Policies\System :: VerboseStatus = dword:1
 # system.helpkeys | Keys for accessibility | hand
 > Holding Shift, holding Num Lock and similar no longer ask anything in the middle of a game.
 !! People who need filter keys, toggle keys, mouse keys or high contrast can no longer switch them on from the keyboard. The Settings app still can.
+? also games
 reg HKCU\Control Panel\Accessibility\Keyboard Response :: Flags = sz:122
 reg HKCU\Control Panel\Accessibility\ToggleKeys :: Flags = sz:58
 reg HKCU\Control Panel\Accessibility\MouseKeys :: Flags = sz:58
 reg HKCU\Control Panel\Accessibility\HighContrast :: Flags = sz:122
 
-# system.throttle | Saving power for programs in the back | xlite
-> Windows no longer slows down programs you do not look at.
-! A laptop runs shorter on its battery and gets warmer.
+# system.throttle | Saving power for programs in the back | hand
+> Windows no longer slows down programs you do not look at. Only for people whose long tasks run in the background.
+! Those programs take more of the processor while you play or work, and the boost for games does less. A laptop runs shorter on its battery and gets warmer.
 ? keep battery
 reg HKLM\System\CurrentControlSet\Control\Power\PowerThrottling :: PowerThrottlingOff = dword:1
+
+# system.scans | Quieter scans of Microsoft Defender | recommended
+> Scheduled scans aim for a fifth of the processor instead of half of it, at low priority, and wait until you are away. The protection itself stays exactly as it is.
+! A full scan takes longer.
+? for daily games weak
+reg HKLM\~POL\Windows Defender\Scan :: AvgCPULoadFactor = dword:20
+reg HKLM\~POL\Windows Defender\Scan :: LowCpuPriority = dword:1
+reg HKLM\~POL\Windows Defender\Scan :: ScanOnlyIfIdle = dword:1
 
 # system.shield | Icon of Windows Security | xlite
 > The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start.

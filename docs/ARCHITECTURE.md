@@ -41,6 +41,12 @@ Undo walks the journal backwards. Values that were changed by someone else in th
 
 Changes that aren't plain registry values (Start layout, ACLs, optional features) are in `special.rs`. `facts.rs` detects what the PC uses; an entry with `? keep printer` isn't part of a level if there's a printer. `watch.rs` compares the journal with the system after a Windows update.
 
+## Optimize
+
+The page Optimize (`settings/optimize.rs`) is another way to choose from the same catalogue: `? for games` lets a goal choose an entry, `? also games` only shows it there. `facts::goal()` suggests a goal from memory, threads and the games Windows knows.
+
+`shell/boost.rs` works while a game is in front. The hub tells it about each new window in front; a thread starts with the first game and ends with the last. It writes the priority, power throttling and memory priority of each program to `boost.json` before it changes them, looks every 20 seconds for programs that came later or are heard by now, and puts everything back as soon as another window is in front. Programs that were started by one that had stepped back inherit its priority, so those are put right as well. After a crash the next start reads the file.
+
 ## Notepad
 
 - `text.rs`: text as 16 KB chunks with running byte and line counts. Clones share chunks, so worker threads get cheap snapshots.

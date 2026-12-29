@@ -9,7 +9,7 @@ use crate::ui::field::Field;
 use std::cell::RefCell;
 
 pub fn size(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 0.95 { format!("{g:.1} GB") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
-fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
+pub(super) fn many(n: usize, one: &str) -> String { if n == 1 { format!("1 {one}") } else { format!("{n} {}", if let Some(s) = one.strip_suffix('y') { format!("{s}ies") } else { format!("{one}s") }) } }
 fn level_name(l: Level) -> &'static str { match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::XLite => "X-Lite", Level::Hand => "By hand" } }
 const LEVELS: [(Level, &str); 5] = [(Level::Light, "Ads, suggestions and telemetry. Nothing you use stops working."), (Level::Recommended, "Also AI, widgets and preinstalled apps that few people open."), (Level::Strong, "Also background services and features that some people use."), (Level::Max, "Also apps and comforts you may miss. Nothing breaks. Read the list."), (Level::XLite, "As few processes as Windows allows, and they stay off: also Edge, built-in apps, printing, shared folders, indexing and protection.")];
 
@@ -50,7 +50,7 @@ impl Settings {
             let k = Kit { c, t, hots: RefCell::new(vec![]), s: self, view: std::cell::Cell::new(rect(0.0, 0.0, self.w, self.h)) };
             if self.page == "hello" && self.work.is_none() { *tall.borrow_mut() = self.hello(&k); hots.replace(k.hots.take()); return; }
             self.nav(&k);
-            let pending = self.page == "debloat" && self.seek.trim().is_empty() && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
+            let pending = matches!(self.page, "debloat" | "optimize") && self.seek.trim().is_empty() && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
             let chosen = self.page == "get" && self.seek.trim().is_empty() && self.work.is_none() && !self.wish.is_empty() && self.getting.as_ref().is_none_or(|g| g.done.len() >= g.list.len());
             let foot = if pending || chosen { 64.0 } else { 0.0 };
             let view = rect(NAV, 0.0, self.w - NAV, self.h - foot);
@@ -65,7 +65,7 @@ impl Settings {
             c.clipped(view, || c.moved(0.0, self.side_of * 46.0 * (1.0 - come), || {
                 let y = 30.0 + tabs - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else if !self.seek.trim().is_empty() { self.sought(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "templates" => self.templates_page(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "optimize" => self.optimize(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "templates" => self.templates_page(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             }));
             c.fade.set(1.0);
@@ -85,7 +85,7 @@ impl Settings {
                 k.view.set(rect(NAV, self.h - foot, self.w - NAV, foot));
                 c.fill(rect(NAV, self.h - foot, self.w - NAV, 1.0), t.line);
                 let (a, b) = (self.to_make().len(), self.to_undo().len());
-                let s = match (a, b) { (a, 0) => format!("{} to take out", many(a, "part")), (0, b) => format!("{} to bring back", many(b, "part")), (a, b) => format!("{} to take out, {b} to bring back", many(a, "part")) };
+                let s = match (a, b) { _ if self.page == "optimize" => many(a + b, "change"), (a, 0) => format!("{} to take out", many(a, "part")), (0, b) => format!("{} to bring back", many(b, "part")), (a, b) => format!("{} to take out, {b} to bring back", many(a, "part")) };
                 c.text(&s, rect(x, self.h - foot, 400.0, foot), medium(14.0), t.strong, Align::Left);
                 k.button("Review and start", x + w, self.h - foot + 16.0, true, Act::Review);
             }
@@ -182,7 +182,7 @@ impl Settings {
         y
     }
     /// A line that leads to a page
-    fn door(&self, k: &Kit, title: &str, about: &str, a: Act, x: f32, y: f32, w: f32) -> f32 {
+    pub(super) fn door(&self, k: &Kit, title: &str, about: &str, a: Act, x: f32, y: f32, w: f32) -> f32 {
         let (c, t, r) = (k.c, k.t, rect(x, y, w, 58.0));
         if k.seen(y, 58.0) {
             c.round(r, t.corner.min(12.0), if k.over(&a) { t.fold } else { t.card });
@@ -245,6 +245,9 @@ impl Settings {
         c.text(&if left == 0 { "All done".to_string() } else { format!("{} left", many(left, "entry")) }, rect(x + 20.0, y + h - 50.0, 260.0, 32.0), medium(13.5), if left == 0 { t.good } else { t.strong }, Align::Left);
         k.button("See the list", x + w - 18.0, y + h - 50.0, left > 0, Act::Level(level));
         y += h + 28.0;
+        k.say("Make it faster", x, y, w, bold(16.0), t.strong);
+        y += 34.0;
+        y += self.door(k, "Optimize", "For games, for everyday use, or for a weak PC", Act::Page("optimize"), x, y, w) + 22.0;
         k.say("Desktop", x, y, w, bold(16.0), t.strong);
         y += 34.0;
         let on = !win::hub().is_invalid();
@@ -304,7 +307,7 @@ impl Settings {
     }
     /// Red warning text
     fn red(&self, k: &Kit, s: &str, x: f32, y: f32, w: f32) { k.c.glyph(sign::WARNING, rect(x - 2.0, y, 16.0, 17.0), 11.5, k.t.bad); k.c.lines(s, rect(x + 20.0, y, w - 20.0, 100.0), medium(12.5), k.t.bad); }
-    fn entry(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
+    pub(super) fn entry(&self, k: &Kit, e: &'static Entry, x: f32, y: f32, w: f32) -> f32 {
         let (c, t) = (k.c, k.t);
         let (state, lock, kept) = (self.state(&e.id), self.locked(e), self.kept(e));
         let tw = w - 250.0;
@@ -422,6 +425,11 @@ impl Settings {
         k.tick(x + 2.0, y + 6.0, self.point, Act::Point);
         c.text("Make a Windows restore point first", rect(x + 34.0, y, 400.0, 32.0), text(13.5), t.text, Align::Left);
         y += 54.0;
+        if let Some((_, name)) = self.bonus() {
+            k.tick(x + 2.0, y - 10.0, self.extra, Act::Extra);
+            c.text(name, rect(x + 34.0, y - 16.0, w - 40.0, 32.0), text(13.5), t.text, Align::Left);
+            y += 38.0;
+        }
         if red > 0 {
             let s = format!("{} can break something you use. Read the red lines below.", many(red, "entry"));
             let r = rect(x, y - 6.0, w, if open > 0 { 102.0 } else { 74.0 });
@@ -481,6 +489,7 @@ impl Settings {
         if *pc { r = k.button("Restart the PC", r, y, true, Act::Pc) - 10.0; } else if *explorer { r = k.button("Restart Explorer", r, y, true, Act::Explorer) - 10.0; }
         if *pc || *explorer { c.text(if *pc { "Some changes need a restart." } else { "Some changes show after Explorer restarts. Open File Explorer windows will close." }, rect(x, y, r - x, 32.0), text(13.0), t.ash, Align::Left); }
         y += 52.0;
+        if self.page == "debloat" && *made > 0 { y += self.door(k, "Next: Optimize", "What makes games and a weak PC faster, chosen for this one", Act::Page("optimize"), x, y, w) + 8.0; }
         for f in &j.stores {
             k.card(rect(x, y, w, 50.0));
             c.text(&format!("{} has to come from the Store", if f.contains('_') { f.split('_').next().unwrap_or(f) } else { "Microsoft Edge" }), rect(x + 18.0, y, w - 160.0, 50.0), medium(13.5), t.strong, Align::Left);
@@ -816,7 +825,7 @@ impl Settings {
     pub(super) fn shown_here(&self, o: &crate::config::Opt) -> bool {
         let cf = cfg();
         !(matches!(o.key, "design" | "colors" | "wall") || o.key.starts_with("wall_") || (o.key == "look_guest" && !crate::sys::guest::able()))
-            && !(o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "bar_start" && cf.get("bar_windows") != "off" || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all")
+            && !(o.key == "boost_apps" && !cf.on("boost") || o.key.starts_with("light_") && cf.get("theme") != "time" || o.key == "mullvad_bar" && !cf.on("mullvad") || o.key == "mullvad_city" && !(cf.on("mullvad") && cf.on("mullvad_bar")) || o.key == "dock_corner" && !cf.linux() || o.key == "bar_apps_at" && cf.get("bar_windows") == "off" || o.key == "bar_start" && cf.get("bar_windows") != "off" || o.key == "bar_desks_look" && !cf.on("bar_desks") || matches!(o.key, "weather_place" | "weather_unit") && !cf.on("weather") && !cf.on("w_weather") || o.key == "own_every" && cf.get("own_text").is_empty() || o.key == "dock_own" && cf.get("dock_screens") != "all")
     }
     pub(super) fn option(&self, k: &Kit, x: f32, y: f32, w: f32, o: &'static crate::config::Opt) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());

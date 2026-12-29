@@ -27,7 +27,9 @@ pub(super) fn text(e: windows::core::Error) -> String { let m = e.message(); if 
 struct Service(SC_HANDLE);
 impl Drop for Service { fn drop(&mut self) { unsafe { let _ = CloseServiceHandle(self.0); } } }
 fn service(name: &str, rights: u32) -> windows::core::Result<Service> {
-    unsafe { let m = Service(OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?); Ok(Service(OpenServiceW(m.0, &HSTRING::from(name), rights)?)) }
+    // One connection for all the questions of a thread
+    thread_local!(static MANAGER: Option<Service> = unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT) }.ok().map(Service));
+    MANAGER.with(|m| Ok(Service(unsafe { OpenServiceW(m.as_ref().ok_or(E_FAIL)?.0, &HSTRING::from(name), rights)? })))
 }
 const SERVICES: &str = r"SYSTEM\CurrentControlSet\Services";
 /// Windows makes a copy of these for each user who signs in
@@ -62,12 +64,24 @@ fn service_start(name: &str) { unsafe { if let Ok(s) = service(name, SERVICE_STA
 
 
 fn task(path: &str) -> windows::core::Result<IRegisteredTask> {
-    unsafe {
-        let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
-        let no = VARIANT::default();
-        s.Connect(&no, &no, &no, &no)?;
-        s.GetFolder(&BSTR::from("\\"))?.GetTask(&BSTR::from(path))
-    }
+    // Connecting takes longer than the question. Leaked on purpose: COM may already be gone when the thread ends
+    thread_local!(static ROOT: std::cell::RefCell<std::mem::ManuallyDrop<Option<ITaskFolder>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) });
+    let ask = |r: &ITaskFolder| unsafe { r.GetTask(&BSTR::from(path)) };
+    ROOT.with_borrow_mut(|r| {
+        if r.is_none() {
+            let new = unsafe {
+                let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+                let no = VARIANT::default();
+                s.Connect(&no, &no, &no, &no)?;
+                s.GetFolder(&BSTR::from("\\"))?
+            };
+            **r = Some(new);
+        }
+        let a = ask(r.as_ref().ok_or(E_FAIL)?);
+        // The service of Windows was restarted: connect again the next time
+        if a.as_ref().is_err_and(|e| e.code().0 as u32 >> 16 == 0x8007 && !matches!(e.code().0 as u32 & 0xFFFF, 2 | 3 | 5)) { **r = None; }
+        a
+    })
 }
 
 /// `apps`: result of `packages::mine`, passed in so it's queried only once

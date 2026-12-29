@@ -189,6 +189,7 @@ impl Settings {
         y = line(y, &if n == 0 { "Nothing from the debloater".into() } else if n == 1 { "1 entry of the debloater".into() } else { format!("{n} entries of the debloater") }, "Each with the value that was there before. Every one can be put back", Some(("Look", Act::Page("history"))));
         let own = cf.get("wall") != "own" || cf.on("wall_auto") || !crate::ui::dark() && cf.on("look_wallpaper");
         y = line(y, if own { "Your wallpaper is replaced" } else { "Your wallpaper is your own" }, "Your picture is noted and comes back when you choose it, or when AntiBloat closes", Some(("Wallpaper", Act::Page("wall"))));
+        if cf.on("boost") { y = line(y, "Priority of other programs, while you play", "Noted before it changes, and put back when you leave the game or at the next start", Some(("Optimize", Act::Page("optimize")))); }
         y = head(y, "On this PC");
         y = line(y, "Settings, log and notes", "In %APPDATA%\\AntiBloat. Nobody else reads them", Some(("Open", Act::Folder(0))));
         y = line(y, "The journal", "In C:\\ProgramData\\AntiBloat, where only administrators can write", Some(("Open", Act::Folder(1))));

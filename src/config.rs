@@ -205,6 +205,9 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "desk_label", "Desktop name after switching", "The \"Desktop 2\" label Windows shows at the bottom", Toggle, "off"),
     o("link", "spice_updates", "Tell me about new versions of Spicetify", "Asks api.github.com once a day. You decide when, because Spotify restarts for it", Toggle, "off"),
     o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
+    o("optimize", "boost", "Boost while you play", "Programs behind a game step back and Windows gives full power, until you leave it", Toggle, "off"),
+    o("optimize", "boost_apps", "Also for these programs", "Games that are not noticed by themselves", Words("game.exe, other.exe", 300), ""),
+    o("optimize", "lean", "Keep AntiBloat light", "No animations, sound bars or moving wallpaper. Off: they come back as you had them", Toggle, "off"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "updates", "Tell me about new versions", "Asks api.github.com once a day and sends nothing about you. You decide whether to install", Toggle, "off"),
     o("system", "history", "Count how long apps are used", "For App history in Task Manager. Stays on this PC, for 31 days", Toggle, "on"),
@@ -213,6 +216,8 @@ pub const OPTIONS: &[Opt] = &[
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
 ];
 
+/// What costs AntiBloat the most processor time, and its cheapest value
+const LEAN: [(&str, &str); 6] = [("motion", "off"), ("bar_moves", "off"), ("wall_live", "off"), ("wall_sound", "off"), ("music_show", "off"), ("dock_zoom", "off")];
 /// Right side of the bar, from the edge inwards
 pub const BAR_PARTS: [(&str, &str); 11] = [("clock", "Clock"), ("awake", "Awake"), ("shelf", "Shelf"), ("uses", "Microphone"), ("status", "Network, sound"), ("vpn", "VPN"), ("weather", "Weather"), ("own", "Own text"), ("shield", "Returned bloat"), ("stats", "Load"), ("tray", "Tray")];
 pub fn option(key: &str) -> Option<&'static Opt> { OPTIONS.iter().find(|o| o.key == key) }
@@ -308,6 +313,8 @@ pub struct Config {
     pub look_tried: Option<crate::templates::Saved>,
     /// What was chosen for the wallpaper before a template brought its own: `wall` and `wall_auto`
     pub wall_before: Option<(String, String)>,
+    /// What "Keep AntiBloat light" has switched off: options and what the user had there. `None`: nothing, it was the default
+    pub lean_before: BTreeMap<String, Option<String>>,
 }
 
 impl Config {
@@ -334,6 +341,15 @@ impl Config {
         if key == "design" { self.tried(); }
         if key == "colors" { self.set("accent", "FFFFFF"); }
         if matches!(key, "colors" | "accent") { self.set("colors_from", "theme"); }
+        if key == "lean" { self.lighten(value == "on"); }
+    }
+    /// Sets the costly options, or brings back what was there. What was changed in the meantime stays.
+    fn lighten(&mut self, on: bool) {
+        if on {
+            for (k, v) in LEAN { if self.get(k) != v { self.lean_before.insert(k.into(), self.options.insert(k.into(), v.into())); } }
+        } else {
+            for (k, was) in std::mem::take(&mut self.lean_before) { if LEAN.iter().any(|l| l.0 == k && self.get(l.0) == l.1) { match was { Some(v) => { self.options.insert(k, v); } None => { self.options.remove(&k); } } } }
+        }
     }
     fn low(&self) -> bool { self.on("bar") && self.get("bar_edge") == "bottom" }
     /// What stands at the lower edge besides the bar
@@ -543,6 +559,24 @@ mod tests {
             if t.trim() != s { assert!(read_look(&t).is_err(), "{t}"); }
         }
         for bad in ["", "AB1", "AB1-", "AB1--", "AB1-e30-", "AB2-e30-bf21a9", "hello", &"AB1-".repeat(2000)] { assert!(read_look(bad).is_err()); }
+    }
+    /// "Keep AntiBloat light" takes nothing away for good
+    #[test]
+    fn light_and_back() {
+        let mut c = Config::default();
+        c.set("motion", "quick"); c.set("wall_live", "on");
+        let before = c.options.clone();
+        c.pick("lean", "on");
+        assert!(LEAN.iter().all(|(k, v)| c.get(k) == *v && option(k).is_some_and(|o| valid(o, v))));
+        // Pressed twice, and one of them changed by hand
+        c.pick("lean", "on");
+        c.pick("motion", "full");
+        c.pick("lean", "off");
+        assert_eq!((c.get("motion"), c.get("wall_live"), c.chosen("dock_zoom")), ("full", "on", false));
+        c.set("motion", "quick");
+        c.options.remove("lean");
+        assert_eq!(c.options, before);
+        assert!(c.lean_before.is_empty());
     }
     #[test]
     fn nonsense_in_the_file_falls_back() {

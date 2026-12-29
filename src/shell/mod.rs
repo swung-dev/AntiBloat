@@ -2,6 +2,7 @@
 mod answers;
 pub mod arrange;
 mod bar;
+pub mod boost;
 mod clips;
 mod corners;
 mod dock;
@@ -408,6 +409,7 @@ impl Hub {
         let covered = self.screens.first().is_some_and(win::covered);
         for (i, h) in self.corners.0.iter().enumerate() { let off = self.screens.get(i / 4).is_some_and(taken); if win::visible(*h) == off { unsafe { let _ = ShowWindow(*h, if off { SW_HIDE } else { SW_SHOWNA }); } } }
         keyboard::rest(covered);
+        { let h = unsafe { GetForegroundWindow() }; boost::look(h, boost::fills(h, &self.screens)); }
         own::rest(covered || self.dark);
         desktops::claim(!covered);
         let (c, song) = (cfg(), sh(|s| s.song.clone()));
@@ -915,6 +917,7 @@ pub fn run(tries: u32) {
         if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
         crate::debloat::watch::after_update(h);
         crate::sys::discord::mend();
+        std::thread::spawn(boost::mend);
         win::timer(h, MINUTE, 60_000);
         win::post(h, WALLS, (cfg().get("wall_every") == "start") as usize, 0);
         win::timer(h, FRESH, 45_000);
@@ -927,6 +930,7 @@ pub fn run(tries: u32) {
         watch::privacy(false, h, USES);
         watch::autostart(false, h, STARTS);
         crate::sys::discord::rest();
+        boost::end();
         if cfg().on("history") { crate::tasks::history::save(); }
 
         // Clean exit: taskbar hooks first, then the taskbar, then the rest

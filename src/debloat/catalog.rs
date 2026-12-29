@@ -7,7 +7,13 @@ pub enum Level { Light, Recommended, Strong, /** Everything that can go without 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** Deletes a key below HKLM */ Gone(String) }
 #[derive(Debug)]
-pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, pub restart: Restart, /** Programs that are still running afterwards and are ended */ pub ends: Vec<String>, pub steps: Vec<Step> }
+pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, /** Goals of the page Optimize that choose it */ pub goals: Vec<&'static str>, /** Goals that only show it */ pub also: Vec<&'static str>, pub restart: Restart, /** Programs that are still running afterwards and are ended */ pub ends: Vec<String>, pub steps: Vec<Step> }
+/// What a PC can be optimised for: id, name, and what that means
+pub const GOALS: [(&str, &str, &str); 3] = [
+    ("daily", "Everyday", "Fewer processes and less work in the background. Nothing you use every day goes."),
+    ("games", "Games", "The game gets the PC: no recording in the background, fewer processes, and what Microsoft recommends for games."),
+    ("weak", "Weak PC", "For 8 GB of memory or less and slow processors: browsers give memory back, no effects, as little as possible in the background."),
+];
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Restart { No, Explorer, Pc }
 pub struct Group { pub id: String, pub title: String, pub about: String }
@@ -58,7 +64,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
         let [id, title, level] = p[..] else { return Err("needs three parts".into()) };
         let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "xlite" => Level::XLite, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
         let group = c.groups.len().checked_sub(1).ok_or("no group yet")?;
-        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), restart: Restart::No, ends: vec![], steps: vec![] });
+        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), goals: vec![], also: vec![], restart: Restart::No, ends: vec![], steps: vec![] });
         return Ok(());
     }
     let e = c.entries.last_mut().ok_or("no entry yet")?;
@@ -71,6 +77,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
             ("needs", x) => e.needs.push(x.into()),
             ("keep", x) => e.keep.push(x.into()),
             ("one", x) => e.one = x.into(),
+            (w @ ("for" | "also"), x) => for g in x.split(' ') { let g = GOALS.iter().find(|k| k.0 == g).ok_or("unknown goal")?.0; if w == "for" { e.goals.push(g) } else { e.also.push(g) } },
             ("restart", "explorer") => e.restart = Restart::Explorer,
             ("restart", "pc") => e.restart = Restart::Pc,
             _ => return Err("unknown condition".into()),
@@ -116,7 +123,7 @@ mod tests {
     #[test]
     fn red_is_never_chosen_for_you() {
         for e in &CATALOG.entries {
-            assert!(e.danger.is_empty() || e.level >= Level::XLite && e.danger.ends_with('.'), "{} is dangerous and in a level", e.id);
+            assert!(e.danger.is_empty() || e.level >= Level::XLite && e.goals.is_empty() && e.danger.ends_with('.'), "{} is dangerous and in a level or a goal", e.id);
             for s in &e.steps { let careful = match s { Step::Reg { path, name, .. } => never::careful(&format!("{path}|{name}")), Step::Service { name, start: 4 } => never::careful(&format!("service|{name}")), Step::App(a) => never::last(a), Step::Special(n) => ["edge", "onedrive"].contains(&n.as_str()), _ => false }; assert!(!careful || !e.danger.is_empty(), "{} has to be red: {s:?}", e.id); }
         }
     }
@@ -132,6 +139,18 @@ mod tests {
         }
         let regs: Vec<(&Entry, &String, &String, bool)> = c.entries.iter().flat_map(|e| e.steps.iter().filter_map(move |s| if let Step::Reg { user, path, name, .. } = s { Some((e, path, name, *user)) } else { None })).collect();
         for (i, a) in regs.iter().enumerate() { for b in &regs[..i] { assert!(!(a.1.eq_ignore_ascii_case(b.1) && a.2.eq_ignore_ascii_case(b.2) && a.3 == b.3) || a.0.against(b.0), "{} and {}: {}", a.0.id, b.0.id, a.2); } }
+    }
+    /// A goal chooses nothing dangerous, no protection, and only one of a kind
+    #[test]
+    fn goals_choose_what_is_safe() {
+        for (g, _, about) in GOALS {
+            let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.goals.contains(&g)).collect();
+            assert!(l.len() > 12 && about.ends_with('.'), "{g}: {}", l.len());
+            for e in &l { assert!(e.danger.is_empty() && !e.guarded() && e.one.is_empty() && !e.also.contains(&g), "{g}: {}", e.id); }
+            // Fewer processes belong to each of them
+            for id in ["services.split", "privacy.tasks", "system.scans"] { assert!(l.iter().any(|e| e.id == id), "{g}: {id}"); }
+        }
+        assert!(read("== g | G | g\n# x | X | light\n? for speed").is_err());
     }
     #[test]
     fn never_touches_what_is_protected() {
@@ -166,7 +185,7 @@ mod tests {
         let level = |l: Level| match l { Level::Light => "Light", Level::Recommended => "Recommended", Level::Strong => "Strong", Level::Max => "Maximum", Level::XLite => "X-Lite", Level::Hand => "By hand" };
         let count = |l: Level| c.entries.iter().filter(|e| e.level == l).count();
         let link = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric() || " -".contains(*c)).collect::<String>().replace(' ', "-");
-        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| Maximum | {} | Also apps and comforts you may miss. Nothing breaks |\n| X-Lite | {} | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |\n| By hand | {} | Your choice, never part of a level |\n\n🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are {} of them.\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Max), count(Level::XLite), count(Level::Hand), c.entries.iter().filter(|e| !e.danger.is_empty()).count());
+        let mut t = format!("# What AntiBloat can change\n\n<!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->\n\n{} entries. A level selects its own entries and those of the levels before it. Entries \"by hand\" are only changed when you pick them yourself.\n\n| Level | Entries | What it covers |\n|---|---|---|\n| Light | {} | Ads, suggestions, telemetry. Nothing you use stops working |\n| Recommended | {} | Also AI, widgets and preinstalled apps that few people open |\n| Strong | {} | Also background services and features that some people use |\n| Maximum | {} | Also apps and comforts you may miss. Nothing breaks |\n| X-Lite | {} | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |\n| By hand | {} | Your choice, never part of a level |\n\n🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are {} of them.\n\nThe page Optimize chooses by goal instead: {}.\n\n", c.entries.len(), count(Level::Light), count(Level::Recommended), count(Level::Strong), count(Level::Max), count(Level::XLite), count(Level::Hand), c.entries.iter().filter(|e| !e.danger.is_empty()).count(), GOALS.map(|g| format!("{} ({} entries)", g.1, c.entries.iter().filter(|e| e.goals.contains(&g.0)).count())).join(", "));
         for g in &c.groups { t += &format!("- [{}](#{})\n", g.title, link(&g.title)); }
         for (n, g) in c.groups.iter().enumerate() {
             t += &format!("\n## {}\n\n{}\n\n| Entry | Level | What it does | What you lose |\n|---|---|---|---|\n", g.title, g.about);
