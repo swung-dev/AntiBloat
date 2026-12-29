@@ -4,7 +4,7 @@
 
 # AntiBloat
 
-A lightweight desktop shell and debloater for Windows 11. One exe, about 4 MB.
+A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 [![Release](https://img.shields.io/github/v/release/swung-dev/AntiBloat?color=ff6b1a&label=release)](https://github.com/swung-dev/AntiBloat/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
