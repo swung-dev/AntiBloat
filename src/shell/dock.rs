@@ -208,8 +208,8 @@ impl Dock {
             let all = m(left + a, label, wide - a + b, self.high());
             let r = t.corner * 1.36;
             // Vertical docks extend past the edge to hide the corners, and long ones past both ends
-            if full { let p = m(-2.0 * r, label, most + 4.0 * r, self.high()); t.base(c, match side { 0 => Rect { h: p.h + 2.0 * r, ..p }, 1 => Rect { x: p.x - 2.0 * r, w: p.w + 2.0 * r, ..p }, _ => Rect { w: p.w + 2.0 * r, ..p } }, 1.0, false); } else
-            if side == 0 || self.float() > 0.0 { t.base(c, all, self.float(), false); } else { t.base(c, Rect { x: if side == 1 { all.x - r * 2.0 } else { all.x }, w: all.w + r * 2.0, ..all }, 1.0, false); }
+            if full { let p = m(-2.0 * r, label, most + 4.0 * r, self.high()); t.base(c, match side { 0 => Rect { h: p.h + 2.0 * r, ..p }, 1 => Rect { x: p.x - 2.0 * r, w: p.w + 2.0 * r, ..p }, _ => Rect { w: p.w + 2.0 * r, ..p } }, 1.0, false); }
+            else if side == 0 || self.float() > 0.0 { t.base(c, all, self.float(), false); } else { t.base(c, Rect { x: if side == 1 { all.x - r * 2.0 } else { all.x }, w: all.w + r * 2.0, ..all }, 1.0, false); }
             c.clipped(if side == 0 { rect(all.x, 0.0, all.w, all.bottom()) } else { rect(0.0, 0.0, deep, most) }, || {
                 if let Some(s) = self.split() { let x = left + places[s].0 - GAP / 2.0; if side != 0 { c.blend(rect(all.x + 8.0, x, all.w - 16.0, 1.0), 0.0, (all.x + 8.0, 0.0), (all.right() - 8.0, 0.0), &[(0.0, t.strong.a(0.0)), (0.5, t.strong.a(0.22)), (1.0, t.strong.a(0.0))]); } else { c.blend(rect(x, all.y + 8.0, 1.0, all.h - 16.0), 0.0, (0.0, all.y + 8.0), (0.0, all.bottom() - 8.0), &[(0.0, t.strong.a(0.0)), (0.5, t.strong.a(0.22)), (1.0, t.strong.a(0.0))]); } }
                 for (n, e) in self.list.iter().enumerate() {

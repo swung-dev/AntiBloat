@@ -9,9 +9,13 @@ impl Settings {
         for e in CATALOG.entries.iter().filter(|e| self.may(e)).collect::<Vec<_>>() {
             if e.goals.contains(&goal) && self.kept(e).is_none() && !self.taken(e) { self.pick.insert(&e.id); } else if self.state(&e.id) == State::Open { self.pick.remove(e.id.as_str()); }
         }
+        self.bring_along();
     }
     /// On this page only the entries of the goal are changed, whatever else is chosen or has come back
-    pub(super) fn aimed(&self, e: &Entry) -> bool { self.page != "optimize" || e.goals.contains(&self.goal) || e.also.contains(&self.goal) }
+    pub(super) fn aimed(&self, e: &Entry) -> bool {
+        let here = |e: &Entry| match self.page { "optimize" => e.goals.contains(&self.goal) || e.also.contains(&self.goal), "browsers" => CATALOG.groups[e.group].id == "browser", _ => true };
+        here(e) || CATALOG.entries.iter().any(|o| o.with.contains(&e.id) && here(o) && self.pick.contains(o.id.as_str()))
+    }
     /// The option of AntiBloat that belongs to the goal, if it is still off
     pub(super) fn bonus(&self) -> Option<(&'static str, &'static str)> {
         let o = match self.goal { "games" => ("boost", "Also switch on the boost while you play"), "weak" => ("lean", "Also keep AntiBloat light: no animations, sound bars or moving wallpaper"), _ => return None };
@@ -86,6 +90,7 @@ mod tests {
             v.resize();
             let ids: Vec<&str> = CATALOG.entries.iter().map(|e| e.id.as_str()).collect();
             for (n, id) in ids.into_iter().enumerate() { v.states.insert(id, if n % 9 == 0 { State::Already } else { State::Open }); }
+            for id in ["games.dvr", "games.windowed", "games.memory"] { v.states.insert(id, State::Open); }
             // Came back after an update, and has nothing to do with this page
             for id in ["security.uac", "ads.start"] { v.states.insert(id, State::Part); v.pick.insert(id); }
             (v.records, v.suits) = (vec![], "games");
@@ -93,7 +98,7 @@ mod tests {
             for (goal, ..) in GOALS {
                 v.act(Act::Aim(goal));
                 let l: BTreeSet<&str> = v.to_make().iter().map(|e| e.id.as_str()).collect();
-                assert!(l.len() > 10 && l.iter().all(|i| CATALOG.get(i).unwrap().goals.contains(&goal)) && v.to_undo().is_empty(), "{goal}: {l:?}");
+                assert!(l.len() > 10 && l.iter().all(|i| CATALOG.get(i).unwrap().goals.contains(&goal) || CATALOG.goes_along(i)) && v.to_undo().is_empty(), "{goal}: {l:?}");
                 assert!(!v.to_make().iter().any(|e| e.guarded() || !e.danger.is_empty()));
                 for at in [0.0, 500.0, 1e6] { v.scroll.jump(at); let l = crate::monkey::smudges(|| v.paint()); assert!(l.is_empty(), "{goal} {w}: {l:?}"); v.surface.save(&format!("optimize-{goal}-{theme}-{w}-{at}.bmp")); let most = (v.tall - v.h).max(0.0); if v.scroll.now() > most { v.scroll.jump(most); v.paint(); v.surface.save(&format!("optimize-{goal}-{theme}-{w}-end.bmp")); } }
                 v.scroll.jump(0.0);

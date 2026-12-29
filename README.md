@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.31.0.zip
+Get-FileHash .\AntiBloat-1.32.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -68,7 +68,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [281 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [298 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -89,7 +89,24 @@ There are [281 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 
 <img src="docs/images/careful.png" alt="Second confirmation for red entries" width="820">
 
-The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider), its [guidance on services](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services), and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
+The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider), its [guidance on services](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services), and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS, SlimBrave Neo, BraveDebloater, Just the Browser and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
+
+### Browsers
+
+<img src="docs/images/browsers.png" alt="The page Browsers with Edge, Chrome, Brave and Firefox" width="820">
+
+One page for Edge, Chrome, Brave and Firefox, with three levels:
+
+- **Recommended:** no shopping offers, sponsored sites, surveys or "make this your default browser", no Copilot, Gemini, Leo or AI models on the disk, no usage data, and nothing keeps running after you close the browser
+- **Strong:** tabs you don't look at give their memory back, and Rewards, News, Talk and VPN offers of Brave go
+- **Maximum:** also the wallet of Brave, the menu on selected text, search in pictures and similar extras
+
+It uses the policies that the browsers have for this, like SlimBrave, Just the Browser and other tools do. Two things are different:
+
+- **Secure DNS stays on.** Chrome and Edge switch it off as soon as any policy is set, and Firefox takes back the one Mozilla has switched on. AntiBloat writes down your mode and your server first, so nothing changes for you.
+- **Every policy is checked** against the current templates of Google, Microsoft and Brave. Policies that were removed, or that a browser ignores on private PCs, are not in the list.
+
+A Brave wallet or Rewards account in use is left alone. Safe Browsing, updates, passwords, bookmarks and extensions are never touched.
 
 ### Optimize
 

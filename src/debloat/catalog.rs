@@ -7,7 +7,7 @@ pub enum Level { Light, Recommended, Strong, /** Everything that can go without 
 #[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Step { Reg { user: bool, path: String, name: String, to: Option<Raw> }, Service { name: String, start: u32 }, Task(String), App(String), Special(String), /** Deletes a key below HKLM */ Gone(String) }
 #[derive(Debug)]
-pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, /** Goals of the page Optimize that choose it */ pub goals: Vec<&'static str>, /** Goals that only show it */ pub also: Vec<&'static str>, pub restart: Restart, /** Programs that are still running afterwards and are ended */ pub ends: Vec<String>, pub steps: Vec<Step> }
+pub struct Entry { pub id: String, pub group: usize, pub title: String, pub level: Level, pub about: String, pub loss: String, /** Shown in red */ pub danger: String, pub build: u32, pub needs: Vec<String>, pub keep: Vec<String>, /** Only one entry of this group can be active */ pub one: String, /** Entries that have to go along with this one */ pub with: Vec<String>, /** Goals of the page Optimize that choose it */ pub goals: Vec<&'static str>, /** Goals that only show it */ pub also: Vec<&'static str>, pub restart: Restart, /** Programs that are still running afterwards and are ended */ pub ends: Vec<String>, pub steps: Vec<Step> }
 /// What a PC can be optimised for: id, name, and what that means
 pub const GOALS: [(&str, &str, &str); 3] = [
     ("daily", "Everyday", "Fewer processes and less work in the background. Nothing you use every day goes."),
@@ -19,13 +19,28 @@ pub enum Restart { No, Explorer, Pc }
 pub struct Group { pub id: String, pub title: String, pub about: String }
 pub struct Catalog { pub groups: Vec<Group>, pub entries: Vec<Entry> }
 
-impl Catalog { pub fn get(&self, id: &str) -> Option<&Entry> { self.entries.iter().find(|e| e.id == id) } }
+impl Catalog {
+    pub fn get(&self, id: &str) -> Option<&Entry> { self.entries.iter().find(|e| e.id == id) }
+    /// Never chosen by itself, only together with those that need it
+    pub fn goes_along(&self, id: &str) -> bool { self.entries.iter().any(|e| e.with.iter().any(|w| w == id)) }
+}
 impl Entry {
     /// "What: Choice" split in two
     pub fn choice(&self) -> (&str, &str) { if self.one.is_empty() { (&self.title, "") } else { self.title.split_once(": ").unwrap_or((&self.title, "")) } }
     /// Turns off protection or updates. Never imported or repeated automatically, only the X-Lite level preselects it.
     pub fn guarded(&self) -> bool { self.id.starts_with("security.") }
     pub fn against(&self, o: &Entry) -> bool { !self.one.is_empty() && self.one == o.one && self.id != o.id }
+}
+
+/// What goes along with a job: entries that the new ones need, and those that nobody needs any more. `standing`: what is switched off by now
+pub fn along(make: &[String], undo: &[String], standing: &[String]) -> (Vec<String>, Vec<String>) {
+    let needed = |by: &dyn Fn(&String) -> bool, id: &String| CATALOG.entries.iter().any(|e| e.with.contains(id) && by(&e.id));
+    let mut all: Vec<&String> = CATALOG.entries.iter().flat_map(|e| &e.with).collect();
+    all.sort(); all.dedup();
+    all.retain(|id| !make.contains(id) && !undo.contains(id));
+    let more = all.iter().filter(|id| needed(&|e| make.contains(e), id)).map(|id| id.to_string()).collect();
+    let less = all.iter().filter(|id| standing.contains(id) && !needed(&|e| make.contains(e) || standing.contains(e) && !undo.contains(e), id)).map(|id| id.to_string()).collect();
+    (more, less)
 }
 
 pub static CATALOG: LazyLock<Catalog> = LazyLock::new(|| read(include_str!("../../catalog/catalog.txt")).expect("catalogue"));
@@ -64,7 +79,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
         let [id, title, level] = p[..] else { return Err("needs three parts".into()) };
         let level = match level { "light" => Level::Light, "recommended" => Level::Recommended, "strong" => Level::Strong, "max" => Level::Max, "xlite" => Level::XLite, "hand" => Level::Hand, _ => return Err("unknown level".into()) };
         let group = c.groups.len().checked_sub(1).ok_or("no group yet")?;
-        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), goals: vec![], also: vec![], restart: Restart::No, ends: vec![], steps: vec![] });
+        c.entries.push(Entry { id: id.into(), group, title: title.into(), level, about: String::new(), loss: String::new(), danger: String::new(), build: 0, needs: vec![], keep: vec![], one: String::new(), with: vec![], goals: vec![], also: vec![], restart: Restart::No, ends: vec![], steps: vec![] });
         return Ok(());
     }
     let e = c.entries.last_mut().ok_or("no entry yet")?;
@@ -77,6 +92,7 @@ fn one(c: &mut Catalog, l: &str) -> Result<(), String> {
             ("needs", x) => e.needs.push(x.into()),
             ("keep", x) => e.keep.push(x.into()),
             ("one", x) => e.one = x.into(),
+            ("with", x) => e.with.push(x.into()),
             (w @ ("for" | "also"), x) => for g in x.split(' ') { let g = GOALS.iter().find(|k| k.0 == g).ok_or("unknown goal")?.0; if w == "for" { e.goals.push(g) } else { e.also.push(g) } },
             ("restart", "explorer") => e.restart = Restart::Explorer,
             ("restart", "pc") => e.restart = Restart::Pc,
@@ -114,6 +130,7 @@ mod tests {
         for (i, e) in c.entries.iter().enumerate() {
             assert!(c.entries[..i].iter().all(|o| o.id != e.id), "{} twice", e.id);
             assert!(!e.steps.is_empty() && e.about.ends_with('.') && (e.loss.is_empty() || e.loss.ends_with('.')), "{}", e.id);
+            for w in &e.with { assert!(c.get(w).is_some_and(|w| w.with.is_empty() && w.level == Level::Hand), "{}: {w}", e.id); }
             for f in e.needs.iter().chain(&e.keep) { assert!(facts::KNOWN.iter().any(|k| k.0 == f), "{}: {f}", e.id); }
             // Every entry with a cost must say so, "light" ones have none
             if matches!(e.level, Level::Strong | Level::Max) { assert!(!e.loss.is_empty() || e.steps.iter().all(|s| matches!(s, Step::Service { start: 3, .. } | Step::Task(_))), "{} says nothing of a loss", e.id); }
@@ -126,6 +143,20 @@ mod tests {
             assert!(e.danger.is_empty() || e.level >= Level::XLite && e.goals.is_empty() && e.danger.ends_with('.'), "{} is dangerous and in a level or a goal", e.id);
             for s in &e.steps { let careful = match s { Step::Reg { path, name, .. } => never::careful(&format!("{path}|{name}")), Step::Service { name, start: 4 } => never::careful(&format!("service|{name}")), Step::App(a) => never::last(a), Step::Special(n) => ["edge", "onedrive"].contains(&n.as_str()), _ => false }; assert!(!careful || !e.danger.is_empty(), "{} has to be red: {s:?}", e.id); }
         }
+    }
+    /// Every policy of these browsers brings along what keeps their secure DNS on
+    #[test]
+    fn browsers_keep_their_dns() {
+        let l = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for e in &CATALOG.entries { for b in ["edge", "chrome", "firefox"] {
+            let place = match b { "edge" => r"Policies\Microsoft\Edge", "chrome" => r"Policies\Google\Chrome", _ => r"Policies\Mozilla\Firefox" };
+            if !e.guarded() && e.steps.iter().any(|s| matches!(s, Step::Reg { path, .. } if path.contains(place))) { assert!(e.with.contains(&format!("{b}.dns")), "{}", e.id); }
+        } }
+        assert_eq!(along(&l(&["chrome.ai"]), &[], &[]), (l(&["chrome.dns"]), vec![]));
+        assert_eq!(along(&[], &l(&["chrome.ai"]), &l(&["chrome.ai", "chrome.data", "chrome.dns"])), (vec![], vec![]), "another one still needs it");
+        assert_eq!(along(&[], &l(&["chrome.ai", "chrome.data"]), &l(&["chrome.ai", "chrome.data", "chrome.dns"])), (vec![], l(&["chrome.dns"])));
+        assert_eq!(along(&l(&["chrome.offers"]), &l(&["chrome.ai"]), &l(&["chrome.ai", "chrome.dns"])).1, l(&[]), "the new one needs it");
+        assert_eq!(along(&l(&["brave.data", "games.dvr"]), &[], &[]), (vec![], vec![]));
     }
     #[test]
     fn choices_belong_together() {

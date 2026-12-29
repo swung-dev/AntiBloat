@@ -17,6 +17,8 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("tamper", "Turn off Tamper Protection in Windows Security first, Defender ignores this otherwise"),
     ("x3d", "This processor asks Game Bar which program is a game, to keep it on its faster half"),
     ("lowmem", "This PC has 8 GB of memory or less"),
+    ("bravewallet", "There is a wallet in Brave"),
+    ("braverewards", "Rewards are in use in Brave"),
     ("edge", ""), ("brave", ""), ("chrome", ""), ("firefox", ""), ("office", ""), ("nvidia", ""),
 ];
 pub type Facts = BTreeMap<&'static str, bool>;
@@ -35,11 +37,14 @@ pub fn look() -> Facts {
         || ["Domain", "NV Domain"].iter().any(|n| reg::string(Root::Machine, r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", n).is_some_and(|d| !d.is_empty()))
         || std::fs::read_dir(Path::new(&std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Network Shortcuts")).is_ok_and(|mut l| l.any(|e| e.is_ok_and(|e| e.path().is_dir())));
     let dialup = ["APPDATA", "ProgramData"].iter().any(|v| std::fs::metadata(Path::new(&std::env::var_os(v).unwrap_or_default()).join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk")).is_ok_and(|m| m.len() > 0));
+    let browser = |n: usize| super::browsers::ALL[n].path().is_some();
+    let (wallet, rewards) = super::browsers::brave_in_use();
     BTreeMap::from([
+        ("bravewallet", wallet), ("braverewards", rewards),
         ("x3d", two_halves(&reg::string(Root::Machine, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default())), ("lowmem", memory() <= SMALL),
         ("dialup", dialup), ("share", share), ("xbox", games), ("printer", printer), ("onedrive", onedrive), ("battery", crate::sys::stats::battery().is_some()),
         ("spotlight", reg::user_dword(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(3)),
-        ("edge", program("msedge.exe")), ("brave", program("brave.exe")), ("chrome", program("chrome.exe")), ("firefox", program("firefox.exe")), ("office", program("winword.exe") || program("excel.exe")),
+        ("edge", browser(0)), ("chrome", browser(1)), ("brave", browser(2)), ("firefox", browser(3)), ("office", program("winword.exe") || program("excel.exe")),
         ("tamper", tamper()), ("onlyedge", !other), ("nvidia", reg::exists(Root::Machine, r"SOFTWARE\NVIDIA Corporation")), ("insider", reg::dword(Root::Machine, r"SOFTWARE\Microsoft\WindowsSelfHost\Applicability", "EnablePreviewBuilds").is_some_and(|n| n != 0)),
     ])
 }

@@ -2,20 +2,20 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-281 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+298 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
 | Light | 36 | Ads, suggestions, telemetry. Nothing you use stops working |
-| Recommended | 63 | Also AI, widgets and preinstalled apps that few people open |
-| Strong | 31 | Also background services and features that some people use |
-| Maximum | 31 | Also apps and comforts you may miss. Nothing breaks |
+| Recommended | 70 | Also AI, widgets and preinstalled apps that few people open |
+| Strong | 35 | Also background services and features that some people use |
+| Maximum | 33 | Also apps and comforts you may miss. Nothing breaks |
 | X-Lite | 27 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
-| By hand | 93 | Your choice, never part of a level |
+| By hand | 97 | Your choice, never part of a level |
 
 🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 24 of them.
 
-The page Optimize chooses by goal instead: Everyday (15 entries), Games (19 entries), Weak PC (25 entries).
+The page Optimize chooses by goal instead: Everyday (15 entries), Games (19 entries), Weak PC (29 entries).
 
 - [Ads and suggestions](#ads-and-suggestions)
 - [Telemetry and tracking](#telemetry-and-tracking)
@@ -25,7 +25,8 @@ The page Optimize chooses by goal instead: Everyday (15 entries), Games (19 entr
 - [Search, Start and taskbar](#search-start-and-taskbar)
 - [Windows side by side](#windows-side-by-side)
 - [File Explorer](#file-explorer)
-- [Browsers and programs](#browsers-and-programs)
+- [Browsers](#browsers)
+- [Programs](#programs)
 - [Games](#games)
 - [Background services](#background-services)
 - [Windows Update](#windows-update)
@@ -241,24 +242,48 @@ Less clutter around your files.
 | Less space between files | By hand | File Explorer shows more files at once. |  |
 | Boxes for choosing files | By hand | Takes the tick boxes beside files away. |  |
 
-## Browsers and programs
+## Browsers
 
-Extras in the programs you have. Pages, passwords and extensions are not touched.
+Offers, AI and background work of the browsers you have. Pages, passwords, bookmarks and extensions are not touched. A browser says that it is managed as soon as one of these is set.
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|
+| Secure DNS of Edge stays as it is | By hand | Edge switches secure DNS off as soon as one of the entries below is set. This writes down the mode and the server you have now, so it stays on. It comes along by itself. |  |
 | Edge in the background | Light | Edge does not start with Windows or keep running after you close it. |  |
-| Tabs of Edge go to sleep | Strong | A tab you have not looked at for five minutes gives its memory and processor time back. | Such a tab needs a moment when you go back to it. Edge says that it is managed by somebody. |
+| Tabs of Edge go to sleep | Strong | A tab you have not looked at for five minutes gives its memory and processor time back. | Such a tab needs a moment when you go back to it. |
 | Ads and shopping in Edge | Recommended | No shopping offers, rewards, news or "make Edge your default". |  |
-| Usage data of Edge | Recommended | Edge sends no diagnostic data and does not personalise ads. |  |
+| Usage data of Edge | Recommended | Edge sends no diagnostic data, does not personalise ads, and takes part in no experiments. |  |
 | Copilot in Edge | Recommended | No sidebar, and Copilot does not read your pages. | Copilot and the sidebar in Edge. |
-| Brave in the background | Recommended | Brave does not start with Windows or keep running after you close it. | Apps and extensions of Brave that work without a window. |
-| Memory Saver of Brave | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. Brave says that it is managed by somebody. |
-| Extras in Brave | Maximum | No wallet, VPN, rewards, news, Talk or AI chat. | These parts of Brave. If you use the wallet, lock this. |
+| What you type in Edge | Strong | The words you write on websites no longer go to Microsoft for predictions and spelling. The dictionary on this PC checks them. | Suggestions for the rest of a sentence, and the grammar check. |
+| Extras in Edge | Maximum | No menu when you select text, no search in pictures, no Drop, no surf game. | These parts of Edge. |
+| Secure DNS of Chrome stays as it is | By hand | Chrome switches secure DNS off as soon as one of the entries below is set. This writes down the mode and the server you have now, so it stays on. It comes along by itself. |  |
 | Chrome in the background | Recommended | Chrome does not start with Windows or keep running after you close it. | Apps and extensions of Chrome that work without a window. |
-| Memory Saver of Chrome | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. Chrome says that it is managed by somebody. |
-| AI in Chrome | Maximum | No Gemini, and no AI model of several gigabytes on your disk. | Gemini and the help with writing in Chrome. |
+| Memory Saver of Chrome | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. |
+| Offers and questions in Chrome | Recommended | No shopping offers, no surveys, no adverts for other parts of Chrome, no "make Chrome your default". | The cards on the new tab page, and alerts about prices. |
+| What Chrome tells Google | Recommended | The addresses you visit and the words you write are not sent to make Chrome better. The usage statistics can only be switched off in Chrome itself, under "You and Google", because Chrome ignores the policy for them on private PCs. | The spelling check of Google. The dictionary on this PC checks your words. |
+| AI in Chrome | Recommended | No Gemini, and no AI model of several gigabytes on your disk. | Gemini and the help with writing in Chrome. |
+| Brave in the background | Recommended | Brave does not start with Windows or keep running after you close it. | Apps and extensions of Brave that work without a window. |
+| Memory Saver of Brave | Strong | Tabs you have not looked at for a while give their memory back. | Such a tab loads again when you go back to it. |
+| Usage data of Brave | Recommended | No daily ping, no product statistics, no crash reports, and no taking part in Web Discovery. |  |
+| Rewards, News, VPN and Talk in Brave | Strong | The offers of Brave go, and with Rewards also its own adverts: the sponsored pictures on the new tab page and the ones that pop up. Shields and the ad blocker stay. | These parts of Brave. The VPN also when you pay for it. |
+| AI in Brave | Recommended | No Leo, and no AI models on your disk. | The assistant Leo. |
+| Wallet of Brave | Maximum | No wallet for crypto, and websites can no longer ask for one. | The wallet. What is in it stays there, and you see it again when you undo this. |
+| Small extras of Brave | Maximum | No reader view for whole sites, no offers of archive.org, no addresses for forwarding mail. | Speedreader, the Wayback Machine and Email Aliases. |
+| Tor in Brave | By hand | Takes Tor and its files out of Brave. | Private windows with Tor. |
+| Secure DNS of Firefox stays as it is | By hand | Where Mozilla has switched secure DNS on, Firefox takes it back as soon as one of the entries below is set. This keeps it on. It comes along by itself. |  |
 | Usage data of Firefox | Recommended | Firefox sends no usage data, runs no studies, and stops asking to be your standard browser. |  |
+| Adverts and tips in Firefox | Recommended | No sponsored sites and stories on the new tab page, no sponsored suggestions while you type, no recommended extensions and features. |  |
+| Stories on the new tab page of Firefox | Strong | The new tab page shows your own sites and nothing to read. | The recommended stories. |
+| AI in Firefox | Recommended | No chatbot in the sidebar, no summaries of links, no groups of tabs by AI. Translating pages works on this PC and stays. | These parts of Firefox. |
+| Firefox in the background | Strong | Firefox does not start with Windows, and no task looks for updates while it is closed. | Firefox only updates itself while it is open. |
+| Extras in Firefox | Maximum | No VPN offer of Mozilla, no search in pictures. | These parts of Firefox. |
+
+## Programs
+
+Usage data and extras of other programs you have.
+
+| Entry | Level | What it does | What you lose |
+|---|---|---|---|
 | Usage data of Office | Recommended | Word, Excel and the others send neither required nor optional diagnostic data. |  |
 | Copilot in Office | Strong | No Copilot in Word, Excel, PowerPoint and OneNote. | Copilot in Office, also if you pay for it. |
 | Moving to the new Outlook | Recommended | The Outlook you know stays, and does not switch over by itself. |  |

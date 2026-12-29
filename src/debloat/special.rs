@@ -1,16 +1,17 @@
 //! Changes that need code. Each one reports its state, records the old one and restores it.
-use super::{keep, steps::{Back, How, Was, Whom, text}};
+use super::{browsers, keep, steps::{Back, How, Was, Whom, text}};
 use crate::sys::reg::{self, Raw, Root};
 use std::path::{Path, PathBuf};
 use windows::{Win32::{Foundation::*, Security::{Authorization::*, *}}, core::{HSTRING, PWSTR}};
 
-pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep", "windowed"];
+pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep", "windowed", "dns.edge", "dns.chrome", "dns.firefox"];
 pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").or_else(|| name.strip_prefix("off:")).is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
 pub fn words(name: &str) -> String {
     match name {
         "hibernate" => "Hibernation file: removed".into(), "numlock.on" => "Num Lock: on, here and on the sign-in screen".into(), "numlock.off" => "Num Lock: off, here and on the sign-in screen".into(),
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
         "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task AntiBloat Keep: a check after signing in".into(), "windowed" => "Optimizations for windowed games: on, the other settings beside it stay".into(),
+        "dns.edge" | "dns.chrome" | "dns.firefox" => "Policy for secure DNS: the mode and the server you have now".into(),
         f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
 }
@@ -58,7 +59,7 @@ const STORE: &str = r"AppData\Local\Packages\Microsoft.WindowsStore_8wekyb3d8bbw
 /// Start menu layout without pins, from Win11Debloat (MIT)
 const BLANK: &[u8] = include_bytes!("../../catalog/start2.bin");
 fn expanded(p: String) -> PathBuf { let d = std::env::var("SystemDrive").unwrap_or("C:".into()); p.replace("%SystemDrive%", &d).replace("%systemdrive%", &d).into() }
-fn home(whom: &Whom) -> Option<PathBuf> { match &whom.0 { None => std::env::var_os("USERPROFILE").map(Into::into), Some(sid) => reg::string(Root::Machine, &format!("{LIST}\\{sid}"), "ProfileImagePath").map(expanded) } }
+pub(super) fn home(whom: &Whom) -> Option<PathBuf> { match &whom.0 { None => std::env::var_os("USERPROFILE").map(Into::into), Some(sid) => reg::string(Root::Machine, &format!("{LIST}\\{sid}"), "ProfileImagePath").map(expanded) } }
 /// Default profile, readable for everyone
 fn new_ones() -> Option<PathBuf> { reg::string(Root::Machine, LIST, "Default").map(expanded) }
 fn homes() -> Vec<PathBuf> {
@@ -67,7 +68,7 @@ fn homes() -> Vec<PathBuf> {
     l
 }
 /// No reparse point on the way, because the engine has more rights than the owner of the folder
-fn straight(home: &Path, file: &str) -> bool { use std::os::windows::fs::MetadataExt; let mut p = home.to_path_buf(); Path::new(file).components().all(|c| { p.push(c); std::fs::symlink_metadata(&p).map_or(true, |m| m.file_attributes() & 0x400 == 0) }) }
+pub(super) fn straight(home: &Path, file: &str) -> bool { use std::os::windows::fs::MetadataExt; let mut p = home.to_path_buf(); Path::new(file).components().all(|c| { p.push(c); std::fs::symlink_metadata(&p).map_or(true, |m| m.file_attributes() & 0x400 == 0) }) }
 fn to_hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 fn from_hex(s: &str) -> Option<Vec<u8>> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect() }
 /// StartMenuExperienceHost rereads the file when it restarts
@@ -169,6 +170,7 @@ pub fn how(name: &str, whom: &Whom) -> How {
         // The default profile stands for all users, other profiles can't be read
         "pins" | "pins.all" => match if name == "pins" { home(whom).filter(|h| h.join(PINS).parent().is_some_and(Path::is_dir)) } else { new_ones() } { None => How::Missing, Some(h) => done(std::fs::read(h.join(PINS)).is_ok_and(|b| b == BLANK)) },
         "storesearch" => match home(whom).map(|h| h.join(STORE)).filter(|f| f.parent().is_some_and(Path::is_dir)) { None => How::Missing, Some(f) => done(rights(&f).is_some_and(|r| r.contains(NOBODY))) },
+        "dns.edge" | "dns.chrome" | "dns.firefox" => browsers::dns_how(&name[4..], whom),
         "edge" => there(reg::exists(Root::Machine, EDGE)),
         "keep" => done(keep::there()),
         "windowed" => done(part_of(&as_words(&graphics(whom).2), NEWER) == Some("1")),
@@ -181,6 +183,7 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
     Some(match name {
         "hibernate" => Was::Special { on: how(name, whom) == How::Open },
         "keep" => Was::Special { on: false },
+        "dns.edge" | "dns.chrome" | "dns.firefox" => browsers::dns_was(&name[4..])?,
         "windowed" => Was::Values { list: vec![graphics(whom).2] },
         "numlock.on" | "numlock.off" => Was::Values { list: keyboards(whom).iter().map(|(r, p)| reg::read(*r, p, NUM)).collect() },
         "pins" => { let h = home(whom)?; if !straight(&h, PINS) { return None; } Was::Files { list: vec![file(h)] } }
@@ -194,6 +197,7 @@ pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
     match (name, was) {
         ("hibernate", _) => hibernate(false)?,
         ("keep", _) => keep::on(whom)?,
+        ("dns.edge" | "dns.chrome" | "dns.firefox", _) => browsers::dns_make(&name[4..], whom)?,
         ("windowed", _) => { let (r, p, v) = graphics(whom); reg::write(r, &p, GRAPHICS.1, &Raw::text(&with_part(&as_words(&v), NEWER, Some("1")))).map_err(text)?; }
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { reg::write(*r, p, NUM, &with_num(v, name == "numlock.on")).map_err(text)?; },
         ("pins" | "pins.all", Was::Files { list }) => clear(&list.iter().map(|l| l.0.clone().into()).collect::<Vec<_>>())?,
@@ -220,6 +224,7 @@ pub fn undo(name: &str, whom: &Whom, was: &Was) -> Result<Back, String> {
     match (name, was) {
         ("hibernate", Was::Special { on }) => if *on { hibernate(true)? },
         ("keep", _) => keep::off()?,
+        ("dns.edge" | "dns.chrome" | "dns.firefox", Was::Values { list }) => browsers::dns_undo(&name[4..], list)?,
         // Only this one setting. Others in the same text may have been changed since.
         ("windowed", Was::Values { list }) => {
             let (r, p, now) = graphics(whom);

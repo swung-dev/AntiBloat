@@ -1,5 +1,5 @@
 //! Applies changes with administrator rights. It only accepts ids from the catalogue, never commands.
-use super::{catalog::{CATALOG, Entry, Restart}, cleanup, facts, journal, keep, packages, quiet, startup, steps::{self, Back, How, Whom}};
+use super::{browsers, catalog::{self, CATALOG, Entry, Restart}, cleanup, facts, journal, keep, packages, quiet, startup, steps::{self, Back, How, Whom}};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
 use windows::{
@@ -119,8 +119,10 @@ pub fn run(path: &str) {
 pub fn work(job: &Job) {
     let sid_ok = job.sid.starts_with("S-1-") && job.sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     let whom = Whom((sid_ok && job.sid != sid()).then(|| job.sid.clone()));
-    let entries: Vec<_> = job.make.iter().filter_map(|id| CATALOG.get(id)).filter(|e| job.unprotect || !e.guarded()).collect();
-    let back: Vec<_> = journal::standing().into_iter().filter(|r| job.undo.contains(&r.entry)).rev().collect();
+    let standing: Vec<String> = journal::standing().into_iter().map(|r| r.entry).collect();
+    let (more, less) = catalog::along(&job.make, &job.undo, &standing);
+    let entries: Vec<_> = job.make.iter().chain(&more).filter_map(|id| CATALOG.get(id)).filter(|e| job.unprotect || !e.guarded()).collect();
+    let back: Vec<_> = journal::standing().into_iter().filter(|r| job.undo.contains(&r.entry) || less.contains(&r.entry)).rev().collect();
     let count = entries.iter().map(|e| e.steps.len()).sum::<usize>() + back.len() + job.clean.len() + job.startup.len();
     say(News::Begin { sign: job.sign.clone(), steps: count });
     if job.restore_point && !entries.is_empty() { match restore_point() { Ok(()) => told(true, "Restore point made"), Err(e) => told(false, format!("No restore point: {e}. The journal can undo everything by itself")) } }
@@ -141,6 +143,7 @@ pub fn work(job: &Job) {
         say(News::Step);
     }
     let apps = if entries.is_empty() { vec![] } else { packages::of(whom.0.as_deref().unwrap_or("")) };
+    let mut news = std::collections::BTreeSet::new();
     for e in entries {
         say(News::Entry { id: e.id.clone() });
         if e.build > facts::build() { continue; }
@@ -158,8 +161,11 @@ pub fn work(job: &Job) {
             }
             say(News::Step);
         }
-        if changed { restart = restart.max(e.restart); told(true, e.title.clone()); }
+        if changed { if let Some(b) = browsers::of(&e.id) { news.insert(b.id); } restart = restart.max(e.restart); told(true, e.title.clone()); }
     }
+    // A browser reads its policies when it starts
+    let all = crate::sys::procs::Lister::default().read();
+    for b in browsers::ALL.iter().filter(|b| news.contains(b.id) && b.runs(&all).0 > 0) { told(true, format!("Close {0} and open it again, then it takes effect there", b.name)); }
     // Whatever belongs to entries that are switched off, also from earlier runs, ends now and not only after a restart
     if made + undone > 0 { sweep(&whom, 3, |_| true); }
     for c in &job.clean { let b = cleanup::clean(c); say(News::Freed { bytes: b }); say(News::Step); }

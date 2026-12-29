@@ -41,6 +41,12 @@ Undo walks the journal backwards. Values that were changed by someone else in th
 
 Changes that aren't plain registry values (Start layout, ACLs, optional features) are in `special.rs`. `facts.rs` detects what the PC uses; an entry with `? keep printer` isn't part of a level if there's a printer. `watch.rs` compares the journal with the system after a Windows update.
 
+## Browsers
+
+`debloat/browsers.rs` knows the browsers, their policy keys and their folders. Chromium turns secure DNS off when it finds a machine policy and `DnsOverHttpsMode` is not one of them (`stub_resolver_config_reader.cc`); Brave has taken that out, Firefox does something similar for its rollout. So `chrome.dns`, `edge.dns` and `firefox.dns` copy the setting of the user into a policy. They are never chosen by hand: `? with chrome.dns` brings one along with every entry that needs it, and it goes with the last of them (`catalog::along`).
+
+Policies that Chromium marks as sensitive are ignored on PCs without a domain, `MetricsReportingEnabled` for example. To check all names against the templates of the makers: put `chrome.admx`, `brave.admx` and `msedge.admx` in a folder and run `AB_TEMPLATES=<folder> cargo test every_policy_exists -- --ignored`.
+
 ## Optimize
 
 The page Optimize (`settings/optimize.rs`) is another way to choose from the same catalogue: `? for games` lets a goal choose an entry, `? also games` only shows it there. `facts::goal()` suggests a goal from memory, threads and the games Windows knows.

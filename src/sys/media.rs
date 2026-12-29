@@ -113,7 +113,7 @@ fn read(s: &Session, last: &Song) -> windows::core::Result<Song> {
     let same = title == last.title && artist == last.artist;
     let info = s.GetPlaybackInfo()?;
     let playing = info.PlaybackStatus()? == Status::Playing;
-    let (at, length, stamp) = stands(s, playing, Some(last).filter(|_| same))?;
+    let (at, length, stamp) = stands(s, playing, same.then_some(last))?;
     let can = info.Controls()?;
     let mut song = Song {
         album: p.AlbumTitle().map(|t| t.to_string_lossy()).unwrap_or_default(), player: super::audio::player_name(&s.SourceAppUserModelId()?.to_string_lossy()), color: None,

@@ -50,7 +50,7 @@ impl Settings {
             let k = Kit { c, t, hots: RefCell::new(vec![]), s: self, view: std::cell::Cell::new(rect(0.0, 0.0, self.w, self.h)) };
             if self.page == "hello" && self.work.is_none() { *tall.borrow_mut() = self.hello(&k); hots.replace(k.hots.take()); return; }
             self.nav(&k);
-            let pending = matches!(self.page, "debloat" | "optimize") && self.seek.trim().is_empty() && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
+            let pending = matches!(self.page, "debloat" | "optimize" | "browsers") && self.seek.trim().is_empty() && !self.review && self.work.is_none() && !(self.to_make().is_empty() && self.to_undo().is_empty());
             let chosen = self.page == "get" && self.seek.trim().is_empty() && self.work.is_none() && !self.wish.is_empty() && self.getting.as_ref().is_none_or(|g| g.done.len() >= g.list.len());
             let foot = if pending || chosen { 64.0 } else { 0.0 };
             let view = rect(NAV, 0.0, self.w - NAV, self.h - foot);
@@ -65,7 +65,7 @@ impl Settings {
             c.clipped(view, || c.moved(0.0, self.side_of * 46.0 * (1.0 - come), || {
                 let y = 30.0 + tabs - self.scroll.now();
                 end = if self.work.is_some() { self.working(&k, x, y, w) } else if self.review { self.reviewing(&k, x, y, w) } else if !self.seek.trim().is_empty() { self.sought(&k, x, y, w) } else {
-                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "optimize" => self.optimize(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "templates" => self.templates_page(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
+                    match self.page { "home" => self.home(&k, x, y, w), "debloat" => self.debloat(&k, x, y, w), "optimize" => self.optimize(&k, x, y, w), "browsers" => self.browsers(&k, x, y, w), "apps" => self.apps(&k, x, y, w), "startup" => self.starts(&k, x, y, w), "clean" => self.cleaning(&k, x, y, w), "history" => self.history(&k, x, y, w), "link" => self.links(&k, x, y, w), "vpn" => self.vpn(&k, x, y, w), "wall" => self.walls(&k, x, y, w), "new" => self.news(&k, x, y, w), "get" => self.get_apps(&k, x, y, w), "trust" => self.trust(&k, x, y, w), "scenes" => self.scenes(&k, x, y, w), "templates" => self.templates_page(&k, x, y, w), "rights" => self.rights_page(&k, x, y, w), p => self.choices(&k, x, y, w, p) }
                 } + self.scroll.now() + 36.0;
             }));
             c.fade.set(1.0);
@@ -85,7 +85,7 @@ impl Settings {
                 k.view.set(rect(NAV, self.h - foot, self.w - NAV, foot));
                 c.fill(rect(NAV, self.h - foot, self.w - NAV, 1.0), t.line);
                 let (a, b) = (self.to_make().len(), self.to_undo().len());
-                let s = match (a, b) { _ if self.page == "optimize" => many(a + b, "change"), (a, 0) => format!("{} to take out", many(a, "part")), (0, b) => format!("{} to bring back", many(b, "part")), (a, b) => format!("{} to take out, {b} to bring back", many(a, "part")) };
+                let s = match (a, b) { _ if self.page != "debloat" => many(a + b, "change"), (a, 0) => format!("{} to take out", many(a, "part")), (0, b) => format!("{} to bring back", many(b, "part")), (a, b) => format!("{} to take out, {b} to bring back", many(a, "part")) };
                 c.text(&s, rect(x, self.h - foot, 400.0, foot), medium(14.0), t.strong, Align::Left);
                 k.button("Review and start", x + w, self.h - foot + 16.0, true, Act::Review);
             }
@@ -141,7 +141,7 @@ impl Settings {
     pub(super) fn fold(&self, k: &Kit, id: &str, title: &str, about: &str, right: (&str, Color), x: f32, y: f32, w: f32) -> f32 { self.fold_at(k, id, title, about, right, 18.0, x, y, w) }
     /// `inset`: where the text begins, for a box to tick before it
     #[allow(clippy::too_many_arguments)]
-    fn fold_at(&self, k: &Kit, id: &str, title: &str, about: &str, right: (&str, Color), inset: f32, x: f32, y: f32, w: f32) -> f32 {
+    pub(super) fn fold_at(&self, k: &Kit, id: &str, title: &str, about: &str, right: (&str, Color), inset: f32, x: f32, y: f32, w: f32) -> f32 {
         let (c, t, a) = (k.c, k.t, Act::Unfold(id.into()));
         let h = if about.is_empty() { 44.0 } else { 58.0 };
         if !k.seen(y, h) { return h + 6.0; }
@@ -228,6 +228,7 @@ impl Settings {
             k.button("Remove again", x + w - 18.0, y + 21.0, true, Act::Again);
             y += 80.0;
         }
+        if !self.broken().is_empty() { y = self.repair(k, x, y + 6.0, w); }
         y += 18.0;
         k.say("Remove bloat", x, y, w, bold(16.0), t.strong);
         k.say("Nothing happens until you have seen the list. Everything can be undone.", x, y + 24.0, w, text(13.0), t.ash);
@@ -270,11 +271,12 @@ impl Settings {
         let wait = self.waiting(&self.started);
         if !wait.is_empty() { y = self.notice(k, x, y, w, &format!("{} for a restart: {}", if wait.len() == 1 { "1 change waits".into() } else { format!("{} changes wait", wait.len()) }, wait.iter().map(|e| e.title.as_str()).collect::<Vec<_>>().join(", ")), ("Restart the PC", Act::Pc)); }
         if self.still_on(level == Some(Level::XLite)) { y = self.notice(k, x, y, w, "Microsoft Defender is still on and its processes keep running. Tamper Protection locks it, and only you can turn that off. Recommended: leave it on.", ("Windows Security", Act::Tamper)); }
+        y = self.repair(k, x, y, w);
         let q = self.find.to_lowercase();
         for (n, g) in CATALOG.groups.iter().enumerate() {
             let l: Vec<&Entry> = CATALOG.entries.iter().filter(|e| e.group == n && (q.is_empty() || format!("{} {} {} {} {}", e.title, e.about, e.loss, e.danger, g.title).to_lowercase().contains(&q))).collect();
             // Entries that don't apply are collapsed
-            let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).collect();
+            let l: Vec<&Entry> = l.into_iter().filter(|e| !q.is_empty() || self.state(&e.id) != State::NotHere).filter(|e| !CATALOG.goes_along(&e.id)).collect();
             if l.is_empty() { continue; }
             let (done, todo): (Vec<&Entry>, Vec<&Entry>) = l.into_iter().partition(|e| q.is_empty() && e.one.is_empty() && self.state(&e.id) == State::Already);
             let chunks: Vec<&[&Entry]> = todo.chunk_by(|a, b| a.against(b)).collect();
@@ -298,7 +300,7 @@ impl Settings {
         if q.is_empty() { self.hand_on(k, x, y + 14.0, w) } else { y }
     }
     /// A line above the entries with something to press
-    fn notice(&self, k: &Kit, x: f32, y: f32, w: f32, s: &str, (name, act): (&str, Act)) -> f32 {
+    pub(super) fn notice(&self, k: &Kit, x: f32, y: f32, w: f32, s: &str, (name, act): (&str, Act)) -> f32 {
         let h = height(s, text(13.0), w - 190.0).clamp(18.0, 54.0);
         k.c.glyph(sign::WARNING, rect(x, y + 6.0, 16.0, 18.0), 12.0, k.t.warn);
         k.c.lines(s, rect(x + 22.0, y + 6.0, w - 190.0, h), text(13.0), k.t.text);

@@ -3,6 +3,7 @@
 // # id | name | level            light, recommended, strong, max, hand
 // > what it does     ! what you lose     !! what can break: shown in red, and only possible with the level hand     ? a condition: build N, needs X, keep X, restart explorer|pc
 // reg KEY :: NAME = dword:N | sz:TEXT | hex:.. | -     svc NAME manual|disabled     task PATH     app NAME     special NAME
+//                     with ID: another entry that has to go along with this one
 //                     for G / also G: goals of the page Optimize, daily, games or weak. "for" chooses the entry, "also" only shows it there
 //                     one NAME: only one of the entries with this name can be chosen. Their titles are "What: Choice", and they stand next to each other
 // gone KEY: the key is taken away     feature NAME: an optional part of Windows is switched on     off NAME: it is switched off
@@ -1182,20 +1183,29 @@ reg HKCU\~CV\Explorer\Advanced :: UseCompactMode = dword:1
 ? restart explorer
 reg HKCU\~CV\Explorer\Advanced :: AutoCheckSelect = dword:0
 
-== browser | Browsers and programs | Extras in the programs you have. Pages, passwords and extensions are not touched.
+== browser | Browsers | Offers, AI and background work of the browsers you have. Pages, passwords, bookmarks and extensions are not touched. A browser says that it is managed as soon as one of these is set.
+
+# edge.dns | Secure DNS of Edge stays as it is | hand
+> Edge switches secure DNS off as soon as one of the entries below is set. This writes down the mode and the server you have now, so it stays on. It comes along by itself.
+? needs edge
+special dns.edge
 
 # edge.background | Edge in the background | light
 > Edge does not start with Windows or keep running after you close it.
 ? needs edge
+? with edge.dns
 ? for daily games weak
 reg HKLM\~POL\Edge :: StartupBoostEnabled = dword:0
 reg HKLM\~POL\Edge :: BackgroundModeEnabled = dword:0
+reg HKLM\~POL\Edge :: LaunchEdgeOnWindowsStartupEnabled = dword:0
+reg HKLM\~POL\Edge :: SearchbarAllowed = dword:0
 end msedge.exe
 
 # edge.sleep | Tabs of Edge go to sleep | strong
 > A tab you have not looked at for five minutes gives its memory and processor time back.
-! Such a tab needs a moment when you go back to it. Edge says that it is managed by somebody.
+! Such a tab needs a moment when you go back to it.
 ? needs edge
+? with edge.dns
 ? for weak
 ? also daily games
 reg HKLM\~POL\Edge :: SleepingTabsEnabled = dword:1
@@ -1204,6 +1214,7 @@ reg HKLM\~POL\Edge :: SleepingTabsTimeout = dword:300
 # edge.ads | Ads and shopping in Edge | recommended
 > No shopping offers, rewards, news or "make Edge your default".
 ? needs edge
+? with edge.dns
 reg HKLM\~POL\Edge :: NewTabPageContentEnabled = dword:0
 reg HKLM\~POL\Edge :: EdgeShoppingAssistantEnabled = dword:0
 reg HKLM\~POL\Edge :: ShowMicrosoftRewards = dword:0
@@ -1218,17 +1229,27 @@ reg HKLM\~POL\Edge :: TabServicesEnabled = dword:0
 reg HKLM\~POL\Edge :: AlternateErrorPagesEnabled = dword:0
 reg HKLM\~POL\Edge :: DefaultBrowserSettingEnabled = dword:0
 reg HKLM\~POL\Edge :: ShowAcrobatSubscriptionButton = dword:0
+reg HKLM\~POL\Edge :: AddressBarTrendingSuggestEnabled = dword:0
+reg HKLM\~POL\Edge :: ShowPDFDefaultRecommendationsEnabled = dword:0
+reg HKLM\~POL\Edge :: MicrosoftEdgeInsiderPromotionEnabled = dword:0
+reg HKLM\~POL\Edge :: PinningWizardAllowed = dword:0
 
 # edge.data | Usage data of Edge | recommended
-> Edge sends no diagnostic data and does not personalise ads.
+> Edge sends no diagnostic data, does not personalise ads, and takes part in no experiments.
 ? needs edge
+? with edge.dns
 reg HKLM\~POL\Edge :: DiagnosticData = dword:0
 reg HKLM\~POL\Edge :: PersonalizationReportingEnabled = dword:0
+reg HKLM\~POL\Edge :: UrlDiagnosticDataEnabled = dword:0
+reg HKLM\~POL\Edge :: ExperimentationAndConfigurationServiceControl = dword:1
 
 # edge.ai | Copilot in Edge | recommended
 > No sidebar, and Copilot does not read your pages.
 ! Copilot and the sidebar in Edge.
 ? needs edge
+? with edge.dns
+? for weak
+? also daily games
 reg HKLM\~POL\Edge :: HubsSidebarEnabled = dword:0
 reg HKLM\~POL\Edge :: CopilotPageContext = dword:0
 reg HKLM\~POL\Edge :: CopilotCDPPageContext = dword:0
@@ -1244,6 +1265,99 @@ reg HKLM\~POL\Edge :: ShareBrowsingHistoryWithCopilotSearchAllowed = dword:0
 reg HKLM\~POL\Edge :: CopilotNewTabPageEnabled = dword:0
 reg HKLM\~POL\Edge :: AllowBrowsingWithCopilot = dword:0
 reg HKLM\~POL\Edge :: M365LinksAutoOpenCopilotEnabled = dword:0
+reg HKLM\~POL\Edge :: CopilotAddressBarSuggestionsEnabled = dword:0
+reg HKLM\~POL\Edge :: CopilotCoworkToolActionsEnabled = dword:0
+reg HKLM\~POL\Edge :: RemixAvailability = dword:0
+reg HKLM\~POL\Edge :: BlueprintGWAAvailability = dword:0
+
+# edge.typing | What you type in Edge | strong
+> The words you write on websites no longer go to Microsoft for predictions and spelling. The dictionary on this PC checks them.
+! Suggestions for the rest of a sentence, and the grammar check.
+? needs edge
+? with edge.dns
+reg HKLM\~POL\Edge :: TextPredictionEnabled = dword:0
+reg HKLM\~POL\Edge :: MicrosoftEditorProofingEnabled = dword:0
+reg HKLM\~POL\Edge :: EdgeAutofillMlEnabled = dword:0
+
+# edge.extras | Extras in Edge | max
+> No menu when you select text, no search in pictures, no Drop, no surf game.
+! These parts of Edge.
+? needs edge
+? with edge.dns
+reg HKLM\~POL\Edge :: QuickSearchShowMiniMenu = dword:0
+reg HKLM\~POL\Edge :: VisualSearchEnabled = dword:0
+reg HKLM\~POL\Edge :: SearchForImageEnabled = dword:0
+reg HKLM\~POL\Edge :: EdgeEDropEnabled = dword:0
+reg HKLM\~POL\Edge :: AllowSurfGame = dword:0
+
+# chrome.dns | Secure DNS of Chrome stays as it is | hand
+> Chrome switches secure DNS off as soon as one of the entries below is set. This writes down the mode and the server you have now, so it stays on. It comes along by itself.
+? needs chrome
+special dns.chrome
+
+# chrome.background | Chrome in the background | recommended
+> Chrome does not start with Windows or keep running after you close it.
+! Apps and extensions of Chrome that work without a window.
+? needs chrome
+? with chrome.dns
+? for daily games weak
+reg HKLM\Software\Policies\Google\Chrome :: BackgroundModeEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: LaunchOnStartupEnabled = dword:0
+
+# chrome.sleep | Memory Saver of Chrome | strong
+> Tabs you have not looked at for a while give their memory back.
+! Such a tab loads again when you go back to it.
+? needs chrome
+? with chrome.dns
+? for weak
+? also daily games
+reg HKLM\Software\Policies\Google\Chrome :: HighEfficiencyModeEnabled = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: MemorySaverModeSavings = dword:1
+
+# chrome.offers | Offers and questions in Chrome | recommended
+> No shopping offers, no surveys, no adverts for other parts of Chrome, no "make Chrome your default".
+! The cards on the new tab page, and alerts about prices.
+? needs chrome
+? with chrome.dns
+reg HKLM\Software\Policies\Google\Chrome :: PromotionsEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: ShoppingListEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: TryOnYouSettings = dword:2
+reg HKLM\Software\Policies\Google\Chrome :: NTPCardsVisible = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: DefaultBrowserSettingEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: FeedbackSurveysEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: SafeBrowsingSurveysEnabled = dword:0
+
+# chrome.data | What Chrome tells Google | recommended
+> The addresses you visit and the words you write are not sent to make Chrome better. The usage statistics can only be switched off in Chrome itself, under "You and Google", because Chrome ignores the policy for them on private PCs.
+! The spelling check of Google. The dictionary on this PC checks your words.
+? needs chrome
+? with chrome.dns
+reg HKLM\Software\Policies\Google\Chrome :: UrlKeyedAnonymizedDataCollectionEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: DomainReliabilityAllowed = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: SpellCheckServiceEnabled = dword:0
+
+# chrome.ai | AI in Chrome | recommended
+> No Gemini, and no AI model of several gigabytes on your disk.
+! Gemini and the help with writing in Chrome.
+? needs chrome
+? with chrome.dns
+? for weak
+? also daily games
+reg HKLM\Software\Policies\Google\Chrome :: GenAILocalFoundationalModelSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: GeminiSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: GeminiActOnWebSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: AIModeSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: HelpMeWriteSettings = dword:2
+reg HKLM\Software\Policies\Google\Chrome :: AutofillGenAiSettings = dword:2
+reg HKLM\Software\Policies\Google\Chrome :: BuiltInAIAPIsEnabled = dword:0
+reg HKLM\Software\Policies\Google\Chrome :: ChromeSuggestionsSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: CreateThemesSettings = dword:2
+reg HKLM\Software\Policies\Google\Chrome :: DevToolsGenAiSettings = dword:2
+reg HKLM\Software\Policies\Google\Chrome :: GeminiSparkSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: SearchContentSharingSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: SmartTabSharingSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: ThirdPartyAiChatSettings = dword:1
+reg HKLM\Software\Policies\Google\Chrome :: VoiceTypingSettings = dword:2
 
 # brave.background | Brave in the background | recommended
 > Brave does not start with Windows or keep running after you close it.
@@ -1254,67 +1368,129 @@ reg HKLM\Software\Policies\BraveSoftware\Brave :: BackgroundModeEnabled = dword:
 
 # brave.sleep | Memory Saver of Brave | strong
 > Tabs you have not looked at for a while give their memory back.
-! Such a tab loads again when you go back to it. Brave says that it is managed by somebody.
+! Such a tab loads again when you go back to it.
 ? needs brave
 ? for weak
 ? also daily games
 reg HKLM\Software\Policies\BraveSoftware\Brave :: HighEfficiencyModeEnabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: MemorySaverModeSavings = dword:1
 
-# brave.extras | Extras in Brave | max
-> No wallet, VPN, rewards, news, Talk or AI chat.
-! These parts of Brave. If you use the wallet, lock this.
+# brave.data | Usage data of Brave | recommended
+> No daily ping, no product statistics, no crash reports, and no taking part in Web Discovery.
 ? needs brave
-reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveWalletDisabled = dword:1
-reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveVPNDisabled = dword:1
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveP3AEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveStatsPingEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveWebDiscoveryEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: MetricsReportingEnabled = dword:0
+
+# brave.extras | Rewards, News, VPN and Talk in Brave | strong
+> The offers of Brave go, and with Rewards also its own adverts: the sponsored pictures on the new tab page and the ones that pop up. Shields and the ad blocker stay.
+! These parts of Brave. The VPN also when you pay for it.
+? needs brave
+? keep braverewards
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveRewardsDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveNewsDisabled = dword:1
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveVPNDisabled = dword:1
 reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveTalkDisabled = dword:1
-reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveAIChatEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: DefaultBrowserSettingEnabled = dword:0
 
-# chrome.background | Chrome in the background | recommended
-> Chrome does not start with Windows or keep running after you close it.
-! Apps and extensions of Chrome that work without a window.
-? needs chrome
-? for daily games weak
-reg HKLM\Software\Policies\Google\Chrome :: BackgroundModeEnabled = dword:0
-
-# chrome.sleep | Memory Saver of Chrome | strong
-> Tabs you have not looked at for a while give their memory back.
-! Such a tab loads again when you go back to it. Chrome says that it is managed by somebody.
-? needs chrome
+# brave.ai | AI in Brave | recommended
+> No Leo, and no AI models on your disk.
+! The assistant Leo.
+? needs brave
 ? for weak
 ? also daily games
-reg HKLM\Software\Policies\Google\Chrome :: HighEfficiencyModeEnabled = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: MemorySaverModeSavings = dword:1
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveAIChatEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveLocalAIEnabled = dword:0
 
-# chrome.ai | AI in Chrome | max
-> No Gemini, and no AI model of several gigabytes on your disk.
-! Gemini and the help with writing in Chrome.
-? needs chrome
-reg HKLM\Software\Policies\Google\Chrome :: GenAILocalFoundationalModelSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: GeminiSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: AIModeSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: HelpMeWriteSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: HistorySearchSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: TabCompareSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: AutofillPredictionSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: ChromeSuggestionsSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: CreateThemesSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: DevToolsGenAiSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: FindAndFillWithGeminiSettings = dword:2
-reg HKLM\Software\Policies\Google\Chrome :: GeminiSparkSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: SearchContentSharingSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: SmartTabSharingSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: ThirdPartyAiChatSettings = dword:1
-reg HKLM\Software\Policies\Google\Chrome :: VoiceTypingSettings = dword:2
+# brave.wallet | Wallet of Brave | max
+> No wallet for crypto, and websites can no longer ask for one.
+! The wallet. What is in it stays there, and you see it again when you undo this.
+? needs brave
+? keep bravewallet
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveWalletDisabled = dword:1
+
+# brave.tools | Small extras of Brave | max
+> No reader view for whole sites, no offers of archive.org, no addresses for forwarding mail.
+! Speedreader, the Wayback Machine and Email Aliases.
+? needs brave
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveSpeedreaderEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: BraveWaybackMachineEnabled = dword:0
+reg HKLM\Software\Policies\BraveSoftware\Brave :: EmailAliasesEnabled = dword:0
+
+# brave.tor | Tor in Brave | hand
+> Takes Tor and its files out of Brave.
+! Private windows with Tor.
+? needs brave
+reg HKLM\Software\Policies\BraveSoftware\Brave :: TorDisabled = dword:1
+
+# firefox.dns | Secure DNS of Firefox stays as it is | hand
+> Where Mozilla has switched secure DNS on, Firefox takes it back as soon as one of the entries below is set. This keeps it on. It comes along by itself.
+? needs firefox
+special dns.firefox
 
 # firefox.data | Usage data of Firefox | recommended
 > Firefox sends no usage data, runs no studies, and stops asking to be your standard browser.
 ? needs firefox
+? with firefox.dns
 reg HKLM\Software\Policies\Mozilla\Firefox :: DisableTelemetry = dword:1
 reg HKLM\Software\Policies\Mozilla\Firefox :: DisableFirefoxStudies = dword:1
 reg HKLM\Software\Policies\Mozilla\Firefox :: DisableDefaultBrowserAgent = dword:1
+reg HKLM\Software\Policies\Mozilla\Firefox :: DontCheckDefaultBrowser = dword:1
+
+# firefox.offers | Adverts and tips in Firefox | recommended
+> No sponsored sites and stories on the new tab page, no sponsored suggestions while you type, no recommended extensions and features.
+? needs firefox
+? with firefox.dns
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxHome :: SponsoredTopSites = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxHome :: SponsoredStories = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxHome :: SponsoredPocket = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxSuggest :: SponsoredSuggestions = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxSuggest :: OnlineEnabled = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\UserMessaging :: ExtensionRecommendations = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\UserMessaging :: FeatureRecommendations = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\UserMessaging :: UrlbarInterventions = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\UserMessaging :: MoreFromMozilla = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\UserMessaging :: SkipOnboarding = dword:1
+
+# firefox.stories | Stories on the new tab page of Firefox | strong
+> The new tab page shows your own sites and nothing to read.
+! The recommended stories.
+? needs firefox
+? with firefox.dns
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxHome :: Stories = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\FirefoxHome :: Pocket = dword:0
+
+# firefox.ai | AI in Firefox | recommended
+> No chatbot in the sidebar, no summaries of links, no groups of tabs by AI. Translating pages works on this PC and stays.
+! These parts of Firefox.
+? needs firefox
+? with firefox.dns
+? for weak
+? also daily games
+reg HKLM\Software\Policies\Mozilla\Firefox\GenerativeAI :: Enabled = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox\AIControls\Default :: Value = sz:blocked
+reg HKLM\Software\Policies\Mozilla\Firefox\AIControls\Translations :: Value = sz:available
+reg HKLM\Software\Policies\Mozilla\Firefox\AIControls\PDFAltText :: Value = sz:available
+
+# firefox.background | Firefox in the background | strong
+> Firefox does not start with Windows, and no task looks for updates while it is closed.
+! Firefox only updates itself while it is open.
+? needs firefox
+? with firefox.dns
+? also daily games weak
+reg HKLM\Software\Policies\Mozilla\Firefox :: BackgroundAppUpdate = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox :: DisableLaunchOnLogin = dword:1
+
+# firefox.extras | Extras in Firefox | max
+> No VPN offer of Mozilla, no search in pictures.
+! These parts of Firefox.
+? needs firefox
+? with firefox.dns
+reg HKLM\Software\Policies\Mozilla\Firefox :: IPProtectionAvailable = dword:0
+reg HKLM\Software\Policies\Mozilla\Firefox :: VisualSearchEnabled = dword:0
+
+== programs | Programs | Usage data and extras of other programs you have.
 
 # office.data | Usage data of Office | recommended
 > Word, Excel and the others send neither required nor optional diagnostic data.

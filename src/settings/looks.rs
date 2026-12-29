@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E774}", "Browsers without the extras", "Edge, Chrome, Brave and Firefox on one page: no offers, no AI, no usage data, less memory. And your secure DNS stays on.", "page:browsers"),
     ("\u{EC4A}", "Optimize", "For games, for everyday use or for a weak PC. One list, chosen for this PC, with few processes and nothing that cannot be undone.", "page:optimize"),
     ("\u{E7FC}", "A boost while you play", "Programs behind the game step back, and Windows gives full power. What you hear, record or steer with is left alone, and so is the game.", "boost"),
     ("\u{E8D6}", "A player Windows can choose", "AntiBloat Viewer stands under \"Open with\" for music, videos and pictures. Make it the default app under Files, for each type.", "page:files"),

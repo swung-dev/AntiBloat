@@ -48,11 +48,11 @@ fn turned(n: usize, c: u32, (back, ink): (Color, Color)) -> u32 {
 fn registry(notes: &mut Notes, top: &str, to: (Color, Color)) {
     let mut l = vec![];
     for key in std::iter::once(top.to_string()).chain(reg::keys(Root::User, top).into_iter().map(|k| format!("{top}\\{k}"))) {
-        for n in 0..16 {
+        for (n, usual) in USUAL.into_iter().enumerate() {
             let now = reg::dword(Root::User, &key, &name(n));
             let old = match notes.keys.get(&key).and_then(|k| k.get(&name(n))) { Some((old, new)) if now == Some(*new) => *old, _ => now };
             if old.is_none() && key != top { continue; }
-            let new = turned(n, old.unwrap_or(USUAL[n]), to);
+            let new = turned(n, old.unwrap_or(usual), to);
             notes.keys.entry(key.clone()).or_default().insert(name(n), (old, new));
             if now != Some(new) { l.push((key.clone(), n, new)); }
         }

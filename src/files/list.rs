@@ -328,11 +328,13 @@ mod tests {
                 v.SetGroupBy(if groups { &key } else { &PKEY_Null }, !down).unwrap();
                 v.SetSortColumns(&[SORTCOLUMN { propkey: key, direction: if down { SORT_DESCENDING } else { SORT_ASCENDING } }]).unwrap();
                 crate::monkey::pump(300);
-                let theirs: Vec<String> = (0..v.ItemCount(SVGIO_ALLVIEW).unwrap()).map(|n| take(v.GetItem::<IShellItem>(n).unwrap().GetDisplayName(SIGDN_PARENTRELATIVEPARSING))).collect();
+                // Music has a name of our own there, "MP3 audio", and the column is sorted by what it shows
+                let same = |n: &String| by != By::Kind || !(n.ends_with(".mp3") || n.ends_with(".flac"));
+                let theirs: Vec<String> = (0..v.ItemCount(SVGIO_ALLVIEW).unwrap()).map(|n| take(v.GetItem::<IShellItem>(n).unwrap().GetDisplayName(SIGDN_PARENTRELATIVEPARSING))).filter(same).collect();
                 let mut l: Vec<Rc<Item>> = read(&d).unwrap().into_iter().map(Rc::new).collect();
                 sort(&mut l, by, down);
                 if groups { group(&mut l, by, down); }
-                let ours: Vec<String> = l.iter().map(|i| i.name.clone()).collect();
+                let ours: Vec<String> = l.iter().map(|i| i.name.clone()).filter(same).collect();
                 if ours != theirs { wrong.push(format!("{by:?}, down {down}, groups {groups}\n  theirs {theirs:?}\n  ours   {ours:?}")); }
             } } }
             let _ = b.Destroy();

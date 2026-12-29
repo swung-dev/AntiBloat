@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.32.0
+
+**Browsers**
+- A new page under Debloat for Edge, Chrome, Brave and Firefox, with three levels, and with the processes and the memory each browser uses right now
+- Fixed: Chrome and Edge switch secure DNS off as soon as any policy is set for them. The entries for these browsers did that too, without a word. Now your mode and your server are written down along with them, and stay on. If an earlier version has set such entries on your PC, Home and Debloat show a line with a button that repairs it.
+- New for Brave: usage data, AI with its models on the disk, small extras, and Tor by hand. Rewards, News, VPN and Talk are an entry of their own now, and so is the wallet. Both stay when you use them.
+- New for Chrome: offers and surveys, and what it tells Google. AI in Chrome is a part of Recommended now, as it is for the other browsers.
+- New for Firefox: adverts and tips, stories, AI, work in the background, and extras
+- New for Edge: what you type, extras, and more of its adverts, experiments and Copilot
+- Four entries for the AI of Chrome are gone, because Chrome has removed what they switched off
+- All policies are compared with the current templates of Google, Microsoft and Brave
+
+**Debloater**
+- Office, developer tools and the NVIDIA driver are in a group of their own: Programs
+- After a run it says which browsers have to be closed and opened once
+
 ## 1.31.0
 
 **Optimize**
