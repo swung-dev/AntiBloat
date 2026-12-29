@@ -47,7 +47,8 @@ pub fn look(h: HWND, fills: bool) {
     thread_local!(static SEEN: std::cell::Cell<(isize, bool, bool)> = const { std::cell::Cell::new((0, false, false)) });
     let now = (h.0 as isize, fills, cfg().on("boost"));
     if crate::DRY || SEEN.replace(now) == now { return; }
-    let path = if now.2 { open::path_of(open::process_of(h)).to_lowercase() } else { String::new() };
+    // Without opening the game, which its anti-cheat may refuse
+    let path = if now.2 { procs::path_of(open::process_of(h)).to_lowercase() } else { String::new() };
     let alone = fills && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
     front((!path.is_empty() && is_game(&path, fills, alone, &facts::games(), cfg().get("boost_apps"))).then_some(path));
 }

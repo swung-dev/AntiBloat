@@ -103,9 +103,11 @@ mod tests {
         let w = who(c.id());
         let asleep = || procs::Lister::default().read().iter().find(|p| p.id == w.0).unwrap().asleep;
         let h = the_one(w, PROCESS_SUSPEND_RESUME).unwrap();
-        // A suspended thread finishes its system call first
-        let soon = |want: bool| (0..150).any(|_| asleep() == want || { std::thread::sleep(std::time::Duration::from_millis(20)); false });
-        assert!(soon(false) && h.rest(true) && soon(true) && h.rest(false) && soon(false));
+        // A suspended thread finishes its system call first, and has to get its turn for that. Other tests raise the priority of this process and keep every core busy.
+        let soon = |want: bool| { let t = std::time::Instant::now(); while asleep() != want { assert!(t.elapsed().as_secs() < 15, "still not {}", if want { "asleep" } else { "awake" }); std::thread::sleep(std::time::Duration::from_millis(20)); } println!("{want} after {:?}", t.elapsed()); };
+        soon(false);
+        assert!(h.rest(true)); soon(true);
+        assert!(h.rest(false)); soon(false);
         assert_eq!(level(w), Some(3));
         assert!(cores(w).is_some_and(|c| c.0 != 0 && c.0 & !c.1 == 0) && !critical(&[w]));
         assert_eq!(really_end(&[(w.0, w.1 + 1)]), Ok(()));

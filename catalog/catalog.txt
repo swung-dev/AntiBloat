@@ -1183,7 +1183,7 @@ reg HKCU\~CV\Explorer\Advanced :: UseCompactMode = dword:1
 ? restart explorer
 reg HKCU\~CV\Explorer\Advanced :: AutoCheckSelect = dword:0
 
-== browser | Browsers | Offers, AI and background work of the browsers you have. Pages, passwords, bookmarks and extensions are not touched. A browser says that it is managed as soon as one of these is set.
+== browser | Browsers | Offers, AI and background work. Passwords, bookmarks and extensions are not touched.
 
 # edge.dns | Secure DNS of Edge stays as it is | hand
 > Edge switches secure DNS off as soon as one of the entries below is set. This writes down the mode and the server you have now, so it stays on. It comes along by itself.

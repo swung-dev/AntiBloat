@@ -14,9 +14,10 @@ Plain cargo works too. You need stable Rust 1.100 or newer and the "Desktop deve
 
 | Command | |
 |---|---|
-| `cargo test` | About 270 tests on a hidden desktop. They don't change your system |
+| `cargo test` | About 350 tests on a hidden desktop. They don't change your system |
 | `cargo test hold -- --ignored` | Random clicks and keys in every window |
 | `cargo test real_run -- --ignored` | Applies and reverts real changes in your account |
+| `cargo test every_policy_exists -- --ignored` | Compares the browser entries with the templates of the makers, see [Browsers](docs/ARCHITECTURE.md#browsers) |
 | `cargo clippy --all-targets` | Must be clean |
 
 Tests run with `DRY` set, which disables everything outside of the process: starting programs, input, settings, clipboard. Check it when you add code like that.
@@ -30,7 +31,8 @@ The Discord code is tested against a stand-in page, `src/sys/discord/standin.htm
 1. Add it to `catalog/catalog.txt`. The format is described at the top.
 2. State what the user loses with `!`. If it can break something, use `!!` and the level `hand`.
 3. Run `$env:AB_WRITE=1; cargo test the_page_is_current` to update `docs/DEBLOAT.md`.
-4. Run `cargo test`. Every registry change is applied and reverted on a test hive.
+4. An entry for Chrome, Edge or Firefox needs `? with chrome.dns` and so on, or the browser switches its secure DNS off. A test reminds you.
+5. Run `cargo test`. Every registry change is applied and reverted on a test hive.
 
 Things that must never be touched are listed in `src/debloat/never.rs`. Please link Microsoft's documentation or a tool that uses the setting. Placebo tweaks aren't accepted.
 

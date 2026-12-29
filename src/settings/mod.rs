@@ -891,7 +891,8 @@ mod monkey {
                 let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
                 let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
                 let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
-                { let mut v = v.borrow_mut(); v.me = me; v.resize(); if let Ok(q) = std::env::var("AB_SEEK") { v.seek.put(&q); } if let Ok(l) = std::env::var("AB_OPEN") { v.open.extend(l.split(',').map(String::from)); } v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
+                { let mut v = v.borrow_mut(); v.me = me; v.resize(); if let Ok(q) = std::env::var("AB_SEEK") { v.seek.put(&q); }
+                    if let Ok(l) = std::env::var("AB_OPEN") { v.open.extend(l.split(',').map(String::from)); } v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
                 win::close(me);
             }
         }

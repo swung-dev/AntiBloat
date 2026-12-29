@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.32.1
+
+- The boost finds out which program is in front without opening it, so it also notices games whose anti-cheat does not allow that
+- Fixed: on a busy PC an open Command Prompt or PowerShell could keep its old colours after the theme changed
+- The text that comes with the download explains Browsers, Optimize and the boost
+
 ## 1.32.0
 
 **Browsers**

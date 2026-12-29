@@ -244,7 +244,7 @@ Less clutter around your files.
 
 ## Browsers
 
-Offers, AI and background work of the browsers you have. Pages, passwords, bookmarks and extensions are not touched. A browser says that it is managed as soon as one of these is set.
+Offers, AI and background work. Passwords, bookmarks and extensions are not touched.
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|

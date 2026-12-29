@@ -9,6 +9,11 @@ START
 
 Nothing is removed from Windows by itself. Look at "Debloat" in the settings: you see each change before it is made, and "History and undo" takes it back.
 
+FASTER
+Settings, Optimize: choose Everyday, Games or Weak PC, look at the list, start. "Boost while you play" makes the programs behind a game step back until you leave it.
+Settings, Debloat, Browsers: takes offers, AI and background work out of Edge, Chrome, Brave and Firefox. Passwords, bookmarks and extensions are not touched.
+All of it can be undone under "History and undo".
+
 KEYS
 Windows key ......... Start
 Alt + Space ......... Panel

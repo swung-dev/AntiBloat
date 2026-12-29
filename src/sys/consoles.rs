@@ -83,7 +83,10 @@ fn each(mut f: impl FnMut(isize, u32, HANDLE)) {
 }
 fn visit(id: u32, f: impl FnOnce(HANDLE)) -> bool {
     unsafe {
-        if AttachConsole(id).is_err() { return false; }
+        // These three are a no: more rights than we have, no console, or gone. On a busy PC others come for a moment (1 and 31 seen), and a window that is skipped would keep its old colours.
+        const NO: [WIN32_ERROR; 3] = [ERROR_ACCESS_DENIED, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER];
+        let mut tries = 0;
+        while let Err(e) = AttachConsole(id) { tries += 1; if NO.iter().any(|n| n.to_hresult() == e.code()) || tries > 20 { return false; } std::thread::sleep(std::time::Duration::from_millis(25)); }
         let out = CreateFileW(w!("CONOUT$"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None);
         if let Ok(out) = out { f(out); let _ = CloseHandle(out); }
         let _ = FreeConsole();
