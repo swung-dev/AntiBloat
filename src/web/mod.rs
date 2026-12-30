@@ -33,6 +33,7 @@ const CHOSE: u32 = win::APP + 163; // w: Box<(what, PathBuf)>
 const BROUGHT: u32 = win::APP + 164; // w: Box<bring::Got>
 /// An update is about to replace the program: the tabs come back
 pub const RENEW: u32 = win::APP + 165;
+const ARMED: u32 = win::APP + 166; // the engine has the rules, or does without
 const OPEN: usize = 0x4257;
 /// Is there after an update, when the tabs come back in any case
 const AGAIN: &str = "again";
@@ -40,6 +41,7 @@ const SPIN: usize = 41;
 const NOTE: usize = 42;
 const REST: usize = 43;
 const LATE: usize = 44;
+const FLY: usize = 45;
 const TABS: f32 = 36.0;
 const TOOLS: f32 = 40.0;
 const BAR: f32 = 30.0;
@@ -79,13 +81,13 @@ enum Own { Home, Settings, Past, Marks, Loads, /** Number of the engine */ Error
 impl Own { fn title(&self) -> &'static str { match self { Own::Home => "New tab", Own::Settings => "Settings", Own::Past => "History", Own::Marks => "Bookmarks", Own::Loads => "Downloads", Own::Error(_) => "Not opened", Own::Crash => "Crashed", Own::Missing(_) => "No engine" } } }
 enum What { Permission(api::Permission, api::Deferral, i32), Popup(String), External(String), /** Files are still being saved */ Leave }
 struct Ask { text: String, yes: &'static str, no: &'static str, what: What }
-struct Page { c: api::Controller, w: api::Web, /** Sleeps */ rests: bool }
+struct Page { c: api::Controller, w: api::Web, /** Sleeps */ rests: bool, /** Has given back what it can do without */ low: bool }
 struct Tab {
-    id: u32, /** What is open, never only what a page wants to open */ url: String, /** Where it is going */ tries: String, /** Opened by a page */ popped: bool, title: String, icon: Option<Rc<Image>>, page: Option<Page>, /** The engine was asked for it */ comes: bool, /** To be opened as soon as it is there */ want: Option<String>, /** The same without encryption, when it does not work with it */ plain: Option<String>,
+    id: u32, /** What is open, never only what a page wants to open */ url: String, /** Where it is going */ tries: String, /** Broken off by us, to be opened again */ lost: bool, /** Something was typed in it that would be gone */ typed: bool, /** How far down it was */ down: i32, /** Opened by a page */ popped: bool, title: String, icon: Option<Rc<Image>>, page: Option<Page>, /** The engine was asked for it */ comes: bool, /** To be opened as soon as it is there */ want: Option<String>, /** The same without encryption, when it does not work with it */ plain: Option<String>,
     own: Option<Own>, loads: bool, back: bool, fore: bool, sound: bool, muted: bool, zoom: f64, seen: Instant, asks: Vec<Ask>, popup: Option<(api::Popup, api::Deferral)>, status: String, /** Styles were put in for this address */ dressed: String, tall: f32, scroll: f32,
 }
 impl Tab {
-    fn new(id: u32) -> Tab { Tab { id, url: String::new(), tries: String::new(), popped: false, title: String::new(), icon: None, page: None, comes: false, want: None, plain: None, own: Some(Own::Home), loads: false, back: false, fore: false, sound: false, muted: false, zoom: 1.0, seen: Instant::now(), asks: vec![], popup: None, status: String::new(), dressed: String::new(), tall: 0.0, scroll: 0.0 } }
+    fn new(id: u32) -> Tab { Tab { id, url: String::new(), tries: String::new(), lost: false, typed: false, down: 0, popped: false, title: String::new(), icon: None, page: None, comes: false, want: None, plain: None, own: Some(Own::Home), loads: false, back: false, fore: false, sound: false, muted: false, zoom: 1.0, seen: Instant::now(), asks: vec![], popup: None, status: String::new(), dressed: String::new(), tall: 0.0, scroll: 0.0 } }
     fn name(&self) -> String { if let Some(o) = &self.own && !matches!(o, Own::Error(_) | Own::Crash) { o.title().into() } else if !self.title.is_empty() { self.title.clone() } else { let (a, b, c) = words::shown(&self.url); format!("{a}{b}{c}") } }
 }
 struct Search { field: Field, find: Option<api::Find>, at: i32, many: i32 }
@@ -94,7 +96,7 @@ struct Search { field: Field, find: Option<api::Find>, at: i32, many: i32 }
 struct Load { id: u32, op: Option<api::Download>, name: String, path: String, url: String, got: i64, total: i64, /** 0 comes, 1 broken off, 2 there */ state: i32, why: i32, rests: bool }
 /// What all windows have in common
 #[derive(Default)]
-struct Shared { past: Past, marks: Vec<Mark>, zooms: HashMap<String, f64>, loads: Vec<Load>, hide: shield::Hide, names: Rc<HashSet<String>>, /** The lists are being loaded */ renews: bool, /** Rules in the lists that are used */ rules: usize, extensions: Vec<(api::Extension, String, bool)>, next: u32, windows: Vec<isize>, ready: bool, /** Pictures of sites, read when they are needed */ icons: HashMap<String, Option<Rc<Image>>> }
+struct Shared { past: Past, marks: Vec<Mark>, zooms: HashMap<String, f64>, loads: Vec<Load>, hide: shield::Hide, names: Rc<HashSet<String>>, /** The lists are being loaded */ renews: bool, /** Rules in the lists that are used */ rules: usize, extensions: Vec<(api::Extension, String, bool)>, next: u32, windows: Vec<isize>, /** It is known whether the engine has the rules */ ready: bool, /** They are being given to it, which breaks off every page that is on its way */ arming: bool, armed: Option<Instant>, /** Pictures of sites, read when they are needed */ icons: HashMap<String, Option<Rc<Image>>> }
 thread_local!(static SHARED: RefCell<Shared> = RefCell::default());
 fn shared<T>(f: impl FnOnce(&mut Shared) -> T) -> T { SHARED.with(|s| f(&mut s.borrow_mut())) }
 /// Only names of sites become names of files
@@ -208,7 +210,8 @@ impl Window {
     fn place(&mut self) {
         let (b, at) = (self.bounds(), self.at);
         let away = unsafe { IsIconic(self.me) }.as_bool();
-        for (n, t) in self.tabs.iter_mut().enumerate() { let Some(p) = &mut t.page else { continue }; let on = n == at && t.own.is_none() && !away; if on { let _ = p.c.set_bounds(b); if p.rests { let _ = p.w.resume(); p.rests = false; } } let _ = p.c.set_is_visible(on); }
+        for (n, t) in self.tabs.iter_mut().enumerate() { let Some(p) = &mut t.page else { continue }; let on = n == at && t.own.is_none() && !away; if on { let _ = p.c.set_bounds(b); if p.rests { let _ = p.w.resume(); p.rests = false; }
+            if p.low { let _ = p.w.set_memory_usage_target_level(0); p.low = false; } } let _ = p.c.set_is_visible(on); }
     }
     fn say(&mut self, s: impl Into<String>) { self.note = Some(s.into()); win::timer(self.me, NOTE, 2600); self.paint(); }
 
@@ -423,16 +426,27 @@ impl Window {
         if self.private { return; }
         let Some(p) = self.tabs.iter().find_map(|t| t.page.as_ref()).and_then(|p| p.w.profile().ok()) else { return };
         let (me, d) = (self.me, shield::folder());
-        if new && d.join("lists.json").exists() { let _ = shield::write(None, &cfg().web.open); let p2 = p.clone(); let _ = p.add_browser_extension(&d.to_string_lossy(), move |a, _| { if let Err(e) = api::result(a) { crate::log(&format!("browser, shield: {}", e.message())); } ask_extensions(me, &p2); }); } else { ask_extensions(me, &p); }
+        if new && d.join("lists.json").exists() { let _ = shield::write(None, &cfg().web.open); let p2 = p.clone(); shared(|s| s.arming = true); if p.add_browser_extension(&d.to_string_lossy(), move |a, _| { if let Err(e) = api::result(a) { crate::log(&format!("browser, shield: {}", e.message())); } armed(); ask_extensions(me, &p2); }).is_err() { armed(); } } else { ask_extensions(me, &p); }
     }
 
+    /// Opens what waits, and once more what was broken off by the rules
+    fn fly(&mut self) {
+        win::stop(self.me, FLY);
+        for t in &mut self.tabs {
+            let Some(p) = &t.page else { continue };
+            let Some(u) = t.want.take().or_else(|| std::mem::take(&mut t.lost).then(|| t.tries.clone())).filter(|u| !u.is_empty()) else { continue };
+            if p.w.navigate(&u).is_err() { (t.own, t.loads) = (Some(Own::Error(16)), false); } else { t.loads = true; }
+        }
+        self.turn();
+        self.paint();
+    }
     fn message_of(&mut self, id: u32, n: News) {
         if let News::Engine(why) = n {
             for i in 0..self.tabs.len() { let t = &mut self.tabs[i]; if !t.comes || t.page.is_some() { continue; } match &why { None => if let Err(e) = engine::page(self.me, t.id, self.private) { t.comes = false; t.own = Some(Own::Missing(e.message())); }, Some(w) => { t.comes = false; t.loads = false; t.own = Some(Own::Missing(w.clone())); } } }
             return self.paint();
         }
         if let News::Step = n { return self.step(id); }
-        if let News::Extensions(l) = n { let on = cfg().web.shield; shared(|s| s.extensions = l.into_iter().map(|x| { let (name, is) = (x.name().unwrap_or_default(), x.is_enabled().unwrap_or(false)); (x, name, is) }).collect()); let me = shared(|s| s.extensions.iter().find(|x| x.1 == "BloatBrowser shield").map(|x| (x.0.clone(), x.2))); match me { None => if on && !self.private && !shared(|s| std::mem::replace(&mut s.ready, true)) { self.arm(true); }, Some((x, is)) if is != on => { let _ = x.enable(on, |_, _| {}); } _ => {} } return self.paint(); }
+        if let News::Extensions(l) = n { let on = cfg().web.shield; shared(|s| s.extensions = l.into_iter().map(|x| { let (name, is) = (x.name().unwrap_or_default(), x.is_enabled().unwrap_or(false)); (x, name, is) }).collect()); let me = shared(|s| s.extensions.iter().find(|x| x.1 == "BloatBrowser shield").map(|x| (x.0.clone(), x.2))); match me { None => if on && !self.private && !shared(|s| std::mem::replace(&mut s.ready, true)) { self.arm(true); }, Some((x, is)) if is != on => { shared(|s| (s.ready, s.arming) = (true, true)); if x.enable(on, |_, _| armed()).is_err() { armed(); } } _ => shared(|s| s.ready = true) } if !shared(|s| s.arming) { all(ARMED); } return self.paint(); }
         let Some(i) = self.by(id) else { if let News::Ready(Ok(c)) = n { let _ = c.close(); } return };
         let front = i == self.at;
         match n {
@@ -448,9 +462,12 @@ impl Window {
             News::Done { ok, why } => {
                 self.tabs[i].loads = false;
                 // Stopped by somebody, or a file was saved instead
-                if !ok && !matches!(why, 9 | 14) { if let Some(u) = self.tabs[i].plain.take() { let t = &mut self.tabs[i]; t.url = u.clone(); t.loads = true; if let Some(p) = &t.page { let _ = p.w.navigate(&u); } } else { let t = &mut self.tabs[i]; if !t.tries.is_empty() { t.url = t.tries.clone(); } t.own = Some(Own::Error(why)); if front { self.place(); } } } else if ok { self.tabs[i].plain = None; win::timer(self.me, LATE, 1600); } else {
-                    // Still where it was, and that has to stand in the address again
+                if !ok && !matches!(why, 9 | 14) { if let Some(u) = self.tabs[i].plain.take() { let t = &mut self.tabs[i]; t.url = u.clone(); t.loads = true; if let Some(p) = &t.page { let _ = p.w.navigate(&u); } } else { let t = &mut self.tabs[i]; if !t.tries.is_empty() { t.url = t.tries.clone(); } t.own = Some(Own::Error(why)); if front { self.place(); } } } else if ok { let t = &mut self.tabs[i]; t.plain = None; if let Some(p) = &t.page && t.down > 0 { let _ = p.w.execute_script(&format!("scrollTo({{top:{},behavior:'instant'}})", std::mem::take(&mut t.down)), |_, _| {}); } win::timer(self.me, LATE, 1600); } else {
                     let t = &mut self.tabs[i];
+                    let broke = shared(|s| s.arming || s.armed.is_some_and(|a| a.elapsed().as_millis() < 1500));
+                    if broke && !t.tries.is_empty() { t.lost = true; if !shared(|s| s.arming) { return self.fly(); } }
+                    // Still where it was, and that has to stand in the address again. Nothing there: better the start page than an empty one
+                    if !t.lost && t.own.is_none() && t.page.as_ref().and_then(|p| p.w.source().ok()).is_none_or(|u| matches!(u.as_str(), "" | "about:blank")) && !t.popped { (t.own, t.url, t.title) = (Some(Own::Home), String::new(), String::new()); }
                     if let Some(p) = &t.page && let Ok(u) = p.w.source() && !matches!(u.as_str(), "" | "about:blank") { (t.url, t.title) = (u, p.w.document_title().unwrap_or_default()); }
                     if front { self.named(); self.place(); }
                 }
@@ -477,6 +494,7 @@ impl Window {
                 2 => self.say("This page does not answer"),
                 _ => {}
             },
+            News::Answer(2, s) => { let t = &mut self.tabs[i]; (t.typed, t.down) = state_of(&s); if let Some(p) = &t.page && p.rests { let _ = p.w.try_suspend(|_, _| {}); } }
             News::Answer(1, there) => { let h = words::host(&self.tabs[i].url).to_string(); let css = shared(|s| s.hide.then(&h, &there)); if !css.is_empty() && let Some(p) = &self.tabs[i].page { let _ = p.w.execute_script(&shield::dress(&css), |_, _| {}); } return; }
             News::Answer(..) | News::Engine(_) | News::Step | News::Extensions(_) => {}
         }
@@ -508,13 +526,15 @@ impl Window {
         }
         let t = &mut self.tabs[i];
         t.comes = false;
-        t.page = Some(Page { c, w: w.clone(), rests: false });
+        t.page = Some(Page { c, w: w.clone(), rests: false, low: false });
         self.place();
         let t = &mut self.tabs[i];
         // A window a page has opened stays connected with it, which signing in somewhere needs
-        if let Some((p, d)) = t.popup.take() { let _ = p.set_new_window(&w); let _ = d.complete(); } else if let Some(u) = t.want.take() { w.navigate(&u)?; t.loads = true; }
+        if let Some((p, d)) = t.popup.take() { let _ = p.set_new_window(&w); let _ = d.complete(); } else if t.want.is_some() { t.loads = true; }
         self.turn();
         if i == self.at { self.give(); }
+        // The rules first, but nobody waits for them for long
+        if self.private || !cf.web.shield || shared(|s| s.ready && !s.arming) { self.fly(); } else { win::timer(self.me, FLY, 1500); }
         if !shared(|s| s.ready) { self.arm(false); }
         self.clear_engine(&w);
         Ok(())
@@ -616,8 +636,14 @@ impl Window {
             if seen { t.seen = Instant::now(); continue; }
             let long = t.seen.elapsed().as_secs();
             let Some(p) = &mut t.page else { continue };
-            if long > if tight { 600 } else { 7200 } && n != at && !busy && t.url.starts_with("http") { let _ = p.c.close(); t.page = None; t.want = Some(t.url.clone()); continue; }
-            if !p.rests && (game || long > soon) { let _ = p.c.set_is_visible(false); let _ = p.w.set_memory_usage_target_level(1); let _ = p.w.try_suspend(|_, _| {}); p.rests = true; }
+            let http = t.url.starts_with("http");
+            match stage(long, soon, cfg().web.gone as u64 * 60, Stands { tight, game, back: t.back, typed: t.typed, rests: p.rests }) {
+                Stage::Goes if n != at && !busy && http => { let _ = p.c.close(); t.page = None; t.want = Some(t.url.clone()); }
+                // First what would be lost with it, then it sleeps
+                Stage::Sleeps if !p.rests => { p.rests = true; let _ = p.c.set_is_visible(false); let (me, id) = (self.me, t.id); let _ = p.w.execute_script(STATE, move |a, b| { let s = if api::result(a).is_ok() && b != 0 { unsafe { PCWSTR(b as *const u16).to_string() }.unwrap_or_default() } else { String::new() }; tell(me, id, News::Answer(2, s)); }); }
+                Stage::Rests if !p.low => { p.low = true; let _ = p.w.set_memory_usage_target_level(1); }
+                _ => {}
+            }
         }
         shared(|s| s.past.save());
         if self.dirty { self.save(); }
@@ -642,6 +668,19 @@ fn harmless(scheme: &str) -> bool { scheme.len() > 1 && scheme.bytes().all(|b| b
 fn takes_links(scheme: &str) -> bool { [(sys::reg::Root::User, r"Software\Classes\"), (sys::reg::Root::Machine, r"Software\Classes\")].iter().any(|(r, k)| sys::reg::read(*r, &format!("{k}{scheme}"), "URL Protocol").is_some()) }
 /// Quotes and spaces of a page must not become options of the program that is started
 fn handed(url: &str) -> String { url.bytes().map(|b| if b.is_ascii_alphanumeric() || b"!#$%&'()*+,-./:;=?@[]_~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+/// Whether something was typed that is not sent yet, and how far down the page is
+const STATE: &str = "(()=>{const f=e=>e.tagName==='SELECT'?[...e.options].some(o=>o.selected!==o.defaultSelected):e.type==='checkbox'||e.type==='radio'?e.checked!==e.defaultChecked:e.type==='file'?e.files.length>0:e.value!==e.defaultValue;return ([...document.querySelectorAll('input:not([type=hidden]),textarea,select')].some(f)||[...document.querySelectorAll('[contenteditable=\"\"],[contenteditable=true]')].some(e=>e.innerText.trim())?1:0)+' '+Math.round(scrollY)})()";
+/// Without an answer it counts as typed, so the tab stays
+fn state_of(s: &str) -> (bool, i32) { match s.trim_matches('"').split_once(' ') { Some((t, y)) => (t != "0", y.parse().unwrap_or(0)), None => (true, 0) } }
+#[derive(PartialEq, Debug)]
+enum Stage { Stays, /** Gives back what it can do without */ Rests, Sleeps, /** Loaded again when somebody looks at it */ Goes }
+struct Stands { /** Little memory is free */ tight: bool, game: bool, /** There is a way back, which would be lost */ back: bool, typed: bool, rests: bool }
+/// What becomes of a tab nobody has looked at for `long` seconds
+fn stage(long: u64, soon: u64, gone: u64, s: Stands) -> Stage {
+    let gone = if s.tight { soon + 300 } else if s.back { gone.max(7200) } else { gone.max(soon) };
+    if s.rests && !s.typed && long > gone { Stage::Goes } else if s.game || long > soon { Stage::Sleeps } else if long > 20 { Stage::Rests } else { Stage::Stays }
+}
+fn armed() { shared(|s| (s.arming, s.armed) = (false, Some(Instant::now()))); all(ARMED); }
 fn ask_extensions(me: HWND, p: &api::Profile) { let _ = p.get_browser_extensions(move |a, b| if api::result(a).is_ok() && let Ok(l) = api::Extensions::of(b) { tell(me, 0, News::Extensions((0..l.count().unwrap_or(0)).filter_map(|n| l.get_value_at_index(n).ok()).collect())); }); }
 
 impl View for Window {

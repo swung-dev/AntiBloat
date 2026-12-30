@@ -104,6 +104,11 @@ fn small_things() {
     for bad in ["ms-msdt", "ms-officecmd", "search-ms", "file", "javascript", "", "a b", "shell", "c", "d"] { assert!(!harmless(bad), "{bad}"); }
     // Typed, a link, a link after something was typed, a window of a page, the first page of a tab
     for (open, shown, goes, popped, then) in [("https://a/", "https://bank", "https://bank/", false, "https://bank"), ("https://a/", "https://a/", "https://bank/", false, "https://a/"), ("https://a/", "https://bank", "https://a/2", false, "https://a/"), ("about:blank", "about:blank", "https://bank/", true, "about:blank"), ("", "", "https://b/", false, "https://b/")] { assert_eq!(stands(open, shown, goes, popped), then); }
+    let s = |tight, game, back, typed, rests| Stands { tight, game, back, typed, rests };
+    let at = |long, x| stage(long, 180, 1800, x);
+    assert_eq!([at(5, s(false, false, false, false, false)), at(30, s(false, false, false, false, false)), at(181, s(false, false, false, false, false)), at(1801, s(false, false, false, false, true))], [Stage::Stays, Stage::Rests, Stage::Sleeps, Stage::Goes]);
+    assert_eq!([at(1801, s(false, false, true, false, true)), at(7201, s(false, false, true, false, true)), at(9999, s(true, false, false, true, true)), at(481, s(true, false, false, false, true)), at(0, s(false, true, false, false, false))], [Stage::Sleeps, Stage::Goes, Stage::Sleeps, Stage::Goes, Stage::Sleeps], "back, back for long, typed, little memory, a game");
+    assert_eq!((state_of("\"0 420\""), state_of("\"1 0\""), state_of("null"), state_of("")), ((false, 420), (true, 0), (true, 0), (true, 0)));
     assert!(!takes_links("no-program-has-this-one") && !takes_links("exefile"));
     assert_eq!(handed("app:a\" --run \"x|y%20é"), "app:a%22%20--run%20%22x%7Cy%20%C3%A9");
 }

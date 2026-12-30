@@ -94,6 +94,7 @@ impl Window {
         match m {
             engine::NEWS => { if w.0 == 1 { self.menu_end(); return DONE; } while let Some((id, n)) = engine::next(self.me) { self.message_of(id, n); if self.sure { break; } } }
             PICKED => { let n = w.0; if l.0 == 1 { if self.pick != Some(n) && n < self.hints.len() { self.pick = Some(n); self.show_list(); } } else if let Some(h) = self.hints.get(n).cloned() { self.typing = ""; if l.0 == 2 { self.quiet(); self.add(Some(h.url), false, true); } else { self.open_url(&h.url); } } }
+            ARMED => self.fly(),
             SHIELD => { let r = *unsafe { Box::from_raw(w.0 as *mut Result<usize, String>) }; self.renewed(r); }
             CHOSE => { let (id, p) = *unsafe { Box::from_raw(w.0 as *mut (u32, Option<PathBuf>)) }; self.chose(id, p); }
             BROUGHT => { let g = *unsafe { Box::from_raw(w.0 as *mut bring::Got) }; self.brought(g); }
@@ -129,6 +130,7 @@ impl Window {
                 NOTE => { win::stop(self.me, NOTE); self.note = None; self.paint(); }
                 REST => self.rest(),
                 // Advertising that came after the page
+                FLY => self.fly(),
                 LATE => { win::stop(self.me, LATE); let n = self.at; if self.tabs[n].dressed == self.tabs[n].url { self.dress(n, false); }
                     if self.dirty { self.save(); } }
                 _ => return None,

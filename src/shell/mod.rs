@@ -660,7 +660,7 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during full screen
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { crate::give_back(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { crate::give_back(); crate::sys::idle::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },

@@ -23,6 +23,7 @@ const BESIDE: &[&str] = &[
     "voicemeeter", "voicemod", "soundpad", "steelseries", "nahimic", "wavelink", "equalizer", "lghub", "logi", "razer", "rz", "icue", "corsair", "armoury", "ds4windows", "rewasd", "joytokey", "joyshock", "antimicro", "x360ce", "autohotkey", "inputmapper", "powertoys",
     "parsec", "sunshine", "moonlight", "steamvr", "vrserver", "vrcompositor", "vrmonitor", "ovr", "oculus", "virtualdesktop",
 ];
+pub fn beside(name: &str) -> bool { BESIDE.iter().any(|b| name.starts_with(b)) }
 const BACK: PROCESS_CREATION_FLAGS = BELOW_NORMAL_PRIORITY_CLASS;
 /// How often it looks for programs that came later or are heard by now
 const EVERY: Duration = Duration::from_secs(20);
@@ -34,7 +35,7 @@ pub fn last() -> Option<Last> { std::fs::read_to_string(last_file()).ok().and_th
 
 
 /// `path` in lower case. `fills`: covers its screen. `alone`: Windows says that Direct3D has the screen for itself. `seen`: games that Windows knows. `own`: file names the user added.
-fn is_game(path: &str, fills: bool, alone: bool, seen: &[String], own: &str) -> bool {
+pub fn is_game(path: &str, fills: bool, alone: bool, seen: &[String], own: &str) -> bool {
     let name = path.rsplit('\\').next().unwrap_or("");
     if name.is_empty() { return false; }
     if own.split(',').map(|n| n.trim().to_lowercase()).any(|n| !n.is_empty() && (n == name || name.strip_suffix(".exe") == Some(&n))) { return true; }
@@ -108,7 +109,7 @@ pub fn mend() {
 fn may(p: &Raw, path: &str, game: &str, session: u32, windows: &str, loud: &HashSet<String>) -> bool {
     let name = p.name.to_lowercase();
     let home = game.rsplit_once('\\').map_or(game, |g| g.0);
-    p.id > 4 && p.session == session && quiet::may(&name) && !path.is_empty() && !path.starts_with(windows) && !path.starts_with(&format!(r"{home}\")) && !loud.contains(path) && !BESIDE.iter().any(|b| name.starts_with(b))
+    p.id > 4 && p.session == session && quiet::may(&name) && !path.is_empty() && !path.starts_with(windows) && !path.starts_with(&format!(r"{home}\")) && !loud.contains(path) && !beside(&name)
 }
 /// The game, what started it, and what it has started: a launcher or web pages in the game are often in other folders
 fn family(all: &[Raw], game: impl Fn(&Raw) -> bool) -> HashSet<u32> {

@@ -212,6 +212,7 @@ pub const OPTIONS: &[Opt] = &[
     o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
     o("optimize", "boost", "Boost while you play", "Programs behind a game step back and Windows gives full power, until you leave it", Toggle, "off"),
     o("optimize", "boost_apps", "Also for these programs", "Games that are not noticed by themselves", Words("game.exe, other.exe", 300), ""),
+    o("idle", "idle", "End what nobody needs by itself", "Launchers without a game and leftovers of programs that are gone. After ten quiet minutes, and never while a game is open", Toggle, "off"),
     o("optimize", "lean", "Keep AntiBloat light", "No animations, sound bars or moving wallpaper. Off: they come back as you had them", Toggle, "off"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "updates", "Tell me about new versions", "Asks api.github.com once a day and sends nothing about you. You decide whether to install", Toggle, "off"),
@@ -275,9 +276,9 @@ impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec
 #[serde(default)]
 pub struct Web {
     pub window: Option<(i32, i32, bool)>, /** Empty: the one of Start */ pub search: String, /** Tabs of last time */ pub back: bool, /** Bookmarks below the address */ pub bar: bool, pub shield: bool, /** Sites where nothing is blocked */ pub open: Vec<String>,
-    /** Sites may ask to send notifications */ pub notify: bool, /** Warnings of harmful sites and files */ pub smart: bool, pub passwords: bool, /** Where every file goes */ pub ask: bool, pub folder: Option<String>, /** Minutes */ pub sleep: u32,
+    /** Sites may ask to send notifications */ pub notify: bool, /** Warnings of harmful sites and files */ pub smart: bool, pub passwords: bool, /** Where every file goes */ pub ask: bool, pub folder: Option<String>, /** Minutes until a tab nobody looks at sleeps, and until it goes */ pub sleep: u32, pub gone: u32,
 }
-impl Default for Web { fn default() -> Web { Web { window: None, search: String::new(), back: true, bar: true, shield: true, open: vec![], notify: false, smart: true, passwords: true, ask: false, folder: None, sleep: 3 } } }
+impl Default for Web { fn default() -> Web { Web { window: None, search: String::new(), back: true, bar: true, shield: true, open: vec![], notify: false, smart: true, passwords: true, ask: false, folder: None, sleep: 3, gone: 30 } } }
 
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -312,6 +313,8 @@ pub struct Config {
     pub kinds: BTreeMap<String, String>,
     /// Open tabs, kept while an update restarts Files
     pub tabs: Vec<String>,
+    /// Programs that are not to stay in the background: file name and title
+    pub closed: Vec<(String, String)>,
     /// Width and height at 100 %, maximised
     pub window: Option<(i32, i32, bool)>,
     pub viewer: Viewer,

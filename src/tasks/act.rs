@@ -93,7 +93,12 @@ pub fn elevated() -> bool { Open(unsafe { GetCurrentProcess() }).user().1 }
 mod tests {
     use super::*;
     use crate::sys::procs;
-    fn stand_in() -> std::process::Child { use std::os::windows::process::CommandExt; std::process::Command::new(r"C:\Windows\System32\ping.exe").creation_flags(0x0800_0000).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap() }
+    /// Ends with the test, also when that fails while it is asleep
+    struct Mine(std::process::Child);
+    impl Drop for Mine { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
+    impl std::ops::Deref for Mine { type Target = std::process::Child; fn deref(&self) -> &Self::Target { &self.0 } }
+    impl std::ops::DerefMut for Mine { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 } }
+    fn stand_in() -> Mine { use std::os::windows::process::CommandExt; std::process::Command::new(r"C:\Windows\System32\ping.exe").creation_flags(0x0800_0000).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().map(Mine).unwrap() }
     fn who(id: u32) -> Who { procs::Lister::default().read().iter().find(|p| p.id == id).map(|p| (p.id, p.born)).unwrap() }
     /// Uses only processes started by the test
     #[test]

@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.39.0.zip
+Get-FileHash .\AntiBloat-1.40.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -152,6 +152,16 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 - Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
 - Share your setup as one line of text
 - Settings in eleven areas, with a search that finds every option and debloat entry
+
+### Background
+
+<img src="docs/images/background.png" alt="The page Background with programs that nobody needs and programs you decide about" width="820">
+
+Every program that runs without a window, what it uses, and whether anybody needs it. **End** ends it once. **Keep closed** ends it whenever it has been quiet and without a window for ten minutes.
+
+**End what nobody needs by itself** does that for launchers without a game (Riot, Epic, EA, Ubisoft, GOG, Battle.net) and for leftovers of programs that are gone. It is off until you switch it on, waits while something is being downloaded, and does nothing while a game is open.
+
+Windows, services, programs that run as administrator, guards of games, virus scanners, what you hear, and what runs your scripts are never listed and never ended.
 
 ### Templates
 
@@ -247,7 +257,7 @@ A browser in the look of everything else. The pages come from the Chromium engin
 
 - **Blocks ads and trackers.** EasyList and EasyPrivacy are turned into rules of the engine, so no request waits for them. The shield in the address switches it off for one site.
 - **Never gives your location.** Sites are told no, and you are not asked. The same goes for sensors and fonts. Notifications are refused unless you want them.
-- **Light.** An empty tab starts no engine. Tabs you don't look at sleep after three minutes and go after two hours. In a game all of them sleep at once.
+- **Light.** An empty tab starts no engine. Tabs you don't look at sleep after three minutes and go after half an hour, unless you have typed something in them. In a game all of them sleep at once.
 - **Private windows** forget everything when you close them. **Bring over** bookmarks and history from Brave, Chrome, Edge, Vivaldi, Opera or Firefox.
 - Tabs of last time, history, bookmarks, downloads, search in the page, and zoom for each site.
 

@@ -62,6 +62,8 @@ The page Optimize (`settings/optimize.rs`) is another way to choose from the sam
 
 `shell/boost.rs` works while a game is in front. The hub tells it about each new window in front; a thread starts with the first game and ends with the last. It writes the priority, power throttling and memory priority of each program to `boost.json` before it changes them, looks every 20 seconds for programs that came later or are heard by now, and puts everything back as soon as another window is in front. Programs that were started by one that had stepped back inherit its priority, so those are put right as well. After a crash the next start reads the file.
 
+`sys/idle.rs` finds programs without a window. `sort` is pure: it leaves out the families of everything with a window and of everything that runs scripts, groups the rest by the folder of the program, and says which of them nobody needs (`KNOWN`). The shell calls `minute`, which looks every third minute and only when something is switched on. `due` wants ten minutes without work before a program is ended.
+
 ## BloatClip
 
 One process with two parts: a hidden hub (`mod.rs`) and the window (`window.rs`). The shell starts it when `boost::game` finds a game in front and Replay is on; it ends 4 seconds after nothing needs it.
@@ -102,6 +104,8 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `api.rs` calls WebView2 without a library in between. Each function stands there with its place in Microsoft's table, taken from `WebView2.idl`. The engine is loaded from the folder of Microsoft's installation only.
 - `engine.rs`: what the engine reports goes into a queue and to the window as a message. Answers that can wait use the engine's deferrals, so nothing calls into a window that is busy.
 - `shield.rs` turns filter lists into `declarativeNetRequest` rules in an extension folder of our own. Leftover boxes are hidden by the classes a page really has. Private windows take no extension, so there every request is compared with the list of names here.
+- Giving the engine new rules (`add_browser_extension`) breaks off every page that is on its way, without an error. So `ready` waits for the rules before it opens the first page, for 1.5 seconds at most, and `fly` opens again what was broken off.
+- `stage` decides what becomes of a tab nobody looks at: less memory, asleep, gone. `STATE` asks the page first whether something was typed.
 - `store.rs`: history, bookmarks and tabs as JSON in `%LOCALAPPDATA%\AntiBloat\Web`. The engine keeps its own things in `Engine` next to it.
 - `own.rs`, `draw.rs`, `hands.rs`: pages of our own, drawing, input. They run without the engine.
 - Permissions: `never()` lists what is refused without a question, location first.

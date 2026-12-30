@@ -12,6 +12,7 @@ pub mod fresh;
 pub mod guest;
 pub mod hardware;
 pub mod hear;
+pub mod idle;
 pub mod jump;
 pub mod kinds;
 pub mod look;

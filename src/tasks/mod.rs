@@ -1,5 +1,5 @@
 //! Task Manager, its own process. Does nothing while minimised.
-mod act;
+pub mod act;
 pub use act::{as_admin, elevated};
 mod data;
 pub mod history;
@@ -8,7 +8,7 @@ mod online;
 mod paint;
 mod services;
 mod slow;
-mod table;
+pub mod table;
 
 use crate::{
     config::{self, cfg}, debloat::startup::{self, Program}, files::ops,

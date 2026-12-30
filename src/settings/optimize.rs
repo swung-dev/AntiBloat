@@ -18,7 +18,7 @@ impl Settings {
     }
     /// The option of AntiBloat that belongs to the goal, if it is still off
     pub(super) fn bonus(&self) -> Option<(&'static str, &'static str)> {
-        let o = match self.goal { "games" => ("boost", "Also switch on the boost while you play"), "weak" => ("lean", "Also keep AntiBloat light: no animations, sound bars or moving wallpaper"), _ => return None };
+        let o = match self.goal { "daily" => ("idle", "Also end programs in the background that nobody needs"), "games" => ("boost", "Also switch on the boost while you play"), "weak" => ("lean", "Also keep AntiBloat light: no animations, sound bars or moving wallpaper"), _ => return None };
         (self.page == "optimize" && !cfg().on(o.0)).then_some(o)
     }
 
@@ -104,7 +104,7 @@ mod tests {
                 v.scroll.jump(0.0);
                 v.act(Act::Review);
                 let l = crate::monkey::smudges(|| v.paint());
-                assert!(l.is_empty() && v.hots.iter().any(|h| h.1 == Act::Apply) && v.hots.iter().any(|h| h.1 == Act::Extra) == (goal != "daily"), "{l:?}");
+                assert!(l.is_empty() && [Act::Apply, Act::Extra].iter().all(|a| v.hots.iter().any(|h| h.1 == *a)), "{l:?}");
                 v.surface.save(&format!("optimize-{goal}-{theme}-{w}-review.bmp"));
                 v.act(Act::Cancel);
             }

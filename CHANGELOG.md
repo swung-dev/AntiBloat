@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.40.0
+
+**BloatBrowser**
+- Fixed: on the first start a page or a search often stayed empty. The rules for ads were given to the engine while the page was loading, which broke it off for good. The rules come first now, and a page that is broken off is opened again.
+- Fixed: a tab that could not open anything showed an empty page. It shows the start page now.
+- Tabs you don't look at give memory back after 20 seconds, sleep after three minutes and go after half an hour. Tabs with something typed in them stay, and a page comes back where you left it.
+
+**Background**
+- New page beside Optimize: every program that runs without a window, what it uses, and whether anybody needs it. End it once, or keep it closed.
+- "End what nobody needs by itself" ends launchers without a game and leftovers of programs that are gone, after ten quiet minutes and never while a game is open. Off until you switch it on.
+- Windows, services, guards of games, virus scanners, what you hear and what runs your scripts are not listed and never ended.
+
 ## 1.39.0
 
 **BloatBrowser**
