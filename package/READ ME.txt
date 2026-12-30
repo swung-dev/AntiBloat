@@ -14,28 +14,28 @@ Settings, Optimize: choose Everyday, Games or Weak PC, look at the list, start. 
 Settings, Debloat, Browsers: takes offers, AI and background work out of Edge, Chrome, Brave and Firefox. Passwords, bookmarks and extensions are not touched.
 All of it can be undone under "History and undo".
 
-BLOATCLIP
+HCLIP
 Type hClip in Start and turn on Replay. In a game, F8 saves the last 30 seconds. Alt + F9 starts and ends a recording.
 If you have OBS, its keys, quality, devices and folder are taken over on the first start. The rest is on its page Settings.
 The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
-BLOATBROWSER
+HBROWSER
 A browser on Mozilla's engine Gecko, with limits for memory and processor. It blocks ads and trackers and never gives
 your location. The first start loads the engine from Mozilla (90 MB). Not made or endorsed by Mozilla.
 Everything else is behind the button with the two sliders at the upper right. Ctrl + Alt + H hides the browser at once.
 
-BLOATCORD
+HCORD
 Discord's own page in a window, without the Discord app. Closed, it stays beside the clock. The menu of the icon has the rest.
 
-BLOATMUSIC
+HMUSIC
 Another look for Spotify: colours, glass, a picture or film behind it, plugins.
 Choose a look, press "Put it on Spotify". "Take it out" puts everything back.
 Only works with the Spotify from spotify.com, not with the one from the Store.
 
-BLOATTERM
+HTERM
 A terminal with tabs. In Files: right click, "Terminal here". Ctrl + Shift + T opens a tab, Ctrl + Shift + D splits it.
 
-BLOATBOARD
+HBOARD
 A soundboard. To be heard in calls you need Voicemeeter or VB-CABLE: choose its input in hBoard and its output as microphone in Discord.
 
 KEYS
