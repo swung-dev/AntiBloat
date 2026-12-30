@@ -253,7 +253,7 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 ### hBrowser
 
-<img src="docs/images/web.png" alt="hBrowser with three tabs and its page of protections" width="820">
+<img src="docs/images/web.png" alt="hBrowser with its start page: a search field and the sites that are visited most" width="820">
 
 A browser for every day, in the look of everything else. It runs on Gecko, Mozilla's engine, in the version with long support. On the first start your PC loads it from Mozilla (90 MB, 320 MB on the disk). Hyper checks the signature, takes out what nobody needs (reports, the updater, the AI runtime) and puts its own part in. New versions come by themselves, once a day at most. hBrowser is not made or endorsed by Mozilla.
 

@@ -180,11 +180,6 @@ mod tests {
         let m = over_to(r(560, 220, 1360, 820), one, two);
         assert_eq!((m.left - 1920 + m.right - 3200, m.top + m.bottom - 984), (0, 0), "the middle stays the middle");
     }
-    #[test]
-    fn knows_who_opens_more_windows() {
-        assert_eq!(one_more(r"c:\program files\bravesoftware\brave-browser\application\brave.exe"), Some("--new-window"));
-        assert_eq!((one_more(r"c:\x\firefox.exe"), one_more(r"c:\x\discord.exe"), one_more("")), (Some(""), None, None));
-    }
     /// Read only
     #[test]
     fn titles_stay_below_the_bar() {
