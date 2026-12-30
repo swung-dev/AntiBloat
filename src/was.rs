@@ -62,8 +62,17 @@ fn carry(from: &Path, to: &Path) -> bool {
     let _ = std::fs::remove_dir(from);
     all
 }
-/// Paths inside of our own files
-fn renamed(text: &str) -> String { text.replace(r"\\AntiBloat\\", &format!(r"\\{NEW}\\")).replace("/AntiBloat/", &format!("/{NEW}/")) }
+/// Our own files: paths go to the new folder, and what is gone is not in any list any more
+fn renewed(v: &mut serde_json::Value) {
+    use serde_json::Value::*;
+    const GONE: &str = "own:gram";
+    match v {
+        String(s) => *s = s.replace(r"\AntiBloat\", &format!(r"\{NEW}\")).replace("/AntiBloat/", &format!("/{NEW}/")),
+        Array(l) => { l.retain(|x| x != GONE); l.iter_mut().for_each(renewed); }
+        Object(o) => { o.retain(|k, _| k != GONE); o.values_mut().for_each(renewed); }
+        _ => {}
+    }
+}
 
 /// Before the new version is installed. Gives back what was open.
 pub fn settle() -> Vec<&'static str> {
@@ -74,7 +83,10 @@ pub fn settle() -> Vec<&'static str> {
     let _ = std::fs::rename(home.join("log.txt"), home.join("log-new.txt"));
     for (a, b) in [(roaming().join(OLD), &home), (local().join(OLD), &data)] { if !carry(&a, b) { crate::log(&format!("not everything could be moved out of {}", a.display())); } }
     for e in std::fs::read_dir(&home).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
-        if let Ok(t) = std::fs::read_to_string(e.path()) { let n = renamed(&t); if n != t { let _ = std::fs::write(e.path(), n); } }
+        let Some(was) = std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
+        let mut now = was.clone();
+        renewed(&mut now);
+        if now != was { let _ = std::fs::write(e.path(), now.to_string()); }
     }
     crate::config::reload();
     // It was there for one version
@@ -137,7 +149,9 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
-    fn paths_in_our_files() {
-        assert_eq!(renamed(r#"{"last":"C:\\Users\\a\\AppData\\Roaming\\AntiBloat\\picked.jpg","own":"AntiBloat"}"#), r#"{"last":"C:\\Users\\a\\AppData\\Roaming\\Hyper Desktop\\picked.jpg","own":"AntiBloat"}"#);
+    fn paths_and_lists_in_our_files() {
+        let mut v = serde_json::json!({ "last": r"C:\Users\a\AppData\Roaming\AntiBloat\picked.jpg", "url": "file:///C:/Users/a/AntiBloat/x.png", "word": "AntiBloat", "pins": ["own:web", "own:gram", ["own:gram", 3]], "used": { "own:gram": 7, "own:cord": 2 }, "size": 1.5 });
+        renewed(&mut v);
+        assert_eq!(v, serde_json::json!({ "last": r"C:\Users\a\AppData\Roaming\Hyper Desktop\picked.jpg", "url": "file:///C:/Users/a/Hyper Desktop/x.png", "word": "AntiBloat", "pins": ["own:web", [3]], "used": { "own:cord": 2 }, "size": 1.5 }));
     }
 }

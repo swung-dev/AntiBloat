@@ -7,6 +7,8 @@ const PACKAGE: &str = "xpui.spa";
 const FOLDER: &str = "xpui";
 /// Our own files, inside Spotify's folder
 pub const OURS: &str = "hmusic";
+/// As it was called until 1.45, see `was.rs`. What lies there is ours too, and never the way Spotify came.
+const BEFORE: &str = "bloatmusic";
 const KEY: &str = "plugins.txt";
 const HEAD: &str = r#"<link rel="stylesheet" id="hmusic-look" href="/hmusic/look.css"><script src="/hmusic/page.js"></script>"#;
 
@@ -19,7 +21,7 @@ impl Place {
     pub fn here() -> Place { Place { apps: if crate::DRY { look::home().join("Apps") } else { spicetify::spotify().unwrap_or_default().join("Apps") }, safe: look::home() } }
     fn folder(&self) -> PathBuf { self.apps.join(FOLDER) }
     fn package(&self) -> PathBuf { self.apps.join(PACKAGE) }
-    pub fn ours(&self) -> PathBuf { self.folder().join(OURS) }
+    pub fn ours(&self) -> PathBuf { let (new, old) = (self.folder().join(OURS), self.folder().join(BEFORE)); if !new.exists() && old.exists() { old } else { new } }
     pub fn state(&self) -> State {
         // An update of Spotify brings a fresh package, and that wins over what lies there from before
         if self.package().exists() { State::Plain } else if self.ours().join("page.js").exists() { State::Ours } else if self.folder().join("index.html").exists() { State::Others } else { State::Missing }
@@ -150,6 +152,23 @@ pub mod tests {
         p.take_out().unwrap();
         assert!(p.state() == State::Plain && !p.wanted() && !p.folder().exists() && std::fs::read(p.package()).unwrap() == own, "bit by bit as it was");
         p.take_out().unwrap();
+        done(&p);
+    }
+    /// Put in while this was AntiBloat: ours, and never kept as the way Spotify came
+    #[test]
+    fn knows_its_own_old_name() {
+        let p = stand_in("old");
+        p.put("1.2.3", &p.source("1.2.3", Path::new("nowhere")).unwrap(), None, "").unwrap();
+        std::fs::rename(p.folder().join(OURS), p.folder().join(BEFORE)).unwrap();
+        std::fs::write(p.ours().join("look.css"), "a{}").unwrap();
+        assert!(p.state() == State::Ours && p.wanted());
+        std::fs::write(p.ours().join("page.js"), "// 1.45.0").unwrap();
+        assert!(!p.current(""), "so it is put in anew");
+        p.put("1.2.3", &p.source("1.2.3", Path::new("nowhere")).unwrap(), None, "").unwrap();
+        assert!(p.current("") && p.folder().join(OURS).join("look.css").exists() && !p.folder().join(BEFORE).exists() && !p.safe.join("before").exists());
+        std::fs::rename(p.folder().join(OURS), p.folder().join(BEFORE)).unwrap();
+        p.take_out().unwrap();
+        assert!(p.state() == State::Plain && !p.folder().exists());
         done(&p);
     }
     /// Works on a copy. AB_KEEP: a folder where the pages are left to be looked at.
