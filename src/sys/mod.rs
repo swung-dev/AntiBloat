@@ -21,6 +21,7 @@ pub mod walls;
 pub mod net;
 pub mod nets;
 pub mod own;
+pub mod pointers;
 pub mod procs;
 pub mod reg;
 pub mod spicetify;

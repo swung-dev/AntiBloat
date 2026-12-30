@@ -777,7 +777,6 @@ impl Surface {
         let b = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: (solid.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
         unsafe { let _ = UpdateLayeredWindow(h, None, Some(&POINT { x, y }), Some(&SIZE { cx: self.w, cy: self.h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&b), ULW_ALPHA); }
     }
-    #[cfg(test)]
     pub fn dc(&self) -> HDC { self.dc }
     /// Pixels in `r` that let clicks through to the window behind
     #[cfg(test)]

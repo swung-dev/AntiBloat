@@ -19,6 +19,7 @@ mod launcher;
 mod live;
 pub mod menu;
 mod meter;
+mod order;
 mod overview;
 mod pages;
 mod panel;
@@ -29,6 +30,7 @@ pub mod scenes;
 mod shelf;
 mod sums;
 pub mod timers;
+mod trail;
 mod tray;
 pub mod vpn;
 pub mod widgets;
@@ -94,6 +96,7 @@ pub const OWN: u32 = APP + 38; // the text of the user's own command is another 
 pub const JOB: u32 = APP + 39; // Files is at work, w: a part of a thousand, and in the upper half what it does. l: its window
 pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
+pub const RUN: u32 = APP + 47; // the box for commands
 pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
 pub const WALLS: u32 = APP + 44; // the wallpaper that AntiBloat chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there, 101: the settings put one there
 pub const SCENE: u32 = APP + 43; // see `scenes::tell`
@@ -418,6 +421,7 @@ impl Hub {
         let covered = self.screens.first().is_some_and(win::covered);
         for (i, h) in self.corners.0.iter().enumerate() { let off = self.screens.get(i / 4).is_some_and(taken); if win::visible(*h) == off { unsafe { let _ = ShowWindow(*h, if off { SW_HIDE } else { SW_SHOWNA }); } } }
         keyboard::rest(covered);
+        trail::rest(covered || self.dark);
         { let h = unsafe { GetForegroundWindow() }; boost::look(h, boost::fills(h, &self.screens)); }
         own::rest(covered || self.dark);
         desktops::claim(!covered);
@@ -444,7 +448,7 @@ impl Hub {
         // Another program may still hold the hotkey, retry
         if all { win::stop(self.me, KEYS); } else { win::timer(self.me, KEYS, 5000); }
         keyboard::want(c.get("win_key") == "ours", c.get("key_panel") == "win_a", c.on("key_tasks"), c.get("key_clips") == "win_v" && c.on("clips"), c.on("live") && c.on("live_volume") && c.on("bar"));
-        keyboard::windows(c.get("key_overview") == "win_tab", c.on("alt_tab"), c.on("key_print"), c.get("key_note") == "win_n");
+        keyboard::windows(c.get("key_overview") == "win_tab", c.on("alt_tab"), c.on("key_print"), c.get("key_note") == "win_n", c.on("key_run"));
         self.snip();
     }
     /// Without the Snipping Tool, Windows only copies on Win + Shift + S and saves nothing. Then our tool takes over.
@@ -563,7 +567,7 @@ impl Hub {
         } else if !apps { taskbar::restore(); }
         if sh(|s| s.launcher.is_invalid()) { match launcher::open(main) { Ok(h) => sh(|s| s.launcher = h), Err(e) => crate::log(&format!("launcher: {e}")) } }
         if sh(|s| s.panel.is_invalid()) { match panel::open(main) { Ok(h) => sh(|s| s.panel = h), Err(e) => crate::log(&format!("panel: {e}")) } }
-        let look = format!("{}{}{}{}{:?}{}", c.get("theme"), self.theme.dark, c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>(), self.picture());
+        let look = format!("{}{}{}{}{}{:?}{}", c.get("pointers"), c.get("theme"), self.theme.dark, c.get("look_apps"), c.get("look_wallpaper"), self.screens.iter().map(|s| s.all).collect::<Vec<_>>(), self.picture());
         if look != self.look { self.look = look; crate::sys::look::apply(); }
         self.glass();
         guest::show(c.on("look_guest"), &self.theme);
@@ -584,6 +588,7 @@ impl Hub {
         let does = format!("{}{:?}", hot::KEYS.map(|k| c.get(k)).join(" "), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
         crate::alive::want();
+        trail::want(c.get("trail").parse().unwrap_or(0));
         widgets::build(main);
         meter::build(main);
         hum::build(main);
@@ -753,6 +758,7 @@ impl View for HubView {
                 return Some(LRESULT(1));
             }
             NOTE => jot::toggle(),
+            RUN => order::toggle(),
             RECORDS => return Some(LRESULT(me.record_key as isize)),
             SCENE => scenes::tell(w.0, l.0),
             SAYS => { let s = *unsafe { Box::from_raw(w.0 as *mut String) }; live::say(live::News { rank: 2, sign: "\u{E946}", text: s, ms: 5000, part: None, ink: live::Ink::Warn, act: None }); }

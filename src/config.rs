@@ -48,6 +48,8 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "font", "Font", "Only those this PC has. Files keeps that of Windows", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia")]), ""),
     o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles")]), "own"),
     o("look", "screen_corners", "Round corners of the screen", "Small black corners, gone in full screen", Range(0, 24, 2, " px"), "0"),
+    o("look", "pointers", "Mouse pointers", "Drawn in the style of AntiBloat, sharp in every size. The ones you had come back when AntiBloat ends", Choice(&[("own", "Yours"), ("white", "White"), ("black", "Black")]), "own"),
+    o("look", "trail", "Pointer blur", "The pointer leaves a short trail when it moves fast. Not in full screen", Choice(&[("off", "Off"), ("40", "Short"), ("80", "Medium"), ("140", "Long")]), "off"),
     o("look", "density", "Density", "Space between the lines of menus, lists and Files", Choice(&[("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")]), "compact"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
@@ -198,6 +200,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "film_sound", "Films of the screen have sound", "What the PC plays. The microphone is never on them", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
     o("keys", "key_note", "Quick note", "A small sheet below the bar. Also in Start: note, and what you want to keep", Choice(&[("off", "Off"), ("ctrl_alt_n", "Ctrl + Alt + N"), ("win_n", "Win + N")]), "off"),
+    o("keys", "key_run", "Win + R opens our run box", "Finishes names of programs and folders, and remembers what you ran. Ctrl + Shift + Enter runs it as administrator. Off: the one of Windows", Toggle, "on"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
     o("keys", "key_tasks", "Ctrl + Shift + Esc opens our Task Manager", "Off: the one of Windows", Toggle, "on"),
     o("keys", "key_desks", "Shift + arrows switch desktops", "In a text field with text they still select", Toggle, "off"),
@@ -331,6 +334,8 @@ pub struct Config {
     /// Locked catalogue entries. No level or button changes them.
     pub locked: Vec<String>,
     pub recent: Vec<String>,
+    /// What was run with Win + R, the last one first
+    pub runs: Vec<String>,
     /// Version whose news were read, and the one that was announced in the bar
     pub seen_news: String,
     pub told_news: String,

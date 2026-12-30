@@ -114,7 +114,7 @@ pub fn print(name: &str, can: &Can, wish: &Wish, to: Option<&Path>, work: &Work,
         let mut n = 0;
         // Those a printer cannot count itself come one after the other
         'all: for _ in 0..if ok { wish.copies.div_ceil(can.copies.min(wish.copies).max(1)) } else { 0 } {
-            for p in list { ok = StartPage(dc) > 0; if ok { draw(dc, &on, work, set, &sheet, &g, *p); ok = EndPage(dc) > 0; } n += 1; if !ok { break 'all; } if !tell(n) { ok = false; break 'all; } }
+            for p in list { ok = StartPage(dc) > 0; if ok { draw(dc, &on, work, set, &sheet, &g, *p); ok = EndPage(dc) > 0; } n += 1; ok = ok && tell(n); if !ok { break 'all; } }
         }
         if ok { ok = EndDoc(dc) > 0; } else { AbortDoc(dc); }
         let _ = DeleteDC(dc);

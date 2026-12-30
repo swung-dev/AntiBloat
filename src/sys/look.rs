@@ -13,7 +13,7 @@ const VALUES: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
-struct Before { values: Option<[Option<Raw>; 2]>, /** Monitor -> original picture */ pictures: BTreeMap<String, String> }
+struct Before { values: Option<[Option<Raw>; 2]>, /** Monitor -> original picture */ pictures: BTreeMap<String, String>, #[serde(skip_serializing_if = "Option::is_none")] pointers: Option<super::pointers::Before> }
 
 fn note() -> PathBuf { config::home().join("before.json") }
 fn load() -> Before { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
@@ -29,6 +29,7 @@ static ONE: Mutex<()> = Mutex::new(()); // changes one after another, however fa
 /// On a thread, large wallpapers take a moment
 pub fn apply() {
     let c = cfg();
+    let pointers = c.get("pointers").to_string();
     let (theme, apps, picture) = (c.get("theme").to_string(), c.on("look_apps"), c.on("look_wallpaper"));
     let dark = crate::ui::dark();
     let auto = super::walls::on().then(|| super::walls::files(dark));
@@ -42,6 +43,7 @@ pub fn apply() {
         // Theme "system": don't change anything
         let light = match theme.as_str() { "light" | "dark" | "time" => Some(!dark), _ => None };
         let mut b = load();
+        point(&mut b, &pointers);
         match light.filter(|_| apps) { Some(l) => colours(&mut b, l), None => colours_back(&mut b) }
         let r = if let Some(files) = auto.filter(|f| !f.is_empty()) { put(&mut b, &mut |n, _, _| Ok(files[n % files.len()].clone())) } else if let Some((kind, seed, inks)) = paint { painted(&mut b, &kind, seed, inks) } else {
             // Restore the user's picture before inverting it
@@ -60,12 +62,14 @@ pub fn restore() {
         let _one = ONE.lock();
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let mut b = load();
+        point(&mut b, "own");
         colours_back(&mut b);
         if let Err(e) = pictures_back(&mut b) { crate::log(&format!("wallpaper back: {e}")); }
         unsafe { CoUninitialize(); }
     }).join();
 }
 
+fn point(b: &mut Before, style: &str) { let mut p = b.pointers.take(); super::pointers::set(style, &mut p, |p| { let mut n = load(); n.pointers = p.clone(); save(&n) }); b.pointers = p; }
 fn colours(b: &mut Before, light: bool) {
     let want = Raw::dword(light as u32);
     let now = VALUES.map(|v| reg::read(Root::User, KEY, v));

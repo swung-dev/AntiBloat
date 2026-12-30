@@ -366,7 +366,8 @@ impl Window {
             WM_MOUSEMOVE => { if self.field.dragging() { self.field.drag(at.0); self.paint(); return DONE; } let h = self.hit(at); if h != self.hover { self.hover = h; self.paint(); } win::tell_when_left(self.me); }
             WM_MOUSELEAVE => if self.hover.take().is_some() { self.paint(); },
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => { let on = self.hit(at) == Some(Hit::Pages); if on { self.field.down(at.0, m == WM_LBUTTONDBLCLK); Field::beat(self.me, true); } self.typing = on; unsafe { SetCapture(self.me); } self.paint(); }
-            WM_LBUTTONUP => { unsafe { let _ = ReleaseCapture(); } if self.field.dragging() { self.field.up(); return DONE; } if let Some(h) = self.hit(at) { self.act(h); } }
+            WM_LBUTTONUP => { unsafe { let _ = ReleaseCapture(); } if self.field.dragging() { self.field.up(); return DONE; }
+                if let Some(h) = self.hit(at) { self.act(h); } }
             WM_MOUSEWHEEL => if win::wheel(w).abs() > 0.1 { self.act(if win::wheel(w) > 0.0 { Hit::Before } else { Hit::After }); },
             WM_KEYDOWN => {
                 let k = VIRTUAL_KEY(w.0 as u16);

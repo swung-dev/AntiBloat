@@ -67,6 +67,7 @@ fn keep(f: impl FnOnce(&mut Painter)) { config::change(|c| f(&mut c.paint)); }
 fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Window) }) } }
 /// For printing: all layers together, nothing shines through
 pub fn flat(p: &Path) -> Result<(usize, usize, Vec<u32>), String> { files::open(p).map(|a| (a.w, a.h, a.all)) }
+pub use tools::loosen;
 pub fn over_white(v: u32) -> u32 { art::over(0xFFFF_FFFF, v, 256, Mode::Normal) }
 /// Kinds that nothing else here opens
 pub fn ours(p: &Path) -> bool { p.extension().is_some_and(|e| ["ora", "psd", "psb"].iter().any(|x| e.eq_ignore_ascii_case(x))) }
