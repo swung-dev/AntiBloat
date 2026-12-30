@@ -594,7 +594,7 @@ impl Hub {
         let does = format!("{}{:?}", hot::KEYS.map(|k| c.get(k)).join(" "), self.screens.iter().map(|s| s.all).collect::<Vec<_>>());
         if does != self.hot.1 { for h in self.hot.0.drain(..) { win::close(h); } self.hot = (self.screens.iter().flat_map(hot::open).collect(), does); }
         crate::alive::want();
-        trail::want(c.get("trail").parse().unwrap_or(0));
+        trail::want(c.get("trail").parse().unwrap_or(0), c.get("trail_strong").parse().unwrap_or(60));
         widgets::build(main);
         meter::build(main);
         hum::build(main);
