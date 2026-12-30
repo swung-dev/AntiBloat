@@ -24,7 +24,12 @@ pub fn run(args: &[String]) {
     }
     unsafe { let _ = OleInitialize(None); }
     if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); }
-    let Ok(h) = made(0.0, private, url, why).inspect_err(|e| crate::log(&format!("browser: {e}"))) else { return };
+    window(private, url, why, false);
+}
+/// BloatCord needs the same engine
+pub fn load_for_cord() { if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); } window(false, None, None, true); }
+fn window(private: bool, url: Option<String>, why: Option<String>, cord: bool) {
+    let Ok(h) = made(0.0, private, url, why, cord).inspect_err(|e| crate::log(&format!("browser: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, SW_SHOWNORMAL); }
     win::focus(h);
     win::run(|_| false);
@@ -33,11 +38,11 @@ pub fn run(args: &[String]) {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Min, Max, Close, Load }
-struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
+struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** For BloatCord, not for the browser */ cord: bool, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
 /// `scale`: only for tests, 0 uses the screen's
-fn made(scale: f32, private: bool, url: Option<String>, why: Option<String>) -> windows::core::Result<HWND> {
+fn made(scale: f32, private: bool, url: Option<String>, why: Option<String>, cord: bool) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(None, (560.0, 330.0), (560.0, 330.0), scale);
-    let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, private, url, why, loads: None };
+    let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, private, url, why, cord, loads: None };
     let (h, v) = win::open(v, win::Style { class: "AntiBloat.Browser", title: "BloatBrowser", style: WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
@@ -67,14 +72,15 @@ impl Window {
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit::new(c, t, self.hover);
-            if let Some(i) = shell::icon("own:web", (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
-            k.say("BloatBrowser", rect(42.0, 0.0, 160.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
+            let name = if self.cord { "BloatCord" } else { "BloatBrowser" };
+            if let Some(i) = shell::icon(if self.cord { "own:cord" } else { "own:web" }, (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
+            k.say(name, rect(42.0, 0.0, 160.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
             let (x, w) = (34.0, self.w - 68.0);
             let mut y = TOP + 22.0;
             k.say(if self.loads.is_some() { "Loading the engine" } else { "One thing is missing: the engine" }, rect(x, y, w, 30.0), bold(20.0), t.strong);
             y += 40.0;
-            let about = "BloatBrowser runs on Gecko, the engine of Firefox. It is loaded from Mozilla once, about 90 MB, and its signature is checked. What nobody needs is taken out: reports, advertising, the account, the AI. Security updates come by themselves.";
-            y += c.lines(about, rect(x, y, w, 90.0), text(13.0), t.ash) + 14.0;
+            let about = format!("{name} runs on Gecko, the engine of Firefox. It is loaded from Mozilla once, about 90 MB, and its signature is checked. What nobody needs is taken out: reports, advertising, the account, the AI. Security updates come by themselves.");
+            y += c.lines(&about, rect(x, y, w, 90.0), text(13.0), t.ash) + 14.0;
             if let Some(e) = &self.why { y += c.lines(e, rect(x, y, w, 40.0), text(12.5), t.warn) + 8.0; }
             match self.loads {
                 Some((a, b)) => {
@@ -118,7 +124,7 @@ impl View for Window {
             DONE_WITH => {
                 let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) };
                 self.loads = None;
-                match r.and_then(|()| fox::start(self.private, self.url.as_deref()).map_err(|e| e.to_string())) { Ok(()) => win::post(self.me, WM_CLOSE, 0, 0), Err(e) => { self.why = Some(e); self.paint(); } }
+                match r.and_then(|()| if self.cord { crate::sys::ourselves("--cord"); Ok(()) } else { fox::start(self.private, self.url.as_deref()).map_err(|e| e.to_string()) }) { Ok(()) => win::post(self.me, WM_CLOSE, 0, 0), Err(e) => { self.why = Some(e); self.paint(); } }
             }
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
@@ -150,7 +156,7 @@ mod tests {
         monkey::apart("web");
         for theme in ["dark", "light"] {
             monkey::furnish(true, theme);
-            let h = made(1.0, false, None, None).unwrap();
+            let h = made(1.0, false, None, None, false).unwrap();
             let v = win::find(h).unwrap();
             for step in 0..4 {
                 let mut b = v.borrow_mut();

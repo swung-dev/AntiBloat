@@ -1,4 +1,5 @@
 // What only Windows can do, asked for from inside of the browser
+import { NetUtil } from "resource://gre/modules/NetUtil.sys.mjs";
 import { get, watch } from "resource://bloat/store.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, { ctypes: "resource://gre/modules/ctypes.sys.mjs" });
@@ -24,6 +25,19 @@ export const System = {
       return out;
     } finally { d.close(); k.close(); }
   },
+  /** So that AntiBloat can tell this window from the others */
+  mark(win, name) { this.user("SetPropW", "bool", ["voidptr_t", "char16_t.ptr", "voidptr_t"], this.at(win), name, lazy.ctypes.voidptr_t(1)); },
+  show(win, how) { this.user("ShowWindow", "bool", ["voidptr_t", "int"], this.at(win), how); },
+  /** A message for the window of AntiBloat with this class, if there is one */
+  call(name, message) { const h = this.user("FindWindowW", "voidptr_t", ["char16_t.ptr", "char16_t.ptr"], name, null); if (!h.isNull()) this.user("PostMessageW", "bool", ["voidptr_t", "uint32_t", "uintptr_t", "intptr_t"], h, message, 0, 0); },
+  at: win => lazy.ctypes.voidptr_t(lazy.ctypes.UInt64(System.handle(win))),
+  user(f, gives, takes, ...v) { const c = lazy.ctypes, type = n => n.split(".").reduce((o, p) => o[p], c), u = c.open("user32.dll"); try { return u.declare(f, c.winapi_abi, type(gives), ...takes.map(type))(...v); } finally { u.close(); } },
+  /** Opens an address of the web in the browser Windows uses for it */
+  outside(url) { if (!/^https?:\/\/[^\s"<>]+$/i.test(url)) return false; const c = lazy.ctypes, s = c.open("shell32.dll"), P = c.voidptr_t, W = c.char16_t.ptr; try { return Number(c.cast(s.declare("ShellExecuteW", c.winapi_abi, P, P, W, W, W, W, c.int)(null, "open", url, null, null, 1), c.intptr_t).value) > 32; } finally { s.close(); } },
+  /** Files beside the profile, which AntiBloat reads and writes */
+  homeFile(name) { const f = Services.dirsvc.get("ProfD", Ci.nsIFile).parent; f.append(name); return f; },
+  readHome(name) { const s = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream); s.init(this.homeFile(name), 1, 0, 0); try { return NetUtil.readInputStreamToString(s, s.available(), { charset: "UTF-8" }); } finally { s.close(); } },
+  writeHome(name, text) { const s = Cc["@mozilla.org/network/safe-file-output-stream;1"].createInstance(Ci.nsIFileOutputStream); s.init(this.homeFile(name), 0x02 | 0x08 | 0x20, 0o600, 0); s.write(text, text.length); s.QueryInterface(Ci.nsISafeOutputStream).finish(); },
   /** Small files of the profile, at once and complete or not at all */
   file(name) { const f = Services.dirsvc.get("ProfD", Ci.nsIFile).clone(); f.append(name); return f; },
   read(name) { const f = this.file(name); if (!f.exists()) return null; const s = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream), r = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream); s.init(f, 1, 0, 0); try { r.setInputStream(s); const n = f.fileSize, b = new ArrayBuffer(n); if (r.readArrayBuffer(n, b) !== n) throw new Error("the file is not complete"); return new Uint8Array(b); } finally { s.close(); } },

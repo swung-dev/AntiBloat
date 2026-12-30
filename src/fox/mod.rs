@@ -3,7 +3,7 @@
 mod signed;
 
 use crate::{sys::net, ui::win};
-use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::BOOL};
+use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::{BOOL, w}};
 use std::{collections::BTreeSet, io::{Error, Result}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command};
 
 // All files of `inside`: name and content
@@ -17,6 +17,10 @@ const SYSTEM: &str = "win64";
 const SYSTEM: &str = "win64-aarch64";
 /// Reports about crashes and use, updating by itself, an AI runtime, and what belongs to an installed Firefox. Beginnings of names in the main folder.
 const NOBODY: &[&str] = &["crashreporter", "crashhelper", "updater", "update-settings", "maintenanceservice", "default-browser-agent", "pingsender", "private_browsing", "nmhproxy", "onnxruntime", "mozinference", "mozwer", "microsoft.", "coremessagingxp", "marshal", "removed-files", "precomplete", "uninstall"];
+
+/// Folders of the two profiles: the browser and BloatCord
+const WEB: &str = "profile";
+pub const CORD: &str = "cord";
 
 fn no(s: impl Into<String>) -> Error { Error::other(s.into()) }
 /// Engine, profile and what is passed between the browser and AntiBloat
@@ -93,18 +97,29 @@ pub fn address(s: &str) -> Option<String> {
 /// Starts the browser, or gives the address to the one that runs
 pub fn start(private: bool, url: Option<&str>) -> Result<()> {
     let (v, exe) = engine().ok_or_else(|| no("The engine is missing"))?;
-    let profile = home().join("profile");
+    let profile = home().join(WEB);
     if !profile.exists() { std::fs::create_dir_all(&profile)?; old(); }
-    let d = exe.parent().ok_or_else(|| no("The engine is missing"))?;
-    // While it runs its files may be in use, and then they are ours already
-    if let Err(e) = put(d) { crate::log(&format!("browser: {e}")); }
-    look();
-    let mut c = bare(&exe);
+    ready(&exe);
+    let mut c = bare(&exe, WEB);
     if let Some(u) = url { c.arg(if private { "-private-window" } else { "-new-tab" }).arg(u); } else if private { c.arg("-private-window"); }
+    // BloatCord may still run on an older one
+    let quiet = windows().is_empty();
     c.spawn()?;
-    for e in std::fs::read_dir(engines()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if n != v && n != "new" && newer(&v, &n) { let _ = std::fs::remove_dir_all(e.path()); } }
+    if quiet { for e in std::fs::read_dir(engines()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if n != v && n != "new" && newer(&v, &n) { let _ = std::fs::remove_dir_all(e.path()); } } }
     Ok(())
 }
+/// Our part is put in new, unless something of the engine runs: half old and half new would not fit together
+fn ready(exe: &Path) { if windows().is_empty() && let Some(d) = exe.parent() && let Err(e) = put(d) { crate::log(&format!("browser: {e}")); } look(); }
+/// Starts BloatCord, or shows it if it runs
+pub fn cord() -> Result<()> {
+    let (_, exe) = engine().ok_or_else(|| no("The engine is missing"))?;
+    std::fs::create_dir_all(home().join(CORD))?;
+    ready(&exe);
+    bare(&exe, CORD).spawn().map(|_| ())
+}
+/// Whether a window of the engine is the one of BloatCord (`System.mark`)
+pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("AntiBloat.Cord")).is_invalid() } }
+pub fn cord_window() -> Option<HWND> { windows().into_iter().find(|h| is_cord(*h)) }
 /// All windows of the engine, also hidden ones
 fn windows() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
@@ -117,17 +132,17 @@ fn windows() -> Vec<HWND> {
 }
 /// Its windows are gone before the browser itself hears of it. The same again brings them back, and the browser may ask who is there first (`Acts.panic`).
 pub fn panic() {
-    let l = windows();
+    let l: Vec<HWND> = windows().into_iter().filter(|h| !is_cord(*h)).collect();
     if l.is_empty() { return; }
     for h in l { unsafe { if IsWindowVisible(h).as_bool() { let _ = ShowWindowAsync(h, SW_HIDE); } } }
-    std::thread::spawn(|| if let Err(e) = tell("panic") { crate::log(&format!("browser: {e}")); });
+    std::thread::spawn(|| if let Err(e) = tell(WEB, "panic") { crate::log(&format!("browser: {e}")); });
 }
-/// One of the words of `words.sys.mjs` for the browser that runs
-fn tell(word: &str) -> Result<()> { let (_, exe) = engine().ok_or_else(|| no("The engine is missing"))?; bare(&exe).args(["-bloat", word]).spawn().map(|_| ()) }
-/// The engine with our profile, and without somebody else's settings, which could switch its protection off
-fn bare(exe: &Path) -> Command {
+/// One of the words of `words.sys.mjs` for the one that runs with this profile
+pub fn tell(profile: &str, word: &str) -> Result<()> { let (_, exe) = engine().ok_or_else(|| no("The engine is missing"))?; bare(&exe, profile).args(["-bloat", word]).spawn().map(|_| ()) }
+/// The engine with one of our profiles, and without somebody else's settings, which could switch its protection off
+fn bare(exe: &Path, profile: &str) -> Command {
     let mut c = Command::new(exe);
-    c.arg("-profile").arg(home().join("profile")).creation_flags(0x0800_0000);
+    c.arg("-profile").arg(home().join(profile)).creation_flags(0x0800_0000);
     if let Some(d) = exe.parent() { c.current_dir(d); }
     for (n, _) in std::env::vars_os() { let s = n.to_string_lossy().to_uppercase(); if s.starts_with("MOZ_") || s.starts_with("XRE_") || s.starts_with("XPCOM_") { c.env_remove(&n); } }
     c
@@ -147,10 +162,10 @@ pub fn renew() {
 /// The colours of AntiBloat for the browser, see `look.sys.mjs`
 pub fn look() {
     if !home().exists() { return; }
-    let t = crate::ui::theme().whole();
+    let (t, cf) = (crate::ui::theme().whole(), crate::config::cfg());
     // Colours that let something through become whole ones on the ground
     let c = |c: crate::ui::draw::Color| format!("#{:06x}", crate::ui::draw::Color(t.back.0, 1.0).mix(crate::ui::draw::Color(c.0, 1.0), c.1).0);
-    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32 }).to_string();
+    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32, "cord": { "place": &cf.cord.place, "colors": cf.cord.colors, "stay": cf.cord.stay, "unseen": cf.cord.unseen } }).to_string();
     let f = home().join("look.json");
     if std::fs::read_to_string(&f).is_ok_and(|o| o == s) { return; }
     let _ = std::fs::write(f, s);

@@ -8,6 +8,8 @@ import { Alarms } from "resource://bloat/alarms.sys.mjs";
 import { Hyper } from "resource://bloat/hyper.sys.mjs";
 import { Words } from "resource://bloat/words.sys.mjs";
 import { Logins } from "resource://bloat/logins.sys.mjs";
+import { Cord } from "resource://bloat/cord.sys.mjs";
+import { Shield } from "resource://bloat/shield.sys.mjs";
 import { Limits } from "resource://bloat/limits.sys.mjs";
 import { System } from "resource://bloat/system.sys.mjs";
 import { Look } from "resource://bloat/look.sys.mjs";
@@ -22,6 +24,7 @@ export function begin() {
   part("name", () => L10nRegistry.getInstance().registerSources([new L10nFileSource("bloat", "app", ["en-US"], "resource://bloat/l10n/")]));
   // Before the engine starts its helpers, so that they are in it as well
   part("processor", () => System.job());
+  if (Cord.is()) part("cord", () => Cord.early());
   // Before anybody asks for a cookie
   part("cookies", () => Cookies.open());
   const o = { observe() { Services.obs.removeObserver(o, "final-ui-startup"); rest(); } };
@@ -32,14 +35,16 @@ function rest() {
   part("limit", () => System.limit());
   part("look", () => Look.begin());
   part("page", () => ChromeUtils.registerWindowActor("BloatPage", { parent: { esModuleURI: "resource://bloat/actors/BloatPageParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatPageChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {}, input: { capture: true }, change: { capture: true }, submit: { capture: true }, click: { capture: true }, pagehide: {} } }, matches: ["https://*/*", "http://*/*", "file:///*"], allFrames: true, messageManagerGroups: ["browsers"] }));
-  part("logins", () => Logins.begin());
   part("cookies", () => Cookies.begin());
+  part("words", () => Words.begin());
+  // The same engine with another profile, and a window that only shows Discord
+  if (Cord.is()) return cord();
+  part("logins", () => Logins.begin());
   part("guard", () => Guard.begin());
   part("pretend", () => Pretend.begin());
   part("spaces", () => Spaces.begin());
   part("identity", () => Identity.begin());
   part("alarms", () => Alarms.begin());
-  part("words", () => Words.begin());
   let first = true;
   Services.obs.addObserver(win => {
     part("window", () => Windows.dress(win));
@@ -49,7 +54,14 @@ function rest() {
     if (!first) return;
     first = false;
     part("limits", () => Limits.begin());
+    part("shield", () => Shield.begin(win));
     part("old permissions", async () => { await new Promise(r => win.setTimeout(r, 60_000)); await ChromeUtils.importESModule("resource://bloat/acts.sys.mjs").Acts.expire(); });
     part("bring", async () => (await ChromeUtils.importESModule("resource://bloat/bring.sys.mjs")).Bring.old(win));
   }, "browser-delayed-startup-finished");
+}
+
+function cord() {
+  part("page of Discord", () => ChromeUtils.registerWindowActor("BloatCord", { parent: { esModuleURI: "resource://bloat/actors/BloatCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatCordChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"], messageManagerGroups: ["browsers"] }));
+  part("cord", () => Cord.begin());
+  Services.obs.addObserver(win => { part("window", () => Windows.icon(win, "cord.ico")); part("cord", () => Cord.dress(win)); }, "browser-delayed-startup-finished");
 }

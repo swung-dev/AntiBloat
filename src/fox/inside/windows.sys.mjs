@@ -28,11 +28,11 @@ export const Windows = {
     C.createWidget({ id: "bloat-tools", type: "button", label: "Tools", tooltiptext: "Privacy, tools and settings of BloatBrowser", defaultArea: C.AREA_NAVBAR, onCommand: e => Tools.open(windowOf(e.target), e.target) });
   },
   /** The picture in the title bar and in Alt + Tab */
-  icon(win) {
+  icon(win, name = "web.ico") {
     const { ctypes: c } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
     const h = win.docShell.treeOwner.QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIBaseWindow).nativeHandle;
     const f = Services.dirsvc.get("GreD", Ci.nsIFile).clone();
-    f.append("bloat"); f.append("web.ico");
+    f.append("bloat"); f.append(name);
     const u = c.open("user32.dll"), P = c.voidptr_t;
     try {
       const load = u.declare("LoadImageW", c.winapi_abi, P, P, c.char16_t.ptr, c.uint32_t, c.int, c.int, c.uint32_t), send = u.declare("SendMessageW", c.winapi_abi, c.intptr_t, P, c.uint32_t, c.uintptr_t, P);

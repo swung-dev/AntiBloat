@@ -7,3 +7,10 @@ override chrome://branding/content/icon64.png chrome://bloat/content/icon.png
 override chrome://branding/content/icon128.png chrome://bloat/content/icon.png
 override chrome://branding/content/about-logo.png chrome://bloat/content/icon.png
 override chrome://branding/content/about-logo.svg chrome://bloat/content/icon.png
+# Drawings of Mozilla's fox
+override chrome://global/skin/illustrations/kit-concerned.svg chrome://bloat/content/none.svg
+override chrome://global/skin/illustrations/kit-happy.svg chrome://bloat/content/none.svg
+override chrome://global/skin/illustrations/kit-in-circle.svg chrome://bloat/content/none.svg
+override chrome://global/skin/illustrations/no-connection.svg chrome://bloat/content/none.svg
+override chrome://global/skin/illustrations/security-error.svg chrome://bloat/content/none.svg
+override chrome://global/skin/illustrations/error-malformed-url.svg chrome://bloat/content/none.svg

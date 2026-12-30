@@ -278,6 +278,12 @@ impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec
 pub struct Music { pub size: Option<(i32, i32, bool)>, /** Spotify gives memory back while nobody looks at it */ pub rests: bool }
 impl Default for Music { fn default() -> Music { Music { size: None, rests: true } } }
 
+/// BloatCord
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Cord { /** stable, ptb or canary */ pub place: String, /** Discord wears our colours */ pub colors: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool }
+impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), colors: false, stay: true, unseen: false } } }
+
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -321,6 +327,7 @@ pub struct Config {
     pub clip: Clip,
     pub term: Terminal,
     pub music: Music,
+    pub cord: Cord,
     pub board: Board,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,

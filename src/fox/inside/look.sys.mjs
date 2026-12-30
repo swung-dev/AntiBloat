@@ -4,7 +4,7 @@ import { get, home } from "resource://bloat/store.sys.mjs";
 const S = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
 const USUAL = { dark: true, back: "#000000", card: "#111111", raised: "#1c1c1c", line: "#262626", ink: "#f4f4f4", quiet: "#8f8f8f", accent: "#ffffff", on: "#000000", corner: 10 };
 export const Look = {
-  now: USUAL, sheet: null, time: 0,
+  now: USUAL, sheet: null, time: 0, /** Hear everything that stands in the file */ ears: new Set(),
   async begin() {
     S.loadAndRegisterSheet(Services.io.newURI("chrome://bloat/content/look.css"), S.AUTHOR_SHEET);
     this.wear();
@@ -22,6 +22,7 @@ export const Look = {
     for (const k of Object.keys(USUAL)) if (typeof l?.[k] === typeof USUAL[k] && (typeof l[k] !== "string" || /^#[0-9a-f]{6}$/i.test(l[k]))) good[k] = l[k];
     this.now = good;
     this.wear();
+    for (const f of this.ears) f(l ?? {});
   },
   css() { const l = get("look.follow") ? this.now : USUAL; return `:root{--b-back:${l.back};--b-card:${l.card};--b-raised:${l.raised};--b-line:${l.line};--b-ink:${l.ink};--b-quiet:${l.quiet};--b-accent:${l.accent};--b-on:${l.on};--b-round:${l.corner}px;--b-scheme:${l.dark ? "dark" : "light"}}`; },
   wear() {

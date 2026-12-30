@@ -4,6 +4,7 @@ mod bloatclip;
 mod board;
 mod capture;
 mod config;
+mod cord;
 mod debloat;
 mod files;
 mod music;
@@ -101,6 +102,7 @@ fn main() {
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
         "--web" => web::run(&args[1..]),
+        "--cord" => cord::run(&args[1..]),
         "--music" => music::run(arg(1)),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),

@@ -50,6 +50,10 @@ toolbarspring { display: none !important; }
 #bloat-panel button[on] kbd { color: var(--b-on); background: var(--b-accent); border-radius: 6px; padding: 1px 7px; }
 #bloat-say { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9999; background: var(--b-raised); color: var(--b-ink); border: 1px solid var(--b-line); border-radius: 11px; padding: 10px 16px; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; box-shadow: 0 10px 34px #0009; display: flex; gap: 14px; align-items: center; max-width: 70vw; }
 #bloat-say button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 8px; padding: 4px 12px; }
+:root[bloat-cord] :is(#nav-bar, #PersonalToolbar, #tabbrowser-tabs, #new-tab-button, #sidebar-main, #sidebar-launcher-splitter, #alltabs-button) { display: none !important; }
+:root[bloat-cord] #TabsToolbar { min-height: 30px !important; padding-top: 0 !important; }
+:root[bloat-cord] #TabsToolbar-customization-target { align-items: center !important; }
+:root[bloat-cord] #TabsToolbar-customization-target::before { content: "BloatCord"; font-size: 12px; font-weight: 600; color: var(--b-quiet); padding-inline-start: 10px; align-self: center; flex: 1; }
 #bloat-lock { position: fixed; inset: 0; z-index: 2147483647; background: var(--b-back); color: var(--b-ink); display: grid; place-content: center; justify-items: center; gap: 16px; font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 #bloat-lock button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 9px; padding: 8px 20px; }
 #bloat-lock button:focus-visible { outline: 2px solid var(--b-quiet); outline-offset: 2px; }
@@ -64,4 +68,13 @@ findbar { background: var(--b-back) !important; color: var(--b-ink) !important; 
 .browserContainer, #tabbrowser-tabpanels { background: var(--b-back) !important; }
 :root[privatebrowsingmode] #nav-bar::before { content: "Private"; align-self: center; font-size: 11px; color: var(--b-on); background: var(--b-accent); border-radius: 6px; padding: 3px 8px; margin-inline: 4px; }
 #private-browsing-indicator-with-label { display: none !important; }
+}
+/* The small window of a message */
+@-moz-document url("chrome://global/content/alerts/alert.xhtml") {
+#alertBox { background: var(--b-card) !important; color: var(--b-ink) !important; border: 1px solid var(--b-line) !important; border-radius: 13px !important; box-shadow: none !important; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+#alertTitleBox { background: transparent !important; }
+#alertTitleLabel { font-weight: 650 !important; font-size: 13.5px !important; }
+#alertTextLabel { color: var(--b-quiet) !important; }
+#alertSourceLabel, #alertSettings { display: none !important; }
+#alertImage { border-radius: 20px !important; }
 }
