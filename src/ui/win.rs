@@ -138,7 +138,7 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
         let me = GetModuleHandleW(None)?;
         let c = WNDCLASSW {
             style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: me.into(), hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("AntiBloat.Files") { 2 } else if s.class == "AntiBloat.View" { 3 } else if s.class == "AntiBloat.Tasks" { 4 } else if s.class == "AntiBloat.Notepad" { 5 } else if s.class == "AntiBloat.Clip" { 6 } else if s.class == "AntiBloat.Term" { 7 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
+            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("AntiBloat.Files") { 2 } else if s.class == "AntiBloat.View" { 3 } else if s.class == "AntiBloat.Tasks" { 4 } else if s.class == "AntiBloat.Notepad" { 5 } else if s.class == "AntiBloat.Clip" { 6 } else if s.class == "AntiBloat.Term" { 7 } else if s.class == "AntiBloat.Board" { 8 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
         };
         RegisterClassW(&c); // fails when it exists already, which is fine
         let r = s.rect;

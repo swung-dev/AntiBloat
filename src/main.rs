@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod alive;
 mod bloatclip;
+mod board;
 mod capture;
 mod config;
 mod debloat;
@@ -94,6 +95,7 @@ fn main() {
         "--follow" => for a in sys::follow::all().iter().filter(|a| a.name.eq_ignore_ascii_case(arg(1)) || arg(1) == "all" && !matches!(a.how, sys::follow::How::Discord(_))) { let r = if a.on == Some(true) { Ok(()) } else { sys::follow::set(a, true) }; log(&format!("follow {}: {}", a.name, r.err().unwrap_or("yes".into()))); },
         "--files" => files::run(arg(1)),
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
+        "--board" => board::run(),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),

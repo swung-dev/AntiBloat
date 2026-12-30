@@ -252,6 +252,20 @@ pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32
 #[serde(default)]
 pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace: Option<u32>, pub top: bool, pub pane: bool, pub cores: bool }
 
+/// One sound of BloatBoard
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Noise { pub id: u32, pub name: String, pub path: String, pub key: String, /** Percent */ pub loud: u32, pub loops: bool, /** Pressed while it plays: 0 stops it, 1 from the start, 2 once more */ pub again: u32 }
+impl Default for Noise { fn default() -> Noise { Noise { id: 0, name: String::new(), path: String::new(), key: String::new(), loud: 100, loops: false, again: 0 } } }
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Board {
+    pub size: Option<(i32, i32, bool)>, pub sounds: Vec<Noise>, /** Device for the others. `None`: nobody hears it. */ pub others: Option<String>, pub hear: bool, /** Device for the one who plays, empty: the one Windows uses */ pub me: String,
+    pub mic: bool, pub mic_id: String, /** Name of a program that goes along */ pub program: String, /** Percent: others, me, microphone, program */ pub loud: [u32; 4], /** Bass and treble of the program in dB */ pub tone: [i32; 2],
+    /** Key that ends all sounds */ pub hush: String, /** Closing hides it, so that the keys go on */ pub stays: bool, /** A cable was looked for */ pub asked: bool,
+}
+impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec![], others: None, hear: true, me: String::new(), mic: false, mic_id: String::new(), program: String::new(), loud: [100, 60, 100, 60], tone: [0, 0], hush: String::new(), stays: false, asked: false } } }
+
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -292,6 +306,7 @@ pub struct Config {
     pub notepad: Notepad,
     pub clip: Clip,
     pub term: Terminal,
+    pub board: Board,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,

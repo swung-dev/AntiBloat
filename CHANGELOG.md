@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.35.0
+
+**BloatTerm**
+- New app: a terminal with tabs and splits, for PowerShell, Command Prompt, Git Bash and every WSL system on the PC
+- Follows the theme of AntiBloat, or wears one of eleven other looks. Any fixed-width font, and a picture behind the letters if you like.
+- Search with Ctrl + Shift + F, addresses open with Ctrl + click, a new tab begins in the folder of the last one
+- Asks before it pastes several lines that would run at once, and before it closes something that still works
+- Takes over font, size and default shell from Windows Terminal on the first start
+- "Terminal here" in Files opens it. Settings, Files, "Built-in terminal" switches that back to Windows Terminal.
+
+**BloatBoard**
+- New app: a soundboard. Plays sounds with a press or a key, for you and into any device that is a microphone on its other side, such as Voicemeeter or VB-CABLE.
+- Your microphone and what a program plays can go along, for example Spotify, with bass and treble
+- Reads whatever Windows can play, also the sound of videos
+
+**Other**
+- The three new apps share their buttons, sliders and title bar
+
 ## 1.34.0
 
 **BloatClip**

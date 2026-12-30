@@ -1,6 +1,6 @@
 //! BloatClip: keeps the last seconds of a game in memory and writes them down when a key is pressed, and records. Its own process, and only there while a game, its window or a recording needs it.
 mod engine;
-mod key;
+pub mod key;
 mod mux;
 mod notice;
 mod obs;

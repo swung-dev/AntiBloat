@@ -11,6 +11,8 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--settings [page]` | Settings and debloater UI | User |
 | `--files [path]` | File manager | User |
 | `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
+| `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
+| `--board` | BloatBoard | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
@@ -29,6 +31,9 @@ Closing a window ends its process.
 | `src/shell` | Bar, dock, Start, panel, tray, menus, widgets |
 | `src/files`, `src/viewer`, `src/notepad`, `src/tasks`, `src/settings` | The other windows |
 | `src/bloatclip` | Replay and recording |
+| `src/term` | Terminal |
+| `src/board` | Soundboard |
+| `src/ui/kit.rs` | Buttons, sliders and title bar for the windows of the newer apps |
 | `src/debloat` | Catalogue, engine, journal, undo |
 | `src/sys` | Windows APIs, Spotify, Discord, Mullvad, network |
 | `src/ui` | Windows, message loop, drawing, text input, themes |
@@ -67,6 +72,18 @@ One process with two parts: a hidden hub (`mod.rs`) and the window (`window.rs`)
 - `obs.rs`: reads `user.ini`, `basic.ini`, the scene file and `recordEncoder.json`.
 
 Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release bloatclip::engine::tests::real -- --ignored --exact --nocapture`.
+
+## BloatTerm
+
+- `pty.rs`: a pseudo console of Windows (ConPTY). One thread reads, one writes, one waits for the end. The program waits when more than 2 MB are not shown yet.
+- `vt.rs`: turns the output into cells. A cell takes 16 bytes; letters with signs on them are kept once in a list. Lines have a number that never changes, so a selection stays in place while text scrolls.
+- `draw.rs`: letters of one weight are drawn in one go, wide and unusual ones each in their own cell. Lines, blocks, braille and arrows are drawn by hand, because fonts leave gaps between them.
+- `shells.rs`: PowerShell and Command Prompt are started with a prompt that reports the folder (OSC 9;9). Other shells are asked through their memory.
+- Only `http` and `https` links open. The clipboard can be written by programs, never read.
+
+## BloatBoard
+
+`engine.rs` has one thread for each output, because two devices have two clocks. Both keep their own place in every sound and sleep while nothing plays. Microphone and program go through a buffer of at most a tenth of a second.
 
 ## Notepad
 

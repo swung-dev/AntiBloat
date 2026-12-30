@@ -34,14 +34,14 @@ impl Ear {
 }
 impl Drop for Ear { fn drop(&mut self) { self.on.store(false, SeqCst); } }
 
-struct Owned(HANDLE);
+pub struct Owned(HANDLE);
 impl Drop for Owned { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Ready(Sender<()>);
 impl IActivateAudioInterfaceCompletionHandler_Impl for Ready_Impl { fn ActivateCompleted(&self, _: Ref<IActivateAudioInterfaceAsyncOperation>) -> windows::core::Result<()> { let _ = self.0.send(()); Ok(()) } }
 
-/// Process loopback (Windows 10 2004). Returns when it is stopped or the process ends.
-fn listen(process: u32, on: &AtomicBool, ring: &Mutex<Ring>) -> windows::core::Result<()> {
+/// What one process and those it started play (Windows 10 2004), 48 kHz, stereo, 16 bit. The event has to live as long as the rest.
+pub fn tap(process: u32) -> windows::core::Result<(IAudioClient, IAudioCaptureClient, Owned)> {
     unsafe {
         let ask = AUDIOCLIENT_ACTIVATION_PARAMS { ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 { ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: process, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE } } };
         let blob = BLOB { cbSize: size_of_val(&ask) as u32, pBlobData: &ask as *const _ as *mut u8 };
@@ -62,6 +62,13 @@ fn listen(process: u32, on: &AtomicBool, ring: &Mutex<Ring>) -> windows::core::R
         client.SetEventHandle(bell.0)?;
         let from: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
+        Ok((client, from, bell))
+    }
+}
+/// Returns when it is stopped or the process ends
+fn listen(process: u32, on: &AtomicBool, ring: &Mutex<Ring>) -> windows::core::Result<()> {
+    unsafe {
+        let (client, from, _bell) = tap(process)?;
         let mut last = Instant::now();
         let r = (|| -> windows::core::Result<()> { while on.load(SeqCst) {
             std::thread::sleep(Duration::from_millis(18));

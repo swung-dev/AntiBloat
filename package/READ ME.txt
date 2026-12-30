@@ -19,6 +19,12 @@ Type BloatClip in Start and turn on Replay. In a game, F8 saves the last 30 seco
 If you have OBS, its keys, quality, devices and folder are taken over on the first start. The rest is on its page Settings.
 The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
+BLOATTERM
+A terminal with tabs. In Files: right click, "Terminal here". Ctrl + Shift + T opens a tab, Ctrl + Shift + D splits it.
+
+BLOATBOARD
+A soundboard. To be heard in calls you need Voicemeeter or VB-CABLE: choose its input in BloatBoard and its output as microphone in Discord.
+
 KEYS
 Windows key ......... Start
 Alt + Space ......... Panel

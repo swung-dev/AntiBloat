@@ -16,7 +16,7 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
 It's written in Rust and uses Direct2D. There is no Electron, no web view, no account and no telemetry.
 
@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.34.0.zip
+Get-FileHash .\AntiBloat-1.35.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -253,6 +253,20 @@ Instant replay and recording without OBS. Turn *Replay* on once. From then on th
 
 Clips are plain MP4 files. A recording is lost if the PC crashes before it ends, as with MP4 in OBS.
 
+### BloatTerm
+
+<img src="docs/images/term.png" alt="BloatTerm with two tabs and three splits" width="820">
+
+A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of AntiBloat, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. Every window is its own process and ends when you close it.
+
+Windows itself still opens its own console when another program starts one. AntiBloat doesn't register as the default terminal.
+
+### BloatBoard
+
+<img src="docs/images/board.png" alt="BloatBoard with ten sounds" width="820">
+
+A soundboard with keys that work in games. It needs no driver of its own: choose the input of Voicemeeter or VB-CABLE as the device for the others, and its output as the microphone in Discord. Your real microphone and the sound of one program can be mixed in.
+
 ### Blur a clip
 
 <img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
@@ -310,6 +324,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
 
 **BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
+
+**BloatTerm:** Ctrl + Shift + T new tab, Ctrl + Shift + W close, Ctrl + Tab next tab, Ctrl + Shift + D split, Alt + Shift + plus / minus split beside / below, Alt + arrows go to a split, Alt + Shift + arrows resize it, Ctrl + Shift + F find, Ctrl + Shift + N new window, Ctrl + Shift + K clear, Ctrl + plus / minus / 0 size, Ctrl + V paste, F11 full screen. Alt while marking marks a block
 
 **Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 
