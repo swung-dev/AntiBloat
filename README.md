@@ -1,13 +1,15 @@
 <div align="center">
 
-<img src="assets/antibloat.png" width="96" alt="">
+<img src="assets/hyper.png" width="96" alt="">
 
-# AntiBloat
+# Hyper
+
+*Until 1.45 this was AntiBloat.*
 
 A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
-[![Release](https://img.shields.io/github/v/release/swung-dev/AntiBloat?color=ff6b1a&label=release)](https://github.com/swung-dev/AntiBloat/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/swung-dev/AntiBloat/total?label=downloads)](https://github.com/swung-dev/AntiBloat/releases)
+[![Release](https://img.shields.io/github/v/release/swung-dev/Hyper?color=111111&label=release)](https://github.com/swung-dev/Hyper/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/swung-dev/Hyper/total?label=downloads)](https://github.com/swung-dev/Hyper/releases)
 [![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
 [Install](#install) · [Debloat entries](docs/DEBLOAT.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
@@ -16,9 +18,9 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, a window for Discord, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+Hyper replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, a window for Discord, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser and BloatCord use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
+It's written in Rust and uses Direct2D. There is no Electron, no account, and Hyper itself sends no telemetry. Only hBrowser and hCord use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
 
 ## Install
 
@@ -28,15 +30,15 @@ This is what I recommend, since the debloater changes system settings and you ca
 
 ```powershell
 winget install --exact --id Git.Git      # if you don't have Git
-git clone https://github.com/swung-dev/AntiBloat
-cd AntiBloat
+git clone https://github.com/swung-dev/Hyper
+cd Hyper
 .\build.cmd -Install
-.\dist\AntiBloat.exe
+.\dist\HyperDesktop.exe
 ```
 
 `build.cmd -Install` gets Rust and the C++ build tools through winget if they're missing. That is a download of several GB, so the first build takes a while. After that it's one to three minutes.
 
-To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights. To update, run `git pull` and `.\build.cmd`, then install again.
+To keep it, open Settings > Hyper > Install. This doesn't need admin rights. To update, run `git pull` and `.\build.cmd`, then install again.
 
 `.\build.cmd -Test` runs the test suite before building. The tests run on a hidden desktop and don't change your system.
 
@@ -49,20 +51,20 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 | Tools are still missing after `-Install` | Open a new terminal and run `.\build.cmd` again |
 | `linker link.exe not found` | The C++ workload is missing, run `.\build.cmd -Install` |
 | `rustc 1.x is not supported` | `rustup update` |
-| Access denied to `dist\AntiBloat.exe` | It's still running. Right click the bar and quit |
+| Access denied to `dist\HyperDesktop.exe` | It's still running. Right click the bar and quit |
 
 `cargo build --release` works too.
 </details>
 
 ### Download
 
-Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
+Get the zip from the [latest release](https://github.com/swung-dev/Hyper/releases/latest), unpack it and run `HyperDesktop.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.41.0.zip
+Get-FileHash .\Hyper-1.41.0.zip
 ```
 
-Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
+Nothing is removed from Windows until you start the debloater yourself. If you quit Hyper, the normal taskbar comes back.
 
 ## Debloater
 
@@ -83,7 +85,7 @@ There are [298 entries](docs/DEBLOAT.md). Pick a level, then change whatever you
 - Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
 - What it switches off also stops right away: services, leftovers of removed apps and helper processes. Processes that Windows needs and programs with an open window are never ended.
 - Each change is read back after it was made. You get a list of what didn't work.
-- After a Windows update, AntiBloat tells you what came back. With X-Lite, a scheduled task also looks once after each sign-in, switches off again what Windows has switched on, and ends. It leaves your own settings, apps and protection alone, and removes itself when AntiBloat is gone.
+- After a Windows update, Hyper tells you what came back. With X-Lite, a scheduled task also looks once after each sign-in, switches off again what Windows has switched on, and ends. It leaves your own settings, apps and protection alone, and removes itself when Hyper is gone.
 - The firewall and the update services are never touched. There's a test for that.
 - Defender's real-time protection, SmartScreen and UAC can be turned off and updates can be paused, but I recommend keeping all of them on. They need an extra confirmation, and a setup file can't include them. For Defender you have to turn off Tamper Protection in Windows Security yourself first.
 
@@ -103,7 +105,7 @@ One page for Edge, Chrome, Brave and Firefox, with three levels:
 
 It uses the policies that the browsers have for this, like SlimBrave, Just the Browser and other tools do. Two things are different:
 
-- **Secure DNS stays on.** Chrome and Edge switch it off as soon as any policy is set, and Firefox takes back the one Mozilla has switched on. AntiBloat writes down your mode and your server first, so nothing changes for you.
+- **Secure DNS stays on.** Chrome and Edge switch it off as soon as any policy is set, and Firefox takes back the one Mozilla has switched on. Hyper writes down your mode and your server first, so nothing changes for you.
 - **Every policy is checked** against the current templates of Google, Microsoft and Brave. Policies that were removed, or that a browser ignores on private PCs, are not in the list.
 
 A Brave wallet or Rewards account in use is left alone. Safe Browsing, updates, passwords, bookmarks and extensions are never touched.
@@ -112,7 +114,7 @@ A Brave wallet or Rewards account in use is left alone. Safe Browsing, updates, 
 
 <img src="docs/images/optimize.png" alt="The page Optimize with the goal Games" width="820">
 
-Instead of a level you pick a goal, and AntiBloat suggests the one that fits the PC:
+Instead of a level you pick a goal, and Hyper suggests the one that fits the PC:
 
 | Goal | |
 |---|---|
@@ -178,7 +180,7 @@ Everything can be changed afterwards. Save your own under a name, change it, or 
 
 <img src="docs/images/walls.jpg" alt="Generated wallpapers: black hole, planet, rings, moon, liquid metal, silk, mountains, dunes, smoke, particles, ridges" width="820">
 
-AntiBloat can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose from 18 categories like anime, nature, space, cyberpunk, Japan or cars, or add your own search. The tags of each picture are checked, so that anime is anime and nature is nature. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, your graphics card draws eleven kinds of its own.
+Hyper can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose from 18 categories like anime, nature, space, cyberpunk, Japan or cars, or add your own search. The tags of each picture are checked, so that anime is anime and nature is nature. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, your graphics card draws eleven kinds of its own.
 
 Or pick one yourself: *Browse* shows the most liked pictures of each category, has a search, and keeps your favourites and the last twelve.
 
@@ -204,7 +206,7 @@ Clock, song and lyrics, weather, calendar, load, photos, countdown, notes and an
 |---|---|
 | `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The answer, Enter copies it |
 | `10 min`, `pizza 12 min` | Timer |
-| `nord`, `tray icons`, `theme light` | AntiBloat's own settings |
+| `nord`, `tray icons`, `theme light` | Hyper's own settings |
 | `lock`, `next song`, `mute`, `restart` | Runs the command |
 | `:heart`, `:rocket`, `:euro` | Emoji and symbols |
 | `yt cats`, `gh rust`, `w berlin` | Web search |
@@ -249,14 +251,15 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 <img src="docs/images/space.png" alt="Disk usage map" width="820">
 
-### BloatBrowser
+### hBrowser
 
-<img src="docs/images/web.png" alt="BloatBrowser with three tabs and its page of protections" width="820">
+<img src="docs/images/web.png" alt="hBrowser with three tabs and its page of protections" width="820">
 
-A browser for every day, in the look of everything else. It runs on Gecko, Mozilla's engine, in the version with long support. On the first start your PC loads it from Mozilla (90 MB, 320 MB on the disk). AntiBloat checks the signature, takes out what nobody needs (reports, the updater, the AI runtime) and puts its own part in. New versions come by themselves, once a day at most. BloatBrowser is not made or endorsed by Mozilla.
+A browser for every day, in the look of everything else. It runs on Gecko, Mozilla's engine, in the version with long support. On the first start your PC loads it from Mozilla (90 MB, 320 MB on the disk). Hyper checks the signature, takes out what nobody needs (reports, the updater, the AI runtime) and puts its own part in. New versions come by themselves, once a day at most. hBrowser is not made or endorsed by Mozilla.
 
 - **Limits you set.** How much memory it may take, how many tabs are loaded, and how much of the processor. Tabs you don't look at go first and come back when you press them. A tab that plays, is in a call or has something typed in it stays. In a game all others rest.
 - **Ads, trackers and cookie banners** are blocked by uBlock Origin, which is loaded from Mozilla's store.
+- **How private** is one choice: *Everyday*, *Strict* or *Maximum*. Strict forgets a site a minute after you have closed it, keeps nothing of a page on the disk and never looks a name up unencrypted. Sites you sign in to are kept. Maximum also looks like everybody else, and turns off what attacks like to use.
 - **Leak Guard** stops pages from sending what you type to other companies before you press send. **Straight links** skip redirects that only count you. The **photo cleaner** takes place, time and camera out of pictures you upload. The **home network shield** keeps sites away from your router and your devices.
 - **Airlock** cuts one tab off from the internet while its page keeps working. The **privacy receipt** lists whom a page has contacted, and **Burn this site** erases everything about it. The **Glass box** lists every connection the browser itself makes.
 - **Spaces** have sign-ins of their own, for two accounts of one site, and if you like a proxy and a VPN lock.
@@ -282,30 +285,31 @@ Good to know:
 - Harmful sites are recognised by lists on your PC. For a program you download the engine asks Google, with its name, its address and a sum of it. One switch turns both off.
 - "Find what I read" is off until you switch it on, because it keeps the words of pages. "Never lose text" is on. Both are locked with your Windows account, and private windows are left out.
 - Watched pages are looked at without your sign-ins and without scripts, so pages that need those can't be watched.
-- Portable: put an empty file `portable.txt` beside AntiBloat.exe and start `AntiBloat.exe --web`. Nothing can be locked with an account then, so keep that stick safe.
+- Portable: put an empty file `portable.txt` beside HyperDesktop.exe and start `HyperDesktop.exe --web`. Nothing can be locked with an account then, so keep that stick safe.
 - Some films need DRM. The engine loads that part from Google when a site asks for it.
 
-### BloatCord
+### hCord
 
-<img src="docs/images/cord.png" alt="BloatCord with a made-up server: servers at the left, channels, a conversation and its people" width="820">
+<img src="docs/images/cord.png" alt="hCord with a made-up server: servers at the left, channels, a conversation and its people" width="820">
 
-Discord in our design and in a window of its own, without the Discord app. It runs on the engine of BloatBrowser with a profile of its own and shows Discord's own page. That is on purpose: clients that sign in by themselves can get your account closed.
+Discord in our design and in a window of its own, without the Discord app. It runs on the engine of hBrowser with a profile of its own and shows Discord's own page. That is on purpose: clients that sign in by themselves can get your account closed.
 
-- **One calm look.** Cards instead of lines, one title bar instead of two, our letters, and your accent instead of blue. It follows the colours of AntiBloat, light and dark.
+- **One calm look.** Cards instead of lines, one title bar instead of two, our letters, and your accent instead of blue. It follows the colours of Hyper, light and dark.
 - **Without the shop.** Gifts, stickers, Nitro, quests, boosts and windows that point at new features are hidden. GIFs, emoji, threads, forums, calls and all settings stay.
 - Stays beside the clock when you close it, and gives most of its memory back there. The icon tells how many messages are unread and whether you are muted.
 - Ctrl + Shift + M mutes and Ctrl + Shift + D deafens from every program, but only while you are in a call.
+- **Your voice in stereo**, if you like: two channels, at least 128 kbit/s, without echo cancelling, noise filter and automatic volume. Discord's page does the same by itself when a screen is shared with sound. Wear headphones, or the others hear themselves. No file of Discord is changed.
 - Discord's reports about how you use it are stopped. Links open in your browser.
 - On request it is black in shared screens and screenshots, or opens PTB or Canary. All of this is in the menu of the icon.
 
 Good to know:
 
-- Discord's terms do not allow changes to its app. BloatCord only puts other styles over the page and presses nothing by itself, but nobody can promise what Discord thinks of that. "Our design" in the menu of the icon switches it off.
-- What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. AntiBloat's call page reads the app, not BloatCord.
+- Discord's terms do not allow changes to its app. hCord only puts other styles over the page and presses nothing by itself, but nobody can promise what Discord thinks of that. "Our design" in the menu of the icon switches it off.
+- What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. Hyper's call page reads the app, not hCord.
 
-### BloatMusic
+### hMusic
 
-<img src="docs/images/music.png" alt="BloatMusic with looks for Spotify and a small Spotify that shows the chosen one" width="820">
+<img src="docs/images/music.png" alt="hMusic with looks for Spotify and a small Spotify that shows the chosen one" width="820">
 
 Another look for the Spotify that is installed, the one from spotify.com. Songs, signing in and spoken adverts stay Spotify's.
 
@@ -315,11 +319,11 @@ Another look for the Spotify that is installed, the one from spotify.com. Songs,
 - **Take it out** puts Spotify back bit by bit. Spotify closes for a moment for both.
 - After an update of Spotify the look is put in again the next time Spotify is closed.
 
-Good to know: Spotify does not support changed versions. If it redesigns its pages, a look can be wrong in places until AntiBloat follows. The idea and the styles come from Kify, a part of [K Suite](https://github.com/orangeapple5021621/ksuite).
+Good to know: Spotify does not support changed versions. If it redesigns its pages, a look can be wrong in places until Hyper follows. The idea and the styles come from Kify, a part of [K Suite](https://github.com/orangeapple5021621/ksuite).
 
-### BloatClip
+### hClip
 
-<img src="docs/images/bloatclip.png" alt="BloatClip with clips of today and yesterday" width="820">
+<img src="docs/images/hclip.png" alt="hClip with clips of today and yesterday" width="820">
 
 Instant replay and recording without OBS. Turn *Replay* on once. From then on the last 30 seconds of a game are kept in memory, and F8 writes them to the disk. Alt + F9 starts and ends a recording.
 
@@ -331,17 +335,17 @@ Instant replay and recording without OBS. Turn *Replay* on once. From then on th
 
 Clips are plain MP4 files. A recording is lost if the PC crashes before it ends, as with MP4 in OBS.
 
-### BloatTerm
+### hTerm
 
-<img src="docs/images/term.png" alt="BloatTerm with two tabs and three splits" width="820">
+<img src="docs/images/term.png" alt="hTerm with two tabs and three splits" width="820">
 
-A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of AntiBloat, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. Every window is its own process and ends when you close it.
+A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of Hyper, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. Every window is its own process and ends when you close it.
 
-Windows itself still opens its own console when another program starts one. AntiBloat doesn't register as the default terminal.
+Windows itself still opens its own console when another program starts one. Hyper doesn't register as the default terminal.
 
-### BloatBoard
+### hBoard
 
-<img src="docs/images/board.png" alt="BloatBoard with ten sounds" width="820">
+<img src="docs/images/board.png" alt="hBoard with ten sounds" width="820">
 
 A soundboard with keys that work in games. It needs no driver of its own: choose the input of Voicemeeter or VB-CABLE as the device for the others, and its output as the microphone in Discord. Your real microphone and the sound of one program can be mixed in.
 
@@ -363,19 +367,19 @@ Open a video in the viewer and press the pencil, or X. Drag over what nobody sho
 
 ## Resource use
 
-On an i5-12400 with music playing: 0.05 % CPU, 0.1 % GPU and 24 MB of memory, including the watchdog process that restores the taskbar if AntiBloat crashes. The other windows are separate processes and end when you close them.
+On an i5-12400 with music playing: 0.05 % CPU, 0.1 % GPU and 24 MB of memory, including the watchdog process that restores the taskbar if Hyper crashes. The other windows are separate processes and end when you close them.
 
 ## Privacy
 
-AntiBloat makes no connections on its own. These features do, once you turn them on:
+Hyper makes no connections on its own. These features do, once you turn them on:
 
 | Feature | Connects to |
 |---|---|
 | Weather | open-meteo.com, with the place you typed in |
-| Update checks, for AntiBloat and Spicetify | api.github.com |
-| Wallpapers | wallhaven.cc, when AntiBloat chooses them or you open *Browse* |
+| Update checks, for Hyper and Spicetify | api.github.com |
+| Wallpapers | wallhaven.cc, when Hyper chooses them or you open *Browse* |
 
-Settings > AntiBloat > *What it touches* lists every change, file and connection.
+Settings > Hyper > *What it touches* lists every change, file and connection.
 
 The option *Windows' own parts as well* loads a DLL into Explorer to theme it. It's off by default. Leave it off if you play games with anti-cheat.
 
@@ -390,8 +394,8 @@ The option *Windows' own parts as well* loads a DLL into Explorer to theme it. I
 | Ctrl + E | Search (Linux layout) |
 | Shift + Left / Right | Switch desktop (Linux layout) |
 | Win + R | Run a program, a folder or an address |
-| F8 | Save the last seconds of a game, with BloatClip turned on |
-| Alt + F9 | Start and end a recording, once BloatClip was opened |
+| F8 | Save the last seconds of a game, with hClip turned on |
+| Alt + F9 | Start and end a recording, once hClip was opened |
 | Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
 | Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
 
@@ -404,19 +408,19 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 
 **Notepad:** Ctrl + Shift + P commands, Ctrl + P go to file, Ctrl + Shift + F search in files, Ctrl + B folder tree, Ctrl + F find, Ctrl + H replace, Ctrl + G go to line, Ctrl + D select next match, Alt + F3 select all matches, Ctrl + click add cursor, Alt + drag column selection, Alt + Up / Down move line, Ctrl + Shift + D duplicate, Ctrl + Shift + K delete line, Ctrl + J join lines, Ctrl + / comment, Ctrl + Shift + T reopen tab, F8 diff, F9 Markdown preview, Ctrl + M minimap, Alt + Z word wrap, F5 date and time, F11 full screen
 
-**Default app:** in Files the viewer opens music, videos and pictures by itself. For File Explorer and other programs, choose *AntiBloat Viewer* once for each type, under Settings, Files, Default app. Windows lets no program do that for you.
+**Default app:** in Files the viewer opens music, videos and pictures by itself. For File Explorer and other programs, choose *Hyper Viewer* once for each type, under Settings, Files, Default app. Windows lets no program do that for you.
 
 **Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
 
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
 
-**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + F find everything, Ctrl + Alt + Z undo, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
+**hBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + F find everything, Ctrl + Alt + Z undo, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
 
-**BloatCord:** Ctrl + Shift + M mute, Ctrl + Shift + D deafen, both from every program during a call
+**hCord:** Ctrl + Shift + M mute, Ctrl + Shift + D deafen, both from every program during a call
 
-**BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
+**hClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 
-**BloatTerm:** Ctrl + Shift + T new tab, Ctrl + Shift + W close, Ctrl + Tab next tab, Ctrl + Shift + D split, Alt + Shift + plus / minus split beside / below, Alt + arrows go to a split, Alt + Shift + arrows resize it, Ctrl + Shift + F find, Ctrl + Shift + N new window, Ctrl + Shift + K clear, Ctrl + plus / minus / 0 size, Ctrl + V paste, F11 full screen. Alt while marking marks a block
+**hTerm:** Ctrl + Shift + T new tab, Ctrl + Shift + W close, Ctrl + Tab next tab, Ctrl + Shift + D split, Alt + Shift + plus / minus split beside / below, Alt + arrows go to a split, Alt + Shift + arrows resize it, Ctrl + Shift + F find, Ctrl + Shift + N new window, Ctrl + Shift + K clear, Ctrl + plus / minus / 0 size, Ctrl + V paste, F11 full screen. Alt while marking marks a block
 
 **Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 
@@ -425,15 +429,15 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 ## FAQ
 
 <details>
-<summary>The taskbar is gone and AntiBloat isn't running</summary>
+<summary>The taskbar is gone and Hyper isn't running</summary>
 
-Press Ctrl + Shift + Esc, choose *Run new task* and enter the full path of `AntiBloat.exe` followed by `--restore`, or just `explorer.exe`.
+Press Ctrl + Shift + Esc, choose *Run new task* and enter the full path of `HyperDesktop.exe` followed by `--restore`, or just `explorer.exe`.
 </details>
 
 <details>
 <summary>How do I uninstall it?</summary>
 
-If you want your Windows changes reverted, do that first in Settings > Debloat > *History and undo*. Then quit AntiBloat from the bar's context menu and uninstall it like any other app.
+If you want your Windows changes reverted, do that first in Settings > Debloat > *History and undo*. Then quit Hyper from the bar's context menu and uninstall it like any other app.
 </details>
 
 <details>
@@ -441,15 +445,15 @@ If you want your Windows changes reverted, do that first in Settings > Debloat >
 
 | Path | Content |
 |---|---|
-| `%APPDATA%\AntiBloat` | Settings, log, notes, snippets, wallpapers, app usage, unsaved Notepad tabs |
-| `C:\ProgramData\AntiBloat` | Journal of the debloater, writable by administrators only |
-| `%LOCALAPPDATA%\Programs\AntiBloat` | The program, if installed |
+| `%APPDATA%\Hyper Desktop` | Settings, log, notes, snippets, wallpapers, app usage, unsaved Notepad tabs |
+| `C:\ProgramData\Hyper Desktop` | Journal of the debloater, writable by administrators only |
+| `%LOCALAPPDATA%\Programs\Hyper Desktop` | The program, if installed |
 </details>
 
 <details>
 <summary>Files can't change anything in Documents or Pictures</summary>
 
-Controlled folder access is on. Allow AntiBloat in Windows Security > *Ransomware protection*.
+Controlled folder access is on. Allow Hyper in Windows Security > *Ransomware protection*.
 </details>
 
 ## Known limits
@@ -460,7 +464,7 @@ Controlled folder access is on. Allow AntiBloat in Windows Security > *Ransomwar
 - Windows of elevated programs can't be moved
 - The Call page depends on Discord's page structure and can break with a Discord update
 
-Bug reports are welcome in the [issues](https://github.com/swung-dev/AntiBloat/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to work on it.
+Bug reports are welcome in the [issues](https://github.com/swung-dev/Hyper/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to work on it.
 
 ## Licence
 

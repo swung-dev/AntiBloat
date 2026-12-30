@@ -32,7 +32,7 @@ impl Shell {
     /// Command line, folder and what stands in its surroundings
     pub fn begins(&self, folder: Option<&str>) -> (String, String, Vec<(&'static str, &'static str)>) {
         let home = env("USERPROFILE").display().to_string();
-        let mut more = vec![("COLORTERM", "truecolor"), ("TERM_PROGRAM", "BloatTerm"), ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))];
+        let mut more = vec![("COLORTERM", "truecolor"), ("TERM_PROGRAM", "hTerm"), ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))];
         let at = folder.filter(|f| std::path::Path::new(f).is_dir()).map(String::from);
         let command = match self.kind {
             Kind::Power => format!("{} -NoExit -Command \"{TELLS}\"", self.command),

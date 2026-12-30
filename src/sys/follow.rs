@@ -95,7 +95,7 @@ pub fn set(a: &App, on: bool) -> Result<(), String> {
     };
     // Write the undo information first
     std::fs::write(note(), serde_json::to_string_pretty(&n).unwrap_or_default()).map_err(|e| e.to_string())?;
-    let part = f.with_extension("antibloat");
+    let part = f.with_extension("hyper");
     std::fs::write(&part, new).and_then(|_| std::fs::rename(&part, f)).map_err(|e| e.to_string())
 }
 

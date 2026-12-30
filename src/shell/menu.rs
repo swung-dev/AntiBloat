@@ -46,11 +46,11 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
     let (x, y) = if b == 0 { (x, y) } else { (if b > 0 { at.x - edge } else { at.x - pw + edge }, (at.y - ph / 2).clamp(s.all.top - edge + 6, (s.all.bottom - ph + edge - 6).max(s.all.top))) };
     let mut surface = Surface::default();
     surface.size(pw, ph);
-    let mut style = win::floating("AntiBloat.Menu");
+    let mut style = win::floating("Hyper.Menu");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     // The owner window gets the focus back
     let front = unsafe { GetForegroundWindow() };
-    if win::class_of(front).starts_with("AntiBloat.") && win::class_of(front) != "AntiBloat.Menu" { style.owner = Some(front); }
+    if win::class_of(front).starts_with("Hyper.") && win::class_of(front) != "Hyper.Menu" { style.owner = Some(front); }
     let Ok((h, v)) = win::open(Menu { me: HWND::default(), items, at: None, hangs: bar.map(|_| s), blind: Default::default(), surface, scale: s.scale, x, y, shown: Glide::at(0.0), up, row, lead, drag: None, done, off: 0.0, most: all - h }, style) else { return };
     let h_of = ph as f32 / s.scale;
     OPEN.set(h.0 as isize);

@@ -10,7 +10,7 @@ pub fn begin(h: HWND) {
     let r = win::rect_of(h);
     let s = win::screen_at(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
     let mut size = SIZE::default();
-    let mut style = win::floating("AntiBloat.Eye");
+    let mut style = win::floating("Hyper.Eye");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
     let e = Eye { me: HWND::default(), of: h.0 as isize, picture: 0, surface: Surface::default(), scale: s.scale, r: RECT::default(), shape: 0.6, solid: 255, hover: false, held: None };
     let Ok((me, v)) = win::open(e, style) else { return };
@@ -36,7 +36,7 @@ pub fn begin(h: HWND) {
 }
 fn others(me: HWND) -> i32 {
     let (mut n, mut at) = (0, None);
-    while let Ok(h) = unsafe { FindWindowExW(None, at, windows::core::w!("AntiBloat.Eye"), None) } { n += (h != me) as i32; at = Some(h); }
+    while let Ok(h) = unsafe { FindWindowExW(None, at, windows::core::w!("Hyper.Eye"), None) } { n += (h != me) as i32; at = Some(h); }
     n
 }
 impl Eye {

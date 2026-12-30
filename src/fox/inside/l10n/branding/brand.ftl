@@ -1,7 +1,7 @@
--brand-shorter-name = BloatBrowser
--brand-short-name = BloatBrowser
--brand-shortcut-name = BloatBrowser
--brand-full-name = BloatBrowser
--brand-product-name = BloatBrowser
--vendor-short-name = AntiBloat
-trademarkInfo = The engine is made by Mozilla. BloatBrowser is not made or endorsed by Mozilla.
+-brand-shorter-name = hBrowser
+-brand-short-name = hBrowser
+-brand-shortcut-name = hBrowser
+-brand-full-name = hBrowser
+-brand-product-name = hBrowser
+-vendor-short-name = Hyper
+trademarkInfo = The engine is made by Mozilla. hBrowser is not made or endorsed by Mozilla.

@@ -17,7 +17,7 @@ const TWO: &[&str] = &["two colours"];
 const SEEN: &[&str] = &["my own", "the cover"];
 const ANY: &[&str] = &["my own", "the cover", "two colours"];
 pub const FIELDS: &[Field] = &[
-    f(Colours, "tone", Choice(&["like AntiBloat", "light", "dark", "as Spotify made it"]), "like AntiBloat", ""),
+    f(Colours, "tone", Choice(&["like Hyper", "light", "dark", "as Spotify made it"]), "like Hyper", ""),
     f(Colours, "accent", Colour, "", "Buttons, progress and what is chosen"),
     f(Colours, "accent from the cover", Switch, "no", "Follows the song that plays"),
     f(Colours, "page", Colour, "", "Behind everything"),
@@ -60,7 +60,7 @@ pub const FIELDS: &[Field] = &[
 ];
 /// Looks to begin with, each with what it changes
 pub const READY: [(&str, &[(&str, &str)]); 8] = [
-    ("AntiBloat", &[]),
+    ("Hyper", &[]),
     ("Night", &[("tone", "dark")]),
     ("Glass", &[("tone", "dark"), ("behind", "the cover"), ("blur", "60"), ("brightness", "60"), ("colourfulness", "140"), ("drift", "yes"), ("solid", "35"), ("frosted", "30"), ("rounding", "18"), ("player", "floating"), ("accent from the cover", "yes")]),
     ("Morning", &[("tone", "light"), ("behind", "two colours"), ("first colour", "FFD9B8"), ("second colour", "C9D8FF"), ("solid", "60"), ("frosted", "24"), ("rounding", "20"), ("player", "floating")]),
@@ -87,7 +87,7 @@ impl Look {
     pub fn set(&mut self, name: &str, v: &str) { let Some(f) = about(name).filter(|f| fits(f.kind, v)) else { return }; if v == f.usual { self.0.remove(name); } else { self.0.insert(name.into(), v.into()); } }
     /// Whether a setting does anything with the others as they are
     pub fn matters(&self, f: &Field) -> bool { f.needs.is_none_or(|(of, with)| with.contains(&self.get(of))) }
-    pub fn dark(&self) -> bool { match self.get("tone") { "light" => false, "like AntiBloat" => ui::theme().dark, _ => true } }
+    pub fn dark(&self) -> bool { match self.get("tone") { "light" => false, "like Hyper" => ui::theme().dark, _ => true } }
     pub fn original(&self) -> bool { self.get("tone") == "as Spotify made it" }
 }
 fn fits(k: Kind, v: &str) -> bool {
@@ -104,10 +104,10 @@ fn fits(k: Kind, v: &str) -> bool {
 }
 pub fn colour(s: &str) -> Option<u32> { (s.len() == 6 && s.is_ascii()).then(|| u32::from_str_radix(s, 16).ok()).flatten() }
 
-/// Everything of BloatMusic. Each test has a place of its own.
+/// Everything of hMusic. Each test has a place of its own.
 pub fn home() -> PathBuf {
-    if crate::DRY { return std::env::temp_dir().join(format!("antibloat-music-{}-{}", std::process::id(), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() })); }
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"AntiBloat\Music") }
+    if crate::DRY { return std::env::temp_dir().join(format!("hyper-music-{}-{}", std::process::id(), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() })); }
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"Hyper Desktop\Music") }
 pub fn load() -> Look { Look::read(&std::fs::read_to_string(home().join("look.json")).unwrap_or_default()) }
 pub fn save(k: &Look) { let _ = std::fs::create_dir_all(home()); if let Err(e) = std::fs::write(home().join("look.json"), k.text()) { crate::log(&format!("music: the look was not saved: {e}")); } }
 fn looks() -> PathBuf { home().join("looks") }

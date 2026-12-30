@@ -1,4 +1,4 @@
-// What BloatBrowser reminds of: notes on pages, dates like the end of a trial, and pages that have changed
+// What hBrowser reminds of: notes on pages, dates like the end of a trial, and pages that have changed
 import { Keep } from "resource://bloat/keep.sys.mjs";
 import { wrong } from "resource://bloat/problems.sys.mjs";
 import { setInterval, setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
@@ -59,7 +59,7 @@ export const fresh = (a, b) => { const s = new Set(a.split(/(?<=[.!?])\s+|\n/));
 export const Remind = {
   begin() { const go = () => this.round().catch(e => wrong("remind", e)); setTimeout(go, 20_000); setInterval(go, 60_000); },
   async round() {
-    for (const d of [...Dates.all()]) if (d.at <= Date.now() && await alert("BloatBrowser reminds you", d.text, d.url)) Dates.drop(d);
+    for (const d of [...Dates.all()]) if (d.at <= Date.now() && await alert("hBrowser reminds you", d.text, d.url)) Dates.drop(d);
     if (++this.n % 5 === 0) await Watched.round();
   },
   n: 0,

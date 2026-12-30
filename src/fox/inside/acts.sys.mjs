@@ -55,7 +55,7 @@ export const Acts = {
         for (const x of this.hidden) { for (const t of x.quiet) t.toggleMuteAudio(); show(c.voidptr_t(c.UInt64(x.h)), 0); }
         return true;
       }
-      if (get("panic.lock") && !await this.asks("Show BloatBrowser again")) return true;
+      if (get("panic.lock") && !await this.asks("Show hBrowser again")) return true;
       const l = this.hidden;
       this.hidden = null;
       for (const x of l) if (!x.w.closed) { show(c.voidptr_t(c.UInt64(x.h)), 5); for (const t of x.quiet) if (t.isConnected && t.muted) t.toggleMuteAudio(); x.w.focus(); }
@@ -64,7 +64,7 @@ export const Acts = {
   },
   /** Windows asks who is there. An account without a password has nothing to ask for. */
   async asks(why, win = null) {
-    try { const r = await Cc["@mozilla.org/security/osreauthenticator;1"].getService(Ci.nsIOSReauthenticator).asyncReauthenticateUser(why, "BloatBrowser", win); return !!r[0]; } catch { return false; }
+    try { const r = await Cc["@mozilla.org/security/osreauthenticator;1"].getService(Ci.nsIOSReauthenticator).asyncReauthenticateUser(why, "hBrowser", win); return !!r[0]; } catch { return false; }
   },
   of: win => site(win.gBrowser.currentURI),
   windowOf,

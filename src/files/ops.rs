@@ -59,7 +59,7 @@ pub fn run(j: &Job, owner: HWND) -> Done {
     // Tests may only touch their own files
     #[cfg(test)]
     {
-        let own = |p: &Path| p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("antibloat-");
+        let own = |p: &Path| p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("hyper-");
         let ok = match j { Job::Copy(l, t) | Job::Move(l, t) | Job::Zip(l, t) => own(t) && l.iter().all(|p| own(p)), Job::Delete(l, forever) => !forever && l.iter().all(|p| own(p)), Job::Rename(p, _) | Job::Unzip(p) => own(p), Job::Many(l) | Job::Undo(Undo::Named(l)) => l.iter().all(|x| own(&x.0)), Job::Undo(Undo::Back(l)) => l.iter().all(|p| own(&p.0) && own(&p.1)), Job::Undo(Undo::Made(l)) => l.iter().all(|p| own(p)), Job::Undo(Undo::Gone(_)) | Job::Restore(_) => true, Job::Empty => false };
         if !ok { return Done { error: Some("not in a test".into()), ..Default::default() }; }
     }
@@ -90,7 +90,7 @@ pub fn run(j: &Job, owner: HWND) -> Done {
             let old: std::collections::HashSet<String> = l.iter().filter_map(|x| x.0.file_name()).map(|n| n.to_string_lossy().to_lowercase()).collect();
             // Names that are still in use go through a temporary name first
             let (wait, now): (Vec<_>, Vec<_>) = l.iter().partition(|x| old.contains(&x.1.to_lowercase()));
-            let aside = |n: usize| format!("~antibloat {} {n}", std::process::id());
+            let aside = |n: usize| format!("~hyper {} {n}", std::process::id());
             let mut r = Ok(());
             if !wait.is_empty() { r = work(true, &|o| unsafe { for (n, x) in wait.iter().enumerate() { o.RenameItem(&item(&x.0)?, &HSTRING::from(aside(n)), None)?; } Ok(()) }); }
             if r.is_ok() && !now.is_empty() { r = work(false, &|o| unsafe { for x in &now { o.RenameItem(&item(&x.0)?, &HSTRING::from(&x.1), None)?; } Ok(()) }); }
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         unsafe { let _ = OleInitialize(None); }
-        let d = std::env::temp_dir().join(format!("antibloat-files-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("to")).unwrap();
         let (a, to) = (d.join("a.txt"), d.join("to"));

@@ -19,7 +19,7 @@ fn the_one(who: Who, rights: PROCESS_ACCESS_RIGHTS) -> Result<Open, No> {
 pub fn end(l: &[Who]) -> Result<(), No> { if crate::DRY { return Ok(()); } really_end(l) }
 /// This process is the last one, or the others would stay
 fn in_order(l: &[Who]) -> Vec<Who> { let mut l = l.to_vec(); l.sort_by_key(|w| w.0 == std::process::id()); l }
-/// Ends AntiBloat the way "Quit" does, so the taskbar, the wallpaper and the colours of Windows come back. `l`: what has to be gone afterwards, without this process and the guard.
+/// Ends Hyper the way "Quit" does, so the taskbar, the wallpaper and the colours of Windows come back. `l`: what has to be gone afterwards, without this process and the guard.
 pub fn end_ours(l: &[Who]) -> Result<(), No> {
     // Notepad and Files keep their tabs
     if l.len() > 1 { crate::install::close_windows(); }
@@ -133,7 +133,7 @@ mod tests {
         let n = asked.clone();
         let shell = std::thread::spawn(move || {
             crate::monkey::apart("ours");
-            let (h, _v) = win::open(Shell(n), win::floating("AntiBloat.Hub")).unwrap();
+            let (h, _v) = win::open(Shell(n), win::floating("Hyper.Hub")).unwrap();
             tell.send(()).unwrap();
             win::run(|_| false);
             win::close(h);

@@ -69,7 +69,7 @@ pub fn told() -> Option<Result<String, String>> {
 
 fn run(exe: &Path, args: &[&str], most: u64) -> Result<String, String> {
     // Output goes to a file, a full pipe would block it
-    let out = std::env::temp_dir().join("antibloat-spicetify.txt");
+    let out = std::env::temp_dir().join("hyper-spicetify.txt");
     let f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
     let mut c = Command::new(exe).args(args).creation_flags(0x0800_0000).stdin(Stdio::null()).stdout(f.try_clone().map_err(|e| e.to_string())?).stderr(f).spawn().map_err(|e| e.to_string())?;
     let t = Instant::now();
@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     #[test]
     fn sees_what_an_update_did() {
-        let d = std::env::temp_dir().join(format!("antibloat-spotify-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-spotify-{}", std::process::id()));
         std::fs::create_dir_all(d.join(r"xpui\extensions")).unwrap();
         assert_eq!(of(&d, "x"), State::Lost);
         std::fs::write(d.join(r"xpui\index.html"), "").unwrap();

@@ -11,7 +11,7 @@ pub struct Kept { pub path: Option<PathBuf>, pub title: String, pub at: usize, p
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Session { pub tabs: Vec<Kept>, pub at: usize }
 
-pub fn home() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("antibloat-notepad-{}", std::process::id())).join(std::thread::current().name().unwrap_or("x").replace(':', "-")) } else { crate::config::home().join("notepad") } }
+pub fn home() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("hyper-notepad-{}", std::process::id())).join(std::thread::current().name().unwrap_or("x").replace(':', "-")) } else { crate::config::home().join("notepad") } }
 static LAST: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(vec![]);
 
 /// `turn`: older writes never overwrite newer ones. File names are unique per text, existing ones are skipped.

@@ -76,7 +76,7 @@ mod tests {
     use super::*;
     #[test]
     fn opens_and_closes() {
-        let d = std::env::temp_dir().join(format!("antibloat-tree-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-tree-{}", std::process::id()));
         std::fs::create_dir_all(d.join("src/deep")).unwrap();
         for p in ["b.txt", "A.txt", "src/main.rs", "src/deep/x"] { std::fs::write(d.join(p), "").unwrap(); }
         let mut t = Tree::new(d.clone());

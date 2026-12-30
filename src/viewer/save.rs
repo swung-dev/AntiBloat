@@ -292,7 +292,7 @@ pub mod tests {
     #[test]
     #[ignore = "looks for a crash of the encoder, run a few at the same time"]
     fn stopped_again_and_again() {
-        let d = std::env::temp_dir().join(format!("antibloat-again-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-again-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         film(&d.join("a.mp4"), (640, 360), 2, 1);
         for n in 0..25 { assert_eq!(save(&d.join("a.mp4"), &d.join("b.mp4"), &Plan { mute: n % 2 == 0, ..Plan::new() }, &|p| p < 0.02 * n as f32), Ok(false)); }
@@ -302,7 +302,7 @@ pub mod tests {
     }
     #[test]
     fn a_copy_hides_cuts_and_keeps_the_rest() {
-        let d = std::env::temp_dir().join(format!("antibloat-clip-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-clip-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (from, to) = (d.join("a # 100%.mp4"), d.join("a edited.mp4"));
         film(&from, (640, 360), 2, 2);

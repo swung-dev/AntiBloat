@@ -9,7 +9,7 @@ const read = n => { const t = P.getPrefType(n); return t === P.PREF_BOOL ? P.get
 const write = (n, v) => typeof v === "boolean" ? P.setBoolPref(n, v) : typeof v === "number" ? P.setIntPref(n, v) : P.setStringPref(n, v);
 const DNS = [["Quad9", 2, "https://dns.quad9.net/dns-query"], ["Mullvad", 2, "https://dns.mullvad.net/dns-query"], ["Cloudflare", 2, "https://mozilla.cloudflare-dns.com/dns-query"], ["As Windows does it", 5, ""]];
 const PAGES = [
-  { id: "limits", name: "Limits", about: "How much BloatBrowser may take. Tabs you don't look at are unloaded first. They stay in the bar and open again when you press them. A tab that plays something, is in a call or has something typed in it stays.", live: true, rows: [
+  { id: "limits", name: "Limits", about: "How much hBrowser may take. Tabs you don't look at are unloaded first. They stay in the bar and open again when you press them. A tab that plays something, is in a call or has something typed in it stays.", live: true, rows: [
     { own: "limits.on", title: "Keep to these limits" },
     { own: "limits.memory", title: "Memory", about: "More than this, and unused tabs go", slide: [0, 8000, 100], unit: v => v ? `${(v / 1000).toFixed(1)} GB` : "No limit" },
     { own: "limits.tabs", title: "Tabs that are loaded at once", slide: [0, 60, 1], unit: v => v || "No limit" },
@@ -57,7 +57,7 @@ const PAGES = [
     { own: "hyper.hide", title: "Hyper Private can't be seen in screenshots", about: "It is black in pictures, recordings and shared screens" },
     { own: "hyper.lock", title: "Hyper Private locks itself after", slide: [0, 60, 1], unit: v => v ? `${v} min` : "Never" },
   ] },
-  { id: "pretend", name: "Pretend", about: "Gives sites an answer that isn't true instead of a refusal. The place is only what you type in here. BloatBrowser never asks Windows where you are.", rows: [
+  { id: "pretend", name: "Pretend", about: "Gives sites an answer that isn't true instead of a refusal. The place is only what you type in here. hBrowser never asks Windows where you are.", rows: [
     { own: "pretend.place", title: "A made-up place" },
     { own: "pretend.at", title: "The place", about: "Latitude and longitude, for example 52.5200, 13.4050", field: v => /^\s*-?\d{1,2}(\.\d+)?\s*[,;\s]\s*-?\d{1,3}(\.\d+)?\s*$/.test(v) },
     { own: "pretend.devices", title: "A made-up camera and microphone", about: "A test picture and a tone. Real calls don't work while this is on" },
@@ -84,14 +84,14 @@ const PAGES = [
   ] },
   { id: "sync", name: "Sync", about: "Takes bookmarks, notes, rules, reminders and settings to your other PCs through a folder of yours: Syncthing, a cloud, a USB stick. Everything in it is encrypted with a word only you know (AES-256). There is no server and no account. It only adds: what you delete on one PC stays on the others.", sync: true, rows: [] },
   { id: "look", name: "Look", rows: [
-    { own: "look.follow", title: "The colours of AntiBloat", about: "Follows light, dark and your accent at once" },
+    { own: "look.follow", title: "The colours of Hyper", about: "Follows light, dark and your accent at once" },
     { pref: "browser.uidensity", on: 1, off: 0, title: "Low bars" },
     { pref: "sidebar.verticalTabs", also: ["sidebar.revamp"], title: "Tabs at the side" },
     { title: "Bookmarks below the address", choose: ["Always", "On a new tab", "Never"], at: () => ["always", "newtab", "never"].indexOf(P.getStringPref("browser.toolbars.bookmarks.visibility", "newtab")), take: n => P.setStringPref("browser.toolbars.bookmarks.visibility", ["always", "newtab", "never"][n]) },
     { own: "start.tiles", title: "Sites you visit most on a new tab" },
   ] },
   { id: "start", name: "Start and search", rows: [
-    { button: ["", () => ChromeUtils.importESModule("resource://bloat/system.sys.mjs").System.main()], title: "Main browser", about: "Windows opens its own page for this. Choose BloatBrowser there", label: "Open" },
+    { button: ["", () => ChromeUtils.importESModule("resource://bloat/system.sys.mjs").System.main()], title: "Main browser", about: "Windows opens its own page for this. Choose hBrowser there", label: "Open" },
     { pref: "browser.startup.page", on: 3, off: 1, title: "Tabs of last time come back", about: "Each is loaded when you look at it" },
     { button: ["Search engines", w => w.openPreferences("paneSearch")], title: "Search engine", about: "Which one gets what you type, and shortcuts for others", label: "Choose" },
     { pref: "browser.download.useDownloadDir", on: false, off: true, title: "Ask where every file goes" },
@@ -100,9 +100,9 @@ const PAGES = [
     { button: ["", w => w.MigrationUtils ? w.MigrationUtils.showMigrationWizard(w, {}) : w.openPreferences("general-migrate")], title: "From another browser", label: "Begin" },
     { button: ["", w => w.openTrustedLinkIn("about:logins", "tab")], title: "Passwords", about: "Look at them, or take a CSV file in from the menu there", label: "Open" },
   ] },
-  { id: "engine", name: "Engine", about: "BloatBrowser runs on Mozilla's engine Gecko, the version with long support. It is loaded from Mozilla, its signature is checked, and what nobody needs is taken out. Newer versions come by themselves. BloatBrowser is not made or endorsed by Mozilla.", rows: [
+  { id: "engine", name: "Engine", about: "hBrowser runs on Mozilla's engine Gecko, the version with long support. It is loaded from Mozilla, its signature is checked, and what nobody needs is taken out. Newer versions come by themselves. hBrowser is not made or endorsed by Mozilla.", rows: [
     { title: "Version", text: () => Services.appinfo.version },
-    { button: ["", w => w.openPreferences("paneLanguages")], title: "Language of the menus", about: "The engine speaks about 100 languages. The pages of BloatBrowser itself are in English", label: "Choose" },
+    { button: ["", w => w.openPreferences("paneLanguages")], title: "Language of the menus", about: "The engine speaks about 100 languages. The pages of hBrowser itself are in English", label: "Choose" },
     { title: "Every site in a process of its own", about: "A page that breaks out finds nothing of the others", text: () => Services.appinfo.fissionAutostart ? "On" : "Off" },
     { button: ["", w => w.openPreferences()], title: "All settings of the engine", label: "Open" },
     { button: ["", w => w.openTrustedLinkIn("about:addons", "tab")], title: "Extensions", label: "Open" },
@@ -120,7 +120,7 @@ const row = r => {
   else {
     c = el("input", { type: "checkbox", className: "switch", checked: of(r) });
     c.onchange = () => {
-      if (r.careful && !c.checked && !Services.prompt.confirm(win(), "BloatBrowser", r.careful)) { c.checked = true; return; }
+      if (r.careful && !c.checked && !Services.prompt.confirm(win(), "hBrowser", r.careful)) { c.checked = true; return; }
       if (r.own) return set(r.own, c.checked);
       for (const p of [r.pref, ...(r.also ?? [])]) write(p, c.checked ? r.on ?? true : r.off ?? false);
     };
@@ -157,7 +157,7 @@ const spaces = () => {
     vpn.onchange = () => Spaces.change(s.id, { vpn: vpn.checked });
     const go = el("button", { textContent: "Open" }), out = el("button", { textContent: "Delete", className: "bad" });
     go.onclick = () => Spaces.open(win(), s.id);
-    out.onclick = async () => { if (Services.prompt.confirm(win(), "BloatBrowser", `Delete the Space “${s.name}” with all its sign-ins?`)) { await Spaces.drop(s.id); show(); } };
+    out.onclick = async () => { if (Services.prompt.confirm(win(), "hBrowser", `Delete the Space “${s.name}” with all its sign-ins?`)) { await Spaces.drop(s.id); show(); } };
     return el("div", { className: "card" }, el("div", {}, name), proxy, el("label", { title: "Only through a VPN" }, "VPN ", vpn), go, out);
   }), (() => { const b = el("button", { textContent: "New Space", className: "main" }); b.onclick = () => { Spaces.make("New Space", ["blue", "green", "orange", "purple", "pink", "red", "turquoise", "yellow"][Spaces.list().length % 8]); show(); }; return b; })());
   show();

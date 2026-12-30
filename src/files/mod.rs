@@ -72,9 +72,9 @@ pub fn run(path: &str) {
     unsafe { let _ = OleInitialize(None); }
     let path = path.trim_matches('"');
     // Single window. A second start opens a tab in it.
-    let (first, (here, any)) = (crate::first("AntiBloat.Files"), crate::sys::windows::own("AntiBloat.Files"));
+    let (first, (here, any)) = (crate::first("Hyper.Files"), crate::sys::windows::own("Hyper.Files"));
     // On another virtual desktop a new window opens. `!first && !any`: the first instance is still starting, or hangs.
-    let here = here.or_else(|| if !first && !any { win::other("AntiBloat.Files") } else { None });
+    let here = here.or_else(|| if !first && !any { win::other("Hyper.Files") } else { None });
     if let Some(h) = here {
         let b: Vec<u16> = path.encode_utf16().collect();
         let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
@@ -107,7 +107,7 @@ fn after(m: &MSG) -> bool {
     }
 }
 /// `scale`: only for tests, 0 uses the screen's
-fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> { window_as(path, scale, "AntiBloat.Files", "Files", None) }
+fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> { window_as(path, scale, "Hyper.Files", "Files", None) }
 fn window_as(path: &str, scale: f32, class: &'static str, title: &'static str, pick: Option<pick::Pick>) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
@@ -461,7 +461,7 @@ impl Files {
     fn delete(&mut self, forever: bool) { let l = self.chosen(); if !l.is_empty() { let bin = self.tab().place == Place::Bin; self.job(Job::Delete(l, forever || bin)); } }
     fn make(&mut self, name: &str, folder: bool) {
         let Place::Dir(d) = &self.tab().place else { return };
-        if crate::DRY && !(d.starts_with(std::env::temp_dir()) && d.to_string_lossy().contains("antibloat-")) { return; }
+        if crate::DRY && !(d.starts_with(std::env::temp_dir()) && d.to_string_lossy().contains("hyper-")) { return; }
         let p = ops::free(&d.join(name));
         let r = if folder { std::fs::create_dir(&p) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(&p).map(|_| ()) };
         match r { Ok(()) => { self.undo.push(Undo::Made(vec![p.clone()])); self.tab_mut().then = Some((vec![p], true)); self.reload(); } Err(e) => self.say(if e.kind() == std::io::ErrorKind::PermissionDenied { "Windows does not let you write into this folder".into() } else { e.to_string() }) }
@@ -888,7 +888,7 @@ pub fn in_order(d: &Path) -> Vec<PathBuf> {
 fn known_as(p: &Place) -> Option<String> { match p { Place::Home => None, Place::Bin => Some("bin".into()), Place::Find(..) => Some("search".into()), Place::Dir(d) => Some(d.to_string_lossy().trim_end_matches('\\').to_lowercase()) } }
 fn between(a: (f32, f32), b: (f32, f32)) -> Rect { rect(a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()) }
 fn many(n: usize) -> String { if n == 1 { "1 item".into() } else { format!("{n} items") } }
-/// BloatTerm, or Windows Terminal, or conhost if that is missing
+/// hTerm, or Windows Terminal, or conhost if that is missing
 fn terminal(d: &Path) {
     if cfg().on("term") { return crate::term::here(d); }
     let wt = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"Microsoft\WindowsApps\wt.exe"));
@@ -983,7 +983,7 @@ impl View for Files {
                 self.busy = self.busy.saturating_sub(1);
                 if let Some(u) = d.undo { self.undo.push(u); }
                 if !d.new.is_empty() { self.tab_mut().then = Some((d.new, false)); }
-                if let Some(e) = d.error { let here = self.tab().place.dir().is_some_and(ops::guarded); self.say(if here { "Windows Security blocked this. Allow AntiBloat under Ransomware protection.".to_string() } else { e }); }
+                if let Some(e) = d.error { let here = self.tab().place.dir().is_some_and(ops::guarded); self.say(if here { "Windows Security blocked this. Allow Hyper under Ransomware protection.".to_string() } else { e }); }
                 self.reload();
                 self.load_beside();
             }
@@ -1070,7 +1070,7 @@ mod tests {
     fn address_with_a_program() {
         crate::monkey::apart("address");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-address-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-address-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Inner folder")).unwrap();
         std::fs::write(d.join("cmd.bat"), "").unwrap();
         let (h, v) = window("", 1.0).unwrap();
@@ -1088,7 +1088,7 @@ mod tests {
     #[test]
     #[ignore = "starts a program"]
     fn starts_in_the_folder() {
-        let d = std::env::temp_dir().join(format!("antibloat in {}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper in {}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("where.vbs"), "Set f = CreateObject(\"Scripting.FileSystemObject\")\nf.CreateTextFile(\"where.txt\").Write CreateObject(\"WScript.Shell\").CurrentDirectory").unwrap();
         let (exe, args) = program("wscript where.vbs").unwrap();
@@ -1103,12 +1103,12 @@ mod tests {
     fn tools_at_work() {
         unsafe { let _ = OleInitialize(None); }
         for (k, v) in [("design", "linux"), ("theme", std::env::var("AB_THEME").as_deref().unwrap_or("dark")), ("files_view", "list"), ("files_colors", "on")] { config::set_for_test(k, v); }
-        let d = std::env::temp_dir().join(format!("antibloat-tools-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-tools-{}", std::process::id()));
         let (a, b) = (d.join("Photos"), d.join("Backup"));
         for p in [&a.join("Alps"), &b] { std::fs::create_dir_all(p).unwrap(); }
         for (n, s) in [("IMG_1.jpg", 900_000), ("IMG_2.jpg", 1_400_000), ("IMG_3.jpg", 700_000), ("notes.txt", 3_000), ("clip.mp4", 6_000_000), ("song.mp3", 2_500_000), ("Alps/IMG_9.jpg", 2_000_000), ("Alps/map.pdf", 800_000)] { std::fs::write(a.join(n), vec![s as u8; s]).unwrap(); }
         std::fs::copy(a.join("IMG_1.jpg"), b.join("IMG_1 copy.jpg")).unwrap();
-        let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 980, bottom: 620 }, owner: None };
+        let style = win::Style { class: "Hyper.FilesTest", title: "", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 980, bottom: 620 }, owner: None };
         let (h, v) = win::open(Files::new(), style).unwrap();
         { let mut f = v.borrow_mut(); f.me = h; sh(|s| s.hub = h); f.resize(); f.scale = 1.0; f.sidebar(); f.open_tab(Place::Dir(a.clone())); }
         let until = |what: &str, ok: &dyn Fn(&Files) -> bool| { for _ in 0..200 { if ok(&v.borrow()) { return; } pump(25); } panic!("never: {what}") };
@@ -1169,11 +1169,11 @@ mod tests {
         unsafe { let _ = OleInitialize(None); }
         crate::monkey::no_keys();
         for (k, v) in [("design", "linux"), ("theme", std::env::var("AB_THEME").as_deref().unwrap_or("dark")), ("files_view", "list")] { config::set_for_test(k, v); }
-        let d = std::env::temp_dir().join(format!("antibloat-walk-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-walk-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Holiday pictures")).unwrap();
         for (n, s) in [("notes.txt", 1200), ("budget 2026.xlsx", 48_000), ("song 10.mp3", 5_000_000), ("song 2.mp3", 4_100_000), (".hidden", 3), ("setup.exe", 90_000), ("a very long name of a document that does not fit.pdf", 700_000)] { std::fs::write(d.join(n), vec![b'x'; s]).unwrap(); }
         unsafe { SetFileAttributesW(&HSTRING::from(d.join(".hidden").as_path()), FILE_ATTRIBUTE_HIDDEN).unwrap(); }
-        let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 900, bottom: 580 }, owner: None };
+        let style = win::Style { class: "Hyper.FilesTest", title: "", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 900, bottom: 580 }, owner: None };
         let (h, v) = win::open(Files::new(), style).unwrap();
         { let mut f = v.borrow_mut(); f.me = h; sh(|s| s.hub = h); f.resize(); f.scale = 1.0; f.sidebar(); f.open_tab(Place::Home); }
         pump(1500);
@@ -1248,7 +1248,7 @@ mod tests {
     #[test]
     fn nothing_overlaps() {
         crate::monkey::apart("filesfull");
-        let d = std::env::temp_dir().join(format!("antibloat-full-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-full-{}", std::process::id()));
         let deep = d.join("A folder with a name that is much longer than a tab").join("Another one that is just as long as the first").join("And a third one");
         std::fs::create_dir_all(&deep).unwrap();
         for n in 0..70 { std::fs::write(deep.join(format!("{}{n}.{}", crate::monkey::ODD[n % 9].trim(), ["txt", "png", "zip"][n % 3])), vec![b'x'; n * 999]).unwrap(); }
@@ -1256,7 +1256,7 @@ mod tests {
         for (linux, theme) in [(true, "dark"), (false, "light")] { for (w, h) in [(600, 340), (760, 480), (1180, 760), (1900, 1000)] { for scale in [1.0f32, 1.5] { for tabs in [1, 9, 30] {
             crate::monkey::furnish(linux, theme);
             let (w, h) = ((w as f32 * scale) as i32, (h as f32 * scale) as i32);
-            let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.FilesTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Files::new(), style).unwrap();
             { let mut f = v.borrow_mut(); f.me = me; sh(|s| s.hub = me); f.resize(); f.scale = scale; f.w = w as f32 / scale; f.h = h as f32 / scale; f.sidebar(); for _ in 0..tabs { f.open_tab(Place::Dir(deep.clone())); } }
             pump(90);
@@ -1281,14 +1281,14 @@ mod tests {
     #[ignore = "clicks and types at random, only when asked for"]
     fn files_hold() {
         crate::monkey::apart("files");
-        let d = std::env::temp_dir().join(format!("antibloat-wild-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-wild-{}", std::process::id()));
         std::fs::create_dir_all(d.join("a").join("b")).unwrap();
         for n in 0..60 { std::fs::write(d.join(format!("{}{n}.{}", crate::monkey::ODD[n % 9].trim(), ["txt", "png", "zip", "exe", "lnk", ""][n % 6])), vec![b'x'; n * 100]).unwrap(); }
         for (seed, (linux, theme, view, w, h)) in [(true, "dark", "list", 1180, 760), (true, "light", "grid", 700, 460), (false, "dark", "grid", 1900, 1000), (false, "light", "list", 300, 200)].into_iter().enumerate() {
             crate::monkey::furnish(linux, theme);
             config::set_for_test("files_view", view);
             config::set_for_test("files_details", if seed % 2 == 0 { "on" } else { "off" });
-            let style = win::Style { class: "AntiBloat.FilesTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.FilesTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Files::new(), style).unwrap();
             { let mut f = v.borrow_mut(); f.me = me; sh(|s| s.hub = me); f.resize(); f.scale = 1.0; f.sidebar(); f.open_tab(Place::Dir(d.clone())); }
             pump(400);
@@ -1307,7 +1307,7 @@ mod tests {
         }
         pump(300);
         let _ = std::fs::remove_dir_all(&d);
-        for i in list::bin().iter().filter(|i| i.from.contains("antibloat-wild-")) { let _ = if i.dir { std::fs::remove_dir_all(&i.path) } else { std::fs::remove_file(&i.path) }; let _ = std::fs::remove_file(i.path.with_file_name(i.path.file_name().unwrap().to_string_lossy().replacen("$R", "$I", 1))); }
+        for i in list::bin().iter().filter(|i| i.from.contains("hyper-wild-")) { let _ = if i.dir { std::fs::remove_dir_all(&i.path) } else { std::fs::remove_file(&i.path) }; let _ = std::fs::remove_file(i.path.with_file_name(i.path.file_name().unwrap().to_string_lossy().replacen("$R", "$I", 1))); }
     }
     #[test]
     fn largest_and_back() {
@@ -1383,7 +1383,7 @@ mod tests {
     fn groups_fold() {
         crate::monkey::apart("folds");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-folds-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-folds-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let now = std::time::SystemTime::now();
         for (n, days) in [("a.txt", 0), ("b.txt", 0), ("c.txt", 60), ("d.txt", 60), ("e.txt", 900)] { std::fs::File::create(d.join(n)).unwrap().set_modified(now - std::time::Duration::from_secs(days * 86400)).unwrap(); }
@@ -1427,7 +1427,7 @@ mod tests {
         crate::monkey::apart("frames");
         crate::monkey::furnish(true, "dark");
         config::set_for_test("files_details", "off");
-        let d = std::env::temp_dir().join(format!("antibloat-frames-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-frames-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let now = std::time::SystemTime::now();
         for n in 0..60u64 { std::fs::File::create(d.join(if n == 7 { "07 an installer with a name that is far longer than all of the others in this folder_16.0.4.1016_native.exe".into() } else { format!("{n:02} picture.jpg") })).unwrap().set_modified(now - std::time::Duration::from_secs(if n < 6 { 0 } else { 400 * 86400 })).unwrap(); }
@@ -1515,7 +1515,7 @@ mod tests {
     #[ignore = "only draws, for a look"]
     fn menus() {
         crate::monkey::apart("filemenus");
-        let d = std::env::temp_dir().join(format!("antibloat-menus-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-menus-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Folder")).unwrap();
         for n in ["notes.txt", "pack.zip"] { std::fs::write(d.join(n), "x").unwrap(); }
         for (linux, theme) in [(true, "dark"), (false, "light")] {

@@ -39,7 +39,7 @@ impl Running {
     pub fn start(mut job: Job) -> Result<Running, String> {
         job.sid = sid();
         job.sign = format!("{}-{:?}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
-        let path = std::env::temp_dir().join(format!("antibloat-{}.json", job.sign));
+        let path = std::env::temp_dir().join(format!("hyper-{}.json", job.sign));
         std::fs::write(&path, serde_json::to_string(&job).unwrap_or_default()).map_err(|e| e.to_string())?;
         let me = HSTRING::from(std::env::current_exe().map_err(|e| e.to_string())?.as_os_str());
         let args = HSTRING::from(format!("--engine \"{}\"", path.display()));
@@ -98,7 +98,7 @@ pub(super) fn folder() -> windows::core::Result<()> {
 
 fn restore_point() -> Result<(), String> {
     let mut p = RESTOREPOINTINFOW { dwEventType: BEGIN_SYSTEM_CHANGE, dwRestorePtType: MODIFY_SETTINGS, ..Default::default() };
-    let t: Vec<u16> = "AntiBloat".encode_utf16().collect();
+    let t: Vec<u16> = "Hyper".encode_utf16().collect();
     let mut d = [0u16; 256];
     d[..t.len()].copy_from_slice(&t);
     p.szDescription = d;
@@ -188,7 +188,7 @@ pub(super) fn sweep(whom: &Whom, least: u32, of: impl Fn(&Entry) -> bool) -> usi
 mod tests {
     use super::*;
     use crate::{debloat::{catalog::Step, steps::{Was, how, make, undo, was}}, sys::reg::{self, Raw, Root}};
-    const P: &str = r"Software\AntiBloat.Test\engine";
+    const P: &str = r"Software\Hyper Desktop.Test\engine";
     fn step(name: &str, to: Option<Raw>) -> Step { Step::Reg { user: true, path: P.into(), name: name.into(), to } }
     /// Apply, journal, undo: the registry must be byte-identical afterwards
     #[test]
@@ -224,7 +224,7 @@ mod tests {
         std::fs::OpenOptions::new().append(true).open(journal::folder().join("journal.jsonl")).unwrap().write_all(b"{\"Made\":{\"n\":9,").unwrap();
         assert!(journal::standing().is_empty());
         for n in ["kept", "gone", "fresh"] { reg::remove(Root::User, P, n).unwrap(); }
-        reg::remove_empty(Root::User, P, r"Software\AntiBloat.Test\engine");
+        reg::remove_empty(Root::User, P, r"Software\Hyper Desktop.Test\engine");
         let _ = std::fs::remove_dir_all(journal::folder());
     }
     #[test]
@@ -248,8 +248,8 @@ mod tests {
     #[ignore]
     fn whole_catalogue() {
         use windows::Win32::System::Registry::*;
-        if std::env::var_os("ANTIBLOAT_PLAY").is_none() { return; }
-        const PLAY: &str = r"Software\AntiBloat.Test\play";
+        if std::env::var_os("HYPER_PLAY").is_none() { return; }
+        const PLAY: &str = r"Software\Hyper Desktop.Test\play";
         unsafe {
             let (mut u, mut m) = (HKEY::default(), HKEY::default());
             for (n, k) in [("user", &mut u), ("machine", &mut m)] { RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{PLAY}\{n}")), None, None, REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, None, k, None).ok().unwrap(); }
@@ -317,8 +317,8 @@ mod tests {
     }
     #[test]
     fn whole_catalogue_there_and_back() {
-        let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "debloat::engine::tests::whole_catalogue", "--ignored", "--nocapture"]).env("ANTIBLOAT_PLAY", "1").output().unwrap();
-        unsafe { let _ = windows::Win32::System::Registry::RegDeleteTreeW(windows::Win32::System::Registry::HKEY_CURRENT_USER, w!(r"Software\AntiBloat.Test\play")); }
+        let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "debloat::engine::tests::whole_catalogue", "--ignored", "--nocapture"]).env("HYPER_PLAY", "1").output().unwrap();
+        unsafe { let _ = windows::Win32::System::Registry::RegDeleteTreeW(windows::Win32::System::Registry::HKEY_CURRENT_USER, w!(r"Software\Hyper Desktop.Test\play")); }
         let t = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
         assert!(o.status.success() && t.contains("1 passed"), "{t}");
         println!("{t}");

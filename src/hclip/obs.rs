@@ -7,7 +7,7 @@ use std::{collections::HashMap, path::{Path, PathBuf}};
 #[derive(Default, PartialEq, Debug, Clone)]
 pub struct Obs { pub save: Option<Key>, pub film: Option<Key>, pub seconds: Option<u32>, pub quality: Option<u32>, pub tall: Option<u32>, pub fps: Option<u32>, /** Sound of the PC and microphone: `None` is off */ pub speaker: Option<String>, pub mic: Option<String>, pub folder: Option<String> }
 
-pub fn home() -> PathBuf { if crate::DRY { return std::env::temp_dir().join("antibloat-no-obs"); } PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("obs-studio") }
+pub fn home() -> PathBuf { if crate::DRY { return std::env::temp_dir().join("hyper-no-obs"); } PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("obs-studio") }
 /// "Section/Key" -> value
 fn ini(p: &Path) -> HashMap<String, String> {
     let (mut l, mut part) = (HashMap::new(), String::new());
@@ -86,7 +86,7 @@ pub fn says(o: &Obs) -> String {
 mod tests {
     use super::*;
     fn made(name: &str, basic: &str, scene: &str, encoder: &str) -> Option<Obs> {
-        let d = std::env::temp_dir().join(format!("antibloat-obs-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-obs-{name}-{}", std::process::id()));
         for p in ["basic/profiles/My", "basic/scenes"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
         std::fs::write(d.join("user.ini"), "\u{FEFF}[Basic]\r\nProfile=Mine\r\nProfileDir=My\r\nSceneCollectionFile=One.json\r\n").unwrap();
         std::fs::write(d.join("basic/profiles/My/basic.ini"), basic).unwrap();

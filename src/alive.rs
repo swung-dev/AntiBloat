@@ -15,7 +15,7 @@ const QUICK: u32 = 30;
 /// Without a hub for this long it ends
 const ALONE: u128 = 15_000;
 
-pub fn window() -> HWND { unsafe { FindWindowW(w!("AntiBloat.Alive"), None).unwrap_or_default() } }
+pub fn window() -> HWND { unsafe { FindWindowW(w!("Hyper.Alive"), None).unwrap_or_default() } }
 /// From the hub: starts, tells or ends the process, as the options say
 pub fn want() {
     if crate::DRY { return; }
@@ -99,7 +99,7 @@ struct Stage { me: HWND, screen: Screen, show: Show, chain: Option<(IDXGISwapCha
 impl Stage {
     fn open(gpu: &mut Gpu, screen: Screen, show: Show, place: impl Fn(HWND, &Screen) -> bool, tell: HWND, turn: usize) -> Result<Stage, String> {
         let e = |e: windows::core::Error| e.message();
-        let (h, _) = win::open(Blank, Style { class: "AntiBloat.Alive.Stage", title: "", style: WS_POPUP, ex: WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, rect: screen.all, owner: None }).map_err(e)?;
+        let (h, _) = win::open(Blank, Style { class: "Hyper.Alive.Stage", title: "", style: WS_POPUP, ex: WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, rect: screen.all, owner: None }).map_err(e)?;
         if !place(h, &screen) { win::close(h); return Err("the desktop could not be found".into()); }
         let (w, high) = ((screen.all.right - screen.all.left) as u32, (screen.all.bottom - screen.all.top) as u32);
         let c = cfg();
@@ -246,14 +246,14 @@ fn build(me: HWND, gpu: &mut Option<Gpu>, old: Vec<Stage>) -> Vec<Stage> {
 }
 
 pub fn run() {
-    if !crate::first("AntiBloat.Alive") { return; }
+    if !crate::first("Hyper.Alive") { return; }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
         // Efficiency mode of Windows 11
         let eco = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED, StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED };
         let _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &eco as *const _ as _, size_of_val(&eco) as u32);
-        let Ok((me, ear)) = win::open(Ear { news: None, films: vec![], dark: false }, Style { class: "AntiBloat.Alive", title: "", style: WS_POPUP, ex: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, rect: RECT::default(), owner: None }) else { return };
+        let Ok((me, ear)) = win::open(Ear { news: None, films: vec![], dark: false }, Style { class: "Hyper.Alive", title: "", style: WS_POPUP, ex: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, rect: RECT::default(), owner: None }) else { return };
         let power = RegisterPowerSettingNotification(HANDLE(me.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         let Ok(timer) = CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0) else { return };
         let refresh = { let d = GetDC(None); let n = GetDeviceCaps(Some(d), VREFRESH); ReleaseDC(None, d); n.max(0) as u32 };
@@ -307,7 +307,7 @@ mod tests {
     }
     #[test]
     fn finds_films_like_wallpaper_engine_keeps_them() {
-        let d = std::env::temp_dir().join(format!("antibloat-films-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-films-{}", std::process::id()));
         std::fs::create_dir_all(d.join("123")).unwrap();
         for f in ["a.mp4", "b.txt", r"123\rain.WEBM", r"123\project.json"] { std::fs::write(d.join(f), "x").unwrap(); }
         assert_eq!(films(&d), [d.join(r"123\rain.WEBM"), d.join("a.mp4")]);
@@ -320,8 +320,8 @@ mod tests {
         monkey::apart("alive");
         let s = monkey::furnish(true, "dark");
         let style = |class, ex| Style { class, title: "", style: WS_POPUP | WS_CLIPCHILDREN, ex, rect: s.all, owner: None };
-        let (desk, _) = win::open(Desk, style("AntiBloat.Test.Desk", WS_EX_NOREDIRECTIONBITMAP)).unwrap();
-        let (icons, _) = win::open(Desk, style("AntiBloat.Test.Icons", WS_EX_LAYERED)).unwrap();
+        let (desk, _) = win::open(Desk, style("Hyper.Test.Desk", WS_EX_NOREDIRECTIONBITMAP)).unwrap();
+        let (icons, _) = win::open(Desk, style("Hyper.Test.Icons", WS_EX_LAYERED)).unwrap();
         unsafe { SetWindowLongW(icons, GWL_STYLE, (WS_CHILD | WS_VISIBLE).0 as i32); SetParent(icons, Some(desk)).unwrap(); let _ = ShowWindow(desk, SW_SHOWNA); }
         let mut g = Gpu::new().unwrap();
         std::fs::create_dir_all(config::home()).unwrap();
@@ -369,8 +369,8 @@ mod tests {
         monkey::apart("alivefree");
         let s = win::screens()[0];
         let (w, h) = (s.work.right - s.work.left, s.work.bottom - s.work.top);
-        let place = |l: i32, t: i32, r: i32, b: i32| { let (h, _) = win::open(Desk, Style { class: "AntiBloat.Test.Desk", title: "", style: WS_POPUP, ex: WS_EX_NOACTIVATE, rect: RECT { left: s.work.left + l, top: s.work.top + t, right: s.work.left + r, bottom: s.work.top + b }, owner: None }).unwrap(); unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
-        let ours = |h: HWND| win::class_of(h) != "AntiBloat.Test.Desk";
+        let place = |l: i32, t: i32, r: i32, b: i32| { let (h, _) = win::open(Desk, Style { class: "Hyper.Test.Desk", title: "", style: WS_POPUP, ex: WS_EX_NOACTIVATE, rect: RECT { left: s.work.left + l, top: s.work.top + t, right: s.work.left + r, bottom: s.work.top + b }, owner: None }).unwrap(); unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let ours = |h: HWND| win::class_of(h) != "Hyper.Test.Desk";
         assert!(free(&s, ours) > 0.99);
         let a = place(0, 0, w / 2, h);
         let half = free(&s, ours);
@@ -389,7 +389,7 @@ mod tests {
         std::fs::create_dir_all(config::home()).unwrap();
         let p = wall::paint("saturn", 1920, 1080, 3, BLACK);
         picture::save((p.w, p.h, &p.data), &photo).unwrap();
-        let (desk, _) = win::open(Desk, Style { class: "AntiBloat.Test.Desk", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: s.all, owner: None }).unwrap();
+        let (desk, _) = win::open(Desk, Style { class: "Hyper.Test.Desk", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: s.all, owner: None }).unwrap();
         let used = || unsafe { let (mut a, mut b, mut k, mut u) = Default::default(); GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u).unwrap(); ((k.dwLowDateTime as u64 + u.dwLowDateTime as u64) + ((k.dwHighDateTime as u64 + u.dwHighDateTime as u64) << 32)) as f32 / 10_000.0 };
         let mut g = Gpu::new().unwrap();
         for (n, k) in wall::FX.iter().enumerate() {

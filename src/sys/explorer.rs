@@ -98,8 +98,8 @@ fn desk_view() -> windows::core::Result<IFolderView2> {
 mod tests {
     use super::*;
     use windows::{Win32::System::StationsAndDesktops::*, core::{BOOL, HSTRING, w}};
-    pub const EXE: &str = "ANTIBLOAT_STAND_IN";
-    const DESK: &str = "ANTIBLOAT_DESK";
+    pub const EXE: &str = "HYPER_STAND_IN";
+    const DESK: &str = "HYPER_DESK";
     #[link(name = "user32", kind = "raw-dylib")]
     unsafe extern "system" { fn SetShellWindow(h: HWND) -> BOOL; }
     unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { DefWindowProcW(h, m, w, l) } }
@@ -157,11 +157,11 @@ mod tests {
     }
     #[test]
     fn explorer_always_comes_back() {
-        let dir = std::env::temp_dir().join(format!("antibloat-stand-in-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hyper-stand-in-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("stand-in.exe");
         std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
-        let o = Command::new(std::env::current_exe().unwrap()).args(["--exact", "sys::explorer::tests::ends_and_comes_back", "--ignored"]).env(EXE, &exe).env(DESK, format!("AntiBloat test explorer {}", std::process::id())).output().unwrap();
+        let o = Command::new(std::env::current_exe().unwrap()).args(["--exact", "sys::explorer::tests::ends_and_comes_back", "--ignored"]).env(EXE, &exe).env(DESK, format!("Hyper test explorer {}", std::process::id())).output().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let t = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(o.status.success() && t.contains("1 passed"), "{t}");

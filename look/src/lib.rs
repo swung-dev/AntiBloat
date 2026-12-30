@@ -1,4 +1,4 @@
-//! DLL that themes Explorer and the shell flyouts from inside. Restores everything when AntiBloat exits.
+//! DLL that themes Explorer and the shell flyouts from inside. Restores everything when Hyper exits.
 mod files;
 mod hot;
 mod rules;
@@ -25,11 +25,11 @@ pub fn host() -> String { file_of(None).rsplit('\\').next().unwrap_or("").to_low
 pub fn log(s: &str) {
     if !LOOK.read().is_ok_and(|l| l.log) { return; }
     use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join(format!("antibloat-look-{}.log", host()))) { let _ = writeln!(f, "{s}"); }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join(format!("hyper-look-{}.log", host()))) { let _ = writeln!(f, "{s}"); }
 }
 fn read() { let t = path(); let t = t.rsplit_once('\\').and_then(|(d, _)| std::fs::read_to_string(format!("{d}\\look.txt")).ok()).unwrap_or_default(); if let Ok(mut l) = LOOK.write() { let log = l.log; *l = Look::parse(&t); l.log |= log; } }
 
-/// Runs until AntiBloat exits or signals the end. `owner`: process handle, `news`: event for a changed look.txt. We close both.
+/// Runs until Hyper exits or signals the end. `owner`: process handle, `news`: event for a changed look.txt. We close both.
 pub fn begin(owner: isize, news: isize) {
     if std::mem::replace(&mut *BUSY.lock().unwrap_or_else(|e| e.into_inner()), true) { return; }
     let (owner, news) = (HANDLE(owner as _), HANDLE(news as _));
@@ -68,13 +68,13 @@ fn hear_libraries() {
     });
 }
 
-/// Hook procedure used for loading the DLL. The message "AntiBloat.Look" carries the two handles.
+/// Hook procedure used for loading the DLL. The message "Hyper.Look" carries the two handles.
 #[unsafe(no_mangle)]
 pub extern "system" fn door(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code >= 0 && l.0 != 0 {
         let m = unsafe { &*(l.0 as *const CWPSTRUCT) };
         static WORD: AtomicIsize = AtomicIsize::new(0);
-        if WORD.load(SeqCst) == 0 { WORD.store(unsafe { RegisterWindowMessageW(w!("AntiBloat.Look")) } as isize, SeqCst); }
+        if WORD.load(SeqCst) == 0 { WORD.store(unsafe { RegisterWindowMessageW(w!("Hyper.Look")) } as isize, SeqCst); }
         if m.message as isize == WORD.load(SeqCst) && m.wParam.0 != 0 {
             let (owner, news) = (m.wParam.0 as isize, m.lParam.0);
             unsafe {

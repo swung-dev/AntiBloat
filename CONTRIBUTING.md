@@ -5,7 +5,7 @@
 ```
 .\build.cmd -Install      installs Rust and the C++ build tools if needed, then builds
 .\build.cmd -Test -Run    tests, builds and starts
-.\release.ps1             also creates dist\AntiBloat-<version>.zip
+.\release.ps1             also creates dist\Hyper-<version>.zip
 ```
 
 Plain cargo works too. You need stable Rust 1.100 or newer and the "Desktop development with C++" workload. `build.rs` compiles the DLL in `look/` and embeds it.

@@ -4,7 +4,7 @@ use crate::{config, sys, ui::{draw::*, sign, theme, win::{self, DONE, View}}};
 use std::{cell::Cell, path::{Path, PathBuf}};
 use windows::{Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::{EM_SETCUEBANNER, EM_SETMARGINS, SetWindowTheme}, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::{HSTRING, w}};
 
-pub fn file() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("antibloat-notes-{}.txt", std::process::id())) } else { config::home().join("Quick notes.txt") } }
+pub fn file() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("hyper-notes-{}.txt", std::process::id())) } else { config::home().join("Quick notes.txt") } }
 const LINE: &str = "----------------------------------------";
 /// Prepends, using a temp file and rename
 fn put(f: &Path, when: &str, text: &str) -> std::io::Result<()> {
@@ -43,7 +43,7 @@ pub fn toggle() {
     let x = (s.all.left + s.all.right - w) / 2;
     let gap = ((config::cfg().num("bar_height") + 10.0) * k) as i32;
     let y = if low { s.all.bottom - gap - hh } else { s.all.top + gap };
-    let mut style = win::floating("AntiBloat.Note");
+    let mut style = win::floating("Hyper.Note");
     style.title = "Quick note";
     style.style = WS_POPUP | WS_CLIPCHILDREN;
     style.ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;

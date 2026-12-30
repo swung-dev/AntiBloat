@@ -1,4 +1,4 @@
-//! BloatCord: Discord's own page in a window of the browser's engine, with a profile of its own. Here is only what stands beside it: the icon near the clock, the two keys, and the start. The window itself is `fox/inside/cord.sys.mjs`.
+//! hCord: Discord's own page in a window of the browser's engine, with a profile of its own. Here is only what stands beside it: the icon near the clock, the two keys, and the start. The window itself is `fox/inside/cord.sys.mjs`.
 //! It is no other Discord client. Discord sees its page in a browser, and nothing here reads a message or a sign-in.
 use crate::{
     config::{self, cfg}, files::ops, fox,
@@ -10,12 +10,12 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-pub const CLASS: &str = "AntiBloat.Cord";
+pub const CLASS: &str = "Hyper.Cord";
 /// The engine has written `cord.txt`, see `Cord.tell`
 const NEWS: u32 = WM_APP + 171;
 const TRAY: u32 = win::APP + 172;
 const SHOW: u32 = win::APP + 173;
-/// A new version of AntiBloat takes over. Discord itself stays open.
+/// A new version of Hyper takes over. Discord itself stays open.
 pub const RENEW: u32 = win::APP + 174;
 const LOOK: usize = 1;
 const MUTE: i32 = 1;
@@ -31,7 +31,7 @@ fn read() -> Option<State> { let s = std::fs::read_to_string(fox::home().join("c
 pub fn run(args: &[String]) {
     unsafe { let _ = OleInitialize(None); }
     if fox::engine().is_none() { return crate::web::load_for_cord(); }
-    if !crate::first("AntiBloat.Cord.App") { if let Some(h) = win::other(CLASS) { win::post(h, SHOW, 0, 0); } return; }
+    if !crate::first("Hyper.Cord.App") { if let Some(h) = win::other(CLASS) { win::post(h, SHOW, 0, 0); } return; }
     let there = fox::cord_window().is_some();
     if !there { if args.first().is_some_and(|a| a == "again") { return; } let _ = std::fs::remove_file(fox::home().join("cord.txt")); }
     let Ok(h) = made() else { return };
@@ -45,7 +45,7 @@ pub fn run(args: &[String]) {
 struct Cord { me: HWND, state: State, /** Discord was there once */ up: bool, since: Instant, keys: bool, /** The bar of Windows came again and has forgotten the icon */ again: u32 }
 fn made() -> windows::core::Result<HWND> {
     let v = Cord { me: HWND::default(), state: State::default(), up: false, since: Instant::now(), keys: false, again: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) } };
-    let (h, v) = win::open(v, win::Style { class: CLASS, title: "BloatCord", style: WS_OVERLAPPED, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: CLASS, title: "hCord", style: WS_OVERLAPPED, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None })?;
     v.borrow_mut().me = h;
     ops::menus_dark(theme().dark);
     icon(h, Some(&State::default()), false);
@@ -53,7 +53,7 @@ fn made() -> windows::core::Result<HWND> {
 }
 /// What stands at the icon near the clock
 fn words(s: &State) -> String {
-    let mut l = vec!["BloatCord".to_string()];
+    let mut l = vec!["hCord".to_string()];
     if s.unread > 0 { l.push(format!("{} unread", s.unread)); } else if s.dot { l.push("new messages".into()); }
     if s.call { l.push(if s.deaf { "in a call, deafened" } else if s.mute { "in a call, muted" } else { "in a call" }.into()); }
     l.join(", ")
@@ -122,7 +122,7 @@ impl Cord {
             Act::Stereo => set(&|c| c.stereo ^= true),
             Act::Stable => set(&|c| c.place = "stable".into()), Act::Ptb => set(&|c| c.place = "ptb".into()), Act::Canary => set(&|c| c.place = "canary".into()),
             Act::Forget => {
-                let sure = unsafe { MessageBoxW(Some(self.me), w!("You are signed out of Discord in BloatCord, and everything it has kept here is erased. Your account and your messages stay as they are."), w!("BloatCord"), MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND) };
+                let sure = unsafe { MessageBoxW(Some(self.me), w!("You are signed out of Discord in hCord, and everything it has kept here is erased. Your account and your messages stay as they are."), w!("hCord"), MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND) };
                 if sure == IDOK { self.say("forget"); }
             }
         }
@@ -156,9 +156,9 @@ mod tests {
     #[test]
     fn the_icon_says_how_it_is() {
         let s = |unread, dot, call, mute, deaf| words(&State { unread, dot, call, mute, deaf, ..Default::default() });
-        assert_eq!(s(0, false, false, false, false), "BloatCord");
-        assert_eq!(s(3, true, true, true, false), "BloatCord, 3 unread, in a call, muted");
-        assert_eq!(s(0, true, true, true, true), "BloatCord, new messages, in a call, deafened");
+        assert_eq!(s(0, false, false, false, false), "hCord");
+        assert_eq!(s(3, true, true, true, false), "hCord, 3 unread, in a call, muted");
+        assert_eq!(s(0, true, true, true, true), "hCord, new messages, in a call, deafened");
     }
     /// The page is Discord's, so nothing of it is taken for more than numbers
     #[test]

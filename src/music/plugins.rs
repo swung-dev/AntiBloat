@@ -8,11 +8,11 @@ const TOOL: (&str, &str) = ("https://github.com/spicetify/cli/releases/download/
 const MARKET: (&str, &str) = ("https://github.com/spicetify/marketplace/releases/download/v1.0.12/marketplace.zip", "43c8ccff189636cf2a8e8b5ca77e87487d22599ff8dc53b692170f92cbbb4e16");
 const HOSTS: &[&str] = &["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 const VERSIONS: &str = "2.46.7 1.0.12";
-/// The one of AntiBloat, for likes, the queue and lyrics in the bar
+/// The one of Hyper, for likes, the queue and lyrics in the bar
 const MINE: &str = "antibloat.js";
 /// Names and words for the ones that come along, in place of what their files say
 const KNOWN: [(&str, &str, &str); 15] = [
-    (MINE, "AntiBloat in the bar", "Likes, the queue and the words of a song on the page Music of the bar"),
+    (MINE, "Hyper in the bar", "Likes, the queue and the words of a song on the page Music of the bar"),
     ("marketplace", "Marketplace", "Everything people have shared, to add from inside Spotify"),
     ("lyrics-plus", "Lyrics", "Words from several places that move along with the song"),
     ("new-releases", "New releases", "What the artists you follow have just brought out"),
@@ -158,7 +158,7 @@ fn told(at: &Path, name: &str) -> (String, String) {
 pub mod tests {
     use super::*;
     pub fn some() -> Vec<Plugin> { KNOWN.iter().enumerate().map(|(n, k)| Plugin { name: k.0.into(), title: k.1.into(), about: if n == 4 { String::new() } else { k.2.into() }, on: n % 3 != 1, at: PathBuf::new() }).collect() }
-    fn made(name: &str) -> Plugins { let d = std::env::temp_dir().join(format!("antibloat-plugins-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(d.join("home")).unwrap(); Plugins { home: d.join("home"), theirs: d.join("theirs") } }
+    fn made(name: &str) -> Plugins { let d = std::env::temp_dir().join(format!("hyper-plugins-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(d.join("home")).unwrap(); Plugins { home: d.join("home"), theirs: d.join("theirs") } }
     #[test]
     fn lists_switches_and_notices_changes() {
         let p = made("a");
@@ -174,7 +174,7 @@ pub mod tests {
         put(p.home.join("in").join("antibloat.js"), "//");
         p.add(&p.home.join("in").join("antibloat.js")).unwrap();
         let l = p.list();
-        assert_eq!(l.iter().map(|p| (p.title.as_str(), p.on)).collect::<Vec<_>>(), [("AntiBloat in the bar", true), ("Marketplace", true), ("Thing", true), ("True shuffle", true)]);
+        assert_eq!(l.iter().map(|p| (p.title.as_str(), p.on)).collect::<Vec<_>>(), [("Hyper in the bar", true), ("Marketplace", true), ("Thing", true), ("True shuffle", true)]);
         assert_eq!(l[2].about, "Does it");
         let key = p.key("1");
         assert!(key.lines().count() == 5 && key != p.key("2"));
@@ -188,7 +188,7 @@ pub mod tests {
     #[test]
     #[ignore = "needs a Spotify on this PC and the internet"]
     fn the_whole_way() {
-        let d = std::env::var_os("AB_KEEP_PLUGINS").map_or(std::env::temp_dir().join(format!("antibloat-whole-way-{}", std::process::id())), PathBuf::from);
+        let d = std::env::var_os("AB_KEEP_PLUGINS").map_or(std::env::temp_dir().join(format!("hyper-whole-way-{}", std::process::id())), PathBuf::from);
         let p = Plugins { home: d.clone(), theirs: PathBuf::from("nowhere") };
         std::fs::create_dir_all(&d).unwrap();
         let there = spicetify::spotify().expect("no Spotify");
@@ -206,7 +206,7 @@ pub mod tests {
     }
     #[test]
     fn half_a_page_is_none() {
-        let d = std::env::temp_dir().join(format!("antibloat-whole-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-whole-{}", std::process::id()));
         std::fs::create_dir_all(d.join("helper")).unwrap();
         std::fs::write(d.join("index.html"), "<script src=\"helper/spicetifyWrapper.js\"></script><script src='/a.js'></script><script src=\"https://x/y.js\">").unwrap();
         std::fs::write(d.join("helper").join("spicetifyWrapper.js"), "").unwrap();

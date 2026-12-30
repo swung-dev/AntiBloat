@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds AntiBloat. The finished program is dist\AntiBloat.exe.
+Builds Hyper. The finished program is dist\HyperDesktop.exe.
 
 .DESCRIPTION
 Looks for Rust and Microsoft's C++ build tools first and says what is missing.
@@ -47,11 +47,11 @@ if ($Test) { cargo test; if ($LASTEXITCODE) { exit 1 } }
 # Messages about faults name the file they come from. Without the folders of whoever builds it
 $sep = [string][char]0x1F
 $env:CARGO_ENCODED_RUSTFLAGS = @('-C', 'target-feature=+crt-static',
-    '--remap-path-prefix', "$env:USERPROFILE\.cargo\registry\src=crates", '--remap-path-prefix', "$PSScriptRoot=antibloat", '--remap-path-prefix', "$env:USERPROFILE=home") -join $sep
+    '--remap-path-prefix', "$env:USERPROFILE\.cargo\registry\src=crates", '--remap-path-prefix', "$PSScriptRoot=hyper", '--remap-path-prefix', "$env:USERPROFILE=home") -join $sep
 try { cargo build --release --locked } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS }
 if ($LASTEXITCODE) { exit 1 }
 New-Item dist -ItemType Directory -Force | Out-Null
-Copy-Item target\release\AntiBloat.exe dist\AntiBloat.exe -Force
-$f = Get-Item dist\AntiBloat.exe
+Copy-Item target\release\HyperDesktop.exe dist\HyperDesktop.exe -Force
+$f = Get-Item dist\HyperDesktop.exe
 Write-Host ("`nDone: {0}, version {1}, {2:N1} MB" -f $f.FullName, $f.VersionInfo.ProductVersion, ($f.Length / 1MB)) -ForegroundColor Green
 if ($Run) { Start-Process $f.FullName }

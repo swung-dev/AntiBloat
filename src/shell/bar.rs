@@ -84,7 +84,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> { begin(screen, false
 pub fn come(screen: Screen) -> windows::core::Result<HWND> { begin(screen, true) }
 fn begin(screen: Screen, slides: bool) -> windows::core::Result<HWND> {
     let b = fresh(screen);
-    let (h, v) = win::open(b, win::floating("AntiBloat.Bar"))?;
+    let (h, v) = win::open(b, win::floating("Hyper.Bar"))?;
     let mut b = v.borrow_mut();
     b.me = h;
     b.settle();
@@ -357,7 +357,7 @@ impl Bar {
             if starts {
                 hot(&mut hots, x - 6.0, 30.0, Hit::Start);
                 let r = rect(x, mid - 9.5, 18.0, 18.0);
-                if t.linux { super::dock::dots(g, r, t.mark()); } else { super::start_mark(g, r.inset(-1.0), t.strong, t.ring); }
+                if t.linux { super::dock::dots(g, r, t.mark()); } else { super::start_mark(g, r.inset(-1.0), t.strong); }
                 rest();
                 x += 34.0;
             }
@@ -403,7 +403,7 @@ impl Bar {
                     let z = rect(ix, (h - icon) / 2.0, icon, icon);
                     let a = super::dock::address(&e.id);
                     let px = (icon * sc).round() as i32;
-                    if e.id == "start" { super::start_mark(g, z.inset(-2.0), t.strong, t.ring); } else if let Some(p) = super::icon(&a, px) { g.image(&p, z, 0.0, 1.0); } else if super::bare(&a, px) { super::tile(g, z, &e.name); }
+                    if e.id == "start" { super::start_mark(g, z.inset(-2.0), t.strong); } else if let Some(p) = super::icon(&a, px) { g.image(&p, z, 0.0, 1.0); } else if super::bare(&a, px) { super::tile(g, z, &e.name); }
                     if wd > one { g.text(&title(w.unwrap_or(0)), rect(ix + icon + 8.0, 0.0, wd - icon - 25.0, h - 1.0), f, if lit { t.strong } else { t.text }, Align::Left); }
                     if w.is_some() { let m = if lit { 14.0 } else { 5.0 }; g.round(rect(x + (wd - 2.0 - m) / 2.0, if low { h - 4.5 } else { 2.0 }, m, 2.5), 1.2, if lit { t.accent } else { t.ash }); }
                     x += wd;
@@ -620,20 +620,20 @@ fn sound(g: &Canvas, r: Rect, level: &[f32; 6], c: Color) { for (i, l) in level.
 pub fn settings_menu(at: POINT, up: bool) {
     use menu::{item, line};
     menu::show(vec![
-        item(sign::GEAR, "AntiBloat settings", || sys::ourselves("--settings")),
+        item(sign::GEAR, "Hyper settings", || sys::ourselves("--settings")),
         item(sign::SHIELD, "Remove bloat", || sys::ourselves("--settings debloat")),
         line(),
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
-        item("\u{E774}", "BloatBrowser", || sys::ourselves("--web")),
-        item("\u{E8BD}", "BloatCord", || sys::ourselves("--cord")),
-        item("\u{E8D6}", "BloatMusic", || sys::ourselves("--music")),
-        item("\u{E714}", "BloatClip", || sys::ourselves("--clip")),
-        item("\u{E756}", "BloatTerm", || sys::ourselves("--term")),
+        item("\u{E774}", "hBrowser", || sys::ourselves("--web")),
+        item("\u{E8BD}", "hCord", || sys::ourselves("--cord")),
+        item("\u{E8D6}", "hMusic", || sys::ourselves("--music")),
+        item("\u{E714}", "hClip", || sys::ourselves("--clip")),
+        item("\u{E756}", "hTerm", || sys::ourselves("--term")),
         item(sign::GEAR, "Windows settings", || sys::start("ms-settings:", "")),
         item(sign::SCREEN, "Show the desktop", super::answers::show_desktop),
         if super::widgets::wanted() { let on = super::widgets::is_moving(); item(if on { sign::CHECK } else { "\u{E7C2}" }, if on { "Done moving" } else { "Move things on the wallpaper" }, move || super::widgets::moving(!on)) } else { item("\u{E121}", "Put a clock on the wallpaper", || sys::ourselves("--settings desk")) },
         line(),
-        item(sign::CLOSE, "Quit AntiBloat", || win::post(sh(|s| s.hub), super::QUIT, 0, 0)),
+        item(sign::CLOSE, "Quit Hyper", || win::post(sh(|s| s.hub), super::QUIT, 0, 0)),
     ], at, up);
 }
 
@@ -742,7 +742,7 @@ mod tests {
         sh(|s| { s.song.title = "A".into(); s.song.playing = true; s.tray = tray::some(); });
         for material in ["solid", "frost", "clear", "paper"] { for shape in ["whole", "float", "pieces"] {
             for (k, v) in [("material", material), ("bar_shape", shape)] { crate::config::set_for_test(k, v); }
-            let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
+            let (h, v) = win::open(fresh(screen), win::floating("Hyper.Test")).unwrap();
             let mut b = v.borrow_mut();
             (b.me, b.unfolded) = (h, true);
             b.settle();
@@ -761,7 +761,7 @@ mod tests {
         for material in ["solid", "paper"] {
         crate::config::set_for_test("material", material);
         sh(|s| { s.song.title = "A".into(); s.song.playing = true; });
-        let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
+        let (h, v) = win::open(fresh(screen), win::floating("Hyper.Test")).unwrap();
         let mut b = v.borrow_mut();
         b.me = h;
         b.settle();
@@ -843,7 +843,7 @@ mod tests {
         for material in ["solid", "clear", "paper"] {
             crate::config::set_for_test("material", material);
             sh(|s| { s.song.title = "A".into(); s.song.playing = true; });
-            let (h, v) = win::open(fresh(screen), win::floating("AntiBloat.Test")).unwrap();
+            let (h, v) = win::open(fresh(screen), win::floating("Hyper.Test")).unwrap();
             let mut b = v.borrow_mut();
             b.me = h;
             b.settle();
@@ -907,7 +907,7 @@ mod tests {
     fn buttons_answer() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         crate::config::set_for_test("design", "linux");
-        let (h, v) = win::open(fresh(win::screens()[0]), win::floating("AntiBloat.Test")).unwrap();
+        let (h, v) = win::open(fresh(win::screens()[0]), win::floating("Hyper.Test")).unwrap();
         let mut b = v.borrow_mut();
         b.me = h;
         b.surface.size(1920, 36);

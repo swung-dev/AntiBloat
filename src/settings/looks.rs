@@ -27,21 +27,21 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
-    ("\u{E8BD}", "BloatCord", "Discord in our design and in a window of its own, without the shop around it. Stays beside the clock, and mutes from every program during a call.", "open:cord"),
-    ("\u{E774}", "BloatBrowser, new from the ground", "On Mozilla's engine instead of the one of Edge. Limits for memory and processor, Leak Guard, Airlock, Spaces, Hyper Private and more.", "open:web"),
-    ("\u{E8D6}", "BloatMusic", "Another look for Spotify: colours, glass, pictures, GIFs or films behind it, letters, motion and plugins. Seen at once, taken out at any time.", "open:music"),
+    ("\u{E8BD}", "hCord", "Discord in our design and in a window of its own, without the shop around it. Stays beside the clock, and mutes from every program during a call.", "open:cord"),
+    ("\u{E774}", "hBrowser, new from the ground", "On Mozilla's engine instead of the one of Edge. Limits for memory and processor, Leak Guard, Airlock, Spaces, Hyper Private and more.", "open:web"),
+    ("\u{E8D6}", "hMusic", "Another look for Spotify: colours, glass, pictures, GIFs or films behind it, letters, motion and plugins. Seen at once, taken out at any time.", "open:music"),
     ("\u{E823}", "Background", "What runs without a window, and whether anybody needs it. End it, or keep it closed.", "idle"),
     ("\u{E977}", "This PC", "Screens, sound, network, Bluetooth, power, mouse and keyboard, without Windows' own Settings.", "page:screens"),
     ("\u{E8B7}", "Files in every program", "Programs open and save with Files instead of the window of Windows. Nothing is loaded into them.", "files_pick"),
     ("\u{E8B0}", "Mouse pointers and blur", "Two sets of pointers, white and black, and a trail when the pointer moves fast.", "page:look"),
     ("\u{E756}", "Win + R", "Our own run box. It finishes names of programs and folders and remembers what you ran.", "key_run"),
-    ("\u{E756}", "BloatTerm", "A terminal with tabs, splits and search, in the colours of your desktop. PowerShell, Command Prompt, Git Bash and WSL.", "open:term"),
-    ("\u{E8D6}", "BloatBoard", "A soundboard with keys. Into your microphone through Voicemeeter or VB-CABLE, with Spotify if you like.", "open:board"),
-    ("\u{E7C8}", "BloatClip", "Press a key in a game, and the last seconds are saved. Records as well, and takes your keys, quality and folder over from OBS.", "open:clip"),
+    ("\u{E756}", "hTerm", "A terminal with tabs, splits and search, in the colours of your desktop. PowerShell, Command Prompt, Git Bash and WSL.", "open:term"),
+    ("\u{E8D6}", "hBoard", "A soundboard with keys. Into your microphone through Voicemeeter or VB-CABLE, with Spotify if you like.", "open:board"),
+    ("\u{E7C8}", "hClip", "Press a key in a game, and the last seconds are saved. Records as well, and takes your keys, quality and folder over from OBS.", "open:clip"),
     ("\u{E774}", "Browsers without the extras", "Edge, Chrome, Brave and Firefox on one page: no offers, no AI, no usage data, less memory. And your secure DNS stays on.", "page:browsers"),
     ("\u{EC4A}", "Optimize", "For games, for everyday use or for a weak PC. One list, chosen for this PC, with few processes and nothing that cannot be undone.", "page:optimize"),
     ("\u{E7FC}", "A boost while you play", "Programs behind the game step back, and Windows gives full power. What you hear, record or steer with is left alone, and so is the game.", "boost"),
-    ("\u{E8D6}", "A player Windows can choose", "AntiBloat Viewer stands under \"Open with\" for music, videos and pictures. Make it the default app under Files, for each type.", "page:files"),
+    ("\u{E8D6}", "A player Windows can choose", "Hyper Viewer stands under \"Open with\" for music, videos and pictures. Make it the default app under Files, for each type.", "page:files"),
     ("\u{E8FD}", "Settings with room to breathe", "Eleven areas instead of 21 pages, closed groups, the rare settings behind one line, and a search for all of them at the upper left.", "page:debloat"),
     ("\u{E8B7}", "Files looks like File Explorer", "Columns with lines, exact sizes and dates, yellow folders, groups that fold, and the letters of Windows.", "page:files"),
     ("\u{F246}", "Two templates, and your own", "WinLix, or like Windows 11 with a wallpaper of its own. Save your look under a name, and go back to what you had.", "page:templates"),
@@ -61,7 +61,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E7BA}", "Defender, SmartScreen and UAC", "They can be turned off now, at the end of the debloater. Recommended: keep them on.", "page:debloat"),
     ("\u{EA99}", "X-Lite level", "As few processes as Windows allows, and they stay off. Read the red lines first.", "page:debloat"),
     ("\u{E916}", "Smoother animations", "Everything slides out of the bar in one movement. You can turn them down here.", "page:look"),
-    ("\u{E91B}", "AntiBloat picks your wallpaper", "Black pictures in the dark theme, white ones in the light theme. Anime, space, nature and more, changed as often as you like.", "page:wall"),
+    ("\u{E91B}", "Hyper picks your wallpaper", "Black pictures in the dark theme, white ones in the light theme. Anime, space, nature and more, changed as often as you like.", "page:wall"),
     ("\u{E72E}", "Mullvad moved", "It has its own page in the panel and here in the settings. The lock in the bar is optional now.", "page:vpn"),
     ("\u{E7F4}", "Apps open where you are", "Start an app on Desktop 2 and it stays on Desktop 2.", "apps_here"),
     ("\u{E767}", "Spotify's own volume", "The slider on the Music page now moves the one in Spotify. Restart Spotify once.", "page:link"),
@@ -73,7 +73,7 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E714}", "Films of the screen", "Type film in Start, choose an area, press Stop. The ruler beside it measures between edges.", "film_sound"),
     ("\u{E767}", "Sound on the wallpaper", "Bars along the lower edge that move with your music.", "page:desk"),
     ("\u{E8D7}", "App permissions", "Which app may use your microphone, camera or location, and when it last did.", "page:rights"),
-    ("\u{E74D}", "What a program left behind", "After its uninstaller AntiBloat finds folders, shortcuts and autostart that stayed. In the settings under Apps.", "page:apps"),
+    ("\u{E74D}", "What a program left behind", "After its uninstaller Hyper finds folders, shortcuts and autostart that stayed. In the settings under Apps.", "page:apps"),
     ("\u{E8A9}", "A setup for a new PC", "One file with what you took out of Windows, your programs and your look.", "page:get"),
     ("\u{E121}", "On the wallpaper", "A clock with five faces, the song and its words, weather, month, load, a photo, days until something, your last note.", "page:desk"),
     ("\u{E7C4}", "All windows at a glance", "An overview, our own Alt + Tab, places for windows with Shift, corners that do something, rules for apps. Keep an eye on any window as a small live picture.", "page:windows"),
@@ -85,9 +85,9 @@ const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E8F1}", "Shelf", "Drop files on the bar and drag them on from there later.", "shelf"),
     ("\u{E753}", "The bar can do more", "Weather, the words of the song, copying, a text of your own, and the order you like.", "page:bar"),
     ("\u{E896}", "Get apps", "49 good programs for a new PC. Tick them and press once.", "page:get"),
-    ("\u{E72E}", "What it touches", "Every change, file and connection of AntiBloat on one page.", "page:trust"),
-    ("\u{E895}", "New versions", "AntiBloat tells you when there is one. It asks GitHub once a day and sends nothing about you.", "updates"),
-    ("\u{E790}", "Themes for everything", "Nineteen themes, frosted glass, icon styles and fonts. One press changes every window of AntiBloat.", "page:look"),
+    ("\u{E72E}", "What it touches", "Every change, file and connection of Hyper on one page.", "page:trust"),
+    ("\u{E895}", "New versions", "Hyper tells you when there is one. It asks GitHub once a day and sends nothing about you.", "updates"),
+    ("\u{E790}", "Themes for everything", "Nineteen themes, frosted glass, icon styles and fonts. One press changes every window of Hyper.", "page:look"),
     ("\u{E91B}", "Wallpapers it paints itself", "Hills, waves, an aurora and more, in the colours of your theme and in the size of your screen. Your own comes back exactly.", "page:wall"),
     ("\u{E8D6}", "Music you can see", "The page Music moves with the real sound of your player. Press the cover for the whole page. A right click there changes the kind.", "music_show"),
     ("\u{E72E}", "Mullvad in the panel", "Change the location, connect and disconnect without opening Mullvad.", "page:vpn"),
@@ -182,7 +182,7 @@ impl Settings {
 pub(super) fn pictures() -> Option<std::path::PathBuf> {
     if crate::DRY { return None; }
     use windows::Win32::UI::Shell::*;
-    unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); Some(std::path::PathBuf::from(s?).join("AntiBloat")) }
+    unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); Some(std::path::PathBuf::from(s?).join("Hyper Desktop")) }
 }
 /// Unused file name in Downloads
 fn keep(p: &crate::sys::media::Pixels) -> Option<std::path::PathBuf> {
@@ -190,7 +190,7 @@ fn keep(p: &crate::sys::media::Pixels) -> Option<std::path::PathBuf> {
     use windows::Win32::UI::Shell::*;
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
     let d = unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok()?; windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); std::path::PathBuf::from(s) };
-    let to = crate::files::ops::free(&d.join("AntiBloat desktop.png"));
+    let to = crate::files::ops::free(&d.join("Hyper desktop.png"));
     crate::viewer::picture::save((p.w, p.h, &p.data), &to).ok()?;
     Some(to)
 }

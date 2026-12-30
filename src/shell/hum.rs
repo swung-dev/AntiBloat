@@ -15,7 +15,7 @@ pub fn build(main: Screen) {
     let h = HWND(OPEN.get() as _);
     if cfg().get("wall_sound") == "off" { if !h.is_invalid() { OPEN.set(0); win::close(h); } return; }
     if !h.is_invalid() { return win::post(h, super::RELOAD, 0, 0); }
-    let mut s = win::floating("AntiBloat.Hum");
+    let mut s = win::floating("Hyper.Hum");
     s.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
     let Ok((h, v)) = win::open(Hum { me: HWND::default(), screen: main, surface: Surface::default(), ear: None, show: Show::default(), empty: true }, s) else { return };
     OPEN.set(h.0 as isize);

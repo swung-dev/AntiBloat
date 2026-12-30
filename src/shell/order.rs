@@ -21,7 +21,7 @@ pub fn toggle() {
     if !h.is_invalid() { return win::post(h, WM_CLOSE, 0, 0); }
     let s = win::screen_at(win::pointer());
     let (x, y) = ((s.all.left + s.all.right - (W * s.scale) as i32) / 2, s.all.top + (s.all.bottom - s.all.top) * 22 / 100);
-    let mut style = win::floating("AntiBloat.Run");
+    let mut style = win::floating("Hyper.Run");
     style.title = "Run";
     style.style = WS_POPUP;
     style.ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;

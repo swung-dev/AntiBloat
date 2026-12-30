@@ -13,7 +13,7 @@ const TIP: f32 = 28.0; // the line with the name
 const MOST: usize = 5; // icons in one row of the flyout
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
-    let (h, v) = win::open(Island { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), more: Glide::at(0.0), open: false, hover: None, hots: vec![], last: String::new(), wide: 0.0 }, win::floating("AntiBloat.Island"))?;
+    let (h, v) = win::open(Island { me: HWND::default(), screen, surface: Surface::default(), shown: Glide::at(0.0), more: Glide::at(0.0), open: false, hover: None, hots: vec![], last: String::new(), wide: 0.0 }, win::floating("Hyper.Island"))?;
     v.borrow_mut().me = h;
     Ok(h)
 }
@@ -178,7 +178,7 @@ mod tests {
             let s = crate::monkey::furnish(true, "dark");
             for (k, v) in [("material", material), ("dock_float", float)] { crate::config::set_for_test(k, v); }
             sh(|s| (s.volume, s.battery) = (Some((0.6, false)), Some((70, false))));
-            let (_, v) = win::open(Island { me: HWND::default(), screen: s, surface: Surface::default(), shown: Glide::at(1.0), more: Glide::at(0.0), open: false, hover: None, hots: vec![], last: String::new(), wide: 0.0 }, win::floating("AntiBloat.Test")).unwrap();
+            let (_, v) = win::open(Island { me: HWND::default(), screen: s, surface: Surface::default(), shown: Glide::at(1.0), more: Glide::at(0.0), open: false, hover: None, hots: vec![], last: String::new(), wide: 0.0 }, win::floating("Hyper.Test")).unwrap();
             let mut v = v.borrow_mut();
             sh(|s| s.tray = tray::some());
             v.paint();
@@ -200,7 +200,7 @@ mod tests {
         for theme in ["dark", "light"] {
             let s = crate::monkey::furnish(true, theme);
             sh(|s| (s.volume, s.battery) = (Some((0.6, false)), Some((70, false))));
-            let (_, v) = win::open(Island { me: HWND::default(), screen: s, surface: Surface::default(), shown: Glide::at(1.0), more: Glide::at(1.0), open: true, hover: Some(Hit::Sound), hots: vec![], last: String::new(), wide: 0.0 }, win::floating("AntiBloat.Test")).unwrap();
+            let (_, v) = win::open(Island { me: HWND::default(), screen: s, surface: Surface::default(), shown: Glide::at(1.0), more: Glide::at(1.0), open: true, hover: Some(Hit::Sound), hots: vec![], last: String::new(), wide: 0.0 }, win::floating("Hyper.Test")).unwrap();
             let mut v = v.borrow_mut();
             sh(|s| s.tray = tray::some());
             v.paint();

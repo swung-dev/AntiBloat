@@ -13,8 +13,8 @@ pub struct Look { pub id: &'static str, pub name: &'static str, dark: Half, ligh
 /// The first is the original look. `theme()` provides its colours, these are only for the preview.
 pub const LOOKS: &[Look] = &[
     Look { id: "plain", name: "Black and white", code: [None, None],
-        dark: [0x0E0E0E, 0x161616, 0x202020, 0x2A2A2A, 0x2B2B2B, 0x464646, 0x9A9A9A, 0xD2D2D2, 0xECECEC, 0xECECEC, 0xFF6B1A, 0x4CC38A, 0xE8B04B, 0xF2686B],
-        light: [0xF6F6F6, 0xFFFFFF, 0xE7E7E7, 0xE4E4E4, 0xDCDCDC, 0xC4C4C4, 0x646464, 0x242424, 0x0A0A0A, 0x111111, 0xFF6B1A, 0x18794E, 0x8F5B00, 0xC62A2F] },
+        dark: [0x0E0E0E, 0x161616, 0x202020, 0x2A2A2A, 0x2B2B2B, 0x464646, 0x9A9A9A, 0xD2D2D2, 0xECECEC, 0xECECEC, 0xECECEC, 0x4CC38A, 0xE8B04B, 0xF2686B],
+        light: [0xF6F6F6, 0xFFFFFF, 0xE7E7E7, 0xE4E4E4, 0xDCDCDC, 0xC4C4C4, 0x646464, 0x242424, 0x0A0A0A, 0x111111, 0x111111, 0x18794E, 0x8F5B00, 0xC62A2F] },
     Look { id: "midnight", name: "Midnight", code: [None, None],
         dark: [0x0B1020, 0x111831, 0x19223F, 0x222D52, 0x1E2846, 0x3C4A78, 0x8F9CC4, 0xD3DBF5, 0xF5F7FF, 0x7AA2FF, 0x5B8CFF, 0x57C79B, 0xE9BC62, 0xF27B8A],
         light: [0xEEF2FC, 0xFFFFFF, 0xDEE6F8, 0xD3DDF4, 0xCDD8F0, 0xADBCE0, 0x4F5E86, 0x1A2340, 0x0A1024, 0x2F5FD0, 0x3F74EA, 0x17764F, 0x865906, 0xBC2F45] },
@@ -163,12 +163,12 @@ mod tests {
     fn grounds(t: &Theme) -> [Color; 9] { [t.back, t.card, t.fold, t.raised, t.line, t.faint, t.ash, t.text, t.strong] }
     /// Without "Colour everywhere" backgrounds, lines and texts have no colour, whatever theme, accent, wallpaper or song
     #[test]
-    fn black_stays_black_if_wanted() {
+    fn grey_stays_grey_if_wanted() {
         for l in LOOKS { for accent in ["FFFFFF", "4C8DFF"] { for half in ["dark", "light"] { for design in ["linux", "clean"] {
             for (k, v) in [("design", design), ("color_all", "off"), ("theme", half), ("colors", l.id), ("accent", accent)] { config::set_for_test(k, v); }
             let mut t = theme();
             for _ in 0..2 {
-                assert!(grounds(&t).iter().all(|c| c.0 >> 16 == c.0 >> 8 & 255 && c.0 >> 8 & 255 == c.0 & 255) && (half == "light" || t.back.0 == 0), "{} {half} {design}", l.name);
+                assert!(grounds(&t).iter().all(|c| c.0 >> 16 == c.0 >> 8 & 255 && c.0 >> 8 & 255 == c.0 & 255) && (half == "light" || t.back.0 < 0x101010), "{} {half} {design}", l.name);
                 tinted(&mut t, Color(0x3060F0, 1.0), false);
             }
         } } } }
@@ -211,12 +211,12 @@ mod tests {
             assert_eq!(["colors", "accent", "colors_from"].map(|k| c.get(k)), want, "{k} {v}");
         }
     }
-    /// The default theme must match 1.8.4 exactly
+    /// The default look of 2.0: greys in clear steps, no pure black and no pure white on it, and no colour but where something is good or bad
     #[test]
-    fn the_old_look_stays() {
+    fn the_usual_look() {
         config::set_for_test("colors", "plain");
-        let want = [("linux", "dark", "000000 0C0C0C 161616 232323 2A2A2A 4A4A4A 8C8C8C E4E4E4 FFFFFF FFFFFF FF6B1A 4CC38A E8B04B F2686B 1ED760"), ("linux", "light", "FFFFFF F7F7F7 F1F1F1 E4E4E4 E2E2E2 C4C4C4 666666 1C1C1C 000000 111111 FF6B1A 18794E 8F5B00 C62A2F 12A84A"),
-            ("clean", "dark", "000000 0F0F0F 1C1C1C 232323 262626 3A3A3A 909090 DADADA FFFFFF FFFFFF FF6B1A 4CC38A E8B04B F2686B 1ED760"), ("clean", "light", "F6F6F6 FFFFFF E7E7E7 E4E4E4 DCDCDC C4C4C4 646464 242424 0A0A0A 111111 FF6B1A 18794E 8F5B00 C62A2F 12A84A")];
+        let want = [("linux", "dark", "0C0C0C 141414 1D1D1D 2A2A2A 2C2C2C 4A4A4A 969696 D6D6D6 ECECEC ECECEC ECECEC 4CC38A E8B04B F2686B ECECEC"), ("linux", "light", "FFFFFF F7F7F7 F1F1F1 E4E4E4 E2E2E2 C4C4C4 666666 1C1C1C 000000 111111 111111 18794E 8F5B00 C62A2F 111111"),
+            ("clean", "dark", "0E0E0E 161616 202020 2A2A2A 2B2B2B 464646 9A9A9A D2D2D2 ECECEC ECECEC ECECEC 4CC38A E8B04B F2686B ECECEC"), ("clean", "light", "F6F6F6 FFFFFF E7E7E7 E4E4E4 DCDCDC C4C4C4 646464 242424 0A0A0A 111111 111111 18794E 8F5B00 C62A2F 111111")];
         for (design, half, all) in want {
             config::set_for_test("design", design); config::set_for_test("theme", half);
             let t = theme();

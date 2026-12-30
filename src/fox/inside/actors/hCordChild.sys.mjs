@@ -1,7 +1,7 @@
 import { names, find, weave } from "resource://bloat/parts.sys.mjs";
 import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 // Beside Discord's page: presses its own buttons and reads whether they are on. It never reads messages, names or the sign-in.
-export class BloatCordChild extends JSWindowActorChild {
+export class hCordChild extends JSWindowActorChild {
   handleEvent(e) {
     if (e.type === "DOMContentLoaded") return this.sendAsyncMessage("cord-here");
     // A press on a message makes the page ask for its window, which may be out of sight

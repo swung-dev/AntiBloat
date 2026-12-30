@@ -15,7 +15,7 @@ struct Panel { me: HWND, screen: Screen, blind: super::hang::Blind, surface: Sur
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     if cfg().linux() { return super::pages::open(screen); }
-    let mut style = win::floating("AntiBloat.Panel");
+    let mut style = win::floating("Hyper.Panel");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Quick panel";
     let (h, v) = win::open(fresh(screen), style)?;

@@ -87,7 +87,7 @@ mod tests {
         crate::monkey::apart("browsers");
         for (theme, w, h) in [("dark", 1080, 740), ("light", 1080, 740), ("dark", 860, 520)] {
             crate::monkey::furnish(true, theme);
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Settings::new("browsers", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;

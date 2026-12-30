@@ -1,11 +1,11 @@
-AntiBloat {version}
-A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager, Notepad for text and code, a viewer for pictures, videos and music, BloatClip for clips of games, and a debloater that can undo everything it does.
+Hyper {version}
+A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager, Notepad for text and code, a viewer for pictures, videos and music, hClip for clips of games, and a debloater that can undo everything it does.
 
 START
-1. Unpack this folder anywhere and open AntiBloat.exe.
+1. Unpack this folder anywhere and open HyperDesktop.exe.
 2. Windows may say "Windows protected your PC", because the file is not signed yet. Click "More info", then "Run anyway".
 3. The settings open. Choose a look. There are two, WinLix and Windows 11, and you can save your own.
-4. To keep it: Settings, AntiBloat, Install. It then starts with Windows. No administrator rights needed.
+4. To keep it: Settings, Hyper, Install. It then starts with Windows. No administrator rights needed.
 
 Nothing is removed from Windows by itself. Look at "Debloat" in the settings: you see each change before it is made, and "History and undo" takes it back.
 
@@ -15,7 +15,7 @@ Settings, Debloat, Browsers: takes offers, AI and background work out of Edge, C
 All of it can be undone under "History and undo".
 
 BLOATCLIP
-Type BloatClip in Start and turn on Replay. In a game, F8 saves the last 30 seconds. Alt + F9 starts and ends a recording.
+Type hClip in Start and turn on Replay. In a game, F8 saves the last 30 seconds. Alt + F9 starts and ends a recording.
 If you have OBS, its keys, quality, devices and folder are taken over on the first start. The rest is on its page Settings.
 The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
@@ -36,7 +36,7 @@ BLOATTERM
 A terminal with tabs. In Files: right click, "Terminal here". Ctrl + Shift + T opens a tab, Ctrl + Shift + D splits it.
 
 BLOATBOARD
-A soundboard. To be heard in calls you need Voicemeeter or VB-CABLE: choose its input in BloatBoard and its output as microphone in Discord.
+A soundboard. To be heard in calls you need Voicemeeter or VB-CABLE: choose its input in hBoard and its output as microphone in Discord.
 
 KEYS
 Windows key ......... Start
@@ -71,10 +71,10 @@ To use it in File Explorer as well: Settings, Files, "Default app for music,
 videos and pictures". Windows asks you once for each type.
 
 BACK TO NORMAL
-Close: right click on the bar, "Quit AntiBloat". The Windows taskbar is back at once.
-No bar, or no menu? Open AntiBloat.exe again: while it runs, that opens the settings.
-Remove: Windows Settings, Apps, AntiBloat, Uninstall.
-No taskbar after it was ended in Windows' Task Manager? Open AntiBloat again and close it as above.
+Close: right click on the bar, "Quit Hyper". The Windows taskbar is back at once.
+No bar, or no menu? Open HyperDesktop.exe again: while it runs, that opens the settings.
+Remove: Windows Settings, Apps, Hyper, Uninstall.
+No taskbar after it was ended in Windows' Task Manager? Open Hyper again and close it as above.
 No desktop at all? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
 
 SPOTIFY AND DISCORD
@@ -86,8 +86,8 @@ Settings, Look, Theme. It changes Windows, your apps and the wallpaper as well.
 Discord, Visual Studio Code and a few others choose for themselves. At the end of the Look page you can let them follow.
 
 GOOD TO KNOW
-- App history in Task Manager counts how long apps are used. It stays on this PC. Off: Settings, AntiBloat.
+- App history in Task Manager counts how long apps are used. It stays on this PC. Off: Settings, Hyper.
 - Made for Windows 11 on normal Intel and AMD PCs.
 - "Windows' own parts as well" (Settings, Look) is off. It gives File Explorer and quick settings the same look, but has to run code inside of them. Leave it off if you play games with anti-cheat.
-- Files cannot change anything in Pictures, Documents, Music or Videos? Then "Controlled folder access" is on in Windows Security. Allow AntiBloat there, under Ransomware protection.
+- Files cannot change anything in Pictures, Documents, Music or Videos? Then "Controlled folder access" is on in Windows Security. Allow Hyper there, under Ransomware protection.
 - For the best file search, let the free program "Everything" run in the background.

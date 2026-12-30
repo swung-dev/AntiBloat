@@ -1,4 +1,4 @@
-//! BloatMusic: another look for the Spotify that is installed. Colours, pictures, GIFs and films behind it, glass, letters, motion and plugins.
+//! hMusic: another look for the Spotify that is installed. Colours, pictures, GIFs and films behind it, glass, letters, motion and plugins.
 //! The idea, the styles in `inside` and much of the way it works come from Kify of K Suite (MIT, see THIRD-PARTY.md). Songs, signing in and spoken adverts stay Spotify's.
 mod dress;
 mod look;
@@ -24,7 +24,7 @@ use windows::{
 };
 use work::{Job, News, ask};
 
-const CLASS: &str = "AntiBloat.Music";
+const CLASS: &str = "Hyper.Music";
 const NEWS: u32 = win::APP + 160; // w: Box<News>
 const READ: u32 = win::APP + 161; // w: Box<preview::Read>
 const CHOSE: u32 = win::APP + 162; // w: Box<(&'static str, PathBuf)>
@@ -56,7 +56,7 @@ fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) &&
 pub fn run(what: &str) {
     if what == "play" { let k = look::load(); work::refresh(&k); if let Some(d) = sys::spicetify::spotify() { sys::start_now(&d.join("Spotify.exe").to_string_lossy(), "", None, false); } return; }
     unsafe { let _ = OleInitialize(None); }
-    if !crate::first("AntiBloat.BloatMusic") && let Some(h) = win::other(CLASS) { if unsafe { IsIconic(h) }.as_bool() { unsafe { let _ = ShowWindow(h, SW_RESTORE); } } return win::call_over(h); }
+    if !crate::first("Hyper.hMusic") && let Some(h) = win::other(CLASS) { if unsafe { IsIconic(h) }.as_bool() { unsafe { let _ = ShowWindow(h, SW_RESTORE); } } return win::call_over(h); }
     let Ok(h) = made(0.0).inspect_err(|e| crate::log(&format!("music: {e}"))) else { return };
     unsafe { DragAcceptFiles(h, true); let _ = ShowWindow(h, if cfg().music.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
@@ -69,7 +69,7 @@ pub fn run(what: &str) {
 fn made(scale: f32) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(cfg().music.size, (1080.0, 700.0), (900.0, 560.0), scale);
     let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, scroll: Glide::at(0.0), tall: 0.0, drag: None, look: look::load(), kept: look::kept(), page: Page::Looks, preview: Preview::new(), fonts: vec![], plugins: vec![], news: None, busy: false, picker: None, typing: None };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Music", title: "BloatMusic", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "Hyper.Music", title: "hMusic", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;

@@ -1,4 +1,4 @@
-//! BloatBrowser. The browser itself runs in the engine (`fox`). Here is only its start, and the small window that loads the engine the first time.
+//! hBrowser. The browser itself runs in the engine (`fox`). Here is only its start, and the small window that loads the engine the first time.
 use crate::{
     config, files::ops, fox, shell::{self, sh},
     ui::{draw::*, kit::{self, Kit}, theme, win::{self, DONE, View}},
@@ -8,7 +8,7 @@ use windows::{
     core::PCWSTR,
 };
 
-const CLASS: &str = "AntiBloat.Browser";
+const CLASS: &str = "Hyper.Browser";
 const STEP: u32 = win::APP + 160; // w: bytes that are there, l: all of them
 const DONE_WITH: u32 = win::APP + 161; // w: Box<Result<(), String>>
 const TOP: f32 = 44.0;
@@ -23,11 +23,11 @@ pub fn run(args: &[String]) {
         match fox::start(private, url.as_deref()) { Ok(()) => return crate::sys::ourselves("--web renew"), Err(e) => { crate::log(&format!("browser: {e}")); why = Some(e.to_string()); } }
     }
     unsafe { let _ = OleInitialize(None); }
-    if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); }
+    if !crate::first("Hyper.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); }
     window(private, url, why, false);
 }
-/// BloatCord needs the same engine
-pub fn load_for_cord() { if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); } window(false, None, None, true); }
+/// hCord needs the same engine
+pub fn load_for_cord() { if !crate::first("Hyper.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); } window(false, None, None, true); }
 fn window(private: bool, url: Option<String>, why: Option<String>, cord: bool) {
     let Ok(h) = made(0.0, private, url, why, cord).inspect_err(|e| crate::log(&format!("browser: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, SW_SHOWNORMAL); }
@@ -38,12 +38,12 @@ fn window(private: bool, url: Option<String>, why: Option<String>, cord: bool) {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Min, Max, Close, Load }
-struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** For BloatCord, not for the browser */ cord: bool, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
+struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** For hCord, not for the browser */ cord: bool, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
 /// `scale`: only for tests, 0 uses the screen's
 fn made(scale: f32, private: bool, url: Option<String>, why: Option<String>, cord: bool) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(None, (560.0, 330.0), (560.0, 330.0), scale);
     let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, private, url, why, cord, loads: None };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Browser", title: "BloatBrowser", style: WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "Hyper.Browser", title: "hBrowser", style: WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;
@@ -72,7 +72,7 @@ impl Window {
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit::new(c, t, self.hover);
-            let name = if self.cord { "BloatCord" } else { "BloatBrowser" };
+            let name = if self.cord { "hCord" } else { "hBrowser" };
             if let Some(i) = shell::icon(if self.cord { "own:cord" } else { "own:web" }, (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
             k.say(name, rect(42.0, 0.0, 160.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
             let (x, w) = (34.0, self.w - 68.0);

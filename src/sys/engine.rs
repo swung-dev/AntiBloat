@@ -237,7 +237,7 @@ fn blocks(b: &[u8], w: usize, h: usize, format: i32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn made(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-engine-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
+    fn made(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("hyper-engine-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
     fn tex(format: i32, w: i32, h: i32, real: (i32, i32), packed: Option<usize>, data: &[u8]) -> Vec<u8> {
         let mut b = b"TEXV0005\0TEXI0001\0".to_vec();
         for n in [format, 0, w, h, real.0, real.1, 0] { b.extend(n.to_le_bytes()); }

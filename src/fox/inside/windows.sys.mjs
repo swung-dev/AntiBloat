@@ -1,4 +1,4 @@
-// What a window of BloatBrowser has beside what the engine gives it
+// What a window of hBrowser has beside what the engine gives it
 import { Limits } from "resource://bloat/limits.sys.mjs";
 import { Tools } from "resource://bloat/tools.sys.mjs";
 import { get, watch, windowOf } from "resource://bloat/store.sys.mjs";
@@ -24,8 +24,8 @@ export const Windows = {
     const { CustomizableUI: C } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs");
     const { AboutNewTab } = ChromeUtils.importESModule("resource:///modules/AboutNewTab.sys.mjs");
     AboutNewTab.newTabURL = START;
-    C.createWidget({ id: "bloat-memory", type: "button", label: "Memory", tooltiptext: "Memory of BloatBrowser. Click for the limits", defaultArea: C.AREA_NAVBAR, onCommand: e => this.own(windowOf(e.target), SETTINGS + "#limits") });
-    C.createWidget({ id: "bloat-tools", type: "button", label: "Tools", tooltiptext: "Privacy, tools and settings of BloatBrowser", defaultArea: C.AREA_NAVBAR, onCommand: e => Tools.open(windowOf(e.target), e.target) });
+    C.createWidget({ id: "bloat-memory", type: "button", label: "Memory", tooltiptext: "Memory of hBrowser. Click for the limits", defaultArea: C.AREA_NAVBAR, onCommand: e => this.own(windowOf(e.target), SETTINGS + "#limits") });
+    C.createWidget({ id: "bloat-tools", type: "button", label: "Tools", tooltiptext: "Privacy, tools and settings of hBrowser", defaultArea: C.AREA_NAVBAR, onCommand: e => Tools.open(windowOf(e.target), e.target) });
   },
   /** The picture in the title bar and in Alt + Tab */
   icon(win, name = "web.ico") {

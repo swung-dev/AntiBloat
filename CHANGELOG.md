@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.0.0
+
+**AntiBloat is Hyper now**
+- A new name and a new sign, and new icons for everything: black and white, one style. BloatBrowser is hBrowser, BloatCord is hCord, and so on with hMusic, hClip, hTerm and hBoard.
+- Settings, open texts, tabs, bookmarks, sign-ins and the list of changes to Windows are carried over. The old program is ended and removed by itself.
+- The program lies in a folder called Hyper Desktop, because there is a terminal called Hyper. The two don't touch each other.
+- AntiBloat can't update to this version by itself, because the address on GitHub is another one. Load it once by hand.
+
+**Look**
+- Dark grey in clear steps and a soft white instead of pure white on pure black, in every app. Orange and green are gone where they only decorated.
+
+**hBrowser**
+- "How private" in Settings: Everyday, Strict or Maximum, one choice instead of a dozen.
+- Forgets sites when you leave them, if you like: cookies, storage and cache go a minute after the last tab of a site is closed. Sites where you type a password or use "Sign in with" are kept, others with "Keep this site".
+- Other sites only see from which site you come, not from which page. Certificates are checked with lists on this PC instead of asking somebody. Links can't reach Windows shares, which could give away your Windows sign-in. No early data, no pictures of pages on the disk, no memory of what you typed into forms.
+- Google is no longer told with every search which browser it came from
+- A new start page with a search field. A site without a picture shows its first letter instead of a black globe.
+
+**hCord**
+- "My voice in stereo, unfiltered" in the menu of the icon: two channels and at least 128 kbit/s, without echo cancelling, noise filter and automatic volume. Use headphones with it. It uses what Discord's own page does when a screen is shared with sound, and changes no file of Discord.
+
+**hBlur**
+- The blur of the pointer is one soft smear along a curve now and reaches up to the pointer. Its strength can be set.
+
+**Gone**
+- Several desktops: the dots in the bar, their keys, search and settings. Extra desktops close by themselves, and their windows move over.
+- BloatGram
+
+**Fixed**
+- Removing the program also erased bookmarks and passwords of the browser. They stay now.
+
 ## 1.45.0
 
 **BloatGram**

@@ -21,7 +21,7 @@ enum Hit { Item(usize), Field, Gear, Lock, Power, Clear }
 struct Launcher { me: HWND, screen: Screen, surface: Surface, shown: Glide, open: bool, query: Field, files_only: bool, rows: Vec<Row>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, scroll: Glide, tall: f32, files: Vec<Row>, /** Linux template: apps and files side by side */ linux: bool, find: bool, /** Category titles */ heads: Vec<(String, f32)>, cells: Vec<Rect>, /** Number of rows in the left column */ split: usize, side: Glide, /** Total number of matches */ found: usize, /** Replacement for the files column */ aside: Option<&'static str>, clips: bool, /** Destructive command was confirmed once */ sure: bool, dirty: bool, opened: Option<std::time::Instant>, user: String }
 
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
-    let mut style = win::floating("AntiBloat.Launcher");
+    let mut style = win::floating("Hyper.Launcher");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Start";
     let mut b = [0u16; 257];
@@ -143,10 +143,10 @@ impl Launcher {
     fn shelves(&mut self, top: Option<&Vec<String>>) {
         let (list, c) = (sh(|s| s.apps.clone()), cfg());
         let pins: Vec<Row> = top.into_iter().flatten().filter_map(|p| known(&list, p)).collect();
-        let ours: Vec<Row> = super::BLOAT.iter().map(own).collect();
+        let ours: Vec<Row> = super::SUITE.iter().map(own).collect();
         let all = c.on("start_all");
         // Ours stand together at the top, and only there
-        let shown = list.iter().filter(|a| !a.id.starts_with("own:") && !a.target.ends_with(r"\antibloat.exe")).filter_map(|a| { let k = kinds::of(a); (all || k != kinds::HIDDEN).then_some((k.min(kinds::OTHER), a)) });
+        let shown = list.iter().filter(|a| !a.id.starts_with("own:") && !a.target.ends_with(r"\hyperdesktop.exe")).filter_map(|a| { let k = kinds::of(a); (all || k != kinds::HIDDEN).then_some((k.min(kinds::OTHER), a)) });
         let mut groups: Vec<(usize, String, Vec<Row>)> = vec![];
         for (k, a) in shown {
             let (at, name) = if c.get("start_sort") == "kind" { (k, kinds::KINDS[k].1.to_string()) } else { let l = a.name.chars().next().filter(|c| c.is_alphabetic()).map_or("#".to_string(), |c| c.to_uppercase().collect()); (l.chars().next().map_or(0, |c| c as usize), l) };
@@ -159,7 +159,7 @@ impl Launcher {
         self.cells.clear();
         self.rows.clear();
         let first = (if self.linux { String::new() } else { "Pinned".into() }, pins);
-        for (n, (name, rows)) in [first, ("Bloat apps".into(), ours)].into_iter().chain(groups.into_iter().map(|g| (g.1, g.2))).enumerate() {
+        for (n, (name, rows)) in [first, ("Hyper apps".into(), ours)].into_iter().chain(groups.into_iter().map(|g| (g.1, g.2))).enumerate() {
             if rows.is_empty() { continue; }
             if !name.is_empty() { self.heads.push((name, y)); y += head; }
             for i in 0..rows.len() { self.cells.push(rect(x + (i % COLS) as f32 * w, y + (i / COLS) as f32 * h, w, h - gap / 4.0)); }
@@ -444,7 +444,7 @@ impl Launcher {
                     let (id, me) = (id.clone(), self.me.0 as isize);
                     l.push(item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from top" } else { "Pin to top" }, move || { crate::config::change(|c| { let p = c.start.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(HWND(me as _), REDRAW, 0, 0); }));
                 }
-                // Ours have their group, and go with AntiBloat
+                // Ours have their group, and go with Hyper
                 if id.starts_with("own:") { return menu::show(l, win::pointer(), false); }
                 let (id2, me) = (id.clone(), self.me.0 as isize);
                 l.push(item("\u{E8DE}", "Move to another group", move || move_menu(id2, HWND(me as _))));
@@ -471,7 +471,7 @@ fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
 /// Key for learned choices
 fn key(w: &What) -> Option<String> { match w { What::App(s) | What::Setting(s) | What::File(s) => Some(s.clone()), What::Do(..) => None } }
 /// Of the list, or one of ours that is not in it
-fn known(list: &[apps::App], id: &str) -> Option<Row> { list.iter().find(|a| a.id == id).map(app).or_else(|| super::BLOAT.iter().find(|b| b.0 == id).map(own)) }
+fn known(list: &[apps::App], id: &str) -> Option<Row> { list.iter().find(|a| a.id == id).map(app).or_else(|| super::SUITE.iter().find(|b| b.0 == id).map(own)) }
 fn own(b: &(&str, &str)) -> Row { Row { what: What::App(b.0.into()), name: b.1.into(), more: "App".into() } }
 fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
 
@@ -486,7 +486,7 @@ fn move_menu(id: String, me: HWND) {
     let mut l: Vec<menu::Item> = kinds::KINDS.iter().enumerate().map(|(n, k)| menu::item(if n == now { sign::CHECK } else { "" }, k.1, put(id.clone(), Some(k.0)))).collect();
     l.push(menu::line());
     l.push(menu::item(if now == kinds::HIDDEN { sign::CHECK } else { "" }, "Hide from Start", put(id.clone(), Some("hidden"))));
-    if cfg().kinds.contains_key(&id) { l.push(menu::item(sign::RESTART, "Where AntiBloat puts it", put(id, None))); }
+    if cfg().kinds.contains_key(&id) { l.push(menu::item(sign::RESTART, "Where Hyper puts it", put(id, None))); }
     menu::show(l, win::pointer(), false);
 }
 
@@ -549,7 +549,7 @@ impl View for Launcher {
             },
             WM_RBUTTONUP => match self.hit(l) { Some(Hit::Item(n)) => self.options(n), Some(Hit::Field) => self.query.menu(self.me, win::pointer()), None => bar::settings_menu(win::pointer(), false), _ => {} },
             // Closes on focus loss, except to its own menus
-            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.end(); } return None; }
+            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("Hyper.Menu") { self.end(); } return None; }
             _ => return None,
         }
         DONE
@@ -609,16 +609,16 @@ mod tests {
     fn ours_stand_together() {
         crate::monkey::apart("ours");
         crate::monkey::furnish(true, "dark");
-        sh(|s| { let mut l = (*s.apps).clone(); l.push(apps::App { id: "own:clip".into(), name: "BloatClip".into(), target: String::new(), kind: 0 }); l.push(apps::App { id: "link".into(), name: "AntiBloat".into(), target: r"c:\x\antibloat.exe".into(), kind: 0 }); s.apps = std::rc::Rc::new(l); });
+        sh(|s| { let mut l = (*s.apps).clone(); l.push(apps::App { id: "own:clip".into(), name: "hClip".into(), target: String::new(), kind: 0 }); l.push(apps::App { id: "link".into(), name: "Hyper".into(), target: r"c:\x\hyperdesktop.exe".into(), kind: 0 }); s.apps = std::rc::Rc::new(l); });
         for linux in [true, false] {
             let mut l = fresh(win::screen_at(POINT::default()), "Robin".into());
             l.linux = linux;
             l.shelves(Some(&vec!["own:tasks".to_string(), "test.app3".into()]));
             let ids: Vec<String> = l.rows.iter().filter_map(|r| key(&r.what)).collect();
             assert_eq!(ids[..2], ["own:tasks", "test.app3"], "pinned ones first");
-            assert_eq!(ids[2..2 + super::super::BLOAT.len()], super::super::BLOAT.map(|b| b.0.to_string()));
-            assert!(l.heads.iter().filter(|h| h.0 == "Bloat apps").count() == 1 && !ids.contains(&"link".to_string()) && ids.iter().filter(|i| *i == "own:clip").count() == 1);
-            for (id, _) in super::super::BLOAT { assert!(apps::picture_of(id, 32).is_some(), "{id} has a picture"); }
+            assert_eq!(ids[2..2 + super::super::SUITE.len()], super::super::SUITE.map(|b| b.0.to_string()));
+            assert!(l.heads.iter().filter(|h| h.0 == "Hyper apps").count() == 1 && !ids.contains(&"link".to_string()) && ids.iter().filter(|i| *i == "own:clip").count() == 1);
+            for (id, _) in super::super::SUITE { assert!(apps::picture_of(id, 32).is_some(), "{id} has a picture"); }
         }
     }
     #[test]

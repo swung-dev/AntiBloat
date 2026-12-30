@@ -53,11 +53,11 @@ const NAV: f32 = 214.0;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
     /** A row of the pages about this PC, and which of its buttons */ Row(usize, usize), /** The screen stays like this (false) or goes back */ PcBack(bool), /** Windows' own page */ PcMore(&'static str),
-    Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), /** A goal of the page Optimize */ Aim(&'static str), /** The option of AntiBloat that goes with it */ Extra, /** How far the browsers are cleaned */ Browse(Level), BrowseOne(&'static str), /** Gives browsers their secure DNS back */ Mend, Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
+    Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), /** A goal of the page Optimize */ Aim(&'static str), /** The option of Hyper that goes with it */ Extra, /** How far the browsers are cleaned */ Browse(Level), BrowseOne(&'static str), /** Gives browsers their secure DNS back */ Mend, Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), /** A program in the background: ends it, empty for all that nobody needs */ End(String), /** It stays closed, or no longer */ Keep(String), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, /** Windows' page for default apps */ Defaults, /** Opens one of our apps */ Own(&'static str), Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum State { Open, Part, Ours, /** Set before AntiBloat */ Already, NotHere }
+pub enum State { Open, Part, Ours, /** Set before Hyper */ Already, NotHere }
 pub struct Installed { title: String, maker: String, how: Remove }
 enum Remove { Package(String), Command(String) }
 
@@ -79,14 +79,14 @@ pub struct Settings {
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("browsers", "Browsers", "\u{E774}"), ("optimize", "Optimize", "\u{EC4A}"), ("idle", "Background", "\u{E823}"), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "App permissions", "\u{E8D7}"), ("history", "History and undo", HISTORY),
-      ("", "Desktop", ""), ("templates", "Templates", "\u{F246}"), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}"),
+      ("", "Desktop", ""), ("templates", "Templates", "\u{F246}"), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "Hyper", GEAR), ("trust", "What it touches", "\u{E946}"),
       ("", "This PC", ""), ("screens", "Screens", "\u{E7F4}"), ("sound", "Sound", "\u{E767}"), ("network", "Network", "\u{E774}"), ("bluetooth", "Bluetooth", "\u{E702}"), ("power", "Power", "\u{E945}"), ("devices", "Mouse and keyboard", "\u{E962}")]
 };
 /// What the sidebar shows: name, icon, and the pages in it as tabs
 pub const AREAS: &[(&str, &str, &[&str])] = {
     use crate::ui::sign::*;
     &[("Home", HOME, &["home"]), ("Debloat", SHIELD, &["debloat", "browsers", "rights", "history"]), ("Optimize", "\u{EC4A}", &["optimize", "idle"]), ("Apps", APPS, &["apps", "startup", "get"]), ("Clean up", BROOM, &["clean"]),
-      ("Look", PAINT, &["templates", "look", "wall", "desk"]), ("Bar and Start", "", &["bar", "dock", "launcher"]), ("Windows and keys", KEYS, &["windows", "scenes", "keys"]), ("Files", FOLDER, &["files"]), ("Music and VPN", "\u{E8D6}", &["link", "vpn"]), ("This PC", "\u{E977}", &["screens", "sound", "network", "bluetooth", "power", "devices"]), ("AntiBloat", GEAR, &["system", "new", "trust"])]
+      ("Look", PAINT, &["templates", "look", "wall", "desk"]), ("Bar and Start", "", &["bar", "dock", "launcher"]), ("Windows and keys", KEYS, &["windows", "scenes", "keys"]), ("Files", FOLDER, &["files"]), ("Music and VPN", "\u{E8D6}", &["link", "vpn"]), ("This PC", "\u{E977}", &["screens", "sound", "network", "bluetooth", "power", "devices"]), ("Hyper", GEAR, &["system", "new", "trust"])]
 };
 /// The options most people look for. The others of the page are behind one line.
 fn first(page: &str) -> Option<&'static [&'static str]> {
@@ -110,7 +110,7 @@ pub fn run(page: &str) {
     let hello = match page { "hello" => Some(0), "keep" => Some(hello::STEPS - 1), _ => None };
     let page = if hello.is_some() { Some("hello") } else { PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page) };
     // Single window. A second start switches the page and brings it to the front.
-    if !crate::first("AntiBloat.Settings") && let Some(h) = win::other("AntiBloat.Settings") {
+    if !crate::first("Hyper.Settings") && let Some(h) = win::other("Hyper.Settings") {
         let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); return win::call_over(h);
     }
     let s = win::screen_at(win::pointer());
@@ -118,7 +118,7 @@ pub fn run(page: &str) {
     let (w, h) = (w.min(s.work.right - s.work.left), h.min(s.work.bottom - s.work.top));
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
     let v = Settings { step: hello.unwrap_or(0), ..Settings::new(page.unwrap_or("home"), s.scale) };
-    let style = win::Style { class: "AntiBloat.Settings", title: "AntiBloat", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let style = win::Style { class: "Hyper.Settings", title: "Hyper", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = match win::open(v, style) { Ok(x) => x, Err(e) => return crate::log(&format!("settings: {e}")) };
     {
         let mut v = v.borrow_mut();
@@ -322,7 +322,7 @@ impl Settings {
         self.frame_colors();
     }
     /// Tells the shell to reload its settings
-    fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } } }
+    fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("Hyper.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
         if crate::DRY && matches!(a, Act::Apply | Act::Mend | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source | Act::Defaults) { return; }
@@ -582,7 +582,7 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub fn autostart(on: bool) {
     if crate::DRY { return; }
     let me = std::env::current_exe().map(|p| format!("\"{}\"", p.display())).unwrap_or_default();
-    let r = if on { reg::write(Root::User, RUN, "AntiBloat", &Raw::text(&me)).map(|_| ()) } else { reg::remove(Root::User, RUN, "AntiBloat") };
+    let r = if on { reg::write(Root::User, RUN, "Hyper Desktop", &Raw::text(&me)).map(|_| ()) } else { reg::remove(Root::User, RUN, "Hyper Desktop") };
     if let Err(e) = r { crate::log(&format!("autostart: {e}")); }
 }
 
@@ -636,7 +636,7 @@ mod monkey {
         for (n, (linux, theme, w, h)) in [(true, "dark", 1080, 740), (false, "light", 1080, 740), (true, "light", 300, 160), (false, "dark", 2600, 1500), (true, "dark", 1, 1)].into_iter().enumerate() {
             crate::monkey::furnish(linux, theme);
             for p in PAGES.iter().filter(|p| !p.0.is_empty()) {
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
                 let (me, v) = win::open(Settings::new(p.0, 1.0), style).unwrap();
                 { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); v.surface.save(&format!("set-{n}-{}.bmp", p.0)); v.scroll_by(1e9); let to = v.scroll.to; v.scroll.jump(to); v.paint(); v.scroll_by(-1e9); }
                 win::close(me);
@@ -664,7 +664,7 @@ mod monkey {
             config::set_for_test("font", font);
             for (k, v) in [("weather", "on"), ("own_text", "x"), ("dock_screens", "all"), ("theme", "time"), ("mullvad", "on"), ("mullvad_bar", "on"), ("bar_windows", "icons"), ("wall_auto", "on")] { config::set_for_test(k, v); }
             for p in PAGES.iter().map(|p| p.0).filter(|p| !p.is_empty() && *p != "wall") {
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 700 }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 700 }, owner: None };
                 let (me, v) = win::open(Settings::new(p, 1.0), style).unwrap();
                 {
                     let mut v = v.borrow_mut();
@@ -699,7 +699,7 @@ mod monkey {
         crate::monkey::apart("settingsseek");
         crate::monkey::furnish(true, "dark");
         config::set_for_test("font", "Cascadia Code");
-        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 860, bottom: 640 }, owner: None };
+        let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 860, bottom: 640 }, owner: None };
         let (me, v) = win::open(Settings::new("home", 1.0), style).unwrap();
         let mut v = v.borrow_mut();
         v.me = me;
@@ -760,7 +760,7 @@ mod monkey {
         crate::monkey::apart("cleanpage");
         for (theme, w, h) in [("dark", 1080, 740), ("light", 1080, 740), ("dark", 760, 520)] {
             crate::monkey::furnish(true, theme);
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Settings::new("clean", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;
@@ -802,7 +802,7 @@ mod monkey {
         crate::monkey::furnish(true, "dark");
         let ms = |t: std::time::Instant| t.elapsed().as_secs_f32() * 1000.0;
         let t = std::time::Instant::now();
-        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+        let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
         let s = Settings::new("bar", 1.0);
         println!("{:7.1} ms reading everything", ms(t));
         for (n, f) in [("facts", (|| { facts::look(); }) as fn()), ("packages", || { packages::of(""); }), ("numbers", || { measure::now(); }), ("startup", || { startup::list(); }), ("journal", || { journal::standing(); }), ("steps", || { for e in &CATALOG.entries { for s in &e.steps { std::hint::black_box(steps::how(s, &Whom(None), &[])); } } })] { let t = std::time::Instant::now(); f(); println!("{:7.1} ms of it: {n}", ms(t)); }
@@ -822,7 +822,7 @@ mod monkey {
         crate::monkey::apart("guarded");
         for theme in ["dark", "light"] {
             crate::monkey::furnish(theme == "dark", theme);
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
             let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
             {
                 let mut v = v.borrow_mut();
@@ -882,14 +882,14 @@ mod monkey {
             win::close(me);
         }
         let ids: Vec<String> = CATALOG.entries.iter().filter(|e| e.guarded()).map(|e| e.id.clone()).collect();
-        assert!(care::Setup::read(&format!(r#"{{"antibloat":1,"debloat":{ids:?}}}"#)).is_err() && more::unpack(&more::pack(&ids.iter().map(String::as_str).collect::<Vec<_>>())).unwrap().is_empty());
+        assert!(care::Setup::read(&format!(r#"{{"hyper":1,"debloat":{ids:?}}}"#)).is_err() && more::unpack(&more::pack(&ids.iter().map(String::as_str).collect::<Vec<_>>())).unwrap().is_empty());
     }
     #[test]
     #[ignore = "only draws, for a look"]
     fn debloat_look() {
         crate::monkey::apart("settingslook");
         crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
-        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 7600 }, owner: None };
+        let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 7600 }, owner: None };
         let (me, v) = win::open(Settings::new("debloat", 1.0), style).unwrap();
         { let mut v = v.borrow_mut(); v.me = me; v.resize(); for a in ["snap.tabs.3", "start.pins.mine", "explorer.open.home", "services.search", "games.memory", "system.care", "system.menus"] { v.act(Act::Pick(a.into())); } v.act(Act::Unfold("one:letters".into())); v.paint(); v.surface.save("debloat.bmp"); v.act(Act::Review); v.paint(); v.surface.save("review.bmp"); }
         // What only X-Lite has, open and chosen
@@ -908,7 +908,7 @@ mod monkey {
             config::set_for_test("colors", colors);
             for page in std::env::var("AB_PAGES").unwrap_or("look,bar,dock,launcher,files,keys,link,system".into()).split(',') {
                 let page = PAGES.iter().map(|p| p.0).find(|p| *p == page).expect("no such page");
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 700 }, owner: None };
                 let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
                 { let mut v = v.borrow_mut(); v.me = me; v.resize(); if let Ok(q) = std::env::var("AB_SEEK") { v.seek.put(&q); }
                     if let Ok(l) = std::env::var("AB_OPEN") { v.open.extend(l.split(',').map(String::from)); } v.paint(); let tall = v.tall.max(700.0); v.h = tall; v.surface.size(1080, tall as i32); v.paint(); v.surface.save(&format!("options-{colors}-{page}.bmp")); }
@@ -929,7 +929,7 @@ mod monkey {
             for p in PAGES.iter().filter(|p| !p.0.is_empty()).map(|p| p.0).chain(["hello"]) { for auto in ["off", "on"] {
                 if auto == "on" && p != "wall" { continue; }
                 config::set_for_test("wall_auto", auto);
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
                 let (me, v) = win::open(Settings::new(p, 1.0), style).unwrap();
                 let mut v = v.borrow_mut();
                 v.me = me;
@@ -953,7 +953,7 @@ mod monkey {
             crate::monkey::furnish(true, "dark");
             config::change(|c| { c.own.clear(); (c.look_before, c.look_tried) = (None, None); });
             config::set_for_test("font", font);
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 740 }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 740 }, owner: None };
             let (me, v) = win::open(Settings::new("templates", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;
@@ -1000,7 +1000,7 @@ mod monkey {
         for (w, font) in [(860, "Cascadia Code"), (1080, "")] {
             crate::monkey::furnish(true, "dark");
             for (k, v) in [("font", font), ("dock_edge", "bottom"), ("bar_edge", "top")] { config::set_for_test(k, v); }
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 740 }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 740 }, owner: None };
             let (me, v) = win::open(Settings::new("bar", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;
@@ -1036,7 +1036,7 @@ mod monkey {
                 config::set_for_test("wall_auto", auto);
                 let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::wall::inks(theme == "dark"));
                 walls::put_for_test(&p, theme == "dark", "wall_k_space", "https://wallhaven.cc/w/abc123");
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
                 let (me, v) = win::open(Settings::new("wall", 1.0), style).unwrap();
                 let mut v = v.borrow_mut();
                 v.me = me;
@@ -1078,7 +1078,7 @@ mod monkey {
             let p = crate::ui::wall::paint(if theme == "dark" { "moon" } else { "silk" }, 960, 540, 5, crate::ui::wall::inks(theme == "dark"));
             walls::put_for_test(&p, theme == "dark", "wall_k_space", "https://wallhaven.cc/w/abc123");
             let now = walls::state().of(theme == "dark")[0].clone();
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Settings::new("wall", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;
@@ -1143,7 +1143,7 @@ mod monkey {
         crate::monkey::apart("settingsvpn");
         crate::monkey::furnish(true, "dark");
         mullvad::set_for_test(Some(State { stand: Stand::On, country: "Sweden".into(), city: "Malmö".into(), host: "se-mma-wg-001".into() }));
-        let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
+        let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 740 }, owner: None };
         let (me, v) = win::open(Settings::new("vpn", 1.0), style).unwrap();
         let mut v = v.borrow_mut();
         v.me = me;
@@ -1168,7 +1168,7 @@ mod monkey {
         for (theme, w, h) in [("dark", 1080, 740), ("light", 860, 520)] {
             crate::monkey::furnish(false, theme);
             for step in 0..hello::STEPS {
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
                 let (me, v) = win::open(Settings { step, ..Settings::new("hello", 1.0) }, style).unwrap();
                 let mut v = v.borrow_mut();
                 v.me = me;
@@ -1215,7 +1215,7 @@ mod monkey {
         crate::monkey::furnish(true, std::env::var("AB_THEME").as_deref().unwrap_or("dark"));
         config::change(|c| c.updates_seen = vec![config::Update { build: "26300.1500".into(), before: 26200, at: "2026-12-12".into(), returned: CATALOG.entries.iter().take(3).map(|e| e.id.clone()).collect() }]);
         let shot = |page: &'static str, f: &dyn Fn(&mut Settings)| {
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 620 }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 1080, bottom: 620 }, owner: None };
             let (me, v) = win::open(Settings::new(page, 1.0), style).unwrap();
             { let mut v = v.borrow_mut(); v.me = me; f(&mut v); v.resize(); v.paint(); v.surface.save(&format!("care-{page}.bmp")); }
             win::close(me);
@@ -1259,7 +1259,7 @@ mod monkey {
         for (seed, (linux, theme, w, h)) in [(true, "dark", 1080, 740), (false, "light", 860, 520), (true, "light", 500, 300), (false, "dark", 1900, 1000)].into_iter().enumerate() {
             crate::monkey::furnish(linux, theme);
             for (n, p) in PAGES.iter().filter(|p| !p.0.is_empty()).enumerate() {
-                let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
                 let (me, v) = win::open(Settings::new(p.0, 1.0), style).unwrap();
                 { let mut v = v.borrow_mut(); v.me = me; v.resize(); v.paint(); v.surface.save(&format!("set-{seed}-{}.bmp", p.0)); }
                 drop(v);

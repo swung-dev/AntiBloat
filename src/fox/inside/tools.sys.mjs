@@ -108,10 +108,10 @@ export const Tools = {
   async qr(w) { const D = w.document, i = D.createElementNS(H, "img"), box = D.createElementNS(H, "div"), h = D.createElementNS(H, "h3"); i.src = await lazy.QRCodeGenerator.generateQRCode(w.gBrowser.currentURI.spec); i.alt = "QR code of this page"; h.textContent = "Point the camera of your phone at it"; box.className = "b-list b-qr"; box.append(h, i); this.sheet(w, null, box); },
   pdf(w) { const f = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker); f.init(w.browsingContext, "Choose a PDF", Ci.nsIFilePicker.modeOpen); f.appendFilter("PDF", "*.pdf"); f.open(r => { if (r === Ci.nsIFilePicker.returnOK) w.gBrowser.selectedTab = w.gBrowser.addTrustedTab(f.fileURL.spec); }); },
   /** A dot at the button when there is a note on this page */
-  mark(w) { const b = w.document.getElementById("bloat-tools"); if (b) { const n = web(w) && !!lazy.Notes.of(w.gBrowser.currentURI.spec); b.toggleAttribute("note", n); b.setAttribute("tooltiptext", n ? "There is a note on this page" : "Privacy, tools and settings of BloatBrowser"); } },
+  mark(w) { const b = w.document.getElementById("bloat-tools"); if (b) { const n = web(w) && !!lazy.Notes.of(w.gBrowser.currentURI.spec); b.toggleAttribute("note", n); b.setAttribute("tooltiptext", n ? "There is a note on this page" : "Privacy, tools and settings of hBrowser"); } },
   dress(w) {
     const D = w.document;
-    // AntiBloat has the key for the whole PC. This is for those who run the browser alone.
+    // Hyper has the key for the whole PC. This is for those who run the browser alone.
     const KEYS = { KeyH: () => lazy.Acts.panic(), KeyF: () => lazy.Find.open(w), KeyZ: async () => { const x = await lazy.Undo.last(w); Say.now(w, x ? `Brought back: ${x.title}` : "There is nothing to undo"); } };
     w.addEventListener("keydown", e => { if (e.isTrusted && e.ctrlKey && e.altKey && !e.shiftKey && Object.hasOwn(KEYS, e.code) && !e.getModifierState("AltGraph")) { e.preventDefault(); e.stopImmediatePropagation(); KEYS[e.code](); } }, true);
     w.gBrowser.addProgressListener({ QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]), onLocationChange: () => this.mark(w) });

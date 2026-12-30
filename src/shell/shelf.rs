@@ -57,7 +57,7 @@ fn show(under: POINT, keys: bool, from: Option<(PathBuf, Vec<PathBuf>, usize)>, 
     let h = HWND(OPEN.get() as _);
     if !h.is_invalid() { return win::post(h, WM_CLOSE, 0, 0); }
     let s = win::screen_at(under);
-    let mut style = win::floating("AntiBloat.Shelf");
+    let mut style = win::floating("Hyper.Shelf");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if keys { WINDOW_EX_STYLE(0) } else { WS_EX_NOACTIVATE };
     let w = ((W + 2.0 * EDGE) * s.scale) as i32;
     let edge = (EDGE * s.scale) as i32;
@@ -154,7 +154,7 @@ impl View for Shelf {
             WM_RBUTTONUP if self.from.is_some() => if let Some(p) = self.hit(l).filter(|n| *n < MOST).and_then(|n| self.of(n).pop()) { let b = p.clone(); menu::show(vec![item(sign::OPEN, "Open", move || sys::start(&p.to_string_lossy(), "")), item(sign::FOLDER, "Show in Files", move || sys::ourselves(&format!("--files \"{}\"", b.display())))], win::pointer(), false); },
             WM_RBUTTONUP => match self.hit(l).filter(|n| *n < MOST).and_then(|n| self.of(n).pop()) { Some(p) => { let (a, b) = (p.clone(), p.clone()); menu::show(vec![item(sign::OPEN, "Open", move || sys::start(&a.to_string_lossy(), "")), item(sign::FOLDER, "Show in Files", move || sys::ourselves(&format!("--files \"{}\"", b.display()))), line(), item(sign::CLOSE, "Take it off the shelf", move || { LIST.with_borrow_mut(|l| l.retain(|x| *x != p)); add(vec![]); })], win::pointer(), false); } None => more() },
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 => win::post(self.me, WM_CLOSE, 0, 0),
-            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
+            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("Hyper.Menu") { win::post(self.me, WM_CLOSE, 0, 0); } return None; }
             WM_CLOSE if w.0 == 0 => if !self.going { self.going = true; self.shown.slide(0.0, super::hang::back(300.0)); win::animate(self.me); },
             WM_DESTROY => { super::hang::tell(self.me, None); accept(self.me, false); OPEN.set(0); return None; }
             _ => return None,

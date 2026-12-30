@@ -222,7 +222,7 @@ mod tests {
     }
     #[test]
     fn counts_everything_once() {
-        let d = std::env::temp_dir().join(format!("antibloat-space-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-space-{}", std::process::id()));
         for p in ["a/b/c", "a/d", "e"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
         for (p, n) in [("top.bin", 100), ("a/one", 10), ("a/b/two", 20), ("a/b/c/three.jpg", 30), ("a/d/four", 40), ("empty", 0)] { std::fs::write(d.join(p), vec![1; n]).unwrap(); }
         for n in 0..90 { std::fs::write(d.join("e").join(format!("{n}")), [0; 2]).unwrap(); }

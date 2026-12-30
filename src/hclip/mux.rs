@@ -150,7 +150,7 @@ mod tests {
     /// Packed by the processor, so that it runs on every PC: squares that move, and a tone
     fn tap(seconds: i64) -> Tap {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        let d = std::env::temp_dir().join(format!("antibloat-tap-{}-{:?}.mp4", std::process::id(), std::thread::current().id()));
+        let d = std::env::temp_dir().join(format!("hyper-tap-{}-{:?}.mp4", std::process::id(), std::thread::current().id()));
         crate::viewer::save_tests::film(&d, (320, 200), seconds, 0);
         // Its pictures, still packed
         let mut l = vec![];
@@ -176,7 +176,7 @@ mod tests {
         for p in l { s.push(Picture { at: p.at + began, ..p }); }
         Tap { store: Arc::new(Mutex::new(s)), shape, first: Arc::new(Mutex::new(head)) }
     }
-    fn folder(name: &str) -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("antibloat-mux-{name}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
+    fn folder(name: &str) -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("hyper-mux-{name}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
     #[test]
     fn a_clip_plays_from_its_first_picture() {
         let (t, d) = (tap(8), folder("clip"));

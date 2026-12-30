@@ -305,7 +305,7 @@ mod tests {
     fn like_file_explorer() {
         use windows::Win32::{System::Com::*, UI::WindowsAndMessaging::*};
         crate::monkey::apart("explorerorder");
-        let d = std::env::temp_dir().join(format!("antibloat-order-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-order-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let start = std::time::SystemTime::now();
         // Two of them differ only below a second

@@ -130,7 +130,7 @@ fn back(notes: &mut Notes) {
 /// One after another, however fast somebody clicks
 fn alone(f: impl FnOnce()) {
     unsafe {
-        let m = CreateMutexW(None, false, w!("AntiBloat.Consoles")).ok();
+        let m = CreateMutexW(None, false, w!("Hyper.Consoles")).ok();
         if let Some(m) = m { WaitForSingleObject(m, 8000); }
         // Ctrl + C in a console we are visiting is not for us
         let _ = SetConsoleCtrlHandler(None, true);
@@ -163,7 +163,7 @@ mod tests {
     }
     #[test]
     fn the_registry_and_back() {
-        let top = format!(r"Software\AntiBloat test consoles {}", std::process::id());
+        let top = format!(r"Software\Hyper Desktop test consoles {}", std::process::id());
         let sub = format!(r"{top}\%SystemRoot%_powershell.exe");
         let set = |k: &str, n: &str, v: u32| { reg::write(Root::User, k, n, &Raw::dword(v)).unwrap(); };
         set(&top, "ColorTable00", 0x111111);
@@ -195,8 +195,8 @@ mod tests {
     fn an_open_window_and_back() {
         use windows::core::{HSTRING, PWSTR};
         crate::monkey::apart("consoles");
-        let desk = HSTRING::from(format!("AntiBloat test consoles {}", std::process::id()));
-        let mut line: Vec<u16> = "conhost.exe cmd.exe /k \"title AntiBloat test & echo Ready\"\0".encode_utf16().collect();
+        let desk = HSTRING::from(format!("Hyper test consoles {}", std::process::id()));
+        let mut line: Vec<u16> = "conhost.exe cmd.exe /k \"title Hyper test & echo Ready\"\0".encode_utf16().collect();
         let s = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desk.as_ptr() as _), ..Default::default() };
         let mut p = PROCESS_INFORMATION::default();
         unsafe { CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NEW_CONSOLE, None, None, &s, &mut p).unwrap(); }
@@ -207,7 +207,7 @@ mod tests {
         for _ in 0..80 { std::thread::sleep(std::time::Duration::from_millis(100)); was = look(); if !was.is_empty() { break; } }
         std::thread::sleep(std::time::Duration::from_millis(400));
         was = look();
-        let top = format!(r"Software\AntiBloat test open consoles {}", std::process::id());
+        let top = format!(r"Software\Hyper Desktop test open consoles {}", std::process::id());
         reg::write(Root::User, &top, "FontSize", &Raw::dword(7)).unwrap();
         let mut n = Notes::default();
         light(&mut n, &top, TO);

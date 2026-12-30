@@ -98,7 +98,7 @@ pub const PHOTO: u32 = APP + 40; // for the wallpaper, w: Box<(String, Pixels)>
 pub const NOTE: u32 = APP + 41; // the sheet for a quick note
 pub const RUN: u32 = APP + 47; // the box for commands
 pub const SAYS: u32 = APP + 42; // a line for the bar, w: Box<String>
-pub const WALLS: u32 = APP + 44; // the wallpaper that AntiBloat chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there, 101: the settings put one there
+pub const WALLS: u32 = APP + 44; // the wallpaper that Hyper chooses. w 0: look whether it is time, 1: another one, 2: another one and this one never again, 100: it is there, 101: the settings put one there
 pub const SCENE: u32 = APP + 43; // see `scenes::tell`
 pub const RECORDS: u32 = APP + 46; // answers 1 if the key for recordings is ours
 pub const RETURNED: u32 = APP + 12; // w: how much bloat has come back
@@ -253,9 +253,9 @@ pub fn spice(on: bool) {
     if on { bridge::begin(hub, LINK, bridge::door()); let plays = sh(|s| s.song.playing && s.song.player == "Spotify"); spicetify::put_in(plays, tell); } else { spicetify::take_out(tell); }
 }
 /// Our own apps in Start: id, name and kind
-const OURS: [(&str, &str, &str); 6] = [("own:web", "BloatBrowser", "web"), ("own:cord", "BloatCord", "social"), ("own:music", "BloatMusic", "media"), ("own:clip", "BloatClip", "media"), ("own:term", "BloatTerm", "work"), ("own:board", "BloatBoard", "media")];
+const OURS: [(&str, &str, &str); 6] = [("own:web", "hBrowser", "web"), ("own:cord", "hCord", "social"), ("own:music", "hMusic", "media"), ("own:clip", "hClip", "media"), ("own:term", "hTerm", "work"), ("own:board", "hBoard", "media")];
 /// Everything of ours that can be opened, as it stands together in Start
-pub const BLOAT: [(&str, &str); 10] = [("own:web", "BloatBrowser"), ("own:cord", "BloatCord"), ("own:music", "BloatMusic"), ("own:files", "Files"), ("own:term", "BloatTerm"), ("own:clip", "BloatClip"), ("own:board", "BloatBoard"), ("own:notepad", "Notepad"), ("own:tasks", "Task Manager"), ("own:settings", "AntiBloat")];
+pub const SUITE: [(&str, &str); 10] = [("own:web", "hBrowser"), ("own:cord", "hCord"), ("own:music", "hMusic"), ("own:files", "Files"), ("own:term", "hTerm"), ("own:clip", "hClip"), ("own:board", "hBoard"), ("own:notepad", "Notepad"), ("own:tasks", "Task Manager"), ("own:settings", "Hyper")];
 /// Windows' Notepad is replaced by ours
 fn notepad(id: &str) -> bool { cfg().on("notepad") && (crate::notepad::theirs(id) || sh(|s| s.apps.iter().any(|a| a.id == id && crate::notepad::theirs(&a.target)))) }
 pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } else { apps::address(id) } }
@@ -296,20 +296,20 @@ pub fn forget_icons(size: i32) { sh(|s| { s.icons.retain(|k, _| k.1 != size); s.
 /// Maps a window to an entry of the app list, otherwise its exe
 pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.exe.ends_with(r"\windows\explorer.exe") { return "Microsoft.Windows.Explorer".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") {
+    if w.exe.ends_with(r"\hyperdesktop.exe") {
         // Under our own icon when that one is in the dock, otherwise under the one of Windows that opens the same
         let class = win::class_of(HWND(w.h as _));
-        for (c, id) in [("AntiBloat.Files", "own:files"), ("AntiBloat.Pick", "own:files"), ("AntiBloat.Notepad", "own:notepad"), ("AntiBloat.Settings", "own:settings")] { if class == c && dock::pinned(id) { return id.into(); } }
-        if matches!(class.as_str(), "AntiBloat.Files" | "AntiBloat.Pick") { return "Microsoft.Windows.Explorer".into(); }
+        for (c, id) in [("Hyper.Files", "own:files"), ("Hyper.Pick", "own:files"), ("Hyper.Notepad", "own:notepad"), ("Hyper.Settings", "own:settings")] { if class == c && dock::pinned(id) { return id.into(); } }
+        if matches!(class.as_str(), "Hyper.Files" | "Hyper.Pick") { return "Microsoft.Windows.Explorer".into(); }
     }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.View" { return "own:view".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Tasks" { return "own:tasks".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Clip" { return "own:clip".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Term" { return "own:term".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Board" { return "own:board".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Browser" || crate::fox::ours(&w.exe) { return if crate::fox::is_cord(HWND(w.h as _)) { "own:cord" } else { "own:web" }.into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Music" { return "own:music".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Notepad" { return list.iter().find(|a| cfg().on("notepad") && (crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target))).map_or("own:notepad".into(), |a| a.id.clone()); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.View" { return "own:view".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Tasks" { return "own:tasks".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Clip" { return "own:clip".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Term" { return "own:term".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Board" { return "own:board".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Browser" || crate::fox::ours(&w.exe) { return if crate::fox::is_cord(HWND(w.h as _)) { "own:cord" } else { "own:web" }.into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Music" { return "own:music".into(); }
+    if w.exe.ends_with(r"\hyperdesktop.exe") && win::class_of(HWND(w.h as _)) == "Hyper.Notepad" { return list.iter().find(|a| cfg().on("notepad") && (crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target))).map_or("own:notepad".into(), |a| a.id.clone()); }
     if !w.app.is_empty() && list.iter().any(|a| a.id == w.app) { return w.app.clone(); }
     if let Some(a) = list.iter().find(|a| !a.target.is_empty() && a.target == w.exe) { return a.id.clone(); }
     // Squirrel apps: the shortcut points to Discord\Update.exe, the window belongs to Discord\app-1.0\Discord.exe
@@ -321,12 +321,12 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** BloatBrowser is there, so its key is ours */ browser: bool, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, /** The key for recordings is ours */ record_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** hBrowser is there, so its key is ours */ browser: bool, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, /** The key for recordings is ours */ record_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 /// Ctrl + T means something in this window. The program decides: the title of a browser is that of the page, and that can be "YouTube" or "Discord".
 fn uses_ctrl_t(class: &str, title: &str, exe: &str) -> bool {
     let its_own = |title: &str| matches!(kinds::KINDS[kinds::guess("", title, exe).min(kinds::OTHER)].0, "web" | "code" | "make" | "work" | "games");
-    matches!(class, "CabinetWClass" | "AntiBloat.Files" | "AntiBloat.Notepad") || !matches!(class, "Progman" | "WorkerW") && (its_own("") || its_own(title))
+    matches!(class, "CabinetWClass" | "Hyper.Files" | "Hyper.Notepad") || !matches!(class, "Progman" | "WorkerW") && (its_own("") || its_own(title))
 }
 impl Hub {
     /// Every two seconds, every second while somebody looks at the numbers
@@ -408,7 +408,7 @@ impl Hub {
         if how == "off" { return false; }
         let h = unsafe { GetForegroundWindow() };
         let class = win::class_of(h);
-        if how == "always" { return !matches!(class.as_str(), "AntiBloat.Files" | "AntiBloat.Notepad"); }
+        if how == "always" { return !matches!(class.as_str(), "Hyper.Files" | "Hyper.Notepad"); }
         !self.screens.first().is_some_and(win::covered) && !uses_ctrl_t(&class, &win::title_of(h), &open::path_of(open::process_of(h)))
     }
     /// The window in front may have changed a moment ago: look again, and hand the key on if it is not ours
@@ -437,7 +437,7 @@ impl Hub {
     }
     fn keys(&mut self) {
         let c = cfg();
-        let film = crate::bloatclip::film_key();
+        let film = crate::hclip::film_key();
         self.browser = crate::fox::engine().is_some();
         unsafe { let _ = UnregisterHotKey(Some(self.me), 16); let _ = UnregisterHotKey(Some(self.me), 17); }
         self.record_key = false;
@@ -464,7 +464,7 @@ impl Hub {
         let day = bar::date_text(windows::core::w!("yyyy-MM-dd"));
         if c.asked_keep == day { return; }
         config::change(|c| c.asked_keep = day);
-        live::say(live::News { rank: 4, sign: "\u{E8E1}", text: "Do you want to keep AntiBloat?".into(), ms: 40_000, part: None, ink: live::Ink::Plain, act: Some(Rc::new(|| { live::dismiss("\u{E8E1}"); crate::sys::ourselves("--settings keep"); })) });
+        live::say(live::News { rank: 4, sign: "\u{E8E1}", text: "Do you want to keep Hyper?".into(), ms: 40_000, part: None, ink: live::Ink::Plain, act: Some(Rc::new(|| { live::dismiss("\u{E8E1}"); crate::sys::ourselves("--settings keep"); })) });
     }
     /// Hourly
     fn weather(&mut self) {
@@ -509,7 +509,7 @@ impl Hub {
         live::say(live::News { rank, sign: vpn::lock(b.stand), text, ms, part: None, ink, act: None });
     }
     /// Files, Notepad and the others are separate processes
-    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View", "AntiBloat.Snip", "AntiBloat.Clip", "AntiBloat.Term", "AntiBloat.Board", "AntiBloat.Browser", "AntiBloat.Music", "AntiBloat.Cord"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
+    fn tell_windows(&self) { for c in ["Hyper.Files", "Hyper.Notepad", "Hyper.Tasks", "Hyper.View", "Hyper.Snip", "Hyper.Clip", "Hyper.Term", "Hyper.Board", "Hyper.Browser", "Hyper.Music", "Hyper.Cord"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
     fn walls(&mut self, how: usize) {
         use crate::sys::walls;
         if !walls::on() || crate::DRY { return; }
@@ -663,7 +663,7 @@ impl View for HubView {
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => desktops::tick(id),
             },
-            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::bloatclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), 17 => crate::fox::panic(), _ => {} },
+            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::hclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), 17 => crate::fox::panic(), _ => {} },
             SONG => {
                 let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
                 sh(|s| {
@@ -683,7 +683,7 @@ impl View for HubView {
                 let mut list = *unsafe { Box::from_raw(w.0 as *mut Vec<apps::App>) };
                 if cfg().on("notepad") && !list.iter().any(|a| crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target)) { let n = list.partition_point(|a| a.name.to_lowercase().as_str() < "notepad"); list.insert(n, apps::App { id: "own:notepad".into(), name: "Notepad".into(), target: String::new(), kind: crate::sys::kinds::KINDS.iter().position(|k| k.0 == "work").unwrap_or(0) }); }
                 // Their links in the start menu are for the Start of Windows
-                for (id, name, kind) in OURS { let low = name.to_lowercase(); list.retain(|a| !(a.name == name && a.target.ends_with(r"\antibloat.exe"))); let n = list.partition_point(|a| a.name.to_lowercase() < low); list.insert(n, apps::App { id: id.into(), name: name.into(), target: String::new(), kind: crate::sys::kinds::KINDS.iter().position(|k| k.0 == kind).unwrap_or(0) }); }
+                for (id, name, kind) in OURS { let low = name.to_lowercase(); list.retain(|a| !(a.name == name && a.target.ends_with(r"\hyperdesktop.exe"))); let n = list.partition_point(|a| a.name.to_lowercase() < low); list.insert(n, apps::App { id: id.into(), name: name.into(), target: String::new(), kind: crate::sys::kinds::KINDS.iter().position(|k| k.0 == kind).unwrap_or(0) }); }
                 if cfg().pins.is_none() { let pins = apps::windows_pins(&list); config::change(|c| c.pins = Some(pins)); }
                 if cfg().start.is_none() && !me.asked { me.asked = true; let (l, h) = (list.clone(), me.me.0 as isize); std::thread::spawn(move || if let Some(p) = apps::start_pins(&l) { win::post(HWND(h as _), START, Box::into_raw(Box::new(p)) as usize, 0); }); }
                 sh(|s| s.apps = Rc::new(list));
@@ -732,7 +732,7 @@ impl View for HubView {
             }
             NEWER => {
                 let n = *unsafe { Box::from_raw(w.0 as *mut crate::sys::fresh::News) };
-                live::say(live::News { rank: 5, sign: "\u{E896}", text: format!("AntiBloat {} is there", n.version), ms: 30_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E896}"); crate::sys::ourselves("--settings system"); })) });
+                live::say(live::News { rank: 5, sign: "\u{E896}", text: format!("Hyper {} is there", n.version), ms: 30_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E896}"); crate::sys::ourselves("--settings system"); })) });
             }
             SPICED => {
                 let n = *unsafe { Box::from_raw(w.0 as *mut String) };
@@ -929,13 +929,13 @@ pub fn run(tries: u32) {
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), browser: false, consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, record_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), browser: false, consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, record_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("Hyper.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Message-only windows don't receive broadcasts
-        let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
+        let style = win::Style { class: "Hyper.Hub", title: "Hyper", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };
         view.borrow_mut().hub.me = h;
         sh(|s| s.hub = h);
-        for m in ["AntiBloat.Changed", "TaskbarCreated"] { let _ = ChangeWindowMessageFilterEx(h, word(m), MSGFLT_ALLOW, None); }
+        for m in ["Hyper.Changed", "TaskbarCreated"] { let _ = ChangeWindowMessageFilterEx(h, word(m), MSGFLT_ALLOW, None); }
         // Start the guard before hiding the taskbar
         crate::sys::ourselves(&format!("--guard {} {tries}", std::process::id()));
         let _ = RegisterShellHookWindow(h);
@@ -955,7 +955,7 @@ pub fn run(tries: u32) {
         if new { config::change(|c| { c.set("design", "linux"); }); crate::sys::ourselves("--settings hello"); }
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
         let v = env!("CARGO_PKG_VERSION");
-        if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
+        if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("Hyper {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
         crate::debloat::watch::after_update(h);
         crate::sys::discord::mend();
         std::thread::spawn(boost::mend);
@@ -1033,7 +1033,7 @@ mod tests {
             assert!(uses_ctrl_t("MozillaWindowClass", &format!("{page} {end}"), exe), "{page} {end}");
         } }
         // Tabs of File Explorer and of ours, and programs that are only known by their title
-        assert!(uses_ctrl_t("CabinetWClass", "Downloads - File Explorer", r"c:\windows\explorer.exe") && uses_ctrl_t("AntiBloat.Files", "Home - Files", "") && uses_ctrl_t("AntiBloat.Notepad", "a.txt", ""));
+        assert!(uses_ctrl_t("CabinetWClass", "Downloads - File Explorer", r"c:\windows\explorer.exe") && uses_ctrl_t("Hyper.Files", "Home - Files", "") && uses_ctrl_t("Hyper.Notepad", "a.txt", ""));
         assert!(uses_ctrl_t("Chrome_WidgetWin_1", "main.rs - shop - Visual Studio Code", r"c:\users\a\appdata\local\programs\microsoft vs code\code.exe"));
         // Free on the desktop and where nothing uses it
         for (class, title, exe) in [("Progman", "Program Manager", r"c:\windows\explorer.exe"), ("WorkerW", "", r"c:\windows\explorer.exe"), ("", "", ""), ("Chrome_WidgetWin_1", "#general | Server - Discord", r"c:\users\a\appdata\local\discord\app-1.0.9\discord.exe"), ("Chrome_WidgetWin_0", "Spotify Premium", r"c:\users\a\appdata\roaming\spotify\spotify.exe")] { assert!(!uses_ctrl_t(class, title, exe), "{title}"); }
@@ -1079,7 +1079,7 @@ mod tests {
         crate::monkey::apart("film");
         let s = crate::monkey::furnish(true, "dark");
         let RECT { left, top, right, bottom } = s.all;
-        let window = |rect: RECT| { let h = win::open(Nothing, win::Style { class: "AntiBloat.Test", title: "x", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let window = |rect: RECT| { let h = win::open(Nothing, win::Style { class: "Hyper.Test", title: "x", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
         let (film, small, below) = (window(s.all), window(RECT { left: left + 50, top: top + 50, right: left + 700, bottom: top + 500 }), window(RECT { top: top + 36, ..s.all }));
         let far = window(RECT { left: right + 10, top, right: right + 500, bottom });
         let s = win::Screen { work: RECT { top: top + 36, ..s.all }, ..s };
@@ -1104,7 +1104,7 @@ mod tests {
         let s = crate::monkey::furnish(true, "dark");
         let s = win::Screen { work: RECT { top: s.all.top + 36, ..s.all }, ..s };
         let low = RECT { top: s.all.top + 36, bottom: s.all.bottom + 36, ..s.all };
-        let window = |style, rect| { let h = win::open(Nothing, win::Style { class: "AntiBloat.Test", title: "x", style, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let window = |style, rect| { let h = win::open(Nothing, win::Style { class: "Hyper.Test", title: "x", style, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
         let game = window(WS_POPUP | WS_MINIMIZEBOX, low);
         assert!(win::fills(game, &s) && taken_by(&s, game, &[game]), "the bar goes although the game is not at the edge");
         open::lift(game, &s);
@@ -1202,7 +1202,7 @@ mod tests {
             assert!(gone(), "click, {linux}");
             let at = launcher::first_item(h, || send(LAUNCHER, 0, 0));
             send(WM_RBUTTONUP, 0, at);
-            let m = unsafe { FindWindowW(windows::core::w!("AntiBloat.Menu"), None) }.expect("no menu");
+            let m = unsafe { FindWindowW(windows::core::w!("Hyper.Menu"), None) }.expect("no menu");
             unsafe { SendMessageW(m, WM_KEYDOWN, Some(WPARAM(VK_DOWN.0 as usize)), Some(LPARAM(0))); SendMessageW(m, WM_KEYDOWN, Some(WPARAM(VK_RETURN.0 as usize)), Some(LPARAM(0))); }
             assert!(gone(), "Open in the menu, {linux}");
             win::close(h);
@@ -1220,7 +1220,7 @@ mod tests {
             sh(|x| { x.apps = Rc::new(list); x.front = 1; x.windows = wins; x.song.title = "Sweet Dreams".into(); x.song.artist = "Koe Wetzel".into(); x.song.album = "9 Lives".into(); x.song.at = 66.0; x.battery = Some((70, false)); x.volume = Some((0.6, false)); x.returned = 0; x.load = Load { cpu: 0.17, ram: 0.65, gpu: Some(0.3), used: 10 << 30, total: 16 << 30 }; });
             config::set_for_test("dock_hide", "never");
             let s = win::Screen { scale: 1.5, all: RECT { left: 0, top: 0, right: 2880, bottom: 1800 }, work: RECT { left: 0, top: 54, right: 2880, bottom: 1800 }, ..s };
-            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            let hub = win::open(Icons, win::Style { class: "Hyper.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
             sh(|x| x.hub = hub);
             let parts = [(launcher::open(s).unwrap(), LAUNCHER, 0usize), (panel::open(s).unwrap(), PANEL, 0), (dock::open(s).unwrap(), SHOW, 1), (island::open(s).unwrap(), SHOW, 1), (bar::open(s).unwrap(), REDRAW, 0)];
             for (h, m, w) in parts {
@@ -1261,7 +1261,7 @@ mod tests {
                 x.calls = Seen { ready: true, clients: vec!["Discord".into(), "Discord Canary".into()], calls: vec![one, two] };
             });
             let s = win::Screen { scale: 1.5, all: RECT { left: 0, top: 0, right: 2880, bottom: 1620 }, work: RECT { left: 0, top: 54, right: 2880, bottom: 1620 }, ..s };
-            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            let hub = win::open(Icons, win::Style { class: "Hyper.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
             sh(|x| x.hub = hub);
             for (h, m, w) in [(launcher::open(s).unwrap(), LAUNCHER, 0usize), (panel::open(s).unwrap(), PANEL, 0), (dock::open(s).unwrap(), SHOW, 1), (bar::open(s).unwrap(), REDRAW, 0)] {
                 unsafe { std::env::set_var("AB_SHOW", format!("readme-{}-", if linux { "linux" } else { "clean" })); }
@@ -1284,7 +1284,7 @@ mod tests {
             config::change(|c| { c.pins = Some(apps::windows_pins(&list)); c.start = c.pins.clone(); });
             config::set_for_test("dock_hide", "never");
             sh(|x| x.apps = Rc::new(list.clone()));
-            let hub = win::open(Icons, win::Style { class: "AntiBloat.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
+            let hub = win::open(Icons, win::Style { class: "Hyper.Icons", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: None }).unwrap().0;
             sh(|x| x.hub = hub);
             bar::settings_menu(POINT { x: 500, y: 300 }, false);
             crate::monkey::menu(&format!("bar-{theme}"));

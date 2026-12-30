@@ -24,7 +24,7 @@ The Windows 11 template is arranged like Windows 11 and has its name from there.
 
 ## Wallpapers
 
-Pictures from [wallhaven.cc](https://wallhaven.cc) are uploaded by its users and belong to their authors. AntiBloat downloads them for personal use and includes none. Settings > Wallpaper links to the page of the current one. Optional.
+Pictures from [wallhaven.cc](https://wallhaven.cc) are uploaded by its users and belong to their authors. Hyper downloads them for personal use and includes none. Settings > Wallpaper links to the page of the current one. Optional.
 
 ## Win11Debloat
 
@@ -57,13 +57,13 @@ SOFTWARE.
 
 ## Gecko and uBlock Origin
 
-BloatBrowser runs on Mozilla's engine Gecko (Mozilla Public License 2.0, source at https://github.com/mozilla-firefox/firefox). It is not part of AntiBloat: your PC loads it from download.mozilla.org. AntiBloat leaves out some of its files and adds the ones in `src/fox/inside`. The files of Mozilla that stay are not changed. "Mozilla" and "Firefox" are trademarks of the Mozilla Foundation, which has nothing to do with AntiBloat.
+hBrowser runs on Mozilla's engine Gecko (Mozilla Public License 2.0, source at https://github.com/mozilla-firefox/firefox). It is not part of Hyper: your PC loads it from download.mozilla.org. Hyper leaves out some of its files and adds the ones in `src/fox/inside`. The files of Mozilla that stay are not changed. "Mozilla" and "Firefox" are trademarks of the Mozilla Foundation, which has nothing to do with Hyper.
 
-uBlock Origin (GPL 3, https://github.com/gorhill/uBlock) is loaded from addons.mozilla.org by the engine. It is not part of AntiBloat either.
+uBlock Origin (GPL 3, https://github.com/gorhill/uBlock) is loaded from addons.mozilla.org by the engine. It is not part of Hyper either.
 
 ## K Suite
 
-BloatMusic follows Kify, a part of K Suite (https://github.com/orangeapple5021621/ksuite). The styles and the script in `src/music/inside`, `src/music/relight.rs` and the table of looks come from there and were changed.
+hMusic follows Kify, a part of K Suite (https://github.com/orangeapple5021621/ksuite). The styles and the script in `src/music/inside`, `src/music/relight.rs` and the table of looks come from there and were changed.
 
 ```
 MIT License
@@ -91,4 +91,4 @@ SOFTWARE.
 
 ## Spicetify
 
-BloatMusic loads Spicetify and its Marketplace from https://github.com/spicetify when the plugins are asked for. They are not part of AntiBloat.
+hMusic loads Spicetify and its Marketplace from https://github.com/spicetify when the plugins are asked for. They are not part of Hyper.

@@ -71,7 +71,7 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
     }
     l
 }
-const PAGE: &[(&str, &str)] = &[("look", "Look"), ("wall", "Wallpaper"), ("desk", "On the wallpaper"), ("windows", "Windows"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Start"), ("files", "Files"), ("keys", "Keys"), ("link", "Music"), ("system", "AntiBloat")];
+const PAGE: &[(&str, &str)] = &[("look", "Look"), ("wall", "Wallpaper"), ("desk", "On the wallpaper"), ("windows", "Windows"), ("bar", "Top bar"), ("dock", "Dock"), ("launcher", "Start"), ("files", "Files"), ("keys", "Keys"), ("link", "Music"), ("system", "Hyper")];
 
 /// Lists that replace the files column: emoji, snippets, clipboard
 pub fn aside(raw: &str, clips_only: bool) -> Option<(&'static str, Vec<Row>)> {

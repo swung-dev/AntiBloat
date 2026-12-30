@@ -19,7 +19,7 @@ pub fn rows() -> Vec<Row> {
     let battery = s.BatteryFlag & 128 == 0 && s.BatteryFlag != 255;
     if battery { let left = if s.BatteryLifeTime == u32::MAX { String::new() } else { format!(", about {} h {:02} min left", s.BatteryLifeTime / 3600, s.BatteryLifeTime / 60 % 60) }; o.push(Row::new(if s.ACLineStatus == 1 { "\u{E83E}" } else { "\u{E83F}" }, &format!("Battery {} %", s.BatteryLifePercent.min(100)), &if s.ACLineStatus == 1 { "Plugged in".to_string() } else { format!("On battery{left}") }, End::None)); }
     let l = plans();
-    if l.len() > 1 { o.push(Row::new("\u{E945}", "Power plan", "While a game runs, AntiBloat can choose the fastest one by itself, see Optimize", End::List(name(&now), l.iter().map(|g| { let g2 = *g; (name(g), *g == now, job(move || if unsafe { PowerSetActiveScheme(None, Some(&g2)) }.is_ok() { Ok(None) } else { Err("Windows did not take this plan".into()) })) }).collect()))); }
+    if l.len() > 1 { o.push(Row::new("\u{E945}", "Power plan", "While a game runs, Hyper can choose the fastest one by itself, see Optimize", End::List(name(&now), l.iter().map(|g| { let g2 = *g; (name(g), *g == now, job(move || if unsafe { PowerSetActiveScheme(None, Some(&g2)) }.is_ok() { Ok(None) } else { Err("Windows did not take this plan".into()) })) }).collect()))); }
     const TIMES: [u32; 12] = [60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200, 18000, 0];
     for cable in [true, false] {
         if !cable && !battery { continue; }

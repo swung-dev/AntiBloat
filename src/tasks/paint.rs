@@ -249,7 +249,7 @@ impl Tasks {
     fn paint_lines(&self, k: &Kit) {
         let (c, t, r) = (k.c, k.t, self.room());
         if self.lines.is_empty() {
-            let s = if !self.find.is_empty() { "Nothing found" } else { match self.page { 2 => "Nothing yet. AntiBloat counts from now on, on this PC only", 3 => "Nothing starts with Windows", _ => "" } };
+            let s = if !self.find.is_empty() { "Nothing found" } else { match self.page { 2 => "Nothing yet. Hyper counts from now on, on this PC only", 3 => "Nothing starts with Windows", _ => "" } };
             return c.text(s, rect(r.x, r.y + 60.0, r.w, 24.0), text(13.0), t.ash, Align::Center);
         }
         let (cols, off, px) = (self.fit(), self.scroll.now(), (16.0 * self.scale).round() as i32);

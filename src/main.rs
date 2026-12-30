@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 mod alive;
-mod bloatclip;
+mod hclip;
 mod board;
 mod capture;
 mod config;
@@ -22,6 +22,7 @@ mod templates;
 mod term;
 mod ui;
 mod viewer;
+mod was;
 mod web;
 
 pub fn log(line: &str) {
@@ -105,7 +106,7 @@ fn main() {
         "--cord" => cord::run(&args[1..]),
         "--music" => music::run(arg(1)),
         "--term" => term::run(&args[1..]),
-        "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
+        "--clip" => hclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),
         "--edit" => notepad::run(&args[1..]),
         "--consoles" => sys::consoles::run(arg(1), arg(2)),
@@ -118,7 +119,7 @@ fn main() {
         "--quit" => ui::win::post(ui::win::hub(), shell::QUIT, 0, 0),
         "" | "--again" => {
             // Not `ourselves`: this process would be gone before its thread has started anything
-            if !first("AntiBloat.Shell") { if let Ok(me) = std::env::current_exe() { sys::start_now(&me.to_string_lossy(), "--settings", None, false); } return; }
+            if !first("Hyper.Shell") { if let Ok(me) = std::env::current_exe() { sys::start_now(&me.to_string_lossy(), "--settings", None, false); } return; }
             shell::run(arg(1).parse().unwrap_or(0));
             std::process::exit(0);
         }

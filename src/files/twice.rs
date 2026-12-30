@@ -148,7 +148,7 @@ mod tests {
     use super::*;
     #[test]
     fn finds_what_is_the_same() {
-        let d = std::env::temp_dir().join(format!("antibloat-twice-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-twice-{}", std::process::id()));
         std::fs::create_dir_all(d.join("sub")).unwrap();
         let long = vec![7u8; 200 << 10];
         let mut other = long.clone();

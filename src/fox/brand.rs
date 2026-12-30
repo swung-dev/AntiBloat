@@ -1,9 +1,9 @@
-//! BloatBrowser's own program. Mozilla's starter is a small file that loads the engine beside it. Ours is made from it on the PC of the user: our name, our details and our icon, as the licence (MPL 2.0) and Mozilla's rules for its names ask for.
+//! hBrowser's own program. Mozilla's starter is a small file that loads the engine beside it. Ours is made from it on the PC of the user: our name, our details and our icon, as the licence (MPL 2.0) and Mozilla's rules for its names ask for.
 //! Mozilla's signature only fits to the unchanged file, so it comes off. It was checked before, see `load`. The engine itself (`xul.dll` and the others) keeps its signature.
 use std::{io::{Error, Result}, path::Path};
 use windows::{Win32::{Foundation::HMODULE, System::LibraryLoader::*}, core::{BOOL, HSTRING, PCWSTR}};
 
-pub const NAME: &str = "BloatBrowser.exe";
+pub const NAME: &str = "hBrowser.exe";
 const ICON: u16 = 3;
 const GROUP: u16 = 14;
 const VERSION: u16 = 16;
@@ -38,7 +38,7 @@ fn details(v: &str) -> Vec<u8> {
     let n: Vec<u32> = v.trim_end_matches("esr").split('.').map(|p| p.parse().unwrap_or(0)).chain([0; 4]).take(4).collect();
     let (high, low) = (n[0] << 16 | n[1], n[2] << 16 | n[3]);
     let fixed: Vec<u8> = [0xFEEF_04BD, 0x1_0000, high, low, high, low, 0x3F, 0, 0x4_0004, 1, 0, 0, 0].iter().flat_map(|n: &u32| n.to_le_bytes()).collect();
-    let words = [("CompanyName", "swung-dev"), ("FileDescription", "BloatBrowser"), ("FileVersion", v), ("InternalName", "BloatBrowser"), ("LegalCopyright", "Built on Gecko by Mozilla and its contributors, MPL 2.0. Not made or endorsed by Mozilla."), ("OriginalFilename", NAME), ("ProductName", "BloatBrowser"), ("ProductVersion", v)];
+    let words = [("CompanyName", "swung-dev"), ("FileDescription", "hBrowser"), ("FileVersion", v), ("InternalName", "hBrowser"), ("LegalCopyright", "Built on Gecko by Mozilla and its contributors, MPL 2.0. Not made or endorsed by Mozilla."), ("OriginalFilename", NAME), ("ProductName", "hBrowser"), ("ProductVersion", v)];
     let table = block("040904b0", true, &[], &words.map(|(k, t)| block(k, true, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>(), &[])));
     block("VS_VERSION_INFO", false, &fixed, &[block("StringFileInfo", true, &[], &[table]), block("VarFileInfo", true, &[], &[block("Translation", false, &[9, 4, 0xB0, 4], &[])])])
 }
@@ -65,7 +65,7 @@ fn numbers(m: HMODULE, kind: u16) -> Vec<u16> {
 }
 /// Makes the program beside `firefox.exe`, if it is not there yet
 pub fn make(d: &Path, v: &str, ico: &[u8]) -> Result<()> {
-    let (from, to, half) = (d.join("firefox.exe"), d.join(NAME), d.join("BloatBrowser.new"));
+    let (from, to, half) = (d.join("firefox.exe"), d.join(NAME), d.join("hBrowser.new"));
     if to.is_file() { return Ok(()); }
     std::fs::write(&half, unsigned(std::fs::read(&from)?).ok_or_else(|| Error::other("the starter of the engine looks different than expected"))?)?;
     let r = (|| unsafe {
@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(u16::from_le_bytes([b[0], b[1]]) as usize, b.len());
         let t: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let s = String::from_utf16_lossy(&t);
-        assert!(s.contains("FileDescription\0") && s.contains("BloatBrowser\0") && s.contains("MPL 2.0") && !s.contains("Firefox"));
+        assert!(s.contains("FileDescription\0") && s.contains("hBrowser\0") && s.contains("MPL 2.0") && !s.contains("Firefox"));
     }
     #[test]
     fn a_signature_comes_off_and_nothing_else() {

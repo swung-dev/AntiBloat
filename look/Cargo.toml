@@ -1,8 +1,8 @@
 [package]
-name = "antibloat-look"
+name = "hyper-look"
 version = "1.0.0"
 edition = "2024"
-description = "Gives File Explorer, menus and the panels of Windows 11 the look of AntiBloat. Loaded only when the user switches it on"
+description = "Gives File Explorer, menus and the panels of Windows 11 the look of Hyper. Loaded only when the user switches it on"
 
 [lib]
 crate-type = ["cdylib"]

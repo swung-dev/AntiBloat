@@ -77,7 +77,7 @@ pub fn dns_undo(name: &str, old: &[Option<Raw>]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn home(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-browser-{n}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
+    fn home(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("hyper-browser-{n}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
     #[test]
     fn keeps_the_server_of_the_user() {
         let h = home("dns");

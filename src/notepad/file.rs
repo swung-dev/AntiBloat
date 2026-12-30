@@ -198,7 +198,7 @@ pub fn full(p: &str) -> PathBuf { let p = PathBuf::from(p.trim().trim_matches('"
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    pub fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-{name}-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); d }
+    pub fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("hyper-{name}-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); d }
     #[test]
     fn byte_for_byte() {
         let d = folder("bytes");

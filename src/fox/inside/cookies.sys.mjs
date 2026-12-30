@@ -24,7 +24,7 @@ export const Cookies = {
   lock(n) {
     const DB = n + ".sqlite", LOCK = n + ".lock", f = System.file(DB), wal = System.file(DB + "-wal"), end = Date.now() + 3000;
     // The engine closes it on a thread of its own
-    Services.tm.spinEventLoopUntil("BloatBrowser: cookies are closed", () => Date.now() > end || !f.exists() || System.free(f.path));
+    Services.tm.spinEventLoopUntil("hBrowser: cookies are closed", () => Date.now() > end || !f.exists() || System.free(f.path));
     if (!f.exists() || !System.free(f.path)) return false;
     // What was written last still stands in a second file
     const db = Services.storage.openUnsharedDatabase(f);

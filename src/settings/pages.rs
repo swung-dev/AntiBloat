@@ -100,8 +100,8 @@ impl Settings {
     fn nav(&self, k: &Kit) {
         let (c, t) = (k.c, k.t);
         c.fill(rect(NAV - 1.0, 0.0, 1.0, self.h), t.line);
-        c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong, t.ring));
-        c.text("AntiBloat", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
+        c.moved(0.0, 0.0, || crate::shell::start_mark(c, rect(20.0, 17.0, 27.0, 27.0), t.strong));
+        c.text("Hyper", rect(55.0, 14.0, 140.0, 32.0), bold(16.0), t.strong, Align::Left);
         k.field(rect(12.0, 60.0, NAV - 25.0, 30.0), "seek", &self.seek, "Find a setting");
         let step = self.side_step();
         let (top, end) = (100.0, self.h - 40.0);
@@ -253,7 +253,7 @@ impl Settings {
         y += 34.0;
         let on = !win::hub().is_invalid();
         k.card(rect(x, y, w, 66.0));
-        c.text(if on { "The AntiBloat desktop is running" } else { "The AntiBloat desktop is closed" }, rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
+        c.text(if on { "The Hyper desktop is running" } else { "The Hyper desktop is closed" }, rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
         c.text(if on { "Closing it brings the Windows taskbar back." } else { "Top bar, dock, launcher and quick panel instead of the Windows taskbar." }, rect(x + 18.0, y + 34.0, w - 200.0, 18.0), text(12.5), t.ash, Align::Left);
         k.button(if on { "Close" } else { "Start" }, x + w - 18.0, y + 17.0, !on, Act::Shell(!on));
         y + 66.0
@@ -689,7 +689,7 @@ impl Settings {
             };
             c.text(s, rect(x + 18.0, y + 32.0, w - 220.0, 18.0), text(12.0), ink, Align::Left);
             let label = if self.asking { "Working" } else if matches!(a.how, How::Discord(_)) { "Follow Windows" } else if a.on == Some(true) { "Undo" } else { "Follow Windows" };
-            // Only what AntiBloat changed can be undone
+            // Only what Hyper changed can be undone
             if a.on != Some(true) || crate::sys::follow::ours(a) { k.button(label, x + w - 16.0, y + 15.0, false, if self.asking { Act::Nothing } else { Act::Follow(n) }); }
             y += 68.0;
         }
@@ -702,7 +702,7 @@ impl Settings {
         y = self.head(k, x, y, w, "Spotify", "What the page Music of the panel shows.");
         y = self.table(k, x, y, w, "link") + 8.0;
         let worn = !crate::DRY && crate::music::work::worn();
-        y += self.door(k, if worn { "BloatMusic dresses Spotify" } else { "BloatMusic" }, if worn { "Looks, plugins and taking it out again are there" } else { "Another look for Spotify: colours, glass, pictures or films behind it, and plugins" }, Act::Own("music"), x, y, w) + 8.0;
+        y += self.door(k, if worn { "hMusic dresses Spotify" } else { "hMusic" }, if worn { "Looks, plugins and taking it out again are there" } else { "Another look for Spotify: colours, glass, pictures or films behind it, and plugins" }, Act::Own("music"), x, y, w) + 8.0;
         // Two that change the same files get in each other's way
         if worn { return y; }
         let state = spicetify::state();
@@ -802,12 +802,12 @@ impl Settings {
             if !crate::install::installed() {
                 k.card(rect(x, y, w, 66.0));
                 c.text("Install on this PC", rect(x + 18.0, y + 13.0, w - 200.0, 20.0), medium(14.0), t.strong, Align::Left);
-                c.text("Adds AntiBloat to your programs, the Start menu and autostart. Remove it like any other app.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
+                c.text("Adds Hyper to your programs, the Start menu and autostart. Remove it like any other app.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
                 k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
                 y += 90.0;
             }
             k.card(rect(x, y, w, 66.0));
-            c.text(concat!("AntiBloat ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
+            c.text(concat!("Hyper ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
             c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
             k.button("GitHub", x + w - 18.0, y + 17.0, false, Act::Source);
             y += 82.0;
@@ -855,7 +855,7 @@ impl Settings {
         if let Some((s, tall)) = why { c.lines(s, rect(x + 18.0, y + h - tall - 12.0, w - 36.0, tall + 2.0), medium(12.0), t.warn); }
         let mid = y + top / 2.0;
         match o.kind {
-            Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
+            Kind::Toggle => { let on = if o.key == "autostart" { crate::sys::reg::string(crate::sys::reg::Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "Hyper Desktop").is_some() } else { v == "on" }; k.switch(x + w - 58.0, mid - 11.0, on, true, Act::Opt(o.key, if on { "off" } else { "on" }.into())); }
             Kind::Choice(_) => if below { k.picks(x + 18.0 + pw.min(tw), y + top - 6.0, tw, &l) } else { k.picks(x + w - 18.0, mid - 16.0, pw, &l) },
             Kind::Range(a, b, _, unit) => {
                 let n = self.slide.filter(|s| s.0 == o.key).map_or(cf.num(o.key), |s| s.1);

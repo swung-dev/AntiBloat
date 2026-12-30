@@ -1,4 +1,4 @@
-/* The window of BloatBrowser in the look of AntiBloat. The colours come from look.sys.mjs. */
+/* The window of hBrowser in the look of Hyper. The colours come from look.sys.mjs. */
 @namespace html url("http://www.w3.org/1999/xhtml");
 @-moz-document url("chrome://browser/content/browser.xhtml") {
 :root {
@@ -68,7 +68,7 @@ toolbarspring { display: none !important; }
 :root[bloat-cord] :is(#nav-bar, #PersonalToolbar, #tabbrowser-tabs, #new-tab-button, #sidebar-main, #sidebar-launcher-splitter, #alltabs-button) { display: none !important; }
 :root[bloat-cord] #TabsToolbar { min-height: 36px !important; padding: 0 0 0 4px !important; }
 :root[bloat-cord] #TabsToolbar { position: relative; }
-:root[bloat-cord] #TabsToolbar::before { content: "BloatCord"; position: absolute; inset-inline-start: 18px; top: 0; height: 36px; display: flex; align-items: center; font: 600 12px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--b-quiet); pointer-events: none; }
+:root[bloat-cord] #TabsToolbar::before { content: "hCord"; position: absolute; inset-inline-start: 18px; top: 0; height: 36px; display: flex; align-items: center; font: 600 12px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--b-quiet); pointer-events: none; }
 #bloat-lock { position: fixed; inset: 0; z-index: 2147483647; background: var(--b-back); color: var(--b-ink); display: grid; place-content: center; justify-items: center; gap: 16px; font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 #bloat-lock button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 9px; padding: 8px 20px; }
 #bloat-lock button:focus-visible { outline: 2px solid var(--b-quiet); outline-offset: 2px; }
@@ -99,7 +99,7 @@ findbar { background: var(--b-back) !important; color: var(--b-ink) !important; 
   --color-accent-primary: var(--b-accent) !important; --color-accent-primary-hover: var(--b-accent) !important; --color-accent-primary-active: var(--b-accent) !important; --button-background-color-primary: var(--b-accent) !important; --button-background-color-primary-hover: var(--b-accent) !important; --button-background-color-primary-active: var(--b-accent) !important; --button-text-color-primary: var(--b-on) !important; --button-text-color-primary-hover: var(--b-on) !important; --button-text-color-primary-active: var(--b-on) !important; --button-background-color: var(--b-raised) !important; --button-background-color-hover: var(--b-line) !important; }
 }
 @-moz-document url-prefix("about:tabcrashed") { #reportBox, #reportSent, .offers h2 { display: none !important; } }
-/* What there belongs to Mozilla's services, or is done by AntiBloat */
+/* What there belongs to Mozilla's services, or is done by Hyper */
 @-moz-document url-prefix("about:preferences") {
 :is(#policies-container, #policies-container-content, .settings-redesign-promo, #category-ai-features, #category-experimental, #category-about-firefox, #category-more-from-mozilla, #helpButton), setting-group:is([groupid^="defaultBrowser"], [groupid="accountDisabled"], [groupid="account"], [groupid="sync"], [groupid="updates"], [groupid="support"], [groupid="dataCollection"], [groupid="recommendations"], [groupid="firefoxSuggest"], [groupid="ipprotection"], [groupid="profiles"], [groupid="etpBanner"]) { display: none !important; }
 }

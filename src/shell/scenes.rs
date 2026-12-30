@@ -85,7 +85,7 @@ fn said(s: &str, sign: &'static str) {
     live::say(live::News { rank: 3, sign, text: s.into(), ms: 3500, part: None, ink: live::Ink::Plain, act: None });
     renew();
 }
-pub fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crate::DRY && let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Settings"), None) } { win::post(h, crate::settings::RENEW, 0, 0); } }
+pub fn renew() { use windows::{Win32::UI::WindowsAndMessaging::*, core::w}; if !crate::DRY && let Ok(h) = unsafe { FindWindowW(w!("Hyper.Settings"), None) } { win::post(h, crate::settings::RENEW, 0, 0); } }
 /// From the settings process. `w`: 0 start, 1 leave, 2+: toggle a part. `l`: index.
 pub fn tell(w: usize, l: isize) {
     config::reload();

@@ -45,7 +45,7 @@ fn open(under: POINT) -> windows::core::Result<HWND> {
     let air = if bar.is_some() { (super::hang::CURVE * s.scale) as i32 } else { 8 };
     let x = (under.x - w / 2).clamp(s.all.left - edge + air, (s.all.right - w + edge - air).max(s.all.left));
     let y = if let Some(b) = bar { b - edge } else if under.y > (s.all.top + s.all.bottom) / 2 { under.y - h + edge - (6.0 * s.scale) as i32 } else { under.y - edge + (6.0 * s.scale) as i32 };
-    let mut style = win::floating("AntiBloat.Vpn");
+    let mut style = win::floating("Hyper.Vpn");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Mullvad";
     let mut surface = Surface::default();
@@ -327,7 +327,7 @@ impl View for Vpn {
         match m {
             WM_KEYDOWN if w.0 as u16 == VK_ESCAPE.0 && self.query.is_empty() => { self.close(); return DONE; }
             WM_KEYDOWN if w.0 as u16 == VK_TAB.0 => { self.p.step(if win::held(VK_SHIFT) { -1 } else { 1 }); self.paint(); return DONE; }
-            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.close(); } return None; }
+            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("Hyper.Menu") { self.close(); } return None; }
             // w 1: faded out, really close
             WM_CLOSE if w.0 == 0 => { self.close(); return DONE; }
             WM_DESTROY => { super::hang::tell(self.me, None); if OPEN.get() == self.me.0 as isize { OPEN.set(0); } return None; }

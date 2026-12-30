@@ -1,5 +1,5 @@
-//! The engine of BloatBrowser: Mozilla's Gecko, the version with long support. It is loaded from Mozilla by the PC of the user, its signature is checked, what nobody needs is taken out, and our own part (folder `inside`) is put in.
-//! Nothing of Mozilla is part of AntiBloat, and nothing of it carries Mozilla's name here.
+//! The engine of hBrowser: Mozilla's Gecko, the version with long support. It is loaded from Mozilla by the PC of the user, its signature is checked, what nobody needs is taken out, and our own part (folder `inside`) is put in.
+//! Nothing of Mozilla is part of Hyper, and nothing of it carries Mozilla's name here.
 mod brand;
 mod signed;
 
@@ -19,18 +19,18 @@ const SYSTEM: &str = "win64-aarch64";
 /// The window that sends reports about crashes, updating by itself, an AI runtime, and what belongs to an installed Firefox. Beginnings of names in the main folder.
 const NOBODY: &[&str] = &["crashreporter", "updater", "update-settings", "maintenanceservice", "default-browser-agent", "pingsender", "private_browsing", "nmhproxy", "onnxruntime", "mozinference", "mozwer", "microsoft.", "coremessagingxp", "marshal", "removed-files", "precomplete", "uninstall"];
 
-/// Folders of the two profiles: the browser and BloatCord
+/// Folders of the two profiles: the browser and hCord
 const WEB: &str = "profile";
 pub const CORD: &str = "cord";
 
 fn no(s: impl Into<String>) -> Error { Error::other(s.into()) }
 /// With a `portable.txt` beside the program the browser lives beside it as well, on a stick for example
-fn stick(d: &Path) -> Option<PathBuf> { d.join("portable.txt").is_file().then(|| d.join(r"AntiBloat\Browser")) }
-/// Engine, profile and what is passed between the browser and AntiBloat
+fn stick(d: &Path) -> Option<PathBuf> { d.join("portable.txt").is_file().then(|| d.join(r"Hyper Desktop\Browser")) }
+/// Engine, profile and what is passed between the browser and Hyper
 pub fn home() -> PathBuf {
-    if crate::DRY { return std::env::temp_dir().join(format!("antibloat-fox-{}-{}", std::process::id(), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() })); }
+    if crate::DRY { return std::env::temp_dir().join(format!("hyper-fox-{}-{}", std::process::id(), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() })); }
     if let Some(h) = std::env::current_exe().ok().and_then(|e| stick(e.parent()?)) { return h; }
-    PathBuf::from(std::env::var_os("ANTIBLOAT_WEB").or_else(|| std::env::var_os("LOCALAPPDATA")).unwrap_or_default()).join(r"AntiBloat\Browser")
+    PathBuf::from(std::env::var_os("HYPER_WEB").or_else(|| std::env::var_os("LOCALAPPDATA")).unwrap_or_default()).join(r"Hyper Desktop\Browser")
 }
 fn engines() -> PathBuf { home().join("engine") }
 /// "153.9.0esr": only numbers and dots, and the ending
@@ -39,7 +39,7 @@ fn number(v: &str) -> Vec<u32> { v.trim_end_matches("esr").split('.').map(|p| p.
 /// The version in use and its folder
 pub fn engine() -> Option<(String, PathBuf)> { let v = std::fs::read_to_string(home().join("engine.txt")).ok()?.trim().to_string(); let d = engines().join(&v); (good(&v) && d.join("firefox.exe").is_file()).then_some((v, d)) }
 /// Whether a path in lower case belongs to it
-pub fn ours(path: &str) -> bool { path.contains(r"\antibloat\browser\engine\") }
+pub fn ours(path: &str) -> bool { path.contains(r"\hyper desktop\browser\engine\") }
 
 /// The newest version, asked at Mozilla
 pub fn newest() -> std::result::Result<String, String> {
@@ -110,7 +110,7 @@ pub fn start(private: bool, url: Option<&str>) -> Result<()> {
     ready(&v, &d);
     let mut c = bare(&d, WEB);
     if let Some(u) = url { c.arg(if private { "-private-window" } else { "-new-tab" }).arg(u); } else if private { c.arg("-private-window"); }
-    // BloatCord may still run on an older one
+    // hCord may still run on an older one
     let quiet = windows().is_empty();
     c.spawn()?;
     if quiet { for e in std::fs::read_dir(engines()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if n != v && n != "new" && newer(&v, &n) { let _ = std::fs::remove_dir_all(e.path()); } } }
@@ -118,15 +118,15 @@ pub fn start(private: bool, url: Option<&str>) -> Result<()> {
 }
 /// Our part is put in new, unless something of the engine runs: half old and half new would not fit together
 fn ready(v: &str, d: &Path) { if windows().is_empty() && let Err(e) = put(d).and_then(|()| brand::make(d, v, ICON)) { crate::log(&format!("browser: {e}")); } look(); }
-/// Starts BloatCord, or shows it if it runs
+/// Starts hCord, or shows it if it runs
 pub fn cord() -> Result<()> {
     let (v, d) = engine().ok_or_else(|| no("The engine is missing"))?;
     std::fs::create_dir_all(home().join(CORD))?;
     ready(&v, &d);
     bare(&d, CORD).spawn().map(|_| ())
 }
-/// Whether a window of the engine is the one of BloatCord (`System.mark`)
-pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("AntiBloat.Cord")).is_invalid() } }
+/// Whether a window of the engine is the one of hCord (`System.mark`)
+pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("Hyper.Cord")).is_invalid() } }
 pub fn cord_window() -> Option<HWND> { windows().into_iter().find(|h| is_cord(*h)) }
 /// All windows of the engine, also hidden ones
 fn windows() -> Vec<HWND> {
@@ -159,7 +159,7 @@ fn newer(a: &str, b: &str) -> bool { number(a) > number(b) }
 /// Once a day, beside everything: a browser without its security updates is an open door. The next start uses the new one.
 pub fn renew() {
     let note = home().join("asked.txt");
-    if std::fs::metadata(&note).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() < 20 * 3600) || !crate::first("AntiBloat.BloatBrowser.Renew") { return; }
+    if std::fs::metadata(&note).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() < 20 * 3600) || !crate::first("Hyper.hBrowser.Renew") { return; }
     let Some((have, _)) = engine() else { return };
     match newest() {
         Ok(v) => { let _ = std::fs::write(&note, ""); if newer(&v, &have) { match load(&v, &|_, _| {}) { Ok(()) => crate::log(&format!("browser: engine {v} is there, it was {have}")), Err(e) => crate::log(&format!("browser: engine {v}: {e}")) } } }
@@ -167,7 +167,7 @@ pub fn renew() {
     }
 }
 
-/// The colours of AntiBloat for the browser, see `look.sys.mjs`
+/// The colours of Hyper for the browser, see `look.sys.mjs`
 pub fn look() {
     if !home().exists() { return; }
     // Then nothing is locked with the account of one PC, see `System.seal`
@@ -183,7 +183,7 @@ pub fn look() {
 /// A game runs: the browser unloads what nobody looks at
 pub fn rest(on: bool) { let f = home().join("rest"); if on { if home().exists() { let _ = std::fs::write(f, ""); } } else { let _ = std::fs::remove_file(f); } }
 
-/// What the first BloatBrowser kept, which ran on the engine of Edge. The browser takes it over at its first start (`bring.sys.mjs`).
+/// What the first hBrowser kept, which ran on the engine of Edge. The browser takes it over at its first start (`bring.sys.mjs`).
 fn old() {
     let was = home().with_file_name("Web");
     let read = |n: &str| std::fs::read(was.join(n)).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).unwrap_or_default();
@@ -193,7 +193,7 @@ fn old() {
     if none(&marks) && none(&past) && tabs.is_empty() { let _ = std::fs::remove_dir_all(was); return; }
     if std::fs::write(home().join("old.json"), serde_json::json!({ "marks": marks, "past": past, "tabs": tabs }).to_string()).is_ok() { let _ = std::fs::remove_dir_all(was); }
 }
-/// AntiBloat is uninstalled. The profile with bookmarks and passwords stays, it belongs to the user.
+/// Hyper is uninstalled. The profile with bookmarks and passwords stays, it belongs to the user.
 pub fn leave() { if !crate::DRY { let _ = std::fs::remove_dir_all(engines()); let _ = std::fs::remove_file(home().join("engine.txt")); } }
 
 #[cfg(test)]
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn only_addresses_reach_the_browser() {
         for (s, r) in [("https://a.example/x y\"z", Some("https://a.example/x%20y%22z")), ("HTTP://a", Some("HTTP://a")), ("-P", None), ("/profilemanager", None), ("javascript:alert(1)", None), ("chrome://bloat/content/settings.html", None), ("about:config", None), ("data:text/html,x", None), ("", None), ("-new-tab https://a", None), (r"C:\nothing here.html", None), ("ftp://x", None)] { assert_eq!(address(s).as_deref(), r, "{s}"); }
-        let d = std::env::temp_dir().join(format!("antibloat 100% #{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper 100% #{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("a b.html");
         std::fs::write(&f, "").unwrap();
@@ -212,7 +212,7 @@ mod tests {
     }
     #[test]
     fn portable_only_with_its_file() {
-        let d = std::env::temp_dir().join(format!("antibloat-stick-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-stick-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(stick(&d), None);
         std::fs::write(d.join("portable.txt"), "").unwrap();
@@ -247,7 +247,9 @@ mod tests {
         for l in [r#"lockPref("geo.enabled", false)"#, r#"lockPref("geo.provider.network.scan", false)"#, r#"lockPref("geo.provider.ms-windows-location", false)"#, r#"lockPref("toolkit.telemetry.enabled", false)"#, r#"lockPref("browser.region.network.url", "")"#, r#"lockPref("datareporting.healthreport.uploadEnabled", false)"#] { assert!(cfg.contains(l), "{l}"); }
         // Not even for a made-up place
         assert!(INSIDE.iter().filter(|f| f.0.ends_with("js")).all(|f| { let s = String::from_utf8_lossy(f.1); !s.contains("geo.enabled") && !s.contains("geo.provider") && !s.contains("setGeolocationServiceOverride") }));
-        for l in ["security.sandbox", "xpinstall.signatures.required", "fission.autostart", "security.tls", "browser.safebrowsing", "security.cert"] { assert!(!cfg.contains(l), "{l} is not ours to weaken"); }
+        // These make it stricter than the engine is by itself
+        const STRICTER: &[&str] = &[r#"defaultPref("security.tls.enable_0rtt_data", false);"#, r#"defaultPref("security.cert_pinning.enforcement_level", 2);"#];
+        for l in ["security.sandbox", "xpinstall.signatures.required", "fission.autostart", "security.tls", "browser.safebrowsing", "security.cert"] { assert!(!cfg.lines().any(|x| x.contains(l) && !STRICTER.contains(&x)), "{l} is not ours to weaken"); }
         let p: serde_json::Value = serde_json::from_str(&text("policies.json")).unwrap();
         assert!(p["policies"]["Permissions"]["Location"]["Locked"] == true && p["policies"]["DisableTelemetry"] == true);
         for (n, b) in INSIDE.iter().filter(|f| f.0.ends_with(".html")) { let s = String::from_utf8_lossy(b); assert!(s.contains("Content-Security-Policy") && s.contains("object-src 'none'") && !s.contains("unsafe"), "{n}"); }

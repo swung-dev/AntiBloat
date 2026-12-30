@@ -79,7 +79,7 @@ mod tests {
         for theme in ["dark", "light"] { for w in [860, 1080] {
             monkey::furnish(true, theme);
             config::change(|c| c.closed = vec![("old.exe".into(), monkey::ODD[9].into())]);
-            let (me, v) = win::open(Settings::new("idle", 1.0), Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 1000 }, owner: None }).unwrap();
+            let (me, v) = win::open(Settings::new("idle", 1.0), Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 1000 }, owner: None }).unwrap();
             {
                 let mut v = v.borrow_mut();
                 v.me = me;

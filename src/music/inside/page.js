@@ -1,14 +1,14 @@
-// Dresses Spotify in the look that was chosen in BloatMusic, and follows every change of it at once. It changes
+// Dresses Spotify in the look that was chosen in hMusic, and follows every change of it at once. It changes
 // looks only: playing, requests and adverts between songs stay Spotify's own.
 (() => {
-  if (window !== top || window.bloatmusic) return;
-  window.bloatmusic = true;
-  const HOME = "/bloatmusic/";
+  if (window !== top || window.hmusic) return;
+  window.hmusic = true;
+  const HOME = "/hmusic/";
   const root = document.documentElement;
   let look = {}, turn = 0, timer, changed = 0;
 
   const fresh = path => fetch(`${HOME}${path}?${Date.now()}`, { cache: "no-store" });
-  const back = () => document.getElementById("bloatmusic-back") ?? document.body.insertBefore(Object.assign(document.createElement("div"), { id: "bloatmusic-back" }), document.body.firstChild);
+  const back = () => document.getElementById("hmusic-back") ?? document.body.insertBefore(Object.assign(document.createElement("div"), { id: "hmusic-back" }), document.body.firstChild);
 
   const settle = piece => {
     // Only what came before it: something newer may still be on its way.
@@ -47,7 +47,7 @@
 
   const show = () => {
     clearTimeout(timer);
-    if (look.behind === "nothing") return document.getElementById("bloatmusic-back")?.remove();
+    if (look.behind === "nothing") return document.getElementById("hmusic-back")?.remove();
     back().classList.toggle("drifts", look.drift);
     if (look.behind === "the cover") return cover(true);
     const all = look.behind === "my own" ? look.back : [];
@@ -97,8 +97,8 @@
   // Nothing moves while nobody sees it.
   const rest = () => {
     const rests = look.rest && document.hidden;
-    document.querySelectorAll("#bloatmusic-back video").forEach(piece => rests ? piece.pause() : piece.play().catch(() => {}));
-    document.getElementById("bloatmusic-back")?.getAnimations({ subtree: true }).forEach(motion => rests ? motion.pause() : motion.play());
+    document.querySelectorAll("#hmusic-back video").forEach(piece => rests ? piece.pause() : piece.play().catch(() => {}));
+    document.getElementById("hmusic-back")?.getAnimations({ subtree: true }).forEach(motion => rests ? motion.pause() : motion.play());
   };
   document.addEventListener("visibilitychange", rest);
   addEventListener("blur", () => { changed = Date.now(); });
@@ -111,7 +111,7 @@
         look = next;
         changed = Date.now();
         if (old.mark) {
-          const sheet = document.getElementById("bloatmusic-look"), now = Object.assign(sheet.cloneNode(), { href: `${HOME}look.css?${look.mark}` });
+          const sheet = document.getElementById("hmusic-look"), now = Object.assign(sheet.cloneNode(), { href: `${HOME}look.css?${look.mark}` });
           now.onload = () => sheet.remove();
           sheet.after(now);
         }
@@ -131,7 +131,7 @@
     setInterval(() => {
       if (document.hidden) return;
       if (look.behind === "the cover" || look.cover) cover();
-      if (look.turns) root.classList.toggle("bloatmusic-plays", /paus/i.test(document.querySelector('[data-testid="control-button-playpause"]')?.getAttribute("aria-label") ?? ""));
+      if (look.turns) root.classList.toggle("hmusic-plays", /paus/i.test(document.querySelector('[data-testid="control-button-playpause"]')?.getAttribute("aria-label") ?? ""));
     }, 1000);
   };
   document.body ? begin() : document.addEventListener("DOMContentLoaded", begin);

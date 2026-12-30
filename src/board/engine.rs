@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn reads_files() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        let p = std::env::temp_dir().join(format!("antibloat-board-{}.wav", std::process::id()));
+        let p = std::env::temp_dir().join(format!("hyper-board-{}.wav", std::process::id()));
         // Mono, 22 kHz, half a second
         let data: Vec<u8> = (0..11_025).flat_map(|i| (((i as f32 * 0.2).sin() * 9000.0) as i16).to_le_bytes()).collect();
         let mut f = b"RIFF".to_vec();

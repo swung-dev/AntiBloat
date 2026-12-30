@@ -41,7 +41,7 @@ fn carry_out(j: Job) -> Result<()> {
         Job::See => Ok(()),
         Job::Dress(k) => if place.state() == State::Ours { dress::put(&k, &place.ours()) } else { Ok(()) },
         Job::PutOn(k) => { let r = put_on(&place, &k, &exe, true); if place.state() != State::Missing { start(&exe); } r }
-        Job::Plugins(k) => { Plugins::here().fetch()?; /* The bar opens its door for the plugin */ unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } carry_out(Job::PutOn(k)) }
+        Job::Plugins(k) => { Plugins::here().fetch()?; /* The bar opens its door for the plugin */ unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("Hyper.Changed")), 0, 0); } carry_out(Job::PutOn(k)) }
         Job::TakeOut => { let ran = !running(&exe).is_empty(); close(&exe); let r = place.take_out(); if ran { start(&exe); } r }
         Job::Open(k) => { refresh(&k); start(&exe); Ok(()) }
     }
@@ -94,13 +94,13 @@ pub fn minute() {
     });
 }
 fn held(id: u32) -> usize { let mut m = PROCESS_MEMORY_COUNTERS::default(); crate::sys::procs::open(id, PROCESS_QUERY_LIMITED_INFORMATION).filter(|h| unsafe { GetProcessMemoryInfo(h.0, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.is_ok()).map_or(0, |_| m.WorkingSetSize) }
-/// The colours of AntiBloat have changed, and a look that follows them does so
+/// The colours of Hyper have changed, and a look that follows them does so
 pub fn follow(t: crate::ui::Theme) {
     static LAST: Mutex<Option<crate::ui::Theme>> = Mutex::new(None);
     if crate::DRY || LAST.lock().is_ok_and(|mut l| l.replace(t) == Some(t)) { return; }
-    std::thread::spawn(|| { let (place, k) = (Place::here(), look::load()); if k.get("tone") == "like AntiBloat" && place.state() == State::Ours { let _ = dress::put(&k, &place.ours()); } });
+    std::thread::spawn(|| { let (place, k) = (Place::here(), look::load()); if k.get("tone") == "like Hyper" && place.state() == State::Ours { let _ = dress::put(&k, &place.ours()); } });
 }
-/// AntiBloat is uninstalled: nobody could take it out any more
+/// Hyper is uninstalled: nobody could take it out any more
 pub fn leave() { if !crate::DRY && worn() && let Err(e) = carry_out(Job::TakeOut) { crate::log(&format!("music: not taken out, {e}")); } }
 /// Spotify wears one of our looks
 pub fn worn() -> bool { Place::here().state() == State::Ours }

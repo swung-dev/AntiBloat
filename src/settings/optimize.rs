@@ -16,9 +16,9 @@ impl Settings {
         let here = |e: &Entry| match self.page { "optimize" => e.goals.contains(&self.goal) || e.also.contains(&self.goal), "browsers" => CATALOG.groups[e.group].id == "browser", _ => true };
         here(e) || CATALOG.entries.iter().any(|o| o.with.contains(&e.id) && here(o) && self.pick.contains(o.id.as_str()))
     }
-    /// The option of AntiBloat that belongs to the goal, if it is still off
+    /// The option of Hyper that belongs to the goal, if it is still off
     pub(super) fn bonus(&self) -> Option<(&'static str, &'static str)> {
-        let o = match self.goal { "daily" => ("idle", "Also end programs in the background that nobody needs"), "games" => ("boost", "Also switch on the boost while you play"), "weak" => ("lean", "Also keep AntiBloat light: no animations, sound bars or moving wallpaper"), _ => return None };
+        let o = match self.goal { "daily" => ("idle", "Also end programs in the background that nobody needs"), "games" => ("boost", "Also switch on the boost while you play"), "weak" => ("lean", "Also keep Hyper light: no animations, sound bars or moving wallpaper"), _ => return None };
         (self.page == "optimize" && !cfg().on(o.0)).then_some(o)
     }
 
@@ -40,7 +40,7 @@ impl Settings {
 
         for key in ["boost", "boost_apps"] { if let Some(o) = config::option(key).filter(|o| self.shown_here(o)) { y = self.option(k, x, y, w, o); } }
         if cfg().on("boost") {
-            let s = if win::hub().is_invalid() && !crate::DRY { "It works while the AntiBloat desktop runs, and that is closed now.".into() } else { self.boosted.as_ref().map_or("Nothing yet. After your next game it says here what it did.".into(), |l| format!("Last time: {}, {}. {} stepped back{}.", l.game, many(l.minutes as usize, "minute"), many(l.programs, "program"), if l.power { ", with full power" } else { "" })) };
+            let s = if win::hub().is_invalid() && !crate::DRY { "It works while the Hyper desktop runs, and that is closed now.".into() } else { self.boosted.as_ref().map_or("Nothing yet. After your next game it says here what it did.".into(), |l| format!("Last time: {}, {}. {} stepped back{}.", l.game, many(l.minutes as usize, "minute"), many(l.programs, "program"), if l.power { ", with full power" } else { "" })) };
             c.text(&s, rect(x + 18.0, y, w - 36.0, 20.0), text(12.0), t.ash, Align::Left);
             y += 26.0;
         }
@@ -83,7 +83,7 @@ mod tests {
         for (theme, w, h) in [("dark", 1080, 740), ("light", 1080, 740), ("dark", 860, 520)] {
             crate::monkey::furnish(true, theme);
             for k in ["boost", "lean"] { config::set_for_test(k, "off"); }
-            let style = win::Style { class: "AntiBloat.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
+            let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: h }, owner: None };
             let (me, v) = win::open(Settings::new("optimize", 1.0), style).unwrap();
             let mut v = v.borrow_mut();
             v.me = me;

@@ -35,7 +35,7 @@ pub fn open(p: Pixels, kept: Option<PathBuf>, s: win::Screen) {
     let w = (p.w as i32 + (56.0 * k) as i32).clamp((880.0 * k) as i32, most.0 * 9 / 10);
     let h = (p.h as i32 + ((TOP + 88.0) * k) as i32).clamp((460.0 * k) as i32, most.1 * 9 / 10);
     let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
-    let style = win::Style { class: "AntiBloat.Snip", title: "Screenshot", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let style = win::Style { class: "Hyper.Snip", title: "Screenshot", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = match win::open(made(p, kept, k), style) { Ok(x) => x, Err(e) => return crate::log(&format!("editor: {e}")) };
     { let mut v = v.borrow_mut(); v.me = h; crate::ui::caption(h); v.resize(); v.paint(); }
     unsafe { let _ = ShowWindow(h, SW_SHOWNORMAL); }
@@ -202,7 +202,7 @@ impl Editor {
     fn store(&mut self) -> bool {
         match save(&straight(self.picture()), self.kept.clone()) {
             Ok(f) => { (self.kept, self.fresh, self.wrote, self.busy) = (Some(f), false, true, Some("Saved")); true }
-            Err(guarded) => { self.busy = Some(if guarded { "Windows guards the folder Pictures. Allow AntiBloat under Ransomware protection" } else { "It could not be saved" }); false }
+            Err(guarded) => { self.busy = Some(if guarded { "Windows guards the folder Pictures. Allow Hyper under Ransomware protection" } else { "It could not be saved" }); false }
         }
     }
     fn close(&mut self) {
@@ -311,7 +311,7 @@ impl View for Editor {
 /// Always-on-top picture. Wheel resizes, right click closes.
 struct Pinned { me: HWND, own: Image, all: Pixels, surface: Surface, x: i32, y: i32, size: f32, solid: f32, held: Option<(POINT, POINT)> }
 fn pin(p: Pixels, at: POINT) {
-    let mut s = win::floating("AntiBloat.Pin");
+    let mut s = win::floating("Hyper.Pin");
     s.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     let Ok((h, v)) = win::open(Pinned { me: HWND::default(), own: Image::new(p.w, p.h, p.data.clone()), all: p, surface: Surface::default(), x: at.x, y: at.y, size: 1.0, solid: 1.0, held: None }, s) else { return };
     let mut p = v.borrow_mut();
@@ -399,7 +399,7 @@ mod tests {
             let p = wall::paint("silk", w, h, 3, wall::BLACK);
             open(Pixels { w, h, data: p.data }, None, win::screen_at(POINT::default()));
             crate::monkey::pump(30);
-            let find = || unsafe { FindWindowW(windows::core::w!("AntiBloat.Snip"), None) }.unwrap_or_default();
+            let find = || unsafe { FindWindowW(windows::core::w!("Hyper.Snip"), None) }.unwrap_or_default();
             let me = find();
             assert!(!me.is_invalid() && win::visible(me));
             win::place(me, RECT { left: 0, top: 0, right: 200, bottom: 100 }, HWND_TOP, SWP_NOZORDER);
@@ -413,7 +413,7 @@ mod tests {
     fn asks_before_a_drawing_is_lost() {
         crate::monkey::apart("snipasks");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-shots-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let d = std::env::temp_dir().join(format!("hyper-shots-{}-{:?}", std::process::id(), std::thread::current().id()));
         let files = || std::fs::read_dir(&d).map_or(0, |l| l.count());
         let mut e = editor(600, 400, (900, 560), 1.0);
         e.close();

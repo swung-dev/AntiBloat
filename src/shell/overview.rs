@@ -62,7 +62,7 @@ fn begin(row: bool, first: usize) -> windows::core::Result<HWND> {
     let k = s.scale;
     let all: Vec<Card> = list.0.into_iter().map(|w| { let r = win::rect_of(HWND(w.h as _)); Card { id: super::app_id(&w, &list.1), title: w.title.clone(), picture: 0, from: rect((r.left - s.all.left) as f32 / k, (r.top - s.all.top) as f32 / k, (r.right - r.left) as f32 / k, (r.bottom - r.top) as f32 / k), to: Rect::default(), was: Rect::default(), w } }).collect();
     if all.is_empty() && row { return Err(E_FAIL.into()); }
-    let mut style = win::floating("AntiBloat.Overview");
+    let mut style = win::floating("Hyper.Overview");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Overview";
     let n = all.len();
@@ -214,7 +214,7 @@ impl View for Overview {
                 let me = self.me.0 as isize;
                 menu::show(vec![menu::item("\u{E7B3}", "Live thumbnail on top", move || { win::post(HWND(me as _), super::OVERVIEW, TOGGLE, 0); super::eye::begin(HWND(h as _)); }), menu::item(sign::CLOSE, "Close window", move || open::end(HWND(h as _)))], win::pointer(), false);
             },
-            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("AntiBloat.Menu") { self.close(None); } return None; }
+            WM_ACTIVATE => { if w.0 & 0xFFFF == 0 && !win::class_of(HWND(l.0 as _)).starts_with("Hyper.Menu") { self.close(None); } return None; }
             WM_CLOSE if w.0 == 0 => self.close(None),
             WM_DESTROY => { if OPEN.get() == self.me.0 as isize { OPEN.set(0); } for c in &self.all { if c.picture != 0 { unsafe { let _ = DwmUnregisterThumbnail(c.picture); } } } return None; }
             _ => return None,

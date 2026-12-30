@@ -176,11 +176,11 @@ mod tests {
     fn finds_itself() {
         let l = Lister::default().read();
         let me = l.iter().find(|p| p.id == std::process::id()).expect("not in the list");
-        assert!(me.memory > 1 << 20 && me.threads > 0 && me.born > 0 && !me.asleep && me.name.to_lowercase().starts_with("antibloat"), "{me:?}");
+        assert!(me.memory > 1 << 20 && me.threads > 0 && me.born > 0 && !me.asleep && me.name.to_lowercase().starts_with("hyper"), "{me:?}");
         let exe = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
         assert_eq!(path_of(me.id).to_lowercase(), exe);
         let o = open(me.id, PROCESS_QUERY_LIMITED_INFORMATION).unwrap();
-        assert!(o.command().to_lowercase().contains("antibloat") && !o.user().0.is_empty() && !o.arch().is_empty() && !o.critical());
+        assert!(o.command().to_lowercase().contains("hyper") && !o.user().0.is_empty() && !o.arch().is_empty() && !o.critical());
         let w = l.iter().find(|p| p.name == "services.exe").unwrap();
         assert!(path_of(w.id).to_lowercase().ends_with(r":\windows\system32\services.exe"), "{}", path_of(w.id));
         println!("{} processes, {} without a path, net {:?}", l.len(), l.iter().filter(|p| path_of(p.id).is_empty()).count(), o.net());

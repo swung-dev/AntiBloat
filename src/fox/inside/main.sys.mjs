@@ -1,4 +1,4 @@
-// Starts everything of BloatBrowser inside the engine. Each part is a file of its own and only loads when it is needed.
+// Starts everything of hBrowser inside the engine. Each part is a file of its own and only loads when it is needed.
 import { wrong } from "resource://bloat/problems.sys.mjs";
 import { Guard } from "resource://bloat/guard.sys.mjs";
 import { Pretend } from "resource://bloat/pretend.sys.mjs";
@@ -81,7 +81,7 @@ function rest() {
 }
 
 function cord() {
-  part("page of Discord", () => ChromeUtils.registerWindowActor("BloatCord", { parent: { esModuleURI: "resource://bloat/actors/BloatCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatCordChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"], messageManagerGroups: ["browsers"] }));
+  part("page of Discord", () => ChromeUtils.registerWindowActor("hCord", { parent: { esModuleURI: "resource://bloat/actors/hCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/hCordChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"], messageManagerGroups: ["browsers"] }));
   part("cord", () => Cord.begin());
   Services.obs.addObserver(win => { part("window", () => Windows.icon(win, "cord.ico")); part("cord", () => Cord.dress(win)); }, "browser-delayed-startup-finished");
 }

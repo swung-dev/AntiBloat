@@ -241,9 +241,9 @@ fn door() {
     WINDOW.set(-1);
     unsafe {
         let me = crate::me();
-        let c = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: me.into(), lpszClassName: w!("AntiBloat.Look"), ..Default::default() };
+        let c = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: me.into(), lpszClassName: w!("Hyper.Look"), ..Default::default() };
         RegisterClassW(&c);
-        if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("AntiBloat.Look"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(me.into()), None) { log(&format!("window on {:?}", std::thread::current().id())); WINDOW.set(h.0 as isize); if let Ok(mut l) = THREADS.lock() { l.push(h.0 as isize); } }
+        if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Hyper.Look"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(me.into()), None) { log(&format!("window on {:?}", std::thread::current().id())); WINDOW.set(h.0 as isize); if let Ok(mut l) = THREADS.lock() { l.push(h.0 as isize); } }
     }
 }
 fn undress() {

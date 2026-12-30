@@ -55,7 +55,7 @@ pub fn run(page: &str) {
     first_in_line();
     // The elevated instance replaces the normal one
     let admin = act::elevated();
-    if (!crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok()) && let Some(h) = win::other("AntiBloat.Tasks") {
+    if (!crate::first(if admin { "Hyper.Tasks.Admin" } else { "Hyper.Tasks" }) || !admin && unsafe { FindWindowW(w!("Hyper.Tasks"), None) }.is_ok()) && let Some(h) = win::other("Hyper.Tasks") {
         unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } return win::call_over(h);
     }
     let Ok((h, _view)) = window(0.0, page).inspect_err(|e| crate::log(&format!("tasks: {e}"))) else { return };
@@ -84,7 +84,7 @@ fn window(scale: f32, page: Option<usize>) -> windows::core::Result<(HWND, Rc<Re
         device: 0, span: 0, said: vec![], links: vec![], drives: vec![], startup: vec![], services: vec![], serving: None, used: vec![], people: vec![], chip: machine::processor(), modules: machine::modules(), name: sys::hardware::processor(),
         sheet: None, toast: None, admin: act::elevated(), moved: (Instant::now(), LPARAM(0)),
     };
-    let style = win::Style { class: "AntiBloat.Tasks", title: "Task Manager", style: WS_OVERLAPPEDWINDOW, ex: if c.tasks.top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let style = win::Style { class: "Hyper.Tasks", title: "Task Manager", style: WS_OVERLAPPEDWINDOW, ex: if c.tasks.top { WS_EX_TOPMOST } else { WINDOW_EX_STYLE(0) }, rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(v, style)?;
     {
         let mut v = v.borrow_mut();
@@ -253,8 +253,8 @@ impl Tasks {
         if shell != 0 && ids.iter().any(|w| w.0 == shell) {
             let ids: Vec<Who> = ids.into_iter().filter(|w| w.0 != std::process::id() && !self.snap.procs.iter().any(|p| p.raw.id == w.0 && p.facts.command.contains(" --guard "))).collect();
             let me = self.me.0 as isize;
-            let quit = move |v: &mut Tasks| { v.say("Ending AntiBloat", false); if !crate::DRY { std::thread::spawn(move || win::post(HWND(me as _), SAID, Box::into_raw(Box::new(act::end_ours(&ids).map(|_| "AntiBloat has ended. The taskbar of Windows is back".to_string()))) as usize, 0)); } };
-            return if tree { self.ask("End AntiBloat?".into(), "Programs you have opened with it end as well. Work that is not saved in them is lost.".into(), "End", quit) } else { quit(self) };
+            let quit = move |v: &mut Tasks| { v.say("Ending Hyper", false); if !crate::DRY { std::thread::spawn(move || win::post(HWND(me as _), SAID, Box::into_raw(Box::new(act::end_ours(&ids).map(|_| "Hyper has ended. The taskbar of Windows is back".to_string()))) as usize, 0)); } };
+            return if tree { self.ask("End Hyper?".into(), "Programs you have opened with it end as well. Work that is not saved in them is lost.".into(), "End", quit) } else { quit(self) };
         }
         if act::critical(&ids) { return self.ask(format!("End {name}?"), "Windows needs this. The PC stops at once with a blue screen, and everything that is not saved is lost.".into(), "End anyway", move |v| { let r = act::end(&ids); v.told(r, "") }); }
         if system || tree && ids.len() > 1 { return self.ask(format!("End {name}?"), if tree { format!("{} processes end at once. Work that is not saved in them is lost.", ids.len()) } else { "This belongs to Windows. Something may stop working until the next start.".into() }, "End", move |v| { let r = act::end(&ids); v.told(r, "Ended") }); }
@@ -540,14 +540,14 @@ mod tests {
     /// Only as a child process of the next test: all cores busy for eight seconds
     #[test]
     #[ignore = "burns the processor"]
-    fn burn() { if std::env::var_os("ANTIBLOAT_BURN").is_none() { return; } let t = Instant::now(); std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(8, |n| n.get()) * 3 { s.spawn(|| { let mut n = 1u64; while t.elapsed().as_secs() < 8 { for _ in 0..100_000 { n = std::hint::black_box(n.wrapping_mul(31) + 7); } } }); }); }
+    fn burn() { if std::env::var_os("HYPER_BURN").is_none() { return; } let t = Instant::now(); std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(8, |n| n.get()) * 3 { s.spawn(|| { let mut n = 1u64; while t.elapsed().as_secs() < 8 { for _ in 0..100_000 { n = std::hint::black_box(n.wrapping_mul(31) + 7); } } }); }); }
     /// One sample may not wait for anything, however busy the PC is
     #[test]
     #[ignore = "burns the processor"]
     fn samples_come_under_load() {
         first_in_line();
         let mut c = data::Collector::default(); c.look();
-        let mut b = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("ANTIBLOAT_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
+        let mut b = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("HYPER_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(700));
         let l: Vec<f32> = (0..24).map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); let t = Instant::now(); c.look(); t.elapsed().as_secs_f32() * 1000.0 }).collect();
         b.wait().unwrap();
@@ -565,7 +565,7 @@ mod tests {
             if high { first_in_line(); }
             let (h, v) = window(1.0, Some(0)).unwrap();
             ready(&v);
-            let mut c = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("ANTIBLOAT_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "tasks::tests::burn", "--ignored"]).env("HYPER_BURN", "1").stdout(std::process::Stdio::null()).spawn().unwrap();
             std::thread::sleep(std::time::Duration::from_millis(700));
             let (t, mut gaps, mut last, ticks) = (Instant::now(), vec![], Instant::now(), v.borrow().ticks);
             while t.elapsed().as_secs_f32() < 5.0 { monkey::pump(5); v.borrow_mut().paint(); gaps.push(last.elapsed().as_secs_f32() * 1000.0); last = Instant::now(); }
@@ -703,27 +703,27 @@ mod tests {
     }
     /// Its windows share one group with this one, which must not end first
     #[test]
-    fn ends_antibloat_as_a_whole() {
+    fn ends_hyper_as_a_whole() {
         struct Shell;
         impl View for Shell { fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None } }
         monkey::apart("tasksours");
         monkey::furnish(true, "dark");
-        let (hub, _shell) = win::open(Shell, win::floating("AntiBloat.Hub")).unwrap();
+        let (hub, _shell) = win::open(Shell, win::floating("Hyper.Hub")).unwrap();
         let (h, v) = window(1.0, Some(0)).unwrap();
         let mut v = v.borrow_mut();
         v.sampler = None;
         let p = |id: u32, exe: &str| Proc { raw: Raw { id, name: exe.into(), ..Default::default() }, facts: std::sync::Arc::new(data::Facts { title: exe.into(), path: format!(r"C:\Apps\{exe}"), ..Default::default() }), ..Default::default() };
         // The process of the made-up shell is this one
-        v.heard(Snap { procs: vec![p(std::process::id(), "AntiBloat.exe"), p(4_000_001, "AntiBloat.exe"), p(4_000_002, "Other.exe")], pc: Default::default() });
+        v.heard(Snap { procs: vec![p(std::process::id(), "HyperDesktop.exe"), p(4_000_001, "HyperDesktop.exe"), p(4_000_002, "Other.exe")], pc: Default::default() });
         let said = |v: &Tasks| v.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
         v.sel = Some(Key::Group(r"c:\apps\other.exe".into()));
         v.end(false);
         assert_eq!(said(&v), "Other.exe ended");
-        v.sel = Some(Key::Group(r"c:\apps\antibloat.exe".into()));
+        v.sel = Some(Key::Group(r"c:\apps\hyperdesktop.exe".into()));
         v.end(false);
-        assert_eq!(said(&v), "Ending AntiBloat");
+        assert_eq!(said(&v), "Ending Hyper");
         v.end(true);
-        assert!(matches!(&v.sheet, Some(Sheet::Ask { title, .. }) if title == "End AntiBloat?"));
+        assert!(matches!(&v.sheet, Some(Sheet::Ask { title, .. }) if title == "End Hyper?"));
         drop(v);
         win::close(h);
         win::close(hub);

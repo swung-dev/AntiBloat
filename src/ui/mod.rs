@@ -49,9 +49,7 @@ fn base() -> Theme {
     let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 0.0 };
     let solid = c.num("solid") / 100.0;
     let linux = c.linux();
-    // Default colours of meters and sound bars
-    let own = c.get("accent") != "FFFFFF";
-    let (raised, ring, sound) = (if dark { k(0x2A2A2A) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
+    let (raised, ring, sound) = (if dark { k(0x2A2A2A) } else { k(0xE4E4E4) }, accent, accent);
     if linux {
         let (bg, ink) = if dark { (0x0C0C0C, 0xECECEC) } else { (0xFFFFFF, 0x000000) };
         let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 2.0 };

@@ -1,18 +1,18 @@
 [package]
-name = "antibloat"
-version = "1.45.0"
+name = "hyper"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.100"
 authors = ["swung-dev"]
 description = "A light desktop and an exact debloater for Windows 11"
 license = "MIT"
-repository = "https://github.com/swung-dev/AntiBloat"
+repository = "https://github.com/swung-dev/Hyper"
 readme = "README.md"
 keywords = ["windows", "debloat", "desktop", "shell", "dock"]
 publish = false
 
 [[bin]]
-name = "AntiBloat"
+name = "HyperDesktop"
 path = "src/main.rs"
 
 [dependencies]

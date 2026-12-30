@@ -11,12 +11,12 @@ pub enum News { Left(Vec<Left>), Taken(Vec<String>), Opened(Result<Setup, String
 
 impl Setup {
     fn mine(ticked: Vec<String>) -> Setup { let here = gone::all(); let has = |n: &str| { let n = n.to_lowercase(); here.iter().any(|k| { let t = k.title.to_lowercase(); t == n || t.starts_with(&format!("{n} ")) || t.ends_with(&format!(" {n}")) }) }; Setup { entries: ticked, apps: more::apps().iter().filter(|a| has(a.name)).map(|a| a.id.to_string()).collect(), look: Some(cfg().look_code()) } }
-    fn text(&self) -> String { serde_json::to_string_pretty(&serde_json::json!({ "antibloat": 1, "debloat": self.entries, "apps": self.apps, "look": self.look })).unwrap_or_default() }
+    fn text(&self) -> String { serde_json::to_string_pretty(&serde_json::json!({ "hyper": 1, "debloat": self.entries, "apps": self.apps, "look": self.look })).unwrap_or_default() }
     /// Ids and names that aren't in our own lists are dropped
     pub(super) fn read(t: &str) -> Result<Setup, String> {
         if t.len() > 200_000 { return Err("This file is too large for that".into()); }
-        let v: serde_json::Value = serde_json::from_str(t.trim_start_matches('\u{FEFF}')).map_err(|_| "This is no setup of AntiBloat")?;
-        if v["antibloat"].as_u64() != Some(1) { return Err("This is no setup of AntiBloat".into()); }
+        let v: serde_json::Value = serde_json::from_str(t.trim_start_matches('\u{FEFF}')).map_err(|_| "This is no setup of Hyper")?;
+        if v["hyper"].as_u64() != Some(1) { return Err("This is no setup of Hyper".into()); }
         let l = |k: &str| v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>();
         let s = Setup { entries: l("debloat").into_iter().filter(|e| CATALOG.get(e).is_some_and(|e| !e.guarded())).collect(), apps: l("apps").into_iter().filter(|a| more::apps().iter().any(|x| x.is(a))).collect(), look: v["look"].as_str().filter(|s| config::read_look(s).is_ok()).map(String::from) };
         if s == Setup::default() { return Err("There is nothing in it that this version knows".into()); }
@@ -27,12 +27,12 @@ impl Setup {
 fn file(me: isize, save: Option<String>) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let kinds = [COMDLG_FILTERSPEC { pszName: w!("Setup of AntiBloat"), pszSpec: w!("*.antibloat") }];
+        let kinds = [COMDLG_FILTERSPEC { pszName: w!("Setup of Hyper"), pszSpec: w!("*.hyper") }];
         let pick = || -> windows::core::Result<std::path::PathBuf> {
             let d: IFileDialog = if save.is_some() { CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.into() } else { CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?.into() };
             d.SetFileTypes(&kinds)?;
-            d.SetDefaultExtension(w!("antibloat"))?;
-            if save.is_some() { d.SetFileName(&HSTRING::from("My setup.antibloat"))?; }
+            d.SetDefaultExtension(w!("hyper"))?;
+            if save.is_some() { d.SetFileName(&HSTRING::from("My setup.hyper"))?; }
             d.Show(Some(HWND(me as _)))?;
             let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let s = p.to_string().unwrap_or_default();
@@ -120,7 +120,7 @@ impl Settings {
         let h = 74.0 + n as f32 * 46.0 + if n > 0 { 46.0 } else { 0.0 };
         k.card(rect(x, y, w, h));
         c.text(&l.who.title, rect(x + 18.0, y + 12.0, w - 280.0, 22.0), medium(14.5), t.strong, Align::Left);
-        let text1 = l.said.clone().unwrap_or_else(|| match &l.left { None if l.looks => "Looking".into(), None => "When its own uninstaller is done, AntiBloat can look for what it has left behind".into(), Some(v) if v.is_empty() => "It has left nothing behind that belongs to it".into(), Some(v) => format!("{} places. Only what is sure is ticked", v.len()) });
+        let text1 = l.said.clone().unwrap_or_else(|| match &l.left { None if l.looks => "Looking".into(), None => "When its own uninstaller is done, Hyper can look for what it has left behind".into(), Some(v) if v.is_empty() => "It has left nothing behind that belongs to it".into(), Some(v) => format!("{} places. Only what is sure is ticked", v.len()) });
         c.text(&text1, rect(x + 18.0, y + 36.0, w - 280.0, 18.0), text(12.0), t.ash, Align::Left);
         let r = k.button("Close", x + w - 16.0, y + 20.0, false, Act::Leave(1));
         if l.left.is_none() && !l.looks { k.button("Look for it", r - 8.0, y + 20.0, true, Act::Leave(0)); }
@@ -273,8 +273,8 @@ mod tests {
         let ids: Vec<String> = CATALOG.entries.iter().take(5).map(|e| e.id.clone()).collect();
         let s = Setup { entries: ids.clone(), apps: vec!["Mozilla.Firefox".into()], look: Some(cfg().look_code()) };
         assert_eq!(Setup::read(&s.text()).unwrap(), s);
-        let evil = format!(r#"{{"antibloat":1,"debloat":["{}","rm -rf","calc.exe"],"apps":["Evil.App","Git.Git","Git.Git & calc"],"look":"AB1-xx-000000","run":"calc.exe"}}"#, ids[0]);
+        let evil = format!(r#"{{"hyper":1,"debloat":["{}","rm -rf","calc.exe"],"apps":["Evil.App","Git.Git","Git.Git & calc"],"look":"AB1-xx-000000","run":"calc.exe"}}"#, ids[0]);
         assert_eq!(Setup::read(&evil).unwrap(), Setup { entries: vec![ids[0].clone()], apps: vec!["Git.Git".into()], look: None });
-        for bad in ["", "{}", "[]", r#"{"antibloat":2}"#, r#"{"antibloat":1,"apps":["Evil.App"]}"#, &"x".repeat(300_000)] { assert!(Setup::read(bad).is_err()); }
+        for bad in ["", "{}", "[]", r#"{"hyper":2}"#, r#"{"hyper":1,"apps":["Evil.App"]}"#, &"x".repeat(300_000)] { assert!(Setup::read(bad).is_err()); }
     }
 }

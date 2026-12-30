@@ -8,7 +8,7 @@ struct Page { me: HWND, screen: Screen, surface: Surface, shown: Glide, at: usiz
 
 pub fn open() {
     let s = win::screen_at(win::pointer());
-    let mut style = win::floating("AntiBloat.Power");
+    let mut style = win::floating("Hyper.Power");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     style.title = "Power";
     let mut surface = Surface::default();
@@ -87,12 +87,12 @@ mod tests {
         crate::monkey::furnish(true, "dark");
         for k in [VK_ESCAPE, VK_RETURN, VIRTUAL_KEY('R' as u16)] {
             open();
-            let h = unsafe { FindWindowW(windows::core::w!("AntiBloat.Power"), None) }.expect("not there");
+            let h = unsafe { FindWindowW(windows::core::w!("Hyper.Power"), None) }.expect("not there");
             unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(VK_LEFT.0 as usize)), None); }
             { let v = win::find(h).unwrap(); let mut v = v.borrow_mut(); let p = unsafe { &mut *(&mut *v as *mut dyn View as *mut Page) }; assert_eq!((p.at, p.hots.len()), (4, 5)); p.shown.jump(1.0); p.paint(); p.surface.save("goodbye.bmp"); }
             unsafe { SendMessageW(h, WM_KEYDOWN, Some(WPARAM(k.0 as usize)), None); }
             crate::monkey::pump(30);
-            assert!(unsafe { FindWindowW(windows::core::w!("AntiBloat.Power"), None) }.is_err());
+            assert!(unsafe { FindWindowW(windows::core::w!("Hyper.Power"), None) }.is_err());
         }
     }
 }

@@ -28,20 +28,20 @@ export const System = {
   },
   /** Gives the memory of these processes back to Windows. What is needed again comes from there, so this is only for a window nobody sees. */
   letGo(pids) { const c = lazy.ctypes, k = c.open("kernel32.dll"), P = c.voidptr_t, A = c.winapi_abi; try { const open = k.declare("OpenProcess", A, P, c.uint32_t, c.bool, c.uint32_t), empty = k.declare("K32EmptyWorkingSet", A, c.bool, P), close = k.declare("CloseHandle", A, c.bool, P); for (const id of pids) { const h = open(0x1100, false, id); if (!h.isNull()) { empty(h); close(h); } } } finally { k.close(); } },
-  /** So that AntiBloat can tell this window from the others */
+  /** So that Hyper can tell this window from the others */
   mark(win, name) { this.user("SetPropW", "bool", ["voidptr_t", "char16_t.ptr", "voidptr_t"], this.at(win), name, lazy.ctypes.voidptr_t(1)); },
   show(win, how) { this.user("ShowWindow", "bool", ["voidptr_t", "int"], this.at(win), how); },
-  /** A message for the window of AntiBloat with this class, if there is one */
+  /** A message for the window of Hyper with this class, if there is one */
   call(name, message) { const h = this.user("FindWindowW", "voidptr_t", ["char16_t.ptr", "char16_t.ptr"], name, null); if (!h.isNull()) this.user("PostMessageW", "bool", ["voidptr_t", "uint32_t", "uintptr_t", "intptr_t"], h, message, 0, 0); },
   at: win => lazy.ctypes.voidptr_t(lazy.ctypes.UInt64(System.handle(win))),
   user(f, gives, takes, ...v) { const c = lazy.ctypes, type = n => n.split(".").reduce((o, p) => o[p], c), u = c.open("user32.dll"); try { return u.declare(f, c.winapi_abi, type(gives), ...takes.map(type))(...v); } finally { u.close(); } },
   /** Opens an address of the web in the browser Windows uses for it */
   outside: url => /^https?:\/\/[^\s"<>]+$/i.test(url) && System.start(url),
   /** Windows decides which browser is the main one, so its own page opens */
-  main: () => System.start("ms-settings:defaultapps?registeredAppUser=BloatBrowser"),
+  main: () => System.start("ms-settings:defaultapps?registeredAppUser=hBrowser"),
   /** Only for the two above */
   start(url) { const c = lazy.ctypes, s = c.open("shell32.dll"), P = c.voidptr_t, W = c.char16_t.ptr; try { return Number(c.cast(s.declare("ShellExecuteW", c.winapi_abi, P, P, W, W, W, W, c.int)(null, "open", url, null, null, 1), c.intptr_t).value) > 32; } finally { s.close(); } },
-  /** Files beside the profile, which AntiBloat reads and writes */
+  /** Files beside the profile, which Hyper reads and writes */
   homeFile(name) { const f = Services.dirsvc.get("ProfD", Ci.nsIFile).parent; f.append(name); return f; },
   readHome(name) { const s = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream); s.init(this.homeFile(name), 1, 0, 0); try { return NetUtil.readInputStreamToString(s, s.available(), { charset: "UTF-8" }); } finally { s.close(); } },
   writeHome(name, text) { const s = Cc["@mozilla.org/network/safe-file-output-stream;1"].createInstance(Ci.nsIFileOutputStream); s.init(this.homeFile(name), 0x02 | 0x08 | 0x20, 0o600, 0); s.write(text, text.length); s.QueryInterface(Ci.nsISafeOutputStream).finish(); },

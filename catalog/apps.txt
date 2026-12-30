@@ -194,7 +194,7 @@ GitHub.cli | GitHub CLI | GitHub in the terminal
 OpenJS.NodeJS.LTS | Node.js | JavaScript
 Oven-sh.Bun | Bun | JavaScript, fast
 Python.Python.3.14 | Python | Language
-Rustlang.Rustup | Rust | The language AntiBloat is made of
+Rustlang.Rustup | Rust | The language Hyper is made of
 GoLang.Go | Go | Language
 Docker.DockerDesktop | Docker Desktop | Containers
 Postman.Postman | Postman | Tests APIs

@@ -20,7 +20,7 @@ pub fn sets() -> &'static [(&'static str, Vec<usize>)] {
 /// What winget knows to be installed
 fn known() -> std::collections::HashSet<String> {
     use std::os::windows::process::CommandExt;
-    let to = std::env::temp_dir().join(format!("antibloat-apps-{}.json", std::process::id()));
+    let to = std::env::temp_dir().join(format!("hyper-apps-{}.json", std::process::id()));
     let _ = std::process::Command::new("winget").args(["export", "--accept-source-agreements", "--disable-interactivity", "-o"]).arg(&to).creation_flags(0x0800_0000).output();
     let v: serde_json::Value = std::fs::read_to_string(&to).ok().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{FEFF}')).ok()).unwrap_or_default();
     let _ = std::fs::remove_file(to);
@@ -181,22 +181,22 @@ impl Settings {
     }
     pub(super) fn trust(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
-        y = self.head(k, x, y, w, "What AntiBloat touches", "All of it, taken from its own records.");
+        y = self.head(k, x, y, w, "What Hyper touches", "All of it, taken from its own records.");
         let line = |y: f32, title: &str, about: &str, button: Option<(&str, Act)>| { let r = rect(x, y, w, 62.0); k.card(r); c.text(title, rect(x + 18.0, y + 10.0, w - 200.0, 21.0), medium(13.5), t.strong, Align::Left); c.text(about, rect(x + 18.0, y + 32.0, w - 170.0, 18.0), text(12.0), t.ash, Align::Left); if let Some((s, a)) = button { k.button(s, x + w - 16.0, y + 15.0, false, a); } y + 68.0 };
         let head = |y: f32, s: &str| { k.say(s, x, y + 10.0, w, bold(15.0), t.strong); y + 42.0 };
         y = head(y, "In Windows");
         let n = self.records.iter().map(|r| &r.entry).collect::<BTreeSet<_>>().len();
         y = line(y, &if n == 0 { "Nothing from the debloater".into() } else if n == 1 { "1 entry of the debloater".into() } else { format!("{n} entries of the debloater") }, "Each with the value that was there before. Every one can be put back", Some(("Look", Act::Page("history"))));
         let own = cf.get("wall") != "own" || cf.on("wall_auto") || !crate::ui::dark() && cf.on("look_wallpaper");
-        y = line(y, if own { "Your wallpaper is replaced" } else { "Your wallpaper is your own" }, "Your picture is noted and comes back when you choose it, or when AntiBloat closes", Some(("Wallpaper", Act::Page("wall"))));
+        y = line(y, if own { "Your wallpaper is replaced" } else { "Your wallpaper is your own" }, "Your picture is noted and comes back when you choose it, or when Hyper closes", Some(("Wallpaper", Act::Page("wall"))));
         if cf.on("boost") { y = line(y, "Priority of other programs, while you play", "Noted before it changes, and put back when you leave the game or at the next start", Some(("Optimize", Act::Page("optimize")))); }
         y = head(y, "On this PC");
-        y = line(y, "Settings, log and notes", "In %APPDATA%\\AntiBloat. Nobody else reads them", Some(("Open", Act::Folder(0))));
-        y = line(y, "The journal", "In C:\\ProgramData\\AntiBloat, where only administrators can write", Some(("Open", Act::Folder(1))));
-        y = line(y, "Clips and recordings", if !cf.clip.asked { "BloatClip was never opened, so nothing is recorded" } else if !cf.clip.replay { "Replay is off. BloatClip only records when you press its key" } else if cf.clip.always { "The last seconds of the screen are kept in memory. On the disk only when you press the key" } else { "The last seconds of a game are kept in memory. On the disk only when you press the key" }, Some(("BloatClip", Act::Own("clip"))));
+        y = line(y, "Settings, log and notes", "In %APPDATA%\\Hyper Desktop. Nobody else reads them", Some(("Open", Act::Folder(0))));
+        y = line(y, "The journal", &format!("In {}, where only administrators can write", crate::debloat::journal::folder().display()), Some(("Open", Act::Folder(1))));
+        y = line(y, "Clips and recordings", if !cf.clip.asked { "hClip was never opened, so nothing is recorded" } else if !cf.clip.replay { "Replay is off. hClip only records when you press its key" } else if cf.clip.always { "The last seconds of the screen are kept in memory. On the disk only when you press the key" } else { "The last seconds of a game are kept in memory. On the disk only when you press the key" }, Some(("hClip", Act::Own("clip"))));
         y = head(y, "On the internet");
         for (name, about, on) in [
-            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Wallpapers", "Searches wallhaven.cc for the kinds you picked and downloads one", cf.on("wall_auto") && cf.on("wall_web")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("New Spicetify", "Asks api.github.com once a day for the newest one", cf.on("spice_updates")), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false), ("BloatBrowser", "The sites you open, Mozilla for the engine and its lists, and Quad9 for the names of sites", false), ("BloatCord", "Discord, but not its reports about how you use it", false),
+            ("New versions", "Asks api.github.com once a day for the newest one", cf.on("updates")), ("Weather", "Asks open-meteo.com once an hour for the place you typed", cf.on("weather") || cf.on("w_weather")), ("Wallpapers", "Searches wallhaven.cc for the kinds you picked and downloads one", cf.on("wall_auto") && cf.on("wall_web")), ("Your own text", "Your own command. What it does is up to you", !cf.get("own_text").is_empty()), ("New Spicetify", "Asks api.github.com once a day for the newest one", cf.on("spice_updates")), ("Get apps", "winget loads the programs you tick, from their makers", false), ("Spicetify", "winget and Spicetify load themselves when you press Install", false), ("Search the web", "Opens your browser with what you typed, once you choose that line", false), ("hBrowser", "The sites you open, Mozilla for the engine and its lists, and Quad9 for the names of sites", false), ("hCord", "Discord, but not its reports about how you use it", false),
         ] {
             let r = rect(x, y, w, 50.0);
             k.card(r);
@@ -215,8 +215,8 @@ impl Settings {
     pub(super) fn version(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
         let (title, about, button) = match &self.fresh {
             None => ("Is there a newer version?".to_string(), "Asks GitHub once, now".to_string(), Some(("Look", Act::Fresh))),
-            Some(Ok(None)) => ("This is the newest version".into(), concat!("AntiBloat ", env!("CARGO_PKG_VERSION")).into(), Some(("Look again", Act::Fresh))),
-            Some(Ok(Some(n))) => (format!("AntiBloat {} is there", n.version), "Its sum is compared before it is installed. Your settings and open files stay".into(), Some(("Install", Act::TakeFresh))),
+            Some(Ok(None)) => ("This is the newest version".into(), concat!("Hyper ", env!("CARGO_PKG_VERSION")).into(), Some(("Look again", Act::Fresh))),
+            Some(Ok(Some(n))) => (format!("Hyper {} is there", n.version), "Its sum is compared before it is installed. Your settings and open files stay".into(), Some(("Install", Act::TakeFresh))),
             Some(Err(e)) => (if e.is_empty() { "Looking".into() } else { "That did not work".into() }, e.clone(), if e.is_empty() { None } else { Some(("Try again", Act::Fresh)) }),
         };
         self.offer(k, x, y, w, &title, &about, button)
@@ -250,12 +250,12 @@ impl Settings {
             Act::Set(n) => { let l: Vec<usize> = sets()[n].1.iter().copied().filter(|n| !self.have.contains(apps()[*n].id)).collect(); if l.iter().all(|n| self.wish.contains(n)) { for n in l { self.wish.remove(&n); } } else { self.wish.extend(l); } }
             Act::GetGo => { let l: Vec<usize> = std::mem::take(&mut self.wish).into_iter().collect(); if !l.is_empty() { self.getting = Some(Getting { list: l.clone(), done: vec![] }); let left: Vec<String> = l.iter().map(|n| apps()[*n].id.to_string()).collect(); config::change(|c| c.fetch_left = left); if !crate::DRY { fetch(l, me); } } }
             Act::Upgrade => sys::start("cmd.exe", "/k winget upgrade --all --accept-source-agreements"),
-            Act::Folder(n) => sys::start(&if n == 0 { config::home() } else { std::path::PathBuf::from(r"C:\ProgramData\AntiBloat") }.to_string_lossy(), ""),
+            Act::Folder(n) => sys::start(&if n == 0 { config::home() } else { std::path::PathBuf::from(r"C:\ProgramData\Hyper Desktop") }.to_string_lossy(), ""),
             Act::Report => {
                 let log = std::fs::read_to_string(config::home().join("log.txt")).unwrap_or_default();
                 let l: Vec<&str> = log.lines().collect();
                 let user = std::env::var("USERNAME").unwrap_or_default();
-                let text = format!("AntiBloat {}, Windows build {}\n\n{}", env!("CARGO_PKG_VERSION"), crate::debloat::facts::exact_build(), clean(&l[l.len().saturating_sub(60)..].join("\n"), &user));
+                let text = format!("Hyper {}, Windows build {}\n\n{}", env!("CARGO_PKG_VERSION"), crate::debloat::facts::exact_build(), clean(&l[l.len().saturating_sub(60)..].join("\n"), &user));
                 field::copy(self.me, &text);
                 sys::start(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new?template=bug.yml"), "");
                 self.note = Some("The log is in the clipboard. Paste it there, and look it over first".into());
@@ -301,7 +301,7 @@ fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixel
         let r = rect(60.0, 60.0, 1080.0, 510.0);
         c.shadow(r, 24.0, 36.0, 0.45);
         c.round(r, 24.0, t.back.a(1.0));
-        crate::shell::start_mark(c, rect(r.x + 40.0, r.y + 36.0, 46.0, 46.0), t.strong, t.ring);
+        crate::shell::start_mark(c, rect(r.x + 40.0, r.y + 36.0, 46.0, 46.0), t.strong);
         c.text("Windows, before and after", rect(r.x + 104.0, r.y + 32.0, 700.0, 54.0), bold(33.0), t.strong, Align::Left);
         c.text(&format!("Windows 11 {edition}, {changes} changes, all of them can be undone"), rect(r.x + 42.0, r.y + 96.0, 900.0, 30.0), text(18.0), t.ash, Align::Left);
         let gb = |b: u64| format!("{:.1} GB", b as f64 / 1073741824.0);
@@ -316,7 +316,7 @@ fn proof(first: &Numbers, now: &Numbers, edition: &str, changes: usize) -> Pixel
             c.glyph(sign::RIGHT, rect(r.x + 866.0, y, 34.0, 40.0), 13.0, t.ash);
             c.text(&b, rect(r.x + 896.0, y, 146.0, 40.0), bold(25.0), if less { t.good } else { t.strong }, Align::Right);
         }
-        c.text("github.com/swung-dev/AntiBloat", rect(r.x, r.bottom() - 44.0, r.w - 40.0, 28.0), medium(15.0), t.ash, Align::Right);
+        c.text("github.com/swung-dev/Hyper", rect(r.x, r.bottom() - 44.0, r.w - 40.0, 28.0), medium(15.0), t.ash, Align::Right);
     });
     Pixels { w, h, data: s.pixels() }
 }

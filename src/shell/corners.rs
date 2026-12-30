@@ -8,7 +8,7 @@ impl View for Corner { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Op
 pub fn open(s: &Screen, size: f32) -> Vec<HWND> {
     let n = (size * s.scale).round() as i32;
     [(false, false), (true, false), (false, true), (true, true)].into_iter().filter_map(|(right, low)| {
-        let mut style = win::floating("AntiBloat.Corner");
+        let mut style = win::floating("Hyper.Corner");
         style.ex |= WS_EX_TRANSPARENT;
         let (h, _) = win::open(Corner, style).ok()?;
         let mut p = Surface::default();

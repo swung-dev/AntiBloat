@@ -1,4 +1,4 @@
-//! BloatClip: keeps the last seconds of a game in memory and writes them down when a key is pressed, and records. Its own process, and only there while a game, its window or a recording needs it.
+//! hClip: keeps the last seconds of a game in memory and writes them down when a key is pressed, and records. Its own process, and only there while a game, its window or a recording needs it.
 mod engine;
 pub mod key;
 mod mux;
@@ -19,7 +19,7 @@ use windows::{
     core::{HSTRING, w},
 };
 
-const CLASS: &str = "AntiBloat.ClipHub";
+const CLASS: &str = "Hyper.ClipHub";
 /// w: one of the words below
 pub const DO: u32 = win::APP + 140;
 const SAVED: u32 = win::APP + 141; // w: Box<Told>
@@ -42,9 +42,12 @@ pub fn wake() { if hub().is_none() { sys::ourselves("--clip quiet"); } }
 pub fn tell(what: &str) { if let Some(h) = hub() { win::post(h, DO, word(what), 0); } else if what != "end" { sys::ourselves(&format!("--clip {what}")); } }
 fn word(s: &str) -> usize { WORDS.iter().position(|w| *w == s).unwrap_or(1) }
 /// Before a new version takes its place. A recording is finished first. `true`: its window was open.
-pub fn renew() -> bool {
-    let Some(h) = hub() else { return false };
-    let open = unsafe { FindWindowW(w!("AntiBloat.Clip"), None) }.is_ok_and(|h| !h.is_invalid());
+pub fn renew() -> bool { end(CLASS, "Hyper.Clip") }
+/// The same with the names it has, see `was.rs`
+pub fn end(hub: &str, seen: &str) -> bool {
+    let find = |c: &str| unsafe { FindWindowW(&HSTRING::from(c), None) }.ok().filter(|h| !h.is_invalid());
+    let Some(h) = find(hub) else { return false };
+    let open = find(seen).is_some();
     win::post(h, DO, word("end"), 0);
     for _ in 0..80 { if !unsafe { IsWindow(Some(h)) }.as_bool() { break; } std::thread::sleep(Duration::from_millis(100)); }
     open
@@ -53,14 +56,14 @@ pub fn renew() -> bool {
 pub fn run(what: &str) {
     unsafe { let _ = OleInitialize(None); }
     let n = word(what);
-    if !crate::first("AntiBloat.BloatClip") {
+    if !crate::first("Hyper.hClip") {
         // Another one is there, or about to end
         for _ in 0..30 {
-            if let Some(h) = hub() { if n == 1 && let Ok(w) = unsafe { FindWindowW(w!("AntiBloat.Clip"), None) } { unsafe { if IsIconic(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); } } return win::call_over(w); } return win::post(h, DO, n, 0); }
+            if let Some(h) = hub() { if n == 1 && let Ok(w) = unsafe { FindWindowW(w!("Hyper.Clip"), None) } { unsafe { if IsIconic(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); } } return win::call_over(w); } return win::post(h, DO, n, 0); }
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    let style = win::Style { class: CLASS, title: "BloatClip", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
+    let style = win::Style { class: CLASS, title: "hClip", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
     let Ok((h, v)) = win::open(Hub::default(), style).inspect_err(|e| crate::log(&format!("clip: {e}"))) else { return };
     v.borrow_mut().me = h;
     // At once when another window comes to the front, or a moment of it would be in the clip
@@ -95,8 +98,8 @@ struct Told { /** Number of the recording, `None`: a clip */ film: Option<u32>, 
 #[derive(Default)]
 struct Hub { me: HWND, engine: Option<(Engine, How)>, game: Option<Game>, film: Option<Film>, /** What was in front the last time, and whether it filled the screen */ seen: (isize, bool), /** Clips that are being written */ saving: usize, /** Since when nothing needs it */ idle: Option<Instant>, /** Since when the game is not in front */ away: Option<Instant>, /** Recordings so far */ count: u32, /** Do not try again at once */ failed: Option<(Instant, String)>, keys: [Option<Key>; 2], taken: [bool; 2] }
 
-/// Videos, BloatClip
-fn usual() -> PathBuf { if crate::DRY { return std::env::temp_dir().join(format!("antibloat-clips-{}", std::process::id())); } list::known(&windows::Win32::UI::Shell::FOLDERID_Videos).unwrap_or_else(std::env::temp_dir).join("BloatClip") }
+/// Videos, hClip
+fn usual() -> PathBuf { if crate::DRY { return std::env::temp_dir().join(format!("hyper-clips-{}", std::process::id())); } list::known(&windows::Win32::UI::Shell::FOLDERID_Videos).unwrap_or_else(std::env::temp_dir).join("hClip") }
 pub fn folder(c: &Clip) -> PathBuf { if c.folder.is_empty() { usual() } else { PathBuf::from(&c.folder) } }
 /// "VALORANT 2026-12-30 02.28.42.mp4"
 fn named(d: &Path, game: &str, film: bool) -> PathBuf {
@@ -111,7 +114,7 @@ fn shape(c: &Clip, screen: (u32, u32), card: bool) -> Shape { let s = |tall, fps
 pub fn has_card(m: HMONITOR) -> bool { static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *HAS.get_or_init(|| engine::has_card(m)) }
 
 impl Hub {
-    fn window(&self) -> Option<HWND> { unsafe { FindWindowW(w!("AntiBloat.Clip"), None) }.ok().filter(|h| !h.is_invalid()) }
+    fn window(&self) -> Option<HWND> { unsafe { FindWindowW(w!("Hyper.Clip"), None) }.ok().filter(|h| !h.is_invalid()) }
     /// Whether the game is in front, and whether somebody plays
     fn judge(&mut self, c: &Clip, front: HWND) -> (bool, bool) {
         let new = (front.0 as isize, win::fills(front, &win::screen_of(front)));
@@ -187,7 +190,7 @@ impl Hub {
         let end = now();
         let c = cfg().clip.clone();
         let Some((e, how)) = &self.engine else {
-            return self.say(if !c.replay { notice::Notice::bad("Replay is off", "Turn it on in BloatClip") } else if let Some(f) = &self.failed { notice::Notice::bad("Nothing to save", &f.1) } else { notice::Notice::bad("No game is open", "BloatClip can also keep the screen: choose Always") });
+            return self.say(if !c.replay { notice::Notice::bad("Replay is off", "Turn it on in hClip") } else if let Some(f) = &self.failed { notice::Notice::bad("Nothing to save", &f.1) } else { notice::Notice::bad("No game is open", "hClip can also keep the screen: choose Always") });
         };
         // Pressed twice by mistake
         if self.saving > 2 { return; }
@@ -218,7 +221,7 @@ impl Hub {
             win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(Told { film: Some(n), to, game, got })) as usize, 0);
         });
         self.film = Some(Film { n, on, since: Instant::now(), thread: Some(thread) });
-        self.say(notice::Notice { sign: "\u{E7C8}", title: "Recording".into(), text: if c.key_film.is_empty() { "Stop it in BloatClip".into() } else { format!("{} stops it", c.key_film) }, good: true, open: None });
+        self.say(notice::Notice { sign: "\u{E7C8}", title: "Recording".into(), text: if c.key_film.is_empty() { "Stop it in hClip".into() } else { format!("{} stops it", c.key_film) }, good: true, open: None });
         self.news();
     }
     /// The film is written to its end in the background
@@ -284,7 +287,7 @@ impl View for Hub {
         DONE
     }
 }
-/// The shell keeps the key for recordings, because this process is not always there. Nobody loses a key before BloatClip was opened once.
+/// The shell keeps the key for recordings, because this process is not always there. Nobody loses a key before hClip was opened once.
 pub fn film_key() -> Option<Key> { let c = cfg(); Key::parse(&c.clip.key_film).filter(|_| c.clip.asked) }
 
 #[cfg(test)]
@@ -292,7 +295,7 @@ mod tests {
     use super::*;
     #[test]
     fn names_that_windows_takes() {
-        let d = std::env::temp_dir().join("antibloat-clip-names");
+        let d = std::env::temp_dir().join("hyper-clip-names");
         let n = |game: &str, film| named(&d, game, film).file_name().unwrap().to_string_lossy().to_string();
         assert!(n("VALORANT", false).starts_with("VALORANT 2") && n("VALORANT", false).ends_with(".mp4") && !n("a", false).contains(':'));
         assert!(n("", true).starts_with("Screen recording 2") && n(" A/B: C? ", false).starts_with("AB C 2") && n("..", false).starts_with("Screen 2") && n(&"x".repeat(300), false).len() < 100);
@@ -309,7 +312,7 @@ mod tests {
         crate::monkey::furnish(true, "dark");
         struct Play;
         impl View for Play { fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None } }
-        let window = || win::open(Play, win::Style { class: "AntiBloat.TestPlay", title: "", style: WS_POPUP | WS_VISIBLE, ex: WINDOW_EX_STYLE(0), rect: win::screens()[0].all, owner: None }).unwrap().0;
+        let window = || win::open(Play, win::Style { class: "Hyper.TestPlay", title: "", style: WS_POPUP | WS_VISIBLE, ex: WINDOW_EX_STYLE(0), rect: win::screens()[0].all, owner: None }).unwrap().0;
         let (mut h, c, other) = (Hub::default(), Clip::default(), HWND(1 as _));
         let a = window();
         assert_eq!(h.judge(&c, a), (false, false), "not a game");

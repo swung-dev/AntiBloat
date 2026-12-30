@@ -22,7 +22,7 @@ impl Settings {
         k.view.set(rect(0.0, 0.0, self.w, self.h - foot));
         c.clipped(rect(0.0, 0.0, self.w, self.h - foot), || match self.step {
             0 => {
-                shell::start_mark(c, rect(x, y, 34.0, 34.0), t.strong, t.ring);
+                shell::start_mark(c, rect(x, y, 34.0, 34.0), t.strong);
                 y = self.head(k, x, y + 52.0, w, "How should it look?", "Look at the desktop behind this window: it changes with every press. Nothing has been taken out of Windows.");
                 k.card(rect(x, y, w, 62.0));
                 c.text("Light or dark", rect(x + 18.0, y, 200.0, 62.0), medium(13.5), t.strong, Align::Left);
@@ -57,10 +57,10 @@ impl Settings {
                 }
             }
             _ => {
-                y = self.head(k, x, y, w, "You can always go back", "AntiBloat stands beside Windows. It has not removed anything, and it takes nothing away without asking.");
+                y = self.head(k, x, y, w, "You can always go back", "Hyper stands beside Windows. It has not removed anything, and it takes nothing away without asking.");
                 for (s, a, b) in [
-                    ("\u{E7A7}", "Back to the taskbar of Windows", "Right-click the dock or the bar and press Quit AntiBloat. The taskbar is there again at once"),
-                    ("\u{E765}", "If nothing reacts any more", "Press Ctrl + Alt + Del and choose Task Manager. End AntiBloat there, and the taskbar comes back by itself"),
+                    ("\u{E7A7}", "Back to the taskbar of Windows", "Right-click the dock or the bar and press Quit Hyper. The taskbar is there again at once"),
+                    ("\u{E765}", "If nothing reacts any more", "Press Ctrl + Alt + Del and choose Task Manager. End Hyper there, and the taskbar comes back by itself"),
                     (sign::GEAR, "Everything else", "Right-click the dock for the settings. The page Debloat shows what Windows could do without, and starts nothing by itself"),
                 ] {
                     k.card(rect(x, y, w, 72.0));

@@ -9,9 +9,9 @@ const ROOM: f32 = 16.0;
 struct Sign { me: HWND, n: Notice, scale: f32, x: i32, y: i32, surface: Surface, shown: Glide, goes: bool }
 
 pub fn show(n: Notice, s: Screen) {
-    if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.ClipSign"), None) } { win::close(h); }
+    if let Ok(h) = unsafe { FindWindowW(w!("Hyper.ClipSign"), None) } { win::close(h); }
     let long = if n.good { 2600 } else { 5200 };
-    let Ok((h, v)) = win::open(made(n, s), win::floating("AntiBloat.ClipSign")) else { return };
+    let Ok((h, v)) = win::open(made(n, s), win::floating("Hyper.ClipSign")) else { return };
     { let mut v = v.borrow_mut(); v.me = h; v.shown.go(1.0, 180.0); v.paint(); }
     unsafe { let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE); let _ = ShowWindow(h, SW_SHOWNA); }
     win::animate(h);

@@ -7,7 +7,7 @@ use windows::{
 };
 
 /// Saved auto-hide setting. The file exists as long as the taskbar has to be restored.
-fn note() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("AntiBloat").join("taskbar") }
+fn note() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Hyper Desktop").join("taskbar") }
 
 /// Explorer's taskbars, primary first. Our tray window has the same class.
 pub fn bars() -> Vec<HWND> {

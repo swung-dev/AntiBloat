@@ -29,7 +29,7 @@ const ROOM: f32 = 18.0;
 const WIDE: f32 = 300.0;
 const FOOT: f32 = 46.0;
 struct Card { me: HWND, shot: Shot, own: Image, surface: Surface, tall: f32, x: i32, y: i32, shown: Glide, hover: Option<Hit>, over: bool, goes: bool, hots: Vec<(Rect, Hit)> }
-const CLASS: &str = "AntiBloat.Shot";
+const CLASS: &str = "Hyper.Shot";
 
 fn made(shot: Shot) -> Card {
     let (s, k) = (shot.screen, shot.screen.scale);
@@ -46,7 +46,7 @@ fn made(shot: Shot) -> Card {
 pub fn show(shot: Shot) {
     use windows::Win32::UI::WindowsAndMessaging::*;
     // One card at a time
-    if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Shot"), None) } { win::post(h, WM_CLOSE, 0, 0); }
+    if let Ok(h) = unsafe { FindWindowW(w!("Hyper.Shot"), None) } { win::post(h, WM_CLOSE, 0, 0); }
     let long = if shot.good { 6000 } else { 12_000 };
     let Ok((h, v)) = win::open(made(shot), win::floating(CLASS)) else { return };
     {
@@ -138,7 +138,7 @@ pub fn count(seconds: u32) -> bool {
     let s = win::screen_at(win::pointer());
     let mut surface = Surface::default();
     surface.size((168.0 * s.scale) as i32, (60.0 * s.scale) as i32);
-    let Ok((h, v)) = win::open(Count { me: HWND::default(), left: seconds, stopped: false, surface, s }, win::floating("AntiBloat.Count")) else { return true };
+    let Ok((h, v)) = win::open(Count { me: HWND::default(), left: seconds, stopped: false, surface, s }, win::floating("Hyper.Count")) else { return true };
     { let mut v = v.borrow_mut(); v.me = h; v.paint(); }
     unsafe { let _ = ShowWindow(h, SW_SHOWNA); SetTimer(Some(h), 1, 1000, None); }
     win::run(|_| false);

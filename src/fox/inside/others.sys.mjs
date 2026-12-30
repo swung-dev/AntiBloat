@@ -11,7 +11,7 @@ export const Others = {
         const n = k.getChildName(i), at = `${base}\\${n}`, exe = /^"([^"]+\.exe)"|^(\S+\.exe)/i.exec(key(root, at + "\\shell\\open\\command", view).readStringValue("")), p = exe?.[1] ?? exe?.[2];
         let name = n;
         try { name = key(root, at, view).readStringValue("") || n; } catch {}
-        if (!p || /BloatBrowser|IEXPLORE|AntiBloat/i.test(n + p) || out.has(p.toLowerCase())) continue;
+        if (!p || /hBrowser|IEXPLORE|Hyper/i.test(n + p) || out.has(p.toLowerCase())) continue;
         const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
         f.initWithPath(p);
         if (f.exists()) out.set(p.toLowerCase(), { name: name.replace(/\..*$/, ""), file: f });

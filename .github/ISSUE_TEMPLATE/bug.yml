@@ -13,13 +13,13 @@ body:
     id: part
     attributes:
       label: Part
-      options: [Bar, Dock, Start, Panel, Discord call, Wallpaper, Files, Notepad, Viewer, BloatBrowser, BloatCord, BloatMusic, BloatClip, BloatTerm, BloatBoard, Task Manager, Debloater, Browsers, Optimize, Settings, Installation]
+      options: [Bar, Dock, Start, Panel, Discord call, Wallpaper, Files, Notepad, Viewer, hBrowser, hCord, hMusic, hClip, hTerm, hBoard, Task Manager, Debloater, Browsers, Optimize, Settings, Installation]
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: AntiBloat version
+      label: Hyper version
       description: Bottom left in the settings
       placeholder: 1.41.0
     validations:
@@ -41,5 +41,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: Last lines of %APPDATA%\AntiBloat\log.txt. Remove anything private.
+      description: Last lines of %APPDATA%\Hyper Desktop\log.txt. Remove anything private.
       render: text

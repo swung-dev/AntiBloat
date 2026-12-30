@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use windows::{Win32::Graphics::Dwm::*, Win32::System::LibraryLoader::GetModuleHandleW, core::{PCWSTR, w}};
 
 /// Window property with the original style, to clean up after a crash
-const MARK: PCWSTR = w!("AntiBloat.Glass");
-const CLASS: PCWSTR = w!("AntiBloat.Veil");
+const MARK: PCWSTR = w!("Hyper.Glass");
+const CLASS: PCWSTR = w!("Hyper.Veil");
 static HANGING: AtomicUsize = AtomicUsize::new(0);
 
 enum Way { Glass(WINDOWPLACEMENT, bool), Picture { over: HWND, place: RECT }, /** Not visible anyway */ Nothing }

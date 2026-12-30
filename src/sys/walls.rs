@@ -62,7 +62,7 @@ pub const PAINTED: &str = "wall_k_drawn";
 pub const LIKED: &str = "wall_k_liked";
 pub const ENGINE: &str = "wall_k_engine";
 pub const WORDS: &str = "wall_k_words";
-pub fn name_of(key: &str) -> &'static str { KINDS.iter().find(|k| k.key == key).map_or(match key { ENGINE => "Wallpaper Engine", WORDS => "Your search", LIKED => "Favourites", _ => "Painted by AntiBloat" }, |k| k.name) }
+pub fn name_of(key: &str) -> &'static str { KINDS.iter().find(|k| k.key == key).map_or(match key { ENGINE => "Wallpaper Engine", WORDS => "Your search", LIKED => "Favourites", _ => "Painted by Hyper" }, |k| k.name) }
 /// Effect for a picture: what its tags say, otherwise what suits the category
 const SAYS: &[(&str, &[&str])] = &[
     ("rain", &["rain", "raining", "water drops", "storm", "umbrella"]), ("petals", &["cherry blossom", "petals", "sakura", "sakura (tree)"]), ("snow", &["snow", "winter", "snowing", "ice", "snowy peak"]), ("embers", &["fire", "flames", "lava", "embers", "burning", "explosion", "volcano", "dark souls", "elden ring"]),
@@ -371,7 +371,7 @@ impl Card {
             Card::Engine(i) => from_engine(i, dark, size),
             Card::Web { found: f, kind } => {
                 let d = detail(&f.id)?;
-                if !safe(&d) { return Err("This one has tags that AntiBloat does not show".into()); }
+                if !safe(&d) { return Err("This one has tags that Hyper does not show".into()); }
                 let mut p = filled(load(&f.full, MOST)?, size.0, size.1).ok_or("it cannot be read")?;
                 // Only if its ground is meant to be black or white
                 if cfg().get("wall_tone") == "all" && picture::smaller((p.w, p.h, &p.data), 320, 180).is_some_and(|s| fits(&s, dark, "all")) { settle(&mut p, dark); }

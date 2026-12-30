@@ -294,7 +294,7 @@ fn gather(d: &Path, deep: u32, want: &dyn Fn(&Path, u64, u64) -> bool, out: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn made(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-clean-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
+    fn made(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("hyper-clean-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
     fn put(p: PathBuf) { std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, "x").unwrap(); }
     #[test]
     fn never_a_folder_of_the_user() {

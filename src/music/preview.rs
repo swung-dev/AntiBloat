@@ -91,7 +91,7 @@ impl Preview {
     }
     /// Another file may be there under the same name by now
     pub fn forget(&mut self, name: &str) { self.known.remove(name); self.asked.remove(name); self.made.borrow_mut().clear(); }
-    /// The theme or the font of AntiBloat has changed
+    /// The theme or the font of Hyper has changed
     pub fn fresh(&self) { self.made.borrow_mut().clear(); }
 
     fn behind(&self, k: &Look, p: &Palette, size: (usize, usize)) -> Option<Px> {

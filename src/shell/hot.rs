@@ -12,7 +12,7 @@ pub fn open(s: &Screen) -> Vec<HWND> {
     let n = (3.0 * s.scale).ceil() as i32;
     KEYS.iter().enumerate().filter(|k| cfg().get(k.1) != "off").filter_map(|(k, _)| {
         let (x, y) = (if k % 2 == 1 { s.all.right - n } else { s.all.left }, if k > 1 { s.all.bottom - n } else { s.all.top });
-        let (h, v) = win::open(Hot { me: HWND::default(), key: k, screen: *s, at: RECT { left: x, top: y, right: x + n, bottom: y + n }, done: false }, win::floating("AntiBloat.Hot")).ok()?;
+        let (h, v) = win::open(Hot { me: HWND::default(), key: k, screen: *s, at: RECT { left: x, top: y, right: x + n, bottom: y + n }, done: false }, win::floating("Hyper.Hot")).ok()?;
         v.borrow_mut().me = h;
         let mut p = Surface::default();
         p.size(n, n);

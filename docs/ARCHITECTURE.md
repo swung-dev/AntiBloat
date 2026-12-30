@@ -6,18 +6,18 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 
 | Command line | Purpose | Rights |
 |---|---|---|
-| `AntiBloat.exe` | Shell: bar, dock, Start, panel, tray | User |
+| `HyperDesktop.exe` | Shell: bar, dock, Start, panel, tray | User |
 | `--guard <pid>` | Watchdog. Restarts the shell after a crash (up to three times) and restores the taskbar | User |
 | `--settings [page]` | Settings and debloater UI | User |
 | `--files [path]` | File manager | User |
 | `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
-| `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
-| `--board` | BloatBoard | User |
-| `--web [--private] [address]` | BloatBrowser | User |
-| `--cord` | BloatCord: the icon beside the clock, and the start of its window | User |
-| `--music [play]` | BloatMusic, or only Spotify with its look | User |
+| `--term [folder] [-d folder] [-p shell] [-e command]` | hTerm | User, or elevated on request |
+| `--board` | hBoard | User |
+| `--web [--private] [address]` | hBrowser | User |
+| `--cord` | hCord: the icon beside the clock, and the start of its window | User |
+| `--music [play]` | hMusic, or only Spotify with its look | User |
 | `--pick window` | Files for a dialog of another program | User |
-| `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
+| `--clip [open, quiet, film, save, end]` | hClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
 | `--tasks [page]` | Task Manager | User, or elevated on request |
@@ -34,7 +34,7 @@ Closing a window ends its process.
 |---|---|
 | `src/shell` | Bar, dock, Start, panel, tray, menus, widgets |
 | `src/files`, `src/viewer`, `src/notepad`, `src/tasks`, `src/settings` | The other windows |
-| `src/bloatclip` | Replay and recording |
+| `src/hclip` | Replay and recording |
 | `src/term` | Terminal |
 | `src/board` | Soundboard |
 | `src/ui/kit.rs` | Buttons, sliders and title bar for the windows of the newer apps |
@@ -66,7 +66,7 @@ The page Optimize (`settings/optimize.rs`) is another way to choose from the sam
 
 `sys/idle.rs` finds programs without a window. `sort` is pure: it leaves out the families of everything with a window and of everything that runs scripts, groups the rest by the folder of the program, and says which of them nobody needs (`KNOWN`). The shell calls `minute`, which looks every third minute and only when something is switched on. `due` wants ten minutes without work before a program is ended.
 
-## BloatClip
+## hClip
 
 One process with two parts: a hidden hub (`mod.rs`) and the window (`window.rs`). The shell starts it when `boost::game` finds a game in front and Replay is on; it ends 4 seconds after nothing needs it.
 
@@ -77,9 +77,9 @@ One process with two parts: a hidden hub (`mod.rs`) and the window (`window.rs`)
 - `mux.rs`: the sink writer puts the packed pictures into an MP4 as they are and packs only the sound. Replay and recording share one encoder.
 - `obs.rs`: reads `user.ini`, `basic.ini`, the scene file and `recordEncoder.json`.
 
-Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release bloatclip::engine::tests::real -- --ignored --exact --nocapture`.
+Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release hclip::engine::tests::real -- --ignored --exact --nocapture`.
 
-## BloatTerm
+## hTerm
 
 - `pty.rs`: a pseudo console of Windows (ConPTY). One thread reads, one writes, one waits for the end. The program waits when more than 2 MB are not shown yet.
 - `vt.rs`: turns the output into cells. A cell takes 16 bytes; letters with signs on them are kept once in a list. Lines have a number that never changes, so a selection stays in place while text scrolls.
@@ -87,7 +87,7 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `shells.rs`: PowerShell and Command Prompt are started with a prompt that reports the folder (OSC 9;9). Other shells are asked through their memory.
 - Only `http` and `https` links open. The clipboard can be written by programs, never read.
 
-## BloatBoard
+## hBoard
 
 `engine.rs` has one thread for each output, because two devices have two clocks. Both keep their own place in every sound and sleep while nothing plays. Microphone and program go through a buffer of at most a tenth of a second.
 
@@ -101,14 +101,14 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 
 `settings/pc`: every page is a list of rows with a title and one kind of control. They are read and changed on a thread. Wi-Fi networks nearby are never asked for, because Windows treats that as a question about the location of the PC. A test keeps such calls out of the source. A change that could make the screen black comes with its way back.
 
-## BloatBrowser
+## hBrowser
 
 `web` is only the start and the small window that loads the engine. `fox` looks after the engine: `load` gets the newest ESR from Mozilla, checks the signature (`signed.rs`), unpacks it, removes the files in `NOBODY` and calls `put`. `put` runs before every start as well. It restores each file of ours and deletes everything else in the folders where a script could be slipped in.
 
 Everything the browser does itself is JavaScript in `src/fox/inside` and runs in the engine with all rights. `build.rs` puts the folder into the program.
 
 - `bloat.cfg` is read by the engine while it starts. It sets the defaults, locks what must stay off, and loads `main.sys.mjs`. The settings of the user are not there yet at that point, so `begin` only does what cannot wait and `rest` does the others.
-- `brand.rs` makes `BloatBrowser.exe` out of `firefox.exe`: its signature comes off, name, details and icon are ours. The licence and Mozilla's rules for its names ask for that. The unchanged file stays beside it, because the part for protected video (Widevine) checks it.
+- `brand.rs` makes `hBrowser.exe` out of `firefox.exe`: its signature comes off, name, details and icon are ours. The licence and Mozilla's rules for its names ask for that. The unchanged file stays beside it, because the part for protected video (Widevine) checks it.
 - `crashhelper.exe` stays. Without a catcher Windows shows a message box for every helper that breaks, if its error reports are switched off. `crash.sys.mjs` deletes what it writes.
 - `net.sys.mjs` is the one place every request passes. `guard.sys.mjs` adds the rules: each gets a request and answers with a reason to stop it, another address, or nothing.
 - `actors/` stand beside each page. The page cannot see them. What they send is only believed as far as it concerns their own page. Processes of pages cannot read settings that are text, so only numbers and switches reach them.
@@ -117,7 +117,7 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 - `logins.sys.mjs` gives the store of passwords a random primary password and keeps that with DPAPI. Setting the same password again signs in without a question.
 - `pretend.sys.mjs`: the engine's part for places stays locked off. Even its own way of overriding a place asks Windows first, so the page gets an object of ours.
 - Pages of ours are `chrome://bloat/content/`. No site can open or embed them. They get the modules with `ChromeUtils.importESModule`, because a normal import would make a second copy.
-- `look.json`, `rest` and `old.json` in `%LOCALAPPDATA%\AntiBloat\Browser` are how AntiBloat talks to it: colours, a game runs, data of the first BloatBrowser. The other way is `-bloat word`, with the words in `words.sys.mjs`.
+- `look.json`, `rest` and `old.json` in `%LOCALAPPDATA%\Hyper Desktop\Browser` are how Hyper talks to it: colours, a game runs, data of the first hBrowser. The other way is `-bloat word`, with the words in `words.sys.mjs`.
 - On a desktop nobody sees the engine cannot start its graphics process. Tests set `security.sandbox.gpu.level` to 0 there. The product never does.
 
 - `keep.sys.mjs` holds the small things (notes, rules, typed text, reminders). Each kind is one file, locked with DPAPI. Settings of the engine are never used for them, because those lie open.
@@ -126,20 +126,20 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 - `tricks.sys.mjs` and `grabbing.sys.mjs` run beside the page and only hand over plain data. `grab.sys.mjs` writes the files and escapes everything. Cells of a table are written as text, so a page cannot bring a formula.
 - `sync.sys.mjs`: every PC writes one file and reads the others. AES-256-GCM, the key from the word with PBKDF2 (600,000 rounds). What comes in is checked like something from outside.
 
-## BloatCord
+## hCord
 
 - `cord/mod.rs` is a small process with the icon, its menu and the two keys. The window is the engine with the profile `cord`, see `cord.sys.mjs`. `System.mark` puts a property on that window, so the shell can tell it from the browser.
 - The window tells its state through `cord.txt` and a message: numbers and switches only. The other way is `-bloat word`.
-- `BloatCordChild` finds the two switches in Discord's corner by the part of the class name before the hash, like `sys/discord.rs` does. It presses and reads them and loads the design, nothing else.
+- `hCordChild` finds the two switches in Discord's corner by the part of the class name before the hash, like `sys/discord.rs` does. It presses and reads them and loads the design, nothing else.
 - `discord.css` is the design. It names places like `@chat.form` and never a class of Discord, because those end in letters that change. `parts.sys.mjs` reads Discord's style sheets, finds the letters by names that belong together, and puts them in. A rule whose place is missing is left out. Discord loads styles when it needs them, so this happens again whenever a sheet is added.
 - Entries of lists are hidden by `data-list-item-id`, links by their address. Never by words, because those depend on the language.
 - To work on it without an account, Discord's page can run against a small server with made-up data (gateway, messages, members). Nothing of it is in the repository.
 - Every page that is not Discord's is stopped before it is asked for and handed to the browser of the user. Only `http` and `https` go to `ShellExecute`.
 
-## BloatMusic
+## hMusic
 
 - `look.rs` is one table of everything that can be set. The files, the window and the styles go by it, and what is not in it is left out when a look is read.
-- `weave.rs`: Spotify reads its pages from a folder as well as from `xpui.spa`. The package moves to `%LOCALAPPDATA%\AntiBloat\Music`, and the folder gets our script and style sheet. `relight.rs` gives the colours in Spotify's own styles names.
+- `weave.rs`: Spotify reads its pages from a folder as well as from `xpui.spa`. The package moves to `%LOCALAPPDATA%\Hyper Desktop\Music`, and the folder gets our script and style sheet. `relight.rs` gives the colours in Spotify's own styles names.
 - `dress.rs` writes `look.css` and `look.json` into that folder. `inside/page.js` reads them every few seconds, so changes need no restart.
 - `plugins.rs` lets Spicetify work on a copy, without a way to the internet, and takes the result.
 - `work.rs` does all of it beside the window. The shell calls `minute` and `follow`.
@@ -151,7 +151,7 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 - `view.rs`: only visible rows are laid out. The scroll position is a line plus an offset, because the total height is unknown with word wrap.
 - `code.rs`: line based tokenizer. The state at every 256th line is cached.
 - `file.rs`: writes to a temp file and swaps it in, after checking for outside changes.
-- `keep.rs`: session and unsaved texts in `%APPDATA%\AntiBloat\notepad`.
+- `keep.rs`: session and unsaved texts in `%APPDATA%\Hyper Desktop\notepad`.
 
 ## Shell
 
@@ -195,7 +195,7 @@ Pictures move through `ps_still`. `ui/wall.rs` writes a soft depth map into the 
 
 ## Spotify
 
-`assets/antibloat.js` is a Spicetify extension that connects to a WebSocket on 127.0.0.1 with a random key. It provides likes, queue, lyrics and volume. If Spotify doesn't start properly after patching, everything is rolled back.
+`assets/hyper.js` is a Spicetify extension that connects to a WebSocket on 127.0.0.1 with a random key. It provides likes, queue, lyrics and volume. If Spotify doesn't start properly after patching, everything is rolled back.
 
 ## Mullvad
 
@@ -209,7 +209,7 @@ Pictures move through `ps_still`. `ui/wall.rs` writes a soft depth map into the 
 
 ## Explorer theming
 
-Off by default. The DLL in `look/` is loaded into Explorer and the shell flyouts and restores everything when AntiBloat exits. If Explorer crashes twice shortly after loading it, the option turns itself off.
+Off by default. The DLL in `look/` is loaded into Explorer and the shell flyouts and restores everything when Hyper exits. If Explorer crashes twice shortly after loading it, the option turns itself off.
 
 ## Network
 

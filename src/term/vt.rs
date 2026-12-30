@@ -248,7 +248,7 @@ impl Term {
             (0, 0, 's') => self.saved = self.at, (0, 0, 'u') => self.at = self.saved,
             (0, 0, 'm') => self.pen(),
             (0, 0, 'n') => match self.params[0].0 { 5 => self.say("\x1b[0n"), 6 => { let s = format!("\x1b[{};{}R", self.at.y + 1 - if self.origin { self.top } else { 0 }, self.at.x + 1); self.say(&s); } _ => {} },
-            (0, 0, 'c') => self.say("\x1b[?62;22;52c"), (b'>', 0, 'c') => self.say("\x1b[>41;340;0c"), (b'>', 0, 'q') => self.say(concat!("\x1bP>|BloatTerm ", env!("CARGO_PKG_VERSION"), "\x1b\\")),
+            (0, 0, 'c') => self.say("\x1b[?62;22;52c"), (b'>', 0, 'c') => self.say("\x1b[>41;340;0c"), (b'>', 0, 'q') => self.say(concat!("\x1bP>|hTerm ", env!("CARGO_PKG_VERSION"), "\x1b\\")),
             (0, 0, 't') => match self.params[0].0 { 18 => { let s = format!("\x1b[8;{h};{w}t"); self.say(&s); } 22 => if self.titles.len() < 20 { self.titles.push(self.title.clone()); }, 23 => if let Some(t) = self.titles.pop() { self.title = t; }, _ => {} },
             (0, b' ', 'q') => self.shape = match self.params[0].0 { 0 => None, 1 | 2 => Some((Shape::Block, self.params[0].0 == 1)), 3 | 4 => Some((Shape::Line, self.params[0].0 == 3)), 5 | 6 => Some((Shape::Bar, self.params[0].0 == 5)), _ => self.shape },
             (0, b'!', 'p') => { (self.shown, self.arrows, self.origin, self.insert, self.wraps, self.keypad) = (true, false, false, false, true, false); (self.top, self.low, self.at.pen, self.saved) = (0, h - 1, Pen::default(), Spot::default()); }

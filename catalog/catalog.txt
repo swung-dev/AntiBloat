@@ -632,7 +632,7 @@ app Microsoft.WindowsCamera
 
 # apps.media | Media Player | xlite
 > Removes the new player. The old Windows Media Player stays.
-! The program that music and videos open in. Windows asks once for another one, and AntiBloat Viewer is on that list.
+! The program that music and videos open in. Windows asks once for another one, and Hyper Viewer is on that list.
 app Microsoft.ZuneMusic
 
 # apps.onedrive | OneDrive | max
@@ -657,13 +657,13 @@ special onedrive
 app Microsoft.Paint
 
 # apps.snip | Snipping Tool | xlite
-> Removes the app. On Win + Shift + S AntiBloat's own tool takes over, which also copies and saves the picture.
-! The Snipping Tool with its editor and recorder. While AntiBloat's desktop is off, Win + Shift + S only copies.
+> Removes the app. On Win + Shift + S Hyper's own tool takes over, which also copies and saves the picture.
+! The Snipping Tool with its editor and recorder. While Hyper's desktop is off, Win + Shift + S only copies.
 app Microsoft.ScreenSketch
 
 # apps.photos | Photos | xlite
 > Removes the app.
-! The viewer that pictures open in. Windows asks once for another one, and AntiBloat Viewer is on that list.
+! The viewer that pictures open in. Windows asks once for another one, and Hyper Viewer is on that list.
 app Microsoft.Windows.Photos
 
 # apps.calculator | Calculator | xlite
@@ -808,7 +808,7 @@ app SAMSUNGELECTRONICSCO.LTD.PENUP
 ! Support, warranty and special keys or lights that these apps look after.
 app LGElectronics.LGMonitorApp
 
-== start | Search, Start and taskbar | How Windows' own search, Start menu and taskbar behave when AntiBloat is closed.
+== start | Search, Start and taskbar | How Windows' own search, Start menu and taskbar behave when Hyper is closed.
 
 # start.web | Web results in search | recommended
 > Search finds what is on this PC and does not send every letter to Bing.
@@ -837,7 +837,7 @@ reg HKCU\~CV\SearchSettings :: IsDeviceSearchHistoryEnabled = dword:0
 reg HKLM\~POL\Windows\Windows Search :: AllowCloudSearch = dword:0
 
 # start.buttons | Task View and Chat on the taskbar | recommended
-> A clean Windows taskbar for when AntiBloat is closed. The shortcuts still work.
+> A clean Windows taskbar for when Hyper is closed. The shortcuts still work.
 reg HKCU\~CV\Explorer\Advanced :: ShowTaskViewButton = dword:0
 reg HKCU\~CV\Explorer\Advanced :: TaskbarMn = dword:0
 
@@ -1864,7 +1864,7 @@ special numlock.on
 special numlock.off
 
 # system.animations | Animations of Windows | hand
-> Windows opens and closes everything at once. AntiBloat has a setting of its own for this.
+> Windows opens and closes everything at once. Hyper has a setting of its own for this.
 ? restart pc
 ? for weak
 ? also daily
@@ -1999,8 +1999,8 @@ reg HKLM\~CV\Explorer\StartupApproved\Run :: SecurityHealth = hex:03,00,00,00,00
 end SecurityHealthSystray.exe
 
 # system.keep | Keep it switched off | xlite
-> Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background.
-! What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in AntiBloat instead. Your own settings, apps and protection are not part of this.
+> Windows and its updates switch services and tasks on again. A minute after you sign in, Hyper looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background.
+! What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in Hyper instead. Your own settings, apps and protection are not part of this.
 special keep
 
 # system.care | Automatic maintenance | hand
@@ -2010,7 +2010,7 @@ reg HKLM\Software\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance :: Ma
 
 # system.restore | System Restore | hand
 > Frees the space that restore points take.
-!! If a driver or an update breaks Windows, you have no earlier state to go back to. AntiBloat's own undo keeps working.
+!! If a driver or an update breaks Windows, you have no earlier state to go back to. Hyper's own undo keeps working.
 reg HKLM\~POL\Windows NT\SystemRestore :: DisableSR = dword:1
 
 == parts | Old parts of Windows | Tools from earlier versions that hardly anybody uses. Undo switches them on again.

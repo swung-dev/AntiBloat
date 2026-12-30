@@ -308,7 +308,7 @@ impl Viewer {
             Told::Done(r, _) => {
                 if let Some(c) = &mut self.clip { c.saving = None; }
                 self.awake();
-                match r { Err(_) if guarded => self.say("Windows Security blocked this. Allow AntiBloat under Ransomware protection."), Err(e) => self.say(&format!("Not saved: {e}")), _ => self.paint() }
+                match r { Err(_) if guarded => self.say("Windows Security blocked this. Allow Hyper under Ransomware protection."), Err(e) => self.say(&format!("Not saved: {e}")), _ => self.paint() }
             }
         }
     }
@@ -395,7 +395,7 @@ mod tests {
     fn hides_and_saves_like_a_person() {
         crate::monkey::apart("viewerclip");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-viewerclip-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-viewerclip-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         film::film(&d.join("game.mp4"), (640, 360), 3, 1);
         let (h, v) = window(&d.join("game.mp4"), 1.0).unwrap();
@@ -491,7 +491,7 @@ mod tests {
     fn look() {
         crate::monkey::apart("viewercliplook");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-viewercliplook-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-viewercliplook-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let own = std::env::var_os("AB_CLIP").map(|p| PathBuf::from(p.to_string_lossy().replace('/', "\\")));
         let p = own.clone().unwrap_or_else(|| { film::film(&d.join("Last round.mp4"), (1280, 720), 24, 1); d.join("Last round.mp4") });

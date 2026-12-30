@@ -1,4 +1,4 @@
-//! Things AntiBloat never touches. Checked by tests and again by the engine before each step.
+//! Things Hyper never touches. Checked by tests and again by the engine before each step.
 
 /// Updates, Store, sign-in, security, network, audio, core services
 pub const SERVICES: &[&str] = &[

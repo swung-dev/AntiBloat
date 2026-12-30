@@ -7,7 +7,7 @@ use windows::{Win32::System::{Services::*, Threading::*}, core::HSTRING};
 /// Never ended, whatever the catalogue says
 const KEEP: &[&str] = &[
     "system", "registry", "memory compression", "secure system", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "dwm.exe", "explorer.exe", "sihost.exe", "fontdrvhost.exe", "ctfmon.exe",
-    "taskhostw.exe", "runtimebroker.exe", "audiodg.exe", "conhost.exe", "userinit.exe", "logonui.exe", "shellhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe", "applicationframehost.exe", "msmpeng.exe", "trustedinstaller.exe", "tiworker.exe", "wudfhost.exe", "antibloat.exe",
+    "taskhostw.exe", "runtimebroker.exe", "audiodg.exe", "conhost.exe", "userinit.exe", "logonui.exe", "shellhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe", "applicationframehost.exe", "msmpeng.exe", "trustedinstaller.exe", "tiworker.exe", "wudfhost.exe", "hyperdesktop.exe",
 ];
 pub fn may(exe: &str) -> bool { exe.to_lowercase().ends_with(".exe") && !KEEP.iter().any(|k| exe.eq_ignore_ascii_case(k)) }
 
@@ -93,7 +93,7 @@ mod tests {
     use std::os::windows::process::CommandExt;
     #[test]
     fn what_windows_needs_is_never_ended() {
-        for k in ["csrss.exe", "LSASS.EXE", "svchost.exe", "explorer.exe", "dwm.exe", "System", "AntiBloat.exe", "note.txt"] { assert!(!may(k), "{k}"); }
+        for k in ["csrss.exe", "LSASS.EXE", "svchost.exe", "explorer.exe", "dwm.exe", "System", "HyperDesktop.exe", "note.txt"] { assert!(!may(k), "{k}"); }
         assert!(may("CrossDeviceResume.exe"));
         for e in &crate::debloat::catalog::CATALOG.entries { for x in &e.ends { assert!(may(x), "{}: {x}", e.id); } }
         // Everything that would stop the PC is on the list or is refused as critical
@@ -128,7 +128,7 @@ mod tests {
     /// Only ends what was meant, and nothing with a window. Uses copies of ping, started by the test.
     #[test]
     fn ends_only_what_was_meant() {
-        let d = std::env::temp_dir().join(format!("antibloat-quiet-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-quiet-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let start = |n: &str| { let p = d.join(n); std::fs::copy(r"C:\Windows\System32\ping.exe", &p).unwrap(); std::process::Command::new(p).args(["-n", "60", "127.0.0.1"]).creation_flags(0x0800_0000).stdout(std::process::Stdio::null()).spawn().unwrap() };
         let (mut a, mut b) = (start("ab-leftover.exe"), start("ab-other.exe"));

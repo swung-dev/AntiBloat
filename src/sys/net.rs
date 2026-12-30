@@ -12,7 +12,7 @@ pub fn fetch(url: &str, hosts: &[&str], most: usize, on: &dyn Fn(usize, usize)) 
     impl Drop for H { fn drop(&mut self) { if !self.0.is_null() { unsafe { let _ = WinHttpCloseHandle(self.0); } } } }
     let bad = |s: &str| format!("{s}: {}", windows::core::Error::from_thread().message());
     unsafe {
-        let s = H(WinHttpOpen(w!("AntiBloat"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
+        let s = H(WinHttpOpen(w!("Hyper"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
         if s.0.is_null() { return Err(bad("open")); }
         let _ = WinHttpSetTimeouts(s.0, 5000, 5000, 10_000, 30_000);
         let c = H(WinHttpConnect(s.0, &HSTRING::from(host), 443, 0));

@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn what_is_no_picture_is_said_in_words() {
         ready();
-        let d = std::env::temp_dir().join(format!("antibloat-view-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-view-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("no.png"), "nothing").unwrap();
         assert!(read(&d.join("no.png")).is_err() && read(&d.join("missing.png")).err().unwrap().contains("not there"));

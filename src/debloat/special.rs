@@ -10,7 +10,7 @@ pub fn words(name: &str) -> String {
     match name {
         "hibernate" => "Hibernation file: removed".into(), "numlock.on" => "Num Lock: on, here and on the sign-in screen".into(), "numlock.off" => "Num Lock: off, here and on the sign-in screen".into(),
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
-        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task AntiBloat Keep: a check after signing in".into(), "windowed" => "Optimizations for windowed games: on, the other settings beside it stay".into(),
+        "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task Hyper Keep: a check after signing in".into(), "windowed" => "Optimizations for windowed games: on, the other settings beside it stay".into(),
         "dns.edge" | "dns.chrome" | "dns.firefox" => "Policy for secure DNS: the mode and the server you have now".into(),
         f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
@@ -246,7 +246,7 @@ pub fn store_back() -> bool { run(&system("wsreset.exe"), "-i").is_ok() }
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("antibloat-special-{n}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
+    fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("hyper-special-{n}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
     #[test]
     fn num_lock_is_one_bit() {
         let t = |s: &str| Some(Raw::text(s));

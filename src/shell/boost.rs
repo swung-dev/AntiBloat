@@ -40,7 +40,7 @@ pub fn is_game(path: &str, fills: bool, alone: bool, seen: &[String], own: &str)
     if name.is_empty() { return false; }
     if own.split(',').map(|n| n.trim().to_lowercase()).any(|n| !n.is_empty() && (n == name || name.strip_suffix(".exe") == Some(&n))) { return true; }
     let kind = kinds::KINDS.get(kinds::guess("", name.trim_end_matches(".exe"), path)).map_or("", |k| k.0);
-    if matches!(kind, "web" | "chat" | "media" | "windows") || path.contains(r"\antibloat") { return false; }
+    if matches!(kind, "web" | "chat" | "media" | "windows") || path.contains(r"\hyper") { return false; }
     seen.iter().any(|s| s == path) || fills && (kind == "games" || alone)
 }
 /// The game in this window, as a path in lower case. `fills`: it covers its screen.
@@ -57,7 +57,7 @@ pub fn look(h: HWND, fills: bool) {
     let now = (h.0 as isize, fills, c.on("boost"), c.clip.replay);
     if crate::DRY || SEEN.replace(now) == now { return; }
     let game = if now.2 || now.3 { game(h, fills) } else { None };
-    if now.3 && game.is_some() { crate::bloatclip::wake(); }
+    if now.3 && game.is_some() { crate::hclip::wake(); }
     front(game.filter(|_| now.2));
 }
 
@@ -247,7 +247,7 @@ mod tests {
         assert!(g(r"c:\steam\steamapps\common\big\big.exe", true, false) && !g(r"c:\steam\steamapps\common\big\big.exe", false, false));
         assert!(g(r"e:\unknown\thing.exe", true, true) && !g(r"e:\unknown\thing.exe", true, false), "Direct3D has the screen");
         assert!(g(r"c:\x\my game.exe", false, false) && g(r"c:\x\other.exe", false, false) && !g(r"c:\x\another.exe", false, false));
-        for p in [r"c:\program files\google\chrome\application\chrome.exe", r"c:\program files\videolan\vlc\vlc.exe", r"c:\windows\explorer.exe", r"c:\users\me\appdata\local\programs\antibloat\antibloat.exe", ""] { assert!(!g(p, true, true), "{p}"); }
+        for p in [r"c:\program files\google\chrome\application\chrome.exe", r"c:\program files\videolan\vlc\vlc.exe", r"c:\windows\explorer.exe", r"c:\users\me\appdata\local\programs\hyper desktop\hyperdesktop.exe", ""] { assert!(!g(p, true, true), "{p}"); }
     }
     #[test]
     fn leaves_alone_what_the_game_needs() {
@@ -255,7 +255,7 @@ mod tests {
         let loud: HashSet<String> = [r"c:\apps\discord.exe".to_string()].into();
         let m = |r: &Raw, path: &str| may(r, path, r"c:\games\big\big.exe", 1, r"c:\windows\", &loud);
         assert!(m(&p("chrome.exe"), r"c:\apps\chrome.exe"));
-        for (n, path) in [("big.exe", r"c:\games\big\big.exe"), ("helper.exe", r"c:\games\big\bin\helper.exe"), ("Discord.exe", r"c:\apps\discord.exe"), ("vgtray.exe", r"c:\riot vanguard\vgtray.exe"), ("obs64.exe", r"c:\obs\obs64.exe"), ("AutoHotkey64.exe", r"c:\ahk\autohotkey64.exe"), ("SearchHost.exe", r"c:\windows\systemapps\searchhost.exe"), ("explorer.exe", r"c:\x\explorer.exe"), ("AntiBloat.exe", r"c:\x\antibloat.exe"), ("locked.exe", "")] { assert!(!m(&p(n), path), "{n}"); }
+        for (n, path) in [("big.exe", r"c:\games\big\big.exe"), ("helper.exe", r"c:\games\big\bin\helper.exe"), ("Discord.exe", r"c:\apps\discord.exe"), ("vgtray.exe", r"c:\riot vanguard\vgtray.exe"), ("obs64.exe", r"c:\obs\obs64.exe"), ("AutoHotkey64.exe", r"c:\ahk\autohotkey64.exe"), ("SearchHost.exe", r"c:\windows\systemapps\searchhost.exe"), ("explorer.exe", r"c:\x\explorer.exe"), ("HyperDesktop.exe", r"c:\x\hyperdesktop.exe"), ("locked.exe", "")] { assert!(!m(&p(n), path), "{n}"); }
         assert!(!m(&Raw { session: 0, ..p("service.exe") }, r"c:\apps\service.exe"), "a service");
     }
     /// As seen with VALORANT
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn from_the_first_game_to_the_last() {
         let _one = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        let there = std::env::temp_dir().join(format!("antibloat-boost-{}", std::process::id()));
+        let there = std::env::temp_dir().join(format!("hyper-boost-{}", std::process::id()));
         std::fs::create_dir_all(&there).unwrap();
         // Not in the folder of Windows, which is left alone
         let exe = there.join("ab-behind.exe");

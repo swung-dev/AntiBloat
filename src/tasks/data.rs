@@ -110,7 +110,7 @@ impl Collector {
 }
 /// Display name, with descriptions for cryptic system processes
 pub fn title(path: &str) -> String {
-    const KNOWN: [(&str, &str); 6] = [("antibloat.exe", "AntiBloat"), ("msmpeng.exe", "Microsoft Defender"), ("mpdefendercoreservice.exe", "Microsoft Defender core"), ("nissrv.exe", "Microsoft Defender network"), ("tabtip.exe", "Touch keyboard"), ("taskhostw.exe", "Host for Windows tasks")];
+    const KNOWN: [(&str, &str); 6] = [("hyperdesktop.exe", "Hyper"), ("msmpeng.exe", "Microsoft Defender"), ("mpdefendercoreservice.exe", "Microsoft Defender core"), ("nissrv.exe", "Microsoft Defender network"), ("tabtip.exe", "Touch keyboard"), ("taskhostw.exe", "Host for Windows tasks")];
     let exe = path.rsplit('\\').next().unwrap_or("").to_lowercase();
     if let Some(k) = KNOWN.iter().find(|k| k.0 == exe) { return k.1.into(); }
     apps::told(path, "FileDescription").map(|d| d.replace(['®', '™'], "").trim().to_string()).filter(|d| (2..=48).contains(&d.chars().count()) && !d.to_lowercase().ends_with(".exe")).unwrap_or_else(|| apps::name_of(path))

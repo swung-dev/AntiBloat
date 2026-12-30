@@ -10,7 +10,7 @@ pub fn build(main: win::Screen) {
     let h = HWND(OPEN.get() as _);
     if !cfg().on("meter") { if !h.is_invalid() { OPEN.set(0); win::close(h); } return; }
     if !h.is_invalid() { return win::post(h, super::RELOAD, 0, 0); }
-    let mut s = win::floating("AntiBloat.Meter");
+    let mut s = win::floating("Hyper.Meter");
     s.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
     let Ok((h, v)) = win::open(Meter { me: HWND::default(), scale: main.scale, surface: Surface::default(), at: POINT::default(), held: None, shown: String::new(), heat: 0, looks: 0 }, s) else { return };
     OPEN.set(h.0 as isize);

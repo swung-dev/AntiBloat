@@ -1,4 +1,4 @@
-// What the first BloatBrowser kept, written down by AntiBloat in `old.json`: bookmarks, history and open tabs. Taken over once.
+// What the first hBrowser kept, written down by Hyper in `old.json`: bookmarks, history and open tabs. Taken over once.
 import { PlacesUtils } from "resource://gre/modules/PlacesUtils.sys.mjs";
 import { home } from "resource://bloat/store.sys.mjs";
 const good = u => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };

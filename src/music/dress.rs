@@ -15,8 +15,8 @@ pub fn two(k: &Look) -> [u32; 2] { let a = palette(k).accent; [k.colour("first c
 pub fn palette(k: &Look) -> Palette {
     if k.original() { return Palette { accent: 0x1ED760, page: 0x000000, card: 0x121212, ink: 0xFFFFFF, quiet: 0xB3B3B3 }; }
     let t = theme();
-    // Like the windows of AntiBloat: the same colours, whatever is chosen there
-    let usual = if k.get("tone") == "like AntiBloat" { [t.back.0, mix(t.back.0, t.card.0, t.card.1), t.strong.0, t.ash.0] } else if k.dark() { [0x0E0E10, 0x18181B, 0xF5F5F7, 0xA1A1A8] } else { [0xF5F5F7, 0xFFFFFF, 0x1D1D1F, 0x6E6E76] };
+    // Like the windows of Hyper: the same colours, whatever is chosen there
+    let usual = if k.get("tone") == "like Hyper" { [t.back.0, mix(t.back.0, t.card.0, t.card.1), t.strong.0, t.ash.0] } else if k.dark() { [0x0E0E10, 0x18181B, 0xF5F5F7, 0xA1A1A8] } else { [0xF5F5F7, 0xFFFFFF, 0x1D1D1F, 0x6E6E76] };
     let own = |n: &str, u: u32| k.colour(n).unwrap_or(u);
     let card = own("panels", usual[1]);
     let ink = own("letters", usual[2]);
@@ -47,11 +47,11 @@ pub fn css(k: &Look) -> String {
     if behind != "nothing" {
         o += include_str!("inside/behind.css");
         // Only where they do something: a filter that changes nothing costs as much as any other, and Chromium sometimes left the page behind it empty
-        if ["blur", "brightness", "colourfulness"].iter().any(|n| k.number(n) != if *n == "blur" { 0.0 } else { 100.0 }) { o += "#bloatmusic-back { filter: blur(var(--k-blur)) brightness(var(--k-bright)) saturate(var(--k-full)); }\n"; }
+        if ["blur", "brightness", "colourfulness"].iter().any(|n| k.number(n) != if *n == "blur" { 0.0 } else { 100.0 }) { o += "#hmusic-back { filter: blur(var(--k-blur)) brightness(var(--k-bright)) saturate(var(--k-full)); }\n"; }
         if k.number("frosted") > 0.0 && k.number("solid") < 100.0 { o += "#Desktop_LeftSidebar_Id, #main-view, #Desktop_PanelContainer_Id, #global-nav-bar { backdrop-filter: blur(var(--k-frost)) saturate(1.25); }\n"; }
     }
-    if behind == "two colours" { let [a, b] = two(k); let _ = writeln!(o, "#bloatmusic-back {{ background: linear-gradient({}deg, #{a:06x}, #{b:06x}); }}", k.number("direction")); }
-    let _ = writeln!(o, "#bloatmusic-back > * {{ object-fit: {}; }}", match k.get("fit") { "whole" => "contain", "stretch" => "fill", _ => "cover" });
+    if behind == "two colours" { let [a, b] = two(k); let _ = writeln!(o, "#hmusic-back {{ background: linear-gradient({}deg, #{a:06x}, #{b:06x}); }}", k.number("direction")); }
+    let _ = writeln!(o, "#hmusic-back > * {{ object-fit: {}; }}", match k.get("fit") { "whole" => "contain", "stretch" => "fill", _ => "cover" });
     let font = match k.get("font") { "" if !k.original() => "Segoe UI Variable Text", f => f };
     if !font.is_empty() { let s = format!("\"{font}\", \"Segoe UI\", sans-serif"); let _ = writeln!(o, ":root, body, body * {{ --encore-body-font-stack: {s} !important; --encore-title-font-stack: {s} !important; --encore-variable-font-stack: {s} !important; }}\nbody, body :is(button, input) {{ font-family: {s}; }}"); }
     if k.number("size") != 100.0 { let _ = writeln!(o, "body {{ zoom: {}; }}", part("size")); }
@@ -127,13 +127,13 @@ mod tests {
         assert!(!css(&Look::of(READY[7].1)).contains("--k-accent: #"), "Spotify's own colours stay");
         assert!(css(&Look::of(&[("behind", "two colours"), ("first colour", "112233"), ("direction", "90")])).contains("linear-gradient(90deg, #112233, #"));
         let (clear, soft) = (css(&Look::of(READY[3].1)), css(&Look::of(READY[2].1)));
-        assert!(!clear.contains("#bloatmusic-back { filter") && soft.contains("#bloatmusic-back { filter") && clear.contains("{ backdrop-filter: blur(var(--k-frost))"));
+        assert!(!clear.contains("#hmusic-back { filter") && soft.contains("#hmusic-back { filter") && clear.contains("{ backdrop-filter: blur(var(--k-frost))"));
         let p = palette(&Look::default());
         assert!(Color(p.accent, 1.0).against(Color(p.card, 1.0)) >= 2.9 && Color(p.ink, 1.0).against(Color(p.card, 1.0)) > 7.0, "{p:?}");
     }
     #[test]
     fn brings_pictures_and_cleans_up() {
-        let d = std::env::temp_dir().join(format!("antibloat-dress-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-dress-{}", std::process::id()));
         let ours = d.join(OURS);
         std::fs::create_dir_all(d.join("p")).unwrap();
         for f in ["b.PNG", "a.mp4", "c.txt"] { std::fs::write(d.join("p").join(f), f).unwrap(); }

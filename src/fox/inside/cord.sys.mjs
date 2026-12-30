@@ -1,4 +1,4 @@
-// BloatCord: Discord's own page in a window of its own, with a profile of its own. Not another client: Discord sees its page in a browser, and nothing here reads or keeps a sign-in.
+// hCord: Discord's own page in a window of its own, with a profile of its own. Not another client: Discord sees its page in a browser, and nothing here reads or keeps a sign-in.
 import { setInterval, clearInterval, setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { Look } from "resource://bloat/look.sys.mjs";
 import { Net } from "resource://bloat/net.sys.mjs";
@@ -11,7 +11,7 @@ const REPORTS = /^\/api\/(v\d+\/)?(science|metrics|track|typing-metrics)(\/|$)|^
 const discord = h => /(^|\.)(discord\.com|discordapp\.com|discord\.gg)$/.test(h);
 export const Cord = {
   is: () => Services.dirsvc.get("ProfD", Ci.nsIFile).leafName === "cord",
-  /** What AntiBloat wants: { place, design, stay, unseen, reports }. Comes with the colours in `look.json`. */
+  /** What Hyper wants: { place, design, stay, unseen, reports }. Comes with the colours in `look.json`. */
   wish: { place: "stable", design: true, stay: true, unseen: false, reports: true },
   win: null, state: "", hidden: false, seen: new Set(),
   /** Before the engine reads its settings */
@@ -52,10 +52,10 @@ export const Cord = {
     this.win = w;
     const D = w.document;
     D.documentElement.setAttribute("bloat-cord", "");
-    System.mark(w, "AntiBloat.Cord");
-    w.gBrowser.getWindowTitleForBrowser = () => "BloatCord";
+    System.mark(w, "Hyper.Cord");
+    w.gBrowser.getWindowTitleForBrowser = () => "hCord";
     w.gBrowser.updateTitlebar();
-    // Closed means out of sight. Discord goes on, and AntiBloat keeps the icon.
+    // Closed means out of sight. Discord goes on, and Hyper keeps the icon.
     w.addEventListener("close", e => { if (this.wish.stay && !this.ends) { e.preventDefault(); e.stopImmediatePropagation(); this.hide(); } }, true);
     const usual = w.BrowserCommands.tryToCloseWindow;
     w.BrowserCommands.tryToCloseWindow = e => { if (this.wish.stay && !this.ends) this.hide(); else usual.call(w.BrowserCommands, e); };
@@ -65,7 +65,7 @@ export const Cord = {
     const t = setInterval(() => this.look(), 1500);
     w.addEventListener("unload", () => clearInterval(t), { once: true });
   },
-  /** AntiBloat has changed what it wants */
+  /** Hyper has changed what it wants */
   take(o) { const was = this.wish; this.wish = { ...this.wish, ...o }; if (this.win && was.place !== this.wish.place) this.browser().fixupAndLoadURIString(this.home(), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); this.wear(); this.more(); },
   /** What the page gets before its own scripts, see `stereo.js` */
   more() {
@@ -82,7 +82,7 @@ export const Cord = {
   here() { this.wear(); clearTimeout(this.soon); this.soon = setTimeout(() => this.tidy(), 25_000); },
   /** The page is new, or something was changed */
   wear() { if (!this.win) return; System.unseen(this.win, this.wish.unseen); (this.wish.design ? this.design() : Promise.resolve("")).then(css => this.actor()?.sendAsyncMessage("cord-design", css)).catch(e => wrong("cord design", e)); },
-  /** Our design, with the colours of AntiBloat in front */
+  /** Our design, with the colours of Hyper in front */
   async design() {
     this.plan ??= await (await fetch("chrome://bloat/content/discord.css")).text();
     const l = Look.now, dark = l.dark, mix = (a, b, p) => { const n = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), [x, y] = [n(a), n(b)]; return "#" + x.map((v, i) => Math.round(v * p + y[i] * (1 - p)).toString(16).padStart(2, "0")).join(""); };
@@ -91,7 +91,7 @@ export const Cord = {
     const v = { back: l.back, card: l.card, raised: l.raised, line: l.line, ink: l.ink, quiet: l.quiet, accent: l.accent, on: l.on, round: Math.max(6, l.corner) + "px", "card-round": Math.max(8, l.corner + 4) + "px", soft: mix(l.ink, l.quiet, .55), "accent-soft": mix(l.accent, l.back, .86), link: grey ? l.ink : l.accent, mark: grey ? (dark ? "#e8a33d" : "#b26a00") : l.accent, bad: dark ? "#f0685e" : "#c8362c", good: dark ? "#6fcf97" : "#1f8a4c" };
     return `:root { ${Object.entries(v).map(([k, x]) => `--b-${k}: ${x};`).join(" ")} }\n` + this.plan;
   },
-  actor() { try { return this.browser()?.browsingContext.currentWindowGlobal?.getActor("BloatCord"); } catch { return null; } },
+  actor() { try { return this.browser()?.browsingContext.currentWindowGlobal?.getActor("hCord"); } catch { return null; } },
   /** Unread messages stand in the title of the page, the rest is asked from its buttons */
   async look() {
     const b = this.browser();
@@ -103,8 +103,8 @@ export const Cord = {
     this.renew();
     this.tell(JSON.stringify({ unread: many ? Math.min(+many[1], 999) : 0, dot, call: !!s.call, mute: !!s.mute, deaf: !!s.deaf, shares: this.win?.gBrowser.tabs[0]?.getAttribute("sharing") === "screen", hidden: this.hidden }));
   },
-  /** `cord.txt` beside the profile: AntiBloat looks at it when it hears the message */
-  tell(s) { if (s === this.state) return; this.state = s; try { System.writeHome("cord.txt", s); System.call("AntiBloat.Cord", 0x8000 + 171); } catch (e) { wrong("cord", e); } },
+  /** `cord.txt` beside the profile: Hyper looks at it when it hears the message */
+  tell(s) { if (s === this.state) return; this.state = s; try { System.writeHome("cord.txt", s); System.call("Hyper.Cord", 0x8000 + 171); } catch (e) { wrong("cord", e); } },
   hide() { if (this.hidden || !this.win) return; this.hidden = true; System.show(this.win, 0); this.browser().docShellIsActive = false; this.look(); setTimeout(() => this.tidy(), 60_000); },
   show() { if (!this.win) return; if (this.hidden) { this.hidden = false; System.show(this.win, 5); this.browser().docShellIsActive = true; this.look(); } if (this.win.windowState === this.win.STATE_MINIMIZED) this.win.restore(); this.win.focus(); },
   /** Discord takes 1 GB while it starts and needs two thirds of it afterwards. Out of sight nearly all of it goes back, but not in a call. */

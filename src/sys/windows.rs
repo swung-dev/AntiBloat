@@ -48,7 +48,7 @@ fn would_be(h: HWND) -> bool {
         !matches!(win::class_of(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow") && process_of(h) != std::process::id() || ours(h)
     }
 }
-fn ours(h: HWND) -> bool { matches!(win::class_of(h).as_str(), "AntiBloat.Settings" | "AntiBloat.Tasks") }
+fn ours(h: HWND) -> bool { matches!(win::class_of(h).as_str(), "Hyper.Settings" | "Hyper.Tasks") }
 
 /// Caches app id and path, which are slow to query
 #[derive(Default)]
@@ -69,18 +69,6 @@ impl Watcher {
     }
 }
 
-/// Arguments that make a running program open another window. `None`: unknown, or it only has one.
-pub fn one_more(exe: &str) -> Option<&'static str> {
-    const NEW: &[(&str, &str)] = &[
-        ("chrome", "--new-window"), ("brave", "--new-window"), ("msedge", "--new-window"), ("vivaldi", "--new-window"), ("chromium", "--new-window"), ("opera", "--new-window"), ("thorium", "--new-window"), ("helium", "--new-window"),
-        ("firefox", ""), ("zen", ""), ("librewolf", ""), ("waterfox", ""), ("floorp", ""), ("mullvadbrowser", ""),
-        ("code", "--new-window"), ("code - insiders", "--new-window"), ("cursor", "--new-window"), ("vscodium", "--new-window"), ("windsurf", "--new-window"), ("zed", "--new"), ("sublime_text", "--launch-or-new-window"), ("notepad++", "-multiInst"),
-        ("windowsterminal", "-w new"), ("wezterm-gui", ""), ("alacritty", ""), ("cmd", ""), ("powershell", ""), ("pwsh", ""), ("explorer", ""),
-        ("winword", "/w"), ("excel", "/x"), ("powerpnt", ""),
-    ];
-    let name = exe.rsplit('\\').next()?.strip_suffix(".exe")?;
-    NEW.iter().find(|n| n.0 == name).map(|n| n.1)
-}
 /// Our window of this class that still answers, and whether one exists at all
 pub fn own(class: &str) -> (Option<HWND>, bool) {
     let class = windows::core::HSTRING::from(class);

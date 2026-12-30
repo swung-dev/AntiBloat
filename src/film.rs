@@ -171,13 +171,13 @@ fn place() -> PathBuf {
 pub fn run(area: RECT, scale: f32) {
     let to = place();
     let on = Arc::new(AtomicBool::new(true));
-    let mut style = win::floating("AntiBloat.Film");
+    let mut style = win::floating("Hyper.Film");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
     let s = win::screen_at(POINT { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 }).all;
     let (w, h, gap) = ((148.0 * scale) as i32, (36.0 * scale) as i32, (10.0 * scale) as i32);
     let at = POINT { x: ((area.left + area.right - w) / 2).clamp(s.left + gap, s.right - w - gap), y: if area.bottom + h + 2 * gap < s.bottom { area.bottom + gap } else if area.top - h - gap > s.top { area.top - h - gap } else { area.bottom - h - gap } };
     let Ok((me, v)) = win::open(Sign { me: HWND::default(), scale, at, surface: Surface::default(), since: Instant::now(), on: on.clone(), hover: false }, style) else { return };
-    let mut style = win::floating("AntiBloat.FilmEdge");
+    let mut style = win::floating("Hyper.FilmEdge");
     style.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
     let edge = win::open(Frame, style).map(|x| x.0).unwrap_or_default();
     let mut f = Surface::default();
@@ -210,7 +210,7 @@ mod tests {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
-            let p = std::env::temp_dir().join(format!("antibloat-film-{}.mp4", std::process::id()));
+            let p = std::env::temp_dir().join(format!("hyper-film-{}.mp4", std::process::id()));
             let (w, h) = (320u32, 200u32);
             let f = Writer::new(&p, w, h, true).unwrap();
             for n in 0..60u32 {

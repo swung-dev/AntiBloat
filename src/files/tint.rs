@@ -5,7 +5,7 @@ use windows::{Win32::UI::Shell::*, core::{HSTRING, PWSTR}};
 
 /// Name, front, back
 pub const COLORS: [(&str, u32, u32); 8] = [("Red", 0xF0625F, 0xB93B3B), ("Orange", 0xF59B45, 0xC26F1E), ("Yellow", 0xF2CB4B, 0xC49A1C), ("Green", 0x57B96F, 0x33864A), ("Teal", 0x3FB6B2, 0x22807D), ("Blue", 0x4C8DFF, 0x2A5FC2), ("Violet", 0xA47BF0, 0x7349C4), ("Pink", 0xF07FB4, 0xBF4C84)];
-fn home() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("antibloat-tints-{}", std::process::id())) } else { crate::config::home().join("folders") } }
+fn home() -> PathBuf { if crate::DRY { std::env::temp_dir().join(format!("hyper-tints-{}", std::process::id())) } else { crate::config::home().join("folders") } }
 fn file(n: usize) -> PathBuf { home().join(format!("{}.ico", COLORS[n].0.to_lowercase())) }
 
 pub fn picture(n: usize, size: u32) -> Pixels {
@@ -51,12 +51,12 @@ pub fn of(p: &Path) -> Option<u8> {
     let b = std::fs::read(p.join("desktop.ini")).ok()?;
     let t = if b.starts_with(&[0xFF, 0xFE]) { String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8_lossy(&b).to_string() };
     let l = t.lines().find(|l| l.to_lowercase().starts_with("iconresource") || l.to_lowercase().starts_with("iconfile"))?.to_lowercase();
-    if !l.contains("antibloat") { return None; }
+    if !l.contains("hyper") { return None; }
     COLORS.iter().position(|c| l.contains(&format!("\\{}.ico", c.0.to_lowercase()))).map(|n| n as u8)
 }
 /// `None`: remove the colour
 pub fn set(p: &Path, n: Option<usize>) -> Result<(), String> {
-    if crate::DRY && !(p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("antibloat-")) { return Err("not in a test".into()); }
+    if crate::DRY && !(p.starts_with(std::env::temp_dir()) && p.to_string_lossy().contains("hyper-")) { return Err("not in a test".into()); }
     // Leave folders alone that have someone else's icon
     if of(p).is_none() && let Ok(b) = std::fs::read(p.join("desktop.ini")) && String::from_utf8_lossy(&b).replace('\0', "").to_lowercase().contains("iconresource") { return Err("This folder has a picture of its own already".into()); }
     let path = match n { Some(n) => { let f = file(n); if !f.exists() { std::fs::create_dir_all(home()).and_then(|_| std::fs::write(&f, icon(n))).map_err(|e| e.to_string())?; } f.to_string_lossy().to_string() } None => String::new() };
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn a_colour_and_back() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
-        let d = std::env::temp_dir().join(format!("antibloat-tint-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-tint-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(of(&d), None);
         set(&d, Some(3)).unwrap();

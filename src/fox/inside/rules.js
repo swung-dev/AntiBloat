@@ -9,7 +9,7 @@ const show = () => {
       el("h2", { textContent: "Hidden parts" }), r.hide.length ? null : el("p", { textContent: "Press the right button on something in a page and choose “Hide this for good”." }), ...r.hide.map(h => card(h, null, button("Show again", () => { Rules.change(s, x => { x.hide = x.hide.filter(y => y !== h); }); show(); }))),
       area("Styles", "CSS of your own for this site.", "css", "h1 { color: tomato; }"), area("Script", "JavaScript of your own, after the page is loaded. It can do everything there that you can. Only put in what you understand.", "js", "document.title = 'Mine';"),
       r.off ? card("Protections are off for this site", "Leak Guard, straight links, photo cleaner and the home network shield", button("Switch on again", () => { Rules.change(s, x => { x.off = false; }); show(); })) : null] : []),
-    others.length ? el("h2", { textContent: "Other sites with rules" }) : null, ...others.map(x => card(x, null, button("Change", () => { location.hash = encodeURIComponent(x); }), button("Delete", () => { if (Services.prompt.confirm(win(), "BloatBrowser", `Delete all rules for ${x}?`)) { Rules.change(x, y => Object.assign(y, { hide: [], mix: {}, css: "", js: "", off: false })); show(); } }))));
+    others.length ? el("h2", { textContent: "Other sites with rules" }) : null, ...others.map(x => card(x, null, button("Change", () => { location.hash = encodeURIComponent(x); }), button("Delete", () => { if (Services.prompt.confirm(win(), "hBrowser", `Delete all rules for ${x}?`)) { Rules.change(x, y => Object.assign(y, { hide: [], mix: {}, css: "", js: "", off: false })); show(); } }))));
 };
 addEventListener("hashchange", show);
 show();

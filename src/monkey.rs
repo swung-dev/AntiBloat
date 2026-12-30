@@ -10,7 +10,7 @@ use windows::{
 pub fn no_keys() { unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetKeyboardState(&[0u8; 256]); } }
 pub fn apart(name: &str) {
     unsafe {
-        let d = CreateDesktopW(&HSTRING::from(format!("AntiBloat test {name} {}", std::process::id())), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).expect("no desktop");
+        let d = CreateDesktopW(&HSTRING::from(format!("Hyper test {name} {}", std::process::id())), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).expect("no desktop");
         // Must come first: SetThreadDesktop fails once the thread owns a window, and COM creates one
         SetThreadDesktop(d).expect("no way to it");
         let _ = windows::Win32::System::Ole::OleInitialize(None);
@@ -35,7 +35,7 @@ pub fn pump(ms: u64) {
 }
 /// Saves the open menu as a picture and closes it, see `AB_SHOW`
 pub fn menu(name: &str) {
-    let m = unsafe { FindWindowW(windows::core::w!("AntiBloat.Menu"), None) }.unwrap_or_else(|_| panic!("no menu: {name}"));
+    let m = unsafe { FindWindowW(windows::core::w!("Hyper.Menu"), None) }.unwrap_or_else(|_| panic!("no menu: {name}"));
     unsafe { std::env::set_var("AB_SHOW", format!("menus/{name}-")); }
     for _ in 0..30 { pump(8); if let Some(v) = win::find(m) { v.borrow_mut().frame(); } }
     unsafe { std::env::remove_var("AB_SHOW"); }
@@ -90,7 +90,7 @@ pub fn play(h: HWND, (w, hh): (i32, i32), seed: u64, steps: usize) {
     unsafe { let _ = SetKeyboardState(&[0u8; 256]); }
 }
 fn menus(d: &mut Dice) {
-    while let Ok(m) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Menu"), None) } {
+    while let Ok(m) = unsafe { FindWindowW(&HSTRING::from("Hyper.Menu"), None) } {
         let send = |k: u32, w: usize, l: isize| unsafe { SendMessageW(m, k, Some(WPARAM(w)), Some(LPARAM(l))); };
         for _ in 0..3 { send(WM_KEYDOWN, d.one(&[VK_DOWN, VK_UP, VK_TAB]).0 as usize, 0); }
         if d.roll(3) == 0 { send(WM_KEYDOWN, VK_RETURN.0 as usize, 0); } else { let l = (30 + d.roll(120) as isize) | (20 + d.roll(300) as isize) << 16; send(WM_MOUSEMOVE, 0, l); send(WM_LBUTTONUP, 0, l); }

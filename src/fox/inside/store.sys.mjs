@@ -1,4 +1,4 @@
-// Settings of BloatBrowser are prefs that begin with "bloat."
+// Settings of hBrowser are prefs that begin with "bloat."
 export const USUAL = {
   "limits.on": true, "limits.memory": 1200, "limits.tabs": 10, "limits.idle": 15, "limits.cpu": 0, "limits.show": true, "limits.tidy": true,
   "privacy.level": 0, "privacy.forget": false, "privacy.kept": "[]", "privacy.leak": true, "privacy.straight": true, "privacy.home": true, "privacy.embeds": false, "privacy.photos": true, "privacy.expire": true, "privacy.vpn": false, "privacy.streamer": false, "privacy.streamer.auto": true,
@@ -17,5 +17,5 @@ export const set = (n, v) => Services.prefs[`set${kind(USUAL[n])}Pref`]("bloat."
 export const watch = f => { const o = { observe: (s, t, n) => f(n.slice(6)) }; Services.prefs.addObserver("bloat.", o); return () => Services.prefs.removeObserver("bloat.", o); };
 /** The window something belongs to. The engine has renamed this once already. */
 export const windowOf = n => n.documentGlobal ?? n.ownerGlobal ?? n.ownerDocument?.defaultView;
-/** The folder above the profile, shared with AntiBloat */
+/** The folder above the profile, shared with Hyper */
 export const home = () => PathUtils.parent(PathUtils.profileDir);

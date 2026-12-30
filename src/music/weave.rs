@@ -6,9 +6,9 @@ use std::{io::{Error, ErrorKind, Result}, path::{Path, PathBuf}};
 const PACKAGE: &str = "xpui.spa";
 const FOLDER: &str = "xpui";
 /// Our own files, inside Spotify's folder
-pub const OURS: &str = "bloatmusic";
+pub const OURS: &str = "hmusic";
 const KEY: &str = "plugins.txt";
-const HEAD: &str = r#"<link rel="stylesheet" id="bloatmusic-look" href="/bloatmusic/look.css"><script src="/bloatmusic/page.js"></script>"#;
+const HEAD: &str = r#"<link rel="stylesheet" id="hmusic-look" href="/hmusic/look.css"><script src="/hmusic/page.js"></script>"#;
 
 #[derive(Clone)]
 pub struct Place { /** Where Spotify's pages are */ pub apps: PathBuf, /** Where the package waits, and what was there before us */ pub safe: PathBuf }
@@ -77,7 +77,7 @@ impl Place {
         for n in [PACKAGE, "version.txt"] { let _ = std::fs::remove_file(self.safe.join(n)); }
         Ok(())
     }
-    /// It was put in, also if an update of Spotify or of AntiBloat came in between
+    /// It was put in, also if an update of Spotify or of Hyper came in between
     pub fn wanted(&self) -> bool { self.safe.join("version.txt").exists() }
     /// It is there just as this program would put it in, with the plugins `key` stands for
     pub fn current(&self, key: &str) -> bool { self.state() == State::Ours && read(self.ours().join("page.js")) == script() && read(self.ours().join(KEY)) == key }
@@ -118,7 +118,7 @@ pub mod tests {
     use super::*;
     /// A small Spotify: a package with a page and styles
     pub fn stand_in(name: &str) -> Place {
-        let d = std::env::temp_dir().join(format!("antibloat-weave-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-weave-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let (p, s) = (Place { apps: d.join("Apps"), safe: d.join("safe") }, d.join("in"));
         std::fs::create_dir_all(s.join("sub")).unwrap();
@@ -140,7 +140,7 @@ pub mod tests {
         p.put("1.2.3", &p.source("1.2.3", nobody).unwrap(), None, "").unwrap();
         assert!(p.state() == State::Ours && p.wanted() && p.current("") && !p.current("other plugins") && !p.package().exists());
         let page = read(p.folder().join("index.html"));
-        assert!(page.contains("/bloatmusic/page.js") && page.find(HEAD).unwrap() < page.find("</head>").unwrap());
+        assert!(page.contains("/hmusic/page.js") && page.find(HEAD).unwrap() < page.find("</head>").unwrap());
         assert!(read(p.folder().join("sub").join("a.css")).contains("var(--k-card,#121212)"));
         // Once more, with what the look has put there
         std::fs::write(p.ours().join("look.json"), "{}").unwrap();
@@ -156,7 +156,7 @@ pub mod tests {
     #[test]
     #[ignore = "needs a Spotify on this PC"]
     fn the_real_one() {
-        let d = std::env::var_os("AB_KEEP").map_or(std::env::temp_dir().join(format!("antibloat-real-{}", std::process::id())), PathBuf::from);
+        let d = std::env::var_os("AB_KEEP").map_or(std::env::temp_dir().join(format!("hyper-real-{}", std::process::id())), PathBuf::from);
         let there = spicetify::spotify().expect("no Spotify");
         let v = super::super::work::version(&there.join("Spotify.exe"));
         let real = Place { apps: there.join("Apps"), safe: look::home() };

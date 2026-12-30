@@ -201,7 +201,7 @@ impl Window {
     }
     fn menu_colours(&mut self) {
         let now = cfg().term.colours.clone();
-        let mut l = vec![self.choose("As AntiBloat".into(), draw::LOOKS.iter().all(|k| k.id != now), |t| t.colours.clear()), line()];
+        let mut l = vec![self.choose("As Hyper".into(), draw::LOOKS.iter().all(|k| k.id != now), |t| t.colours.clear()), line()];
         l.extend(draw::LOOKS.iter().map(|k| self.choose(k.name.into(), now == k.id, move |t| t.colours = k.id.into())));
         menu::show(l, self.below(Hit::Gear), false);
     }

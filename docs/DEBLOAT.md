@@ -1,4 +1,4 @@
-# What AntiBloat can change
+# What Hyper can change
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
@@ -13,7 +13,7 @@
 | X-Lite | 27 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
 | By hand | 97 | Your choice, never part of a level |
 
-🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and AntiBloat asks once more before it touches one. There are 24 of them.
+🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and Hyper asks once more before it touches one. There are 24 of them.
 
 The page Optimize chooses by goal instead: Everyday (15 entries), Games (19 entries), Weak PC (29 entries).
 
@@ -149,12 +149,12 @@ Each can be installed again from the Store.
 | Sound Recorder and Alarms | Maximum | Removes both. | Alarms and timers you have set. |
 | Phone Link | Maximum | Removes the app and its background process. | Messages and calls of your phone on this PC. |
 | Camera | X-Lite | Removes the app. Other programs can still use the camera. |  |
-| Media Player | X-Lite | Removes the new player. The old Windows Media Player stays. | The program that music and videos open in. Windows asks once for another one, and AntiBloat Viewer is on that list. |
+| Media Player | X-Lite | Removes the new player. The old Windows Media Player stays. | The program that music and videos open in. Windows asks once for another one, and Hyper Viewer is on that list. |
 | OneDrive | Maximum | Takes OneDrive out of autostart and stops it. The program stays, your files too. | Syncing, until you open OneDrive yourself. |
 | The OneDrive program | By hand | Runs OneDrive's own uninstaller. Files that are on this PC stay. | 🔴 Files that are only in the cloud vanish from this PC, and nothing backs up your folders any more. |
 | Paint | X-Lite | Removes the app. | Paint and its edits in Snipping Tool. |
-| Snipping Tool | X-Lite | Removes the app. On Win + Shift + S AntiBloat's own tool takes over, which also copies and saves the picture. | The Snipping Tool with its editor and recorder. While AntiBloat's desktop is off, Win + Shift + S only copies. |
-| Photos | X-Lite | Removes the app. | The viewer that pictures open in. Windows asks once for another one, and AntiBloat Viewer is on that list. |
+| Snipping Tool | X-Lite | Removes the app. On Win + Shift + S Hyper's own tool takes over, which also copies and saves the picture. | The Snipping Tool with its editor and recorder. While Hyper's desktop is off, Win + Shift + S only copies. |
+| Photos | X-Lite | Removes the app. | The viewer that pictures open in. Windows asks once for another one, and Hyper Viewer is on that list. |
 | Calculator | X-Lite | Removes the app. | The calculator, also on the key for it. |
 | Notepad | X-Lite | Removes the app. | The editor that text files open in, unless you have set another one. |
 | Whiteboard | Maximum | Removes the app. | Boards that are not synced with your account. |
@@ -184,14 +184,14 @@ Only what is installed here shows up.
 
 ## Search, Start and taskbar
 
-How Windows' own search, Start menu and taskbar behave when AntiBloat is closed.
+How Windows' own search, Start menu and taskbar behave when Hyper is closed.
 
 | Entry | Level | What it does | What you lose |
 |---|---|---|---|
 | Web results in search | Recommended | Search finds what is on this PC and does not send every letter to Bing. | Answers from the web in Windows search. |
 | Pictures and events in search | Light | A plain search window without daily pictures. |  |
 | Searching your Microsoft account | Recommended | Search stays on this PC. | OneDrive and Outlook results in Windows search. |
-| Task View and Chat on the taskbar | Recommended | A clean Windows taskbar for when AntiBloat is closed. The shortcuts still work. |  |
+| Task View and Chat on the taskbar | Recommended | A clean Windows taskbar for when Hyper is closed. The shortcuts still work. |  |
 | "End task" on the taskbar | Light | Adds End task to the right-click menu of the Windows taskbar, for programs that hang. |  |
 | Search on the Windows taskbar | Recommended | What stands beside the Start button. One of: Hidden, Icon, Icon and text, Box. |  |
 | Suggested actions when you copy something | Recommended | No bar with suggestions after you copy a phone number or a date. |  |
@@ -367,7 +367,7 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Software hidden in the firmware | Recommended | Some makers build programs into the firmware that install themselves in every new Windows. This stops them. | A maker's anti-theft software on some business laptops. |
 | Long file paths | By hand | Programs may use paths longer than 260 characters. |  |
 | Num Lock at sign-in | By hand | For the number keys on the right. One of: On, Off. |  |
-| Animations of Windows | By hand | Windows opens and closes everything at once. AntiBloat has a setting of its own for this. |  |
+| Animations of Windows | By hand | Windows opens and closes everything at once. Hyper has a setting of its own for this. |  |
 | All notifications | By hand | Nothing pops up any more. | 🔴 You miss every notification: alarms, mail, chats, and warnings of Windows Security. |
 | Lock screen | By hand | The PC starts with the password at once. | The picture before it. The password stays. |
 | Home page of the Settings app | By hand | Settings opens with "System". |  |
@@ -392,9 +392,9 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Saving power for programs in the back | By hand | Windows no longer slows down programs you do not look at. Only for people whose long tasks run in the background. | Those programs take more of the processor while you play or work, and the boost for games does less. A laptop runs shorter on its battery and gets warmer. |
 | Quieter scans of Microsoft Defender | Recommended | Scheduled scans aim for a fifth of the processor instead of half of it, at low priority, and wait until you are away. The protection itself stays exactly as it is. | A full scan takes longer. |
 | Icon of Windows Security | X-Lite | The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start. | The icon, and the warning sign on it when something is wrong. |
-| Keep it switched off | X-Lite | Windows and its updates switch services and tasks on again. A minute after you sign in, AntiBloat looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. | What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in AntiBloat instead. Your own settings, apps and protection are not part of this. |
+| Keep it switched off | X-Lite | Windows and its updates switch services and tasks on again. A minute after you sign in, Hyper looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. | What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in Hyper instead. Your own settings, apps and protection are not part of this. |
 | Automatic maintenance | By hand | Windows does nothing by itself at night. | 🔴 Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late. |
-| System Restore | By hand | Frees the space that restore points take. | 🔴 If a driver or an update breaks Windows, you have no earlier state to go back to. AntiBloat's own undo keeps working. |
+| System Restore | By hand | Frees the space that restore points take. | 🔴 If a driver or an update breaks Windows, you have no earlier state to go back to. Hyper's own undo keeps working. |
 
 ## Old parts of Windows
 

@@ -1,8 +1,8 @@
-//! BloatBoard: sounds on keys, for the others in a call and for oneself. Goes into any device that is a microphone on its other side, such as Voicemeeter or VB-CABLE.
+//! hBoard: sounds on keys, for the others in a call and for oneself. Goes into any device that is a microphone on its other side, such as Voicemeeter or VB-CABLE.
 mod engine;
 
 use crate::{
-    bloatclip::key::Key, config::{self, Board, Noise, cfg}, files::ops,
+    hclip::key::Key, config::{self, Board, Noise, cfg}, files::ops,
     shell::{self, menu::{self, Item, item, line}, sh},
     sys::audio::{self, Device, short},
     ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, kit::{self, Kit}, sign, theme, win::{self, DONE, View}},
@@ -36,13 +36,13 @@ struct Window {
 }
 fn keep(f: impl FnOnce(&mut Board)) { config::change(|c| f(&mut c.board)); }
 fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Window) }) } }
-fn there() -> Option<HWND> { unsafe { FindWindowW(w!("AntiBloat.Board"), None) }.ok().filter(|h| !h.is_invalid()) }
 /// Before a new version takes its place
-pub fn renew() -> bool { let Some(h) = there() else { return false }; let seen = win::visible(h); win::post(h, END, 0, 0); for _ in 0..30 { if !unsafe { IsWindow(Some(h)) }.as_bool() { break; } std::thread::sleep(std::time::Duration::from_millis(100)); } seen }
+pub fn renew() -> bool { end("Hyper.Board") }
+pub fn end(class: &str) -> bool { let Some(h) = unsafe { FindWindowW(&windows::core::HSTRING::from(class), None) }.ok().filter(|h| !h.is_invalid()) else { return false }; let seen = win::visible(h); win::post(h, END, 0, 0); for _ in 0..30 { if !unsafe { IsWindow(Some(h)) }.as_bool() { break; } std::thread::sleep(std::time::Duration::from_millis(100)); } seen }
 
 pub fn run() {
     unsafe { let _ = OleInitialize(None); }
-    if !crate::first("AntiBloat.BloatBoard") && let Some(h) = win::other("AntiBloat.Board") { win::post(h, SHOW, 0, 0); return win::call_over(h); }
+    if !crate::first("Hyper.hBoard") && let Some(h) = win::other("Hyper.Board") { win::post(h, SHOW, 0, 0); return win::call_over(h); }
     let Ok(h) = made(0.0).inspect_err(|e| crate::log(&format!("board: {e}"))) else { return };
     unsafe { DragAcceptFiles(h, true); let _ = ShowWindow(h, if cfg().board.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
@@ -54,7 +54,7 @@ pub fn run() {
 fn made(scale: f32) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(cfg().board.size, (860.0, 560.0), (600.0, 420.0), scale);
     let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, scroll: Glide::at(0.0), tall: 0.0, toast: None, drag: None, pull: None, engine: Engine::new(), sounds: HashMap::new(), waits: vec![], outs: vec![], ins: vec![], picks: None, names: None, plays: vec![], keys: 0 };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Board", title: "BloatBoard", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "Hyper.Board", title: "hBoard", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;
@@ -159,7 +159,7 @@ impl Window {
     fn paint_top(&self, k: &Kit<Hit>) {
         let t = k.t;
         if let Some(i) = shell::icon("own:board", (18.0 * self.scale).round() as i32) { k.c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
-        k.say("BloatBoard", rect(42.0, 0.0, 90.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
+        k.say("hBoard", rect(42.0, 0.0, 90.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
         if !self.plays.is_empty() { let x = k.button("\u{E71A}", "Silence", &cfg().board.hush, self.w - SIDE - PAD, 6.0, true, Hit::Hush); let _ = x; }
         k.frame(self.me, self.w, self.active, [Hit::Min, Hit::Max, Hit::Close]);
     }
@@ -298,7 +298,7 @@ impl Window {
     }
     fn menu_program(&mut self) {
         let now = cfg().board.program.clone();
-        let mut names: Vec<String> = if crate::DRY { vec![] } else { audio::channels().into_iter().filter(|c| !c.exe.is_empty() && !c.exe.to_lowercase().ends_with(r"\antibloat.exe")).map(|c| audio::player_name(c.exe.rsplit('\\').next().unwrap_or(""))).collect() };
+        let mut names: Vec<String> = if crate::DRY { vec![] } else { audio::channels().into_iter().filter(|c| !c.exe.is_empty() && !c.exe.to_lowercase().ends_with(r"\hyperdesktop.exe")).map(|c| audio::player_name(c.exe.rsplit('\\').next().unwrap_or(""))).collect() };
         if !now.is_empty() { names.push(now.clone()); }
         names.sort();
         names.dedup();
@@ -456,7 +456,7 @@ mod tests {
     fn sounds_come_and_go() {
         monkey::apart("boardadd");
         monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-sounds-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-sounds-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for n in ["a.mp3", "b.WAV", "c.txt"] { std::fs::write(d.join(n), "x").unwrap(); }
         set(Board::default());

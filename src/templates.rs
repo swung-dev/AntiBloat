@@ -1,4 +1,4 @@
-//! Whole looks: the ones AntiBloat brings and the ones somebody saves.
+//! Whole looks: the ones Hyper brings and the ones somebody saves.
 use crate::config::{Config, OPTIONS, Opt, option, valid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn systems_make_way() {
         for (id, to) in [("temple", "win11"), ("xp", "win11"), ("macos", "win11"), ("hyprland", "linux"), ("tube", "linux")] {
-            let old = serde_json::json!({ "options": { "design": id, "style": "template", "frame": "text", "font": "AntiBloat Tall", "colors": id, "corners": "square", "bar_height": "28", "dock_edge": "right", "wall": "template", "wall_auto": "off", "theme": "light", "own_text": "calc.exe" }, "wall_before": ["picked", "on"] });
+            let old = serde_json::json!({ "options": { "design": id, "style": "template", "frame": "text", "font": "Hyper Tall", "colors": id, "corners": "square", "bar_height": "28", "dock_edge": "right", "wall": "template", "wall_auto": "off", "theme": "light", "own_text": "calc.exe" }, "wall_before": ["picked", "on"] });
             let mut c: Config = serde_json::from_value(old).unwrap();
             c.mend();
             let (mut now, mut want) = (c.look_now(""), wears(to).look_now(""));

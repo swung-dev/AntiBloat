@@ -208,7 +208,7 @@ mod tests {
     }
     #[test]
     fn looks_into_files() {
-        let d = std::env::temp_dir().join(format!("antibloat-inside-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-inside-{}", std::process::id()));
         for p in ["a/b", "node_modules", ".git"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
         for (p, t) in [("one.rs", "fn main() {\n    let Needle = 1;\n}\n"), ("a/two.txt", "nothing\n"), ("a/b/three.md", "# needle\nneedle again\n"), ("node_modules/x.js", "needle"), (".git/y", "needle"), ("bin.dat", "needle\0")] { std::fs::write(d.join(p), t).unwrap(); }
         let l = walk(&d, 100);

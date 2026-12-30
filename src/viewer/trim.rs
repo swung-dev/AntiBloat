@@ -99,7 +99,7 @@ impl Viewer {
                 match r {
                     // Insert the copy next to the original and show it
                     Ok(()) => { let n = self.at + 1; self.list.insert(n.min(self.list.len()), to); self.show(n); self.say("Saved as a copy, without place and camera"); }
-                    Err(()) => self.say(if p.parent().is_some_and(ops::guarded) { "Windows Security blocked this. Allow AntiBloat under Ransomware protection." } else { "The copy could not be saved" }),
+                    Err(()) => self.say(if p.parent().is_some_and(ops::guarded) { "Windows Security blocked this. Allow Hyper under Ransomware protection." } else { "The copy could not be saved" }),
                 }
             }
             _ => {}

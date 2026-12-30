@@ -48,13 +48,13 @@ pub const OPTIONS: &[Opt] = &[
     o("look", "font", "Font", "Only those this PC has. Files keeps that of Windows", Choice(&[("", "Windows"), ("Segoe UI", "Segoe UI"), ("Aptos", "Aptos"), ("Inter", "Inter"), ("Bahnschrift", "Bahnschrift"), ("Cascadia Code", "Cascadia"), ("Georgia", "Georgia")]), ""),
     o("look", "icon_style", "App icons", "In the dock, in Start and in the bar", Choice(&[("own", "Original"), ("one", "One colour"), ("tile", "On tiles")]), "own"),
     o("look", "screen_corners", "Round corners of the screen", "Small black corners, gone in full screen", Range(0, 24, 2, " px"), "0"),
-    o("look", "pointers", "Mouse pointers", "Drawn in the style of AntiBloat, sharp in every size. The ones you had come back when AntiBloat ends", Choice(&[("own", "Yours"), ("white", "White"), ("black", "Black")]), "own"),
+    o("look", "pointers", "Mouse pointers", "Drawn in the style of Hyper, sharp in every size. The ones you had come back when Hyper ends", Choice(&[("own", "Yours"), ("white", "White"), ("black", "Black")]), "own"),
     o("look", "trail", "hBlur", "Motion blur for the pointer: a soft trail when it moves fast. Not in full screen", Choice(&[("off", "Off"), ("40", "Short"), ("80", "Medium"), ("140", "Long"), ("200", "Longest")]), "off"),
     o("look", "trail_strong", "How strong the blur is", "", Range(20, 100, 10, "%"), "60"),
     o("look", "density", "Density", "Space between the lines of menus, lists and Files", Choice(&[("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")]), "compact"),
     o("look", "motion", "Animations", "", Choice(&[("full", "Full"), ("quick", "Quick"), ("off", "Off")]), "full"),
     o("look", "borders", "Black window borders", "Also the title bars of terminals. Dark theme only", Toggle, "on"),
-    o("wall", "wall_auto", "Let AntiBloat choose your wallpaper", "All black in the dark theme, all white in the light one", Toggle, "off"),
+    o("wall", "wall_auto", "Let Hyper choose your wallpaper", "All black in the dark theme, all white in the light one", Toggle, "off"),
     o("wall", "wall_every", "Another one", "", Choice(&[("stay", "When I ask"), ("15", "15 min"), ("60", "1 hour"), ("180", "3 hours"), ("day", "1 day"), ("start", "At each start")]), "180"),
     o("wall", "wall_tone", "How strict", "", Choice(&[("all", "All black or white"), ("dark", "Dark or light"), ("any", "Any colour")]), "all"),
     o("wall", "wall_each", "A different one on each screen", "", Toggle, "off"),
@@ -77,7 +77,7 @@ pub const OPTIONS: &[Opt] = &[
     o("wall", "wall_k_mono", "Black and white", "", Toggle, "on"),
     o("wall", "wall_k_cars", "Cars and bikes", "", Toggle, "off"),
     o("wall", "wall_k_games", "Games", "", Toggle, "off"),
-    o("wall", "wall_k_drawn", "Painted by AntiBloat", "", Toggle, "on"),
+    o("wall", "wall_k_drawn", "Painted by Hyper", "", Toggle, "on"),
     o("wall", "wall_k_liked", "Favourites", "", Toggle, "off"),
     o("wall", "wall_k_engine", "Wallpaper Engine", "", Toggle, "off"),
     o("wall", "wall_words", "Your own search", "Also takes pictures for these words, for example: samurai, or the name of a series", Words("Words in English", 60), ""),
@@ -98,7 +98,7 @@ pub const OPTIONS: &[Opt] = &[
     o("desk", "w_note", "Your last quick note", "", Toggle, "off"),
     o("desk", "w_photo", "A photo, or a folder of them", "A folder shows another one every ten minutes. Files has a line for it in its menu", Words("C:\\Users\\...\\Pictures", 260), ""),
     o("desk", "w_count", "Days until", "A name and a day, such as Holiday, 21 jun", Words("Holiday, 21 jun", 60), ""),
-    o("desk", "desk_icons", "Hide the icons of the desktop", "The switch Windows has for it. They come back when AntiBloat closes", Toggle, "off"),
+    o("desk", "desk_icons", "Hide the icons of the desktop", "The switch Windows has for it. They come back when Hyper closes", Toggle, "off"),
     o("desk", "wall_sound", "The sound along the lower edge", "Moves with the music, only while the desktop can be seen", Choice(&[("off", "Off"), ("bars", "Bars"), ("soft", "Soft")]), "off"),
     o("desk", "w_size", "Size", "Of everything on the wallpaper", Range(50, 200, 10, "%"), "100"),
     o("bar", "bar", "Top bar", "Maximised windows stop below it", Toggle, "on"),
@@ -154,7 +154,7 @@ pub const OPTIONS: &[Opt] = &[
     o("vpn", "mullvad", "Mullvad in the panel and in Start", "In Start type vpn and a city", Toggle, "on"),
     o("vpn", "mullvad_bar", "Also in the bar", "A lock that opens the list of places", Toggle, "off"),
     o("vpn", "mullvad_city", "Name of the place beside the lock", "", Toggle, "on"),
-    o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "AntiBloat"), ("windows", "Windows Start")]), "ours"),
+    o("launcher", "win_key", "Windows key opens", "", Choice(&[("ours", "Hyper"), ("windows", "Windows Start")]), "ours"),
     o("windows", "key_overview", "Overview", "All open windows at a glance, live. Type to filter", Choice(&[("off", "Off"), ("win_tab", "Win + Tab"), ("ctrl_alt_space", "Ctrl + Alt + Space")]), "off"),
     o("windows", "alt_tab", "Alt + Tab shows ours", "Large live pictures. W closes a window. Over programs that run as administrator the one of Windows comes", Toggle, "off"),
     o("windows", "zones", "Places for windows", "Hold Shift while you drag a window, and let go over one of them", Choice(&[("off", "Off"), ("two", "Halves"), ("three", "Thirds"), ("four", "Quarters"), ("wide", "Wide middle"), ("main", "One large")]), "off"),
@@ -169,7 +169,7 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "files_viewer", "Built-in viewer", "Opens pictures, videos and music here. Off: in the app Windows uses for them", Toggle, "on"),
     o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
     o("files", "notepad_keep", "Notepad keeps tabs and unsaved text", "Next time everything is there again. Off: it asks about each unsaved file when you close it", Toggle, "on"),
-    o("files", "term", "Built-in terminal", "\"Terminal here\" opens BloatTerm. Off: Windows Terminal", Toggle, "on"),
+    o("files", "term", "Built-in terminal", "\"Terminal here\" opens hTerm. Off: Windows Terminal", Toggle, "on"),
     o("files", "files_pick", "Files as the window to open and save", "In all programs, instead of the one of Windows. That one stays for programs with administrator rights and for those that add buttons of their own to it", Toggle, "off"),
     o("files", "files_view", "Default view", "Each folder remembers its own view and order", Choice(&[("list", "Details"), ("names", "List"), ("tiles", "Tiles"), ("small", "Small"), ("grid", "Medium"), ("large", "Large"), ("huge", "Extra large")]), "list"),
     o("files", "files_order", "Default order", "Downloads and Screenshots always begin with the newest", Choice(&[("name", "Name"), ("new", "Newest first")]), "name"),
@@ -181,7 +181,7 @@ pub const OPTIONS: &[Opt] = &[
     o("launcher", "launcher_place", "Place", "", Choice(&[("middle", "Middle of the screen"), ("dock", "Above the dock"), ("corner", "In the corner")]), "middle"),
     o("launcher", "find_files", "Find files", "Searches your own folders. Uses Everything if it is running", Toggle, "on"),
     o("launcher", "find_sums", "Calculate", "15% of 80, 5 ft in cm, 14:30 + 95 min, days until 24 dec", Toggle, "on"),
-    o("launcher", "find_commands", "Switches and commands", "Every switch of AntiBloat, lock, mute, timers such as 10 min, and vpn sweden", Toggle, "on"),
+    o("launcher", "find_commands", "Switches and commands", "Every switch of Hyper, lock, mute, timers such as 10 min, and vpn sweden", Toggle, "on"),
     o("launcher", "find_windows", "Open windows", "By their title", Toggle, "on"),
     o("launcher", "find_web", "Search the web", "The last line of the results. Nothing is sent before you choose it", Toggle, "on"),
     o("launcher", "web_search", "With", "", Choice(&[("google", "Google"), ("ddg", "DuckDuckGo"), ("bing", "Bing"), ("brave", "Brave")]), "google"),
@@ -199,7 +199,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "shot_save", "Pictures of the screen are saved at once", "Under Pictures, Screenshots, and they are in the clipboard. Off: only in the clipboard", Toggle, "on"),
     o("keys", "film_sound", "Films of the screen have sound", "What the PC plays. The microphone is never on them", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
-    o("keys", "key_panic", "Hide BloatBrowser", "Its windows and its sound are gone at once. The same key brings them back", Choice(&[("off", "Off"), ("ctrl_alt_h", "Ctrl + Alt + H"), ("ctrl_shift_pause", "Ctrl + Shift + Pause")]), "ctrl_alt_h"),
+    o("keys", "key_panic", "Hide hBrowser", "Its windows and its sound are gone at once. The same key brings them back", Choice(&[("off", "Off"), ("ctrl_alt_h", "Ctrl + Alt + H"), ("ctrl_shift_pause", "Ctrl + Shift + Pause")]), "ctrl_alt_h"),
     o("keys", "key_note", "Quick note", "A small sheet below the bar. Also in Start: note, and what you want to keep", Choice(&[("off", "Off"), ("ctrl_alt_n", "Ctrl + Alt + N"), ("win_n", "Win + N")]), "off"),
     o("keys", "key_run", "Win + R opens our run box", "Finishes names of programs and folders, and remembers what you ran. Ctrl + Shift + Enter runs it as administrator. Off: the one of Windows", Toggle, "on"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
@@ -210,7 +210,7 @@ pub const OPTIONS: &[Opt] = &[
     o("optimize", "boost", "Boost while you play", "Programs behind a game step back and Windows gives full power, until you leave it", Toggle, "off"),
     o("optimize", "boost_apps", "Also for these programs", "Games that are not noticed by themselves", Words("game.exe, other.exe", 300), ""),
     o("idle", "idle", "End what nobody needs by itself", "Launchers without a game and leftovers of programs that are gone. After ten quiet minutes, and never while a game is open", Toggle, "off"),
-    o("optimize", "lean", "Keep AntiBloat light", "No animations, sound bars or moving wallpaper. Off: they come back as you had them", Toggle, "off"),
+    o("optimize", "lean", "Keep Hyper light", "No animations, sound bars or moving wallpaper. Off: they come back as you had them", Toggle, "off"),
     o("system", "autostart", "Start with Windows", "", Toggle, "off"),
     o("system", "updates", "Tell me about new versions", "Asks api.github.com once a day and sends nothing about you. You decide whether to install", Toggle, "off"),
     o("system", "history", "Count how long apps are used", "For App history in Task Manager. Stays on this PC, for 31 days", Toggle, "on"),
@@ -219,7 +219,7 @@ pub const OPTIONS: &[Opt] = &[
     o("system", "watch", "Tell me when Windows brings bloat back", "Checks once after each Windows update", Toggle, "on"),
 ];
 
-/// What costs AntiBloat the most processor time, and its cheapest value
+/// What costs Hyper the most processor time, and its cheapest value
 const LEAN: [(&str, &str); 6] = [("motion", "off"), ("bar_moves", "off"), ("wall_live", "off"), ("wall_sound", "off"), ("music_show", "off"), ("dock_zoom", "off")];
 /// Right side of the bar, from the edge inwards
 pub const BAR_PARTS: [(&str, &str); 11] = [("clock", "Clock"), ("awake", "Awake"), ("shelf", "Shelf"), ("uses", "Microphone"), ("status", "Network, sound"), ("vpn", "VPN"), ("weather", "Weather"), ("own", "Own text"), ("shield", "Returned bloat"), ("stats", "Load"), ("tray", "Tray")];
@@ -254,7 +254,7 @@ pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32
 #[serde(default)]
 pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace: Option<u32>, pub top: bool, pub pane: bool, pub cores: bool }
 
-/// One sound of BloatBoard
+/// One sound of hBoard
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Noise { pub id: u32, pub name: String, pub path: String, pub key: String, /** Percent */ pub loud: u32, pub loops: bool, /** Pressed while it plays: 0 stops it, 1 from the start, 2 once more */ pub again: u32 }
@@ -268,28 +268,28 @@ pub struct Board {
 }
 impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec![], others: None, hear: true, me: String::new(), mic: false, mic_id: String::new(), program: String::new(), loud: [100, 60, 100, 60], tone: [0, 0], hush: String::new(), stays: false, asked: false } } }
 
-/// BloatMusic. The look itself is in a file of its own.
+/// hMusic. The look itself is in a file of its own.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Music { pub size: Option<(i32, i32, bool)>, /** Spotify gives memory back while nobody looks at it */ pub rests: bool }
 impl Default for Music { fn default() -> Music { Music { size: None, rests: true } } }
 
-/// BloatCord
+/// hCord
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Cord { /** stable, ptb or canary */ pub place: String, /** Discord wears our design */ pub design: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool, /** The own voice in two channels, see `stereo.js` */ pub stereo: bool }
 impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false, stereo: false } } }
 
-/// How BloatTerm looks and what it starts
+/// How hTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Terminal {
-    pub size: Option<(i32, i32, bool)>, /** Name of the shell for new tabs, empty: the first */ pub shell: String, /** Empty: the usual one */ pub font: String, pub letters: u32, /** See `term::draw::LOOKS`, empty: as AntiBloat */ pub colours: String,
+    pub size: Option<(i32, i32, bool)>, /** Name of the shell for new tabs, empty: the first */ pub shell: String, /** Empty: the usual one */ pub font: String, pub letters: u32, /** See `term::draw::LOOKS`, empty: as Hyper */ pub colours: String,
     /** 0 bar, 1 block, 2 line */ pub cursor: u32, /** It does not blink */ pub still: bool, /** Behind the letters, and how much the ground covers it in percent */ pub picture: String, pub dim: u32, /** Lines that are kept */ pub lines: u32, /** A right click pastes */ pub right: bool, /** Own ones: name and command */ pub shells: Vec<(String, String)>, /** Windows Terminal was looked at */ pub asked: bool,
 }
 impl Default for Terminal { fn default() -> Terminal { Terminal { size: None, shell: String::new(), font: String::new(), letters: 12, colours: String::new(), cursor: 0, still: false, picture: String::new(), dim: 78, lines: 10_000, right: false, shells: vec![], asked: false } } }
 
-/// How BloatClip records. Off until somebody turns it on.
+/// How hClip records. Off until somebody turns it on.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Clip {
@@ -297,7 +297,7 @@ pub struct Clip {
     pub replay: bool, /** Also without a game */ pub always: bool, /** Length of a clip */ pub seconds: u32,
     /** 0 best, 1 good, 2 small */ pub quality: u32, /** Lines, 0: as the screen */ pub tall: u32, pub fps: u32,
     /** What the PC plays. Devices: empty for the one Windows uses */ pub sound: bool, pub speaker: String, /** 0 off, 1 mixed with the sound, 2 on its own track */ pub mic: u32, pub mic_id: String,
-    pub key_save: String, pub key_film: String, /** Empty: Videos, BloatClip */ pub folder: String, /** The settings of OBS were offered */ pub asked: bool,
+    pub key_save: String, pub key_film: String, /** Empty: Videos, hClip */ pub folder: String, /** The settings of OBS were offered */ pub asked: bool,
 }
 impl Default for Clip { fn default() -> Clip { Clip { size: None, replay: false, always: false, seconds: 30, quality: 0, tall: 0, fps: 60, sound: true, speaker: String::new(), mic: 0, mic_id: String::new(), key_save: "F8".into(), key_film: "Alt + F9".into(), folder: String::new(), asked: false } } }
 
@@ -350,7 +350,7 @@ pub struct Config {
     pub scenes: Vec<crate::shell::scenes::Scene>,
     pub scene_now: Option<(crate::shell::scenes::Scene, crate::shell::scenes::Scene)>,
     pub rules: Vec<crate::shell::scenes::Rule>,
-    /// Day of the last "keep AntiBloat?" question
+    /// Day of the last "keep Hyper?" question
     pub asked_keep: String,
     /// Column widths in Files: size, type, date
     pub columns: Option<[u32; 3]>,
@@ -374,7 +374,7 @@ pub struct Config {
     pub look_tried: Option<crate::templates::Saved>,
     /// What was chosen for the wallpaper before a template brought its own: `wall` and `wall_auto`
     pub wall_before: Option<(String, String)>,
-    /// What "Keep AntiBloat light" has switched off: options and what the user had there. `None`: nothing, it was the default
+    /// What "Keep Hyper light" has switched off: options and what the user had there. `None`: nothing, it was the default
     pub lean_before: BTreeMap<String, Option<String>>,
 }
 
@@ -515,10 +515,10 @@ pub fn home() -> PathBuf {
     {
         // What earlier test runs left behind
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if (n.starts_with("antibloat-home-") || n.starts_with("antibloat-notepad-") || n.starts_with("antibloat-tints-")) && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600)) { let _ = std::fs::remove_dir_all(e.path()); } });
+        ONCE.call_once(|| for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_string(); if (n.starts_with("hyper-home-") || n.starts_with("hyper-notepad-") || n.starts_with("hyper-tints-")) && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600)) { let _ = std::fs::remove_dir_all(e.path()); } });
     }
-    if crate::DRY { return std::env::temp_dir().join(format!("antibloat-home-{}", std::process::id())); }
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AntiBloat")
+    if crate::DRY { return std::env::temp_dir().join(format!("hyper-home-{}", std::process::id())); }
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Hyper Desktop")
 }
 
 thread_local!(static NOW: RefCell<Rc<Config>> = RefCell::new(Rc::new(Config::load())));
@@ -622,7 +622,7 @@ mod tests {
         }
         for bad in ["", "AB1", "AB1-", "AB1--", "AB1-e30-", "AB2-e30-bf21a9", "hello", &"AB1-".repeat(2000)] { assert!(read_look(bad).is_err()); }
     }
-    /// "Keep AntiBloat light" takes nothing away for good
+    /// "Keep Hyper light" takes nothing away for good
     #[test]
     fn light_and_back() {
         let mut c = Config::default();

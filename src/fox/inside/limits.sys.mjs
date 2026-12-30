@@ -46,7 +46,7 @@ export const Limits = {
   works: false,
   async keep() {
     const now = Date.now(), idle = get("limits.idle") * 60_000, many = get("limits.tabs"), most = get("limits.memory") * MB;
-    // AntiBloat puts this file there while a game runs
+    // Hyper puts this file there while a game runs
     const game = await IOUtils.exists(PathUtils.join(home(), "rest")).catch(() => false);
     const open = this.tabs().filter(this.loaded), free = open.filter(t => !this.busy(t)).sort((a, b) => a.lastAccessed - b.lastAccessed);
     let left = open.length, over = most > 0 && this.used > most, gone = 0;

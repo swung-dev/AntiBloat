@@ -114,7 +114,7 @@ pub fn words(on: bool) { ASKED.store(on, SeqCst); let on = on || ALWAYS.load(Seq
 /// Bar or wallpaper need the lyrics, independent of the panel
 pub fn always(on: bool) { ALWAYS.store(on, SeqCst); words(ASKED.load(SeqCst)); }
 pub fn line_at(l: &[(f64, String)], at: f64) -> Option<usize> { if l.iter().all(|x| x.0 <= 0.0) { None } else { l.iter().rposition(|x| x.0 <= at + 0.15) } }
-pub fn extension() -> String { let (port, key) = door(); include_str!("../../assets/antibloat.js").replace("__PORT__", &port.to_string()).replace("__KEY__", &key) }
+pub fn extension() -> String { let (port, key) = door(); include_str!("../../assets/hyper.js").replace("__PORT__", &port.to_string()).replace("__KEY__", &key) }
 
 #[cfg(test)]
 pub fn set_for_test(l: Link) { change(&NOW, |n| *n = l); }

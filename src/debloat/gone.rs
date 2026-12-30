@@ -139,7 +139,7 @@ mod tests {
     /// Ten fake programs with traps: shared folders, links, similar names, system folders
     #[test]
     fn never_the_wrong_one() {
-        let d = std::env::temp_dir().join(format!("antibloat-gone-{}", std::process::id())).join("PC").join("C");
+        let d = std::env::temp_dir().join(format!("hyper-gone-{}", std::process::id())).join("PC").join("C");
         let p = |s: &str| d.join(s.replace('/', "\\"));
         for f in ["Program Files/Example App/bin", "Program Files/Vendor/Tool One", "Program Files/Vendor/Tool Two", "Program Files/Common Files/Shared", "Users/me/AppData/Roaming/Example App", "Users/me/AppData/Roaming/Vendor/Tool One", "Users/me/AppData/Local/Programs/Small", "Users/me/Documents/Example App", "Windows/System32", "ProgramData/Example App", "Users/me/AppData/Roaming/Twin", "Games/Big Game", "Users/me/Start/Example"] { std::fs::create_dir_all(p(f)).unwrap(); }
         std::fs::write(p("Program Files/Example App/bin/app.exe"), [0; 500]).unwrap();

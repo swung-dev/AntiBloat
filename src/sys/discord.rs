@@ -669,7 +669,7 @@ mod tests {
     fn browsers(count: usize, f: impl FnOnce(&[isize])) {
         let Some(b) = std::env::var_os("AB_BROWSER") else { return };
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        let d = std::env::temp_dir().join(format!("antibloat-standin-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-standin-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("page.html"), include_str!("discord/standin.html")).unwrap();
         // Electron keeps rendering while minimised, browsers don't
@@ -790,7 +790,7 @@ mod tests {
         let t = Instant::now(); r.line("user-context-user-volume", Some(60.0));
         check("volume of a minimised one", until(3000, &|| near("Me", 60)), t);
         let t = Instant::now(); r.shut();
-        check("closed, and nobody sees it", until(1500, &|| title().starts_with("Closed by")) && unsafe { !GetPropW(HWND(h as _), windows::core::w!("AntiBloat.Glass")).is_invalid() }, t);
+        check("closed, and nobody sees it", until(1500, &|| title().starts_with("Closed by")) && unsafe { !GetPropW(HWND(h as _), windows::core::w!("Hyper.Glass")).is_invalid() }, t);
         unsafe { let _ = ShowWindow(HWND(h as _), SW_SHOWNOACTIVATE); } std::thread::sleep(Duration::from_millis(300));
         let robin = |m: &Menu| m.who == "Robin";
         r.ask(h, "Robin"); answer(2500, &robin); let t = Instant::now(); r.line("user-context-user-profile", None);
@@ -838,7 +838,7 @@ mod tests {
         let stays = |r: &Reader, ms: u64, fresh: bool| { let t = Instant::now(); while (t.elapsed().as_millis() as u64) < ms { let s = r.seen(); if s.calls.len() != 1 || s.calls[0].people.len() != 2 || s.calls[0].fresh != fresh { println!("    gone after {:?}: {} calls", t.elapsed(), s.calls.len()); return false; } std::thread::sleep(Duration::from_millis(5)); } true };
         let comes = |most: u64| until(most, &|| { let mut m = MSG::default(); let mut came = false; while unsafe { PeekMessageW(&mut m, Some(hub), 0, 0, PM_REMOVE) }.as_bool() { if m.message == menus { came |= unsafe { Box::from_raw(m.wParam.0 as *mut Option<Menu>) }.is_some(); } } came });
         let covered = || eyes.window(h).is_some_and(|w| w.find(&|n| n.is("panels")).is_none());
-        let small = || unsafe { IsIconic(HWND(h as _)).as_bool() || !GetPropW(HWND(h as _), windows::core::w!("AntiBloat.Glass")).is_invalid() };
+        let small = || unsafe { IsIconic(HWND(h as _)).as_bool() || !GetPropW(HWND(h as _), windows::core::w!("Hyper.Glass")).is_invalid() };
         let title = || win::title_of(HWND(h as _));
         let theirs = || { let w = eyes.window(h).unwrap(); let n = w.find(&|n| n.is("username") && n.texts().contains(&"Robin")).unwrap(); unsafe { n.it.as_ref().unwrap().cast::<IUIAutomationElement3>().unwrap().ShowContextMenu().unwrap(); } until(1500, &covered) };
         let mute = |r: &Reader, on: bool| { r.tell(h, Do::Mute); until(1500, &|| eyes.window(h).is_some_and(|w| panel(&w).is_some_and(|p| p.call.mute == on))) };
@@ -883,7 +883,7 @@ mod tests {
         let check = |what: &str, ok: bool, t: Instant| { println!("{what}: {} after {} ms", if ok { "good" } else { "BAD" }, t.elapsed().as_millis()); good.set(good.get() && ok); };
         let title = || win::title_of(w);
         let look = || eyes.window(h).unwrap_or_default();
-        let style = || unsafe { (GetWindowLongW(w, GWL_EXSTYLE), GetPropW(w, windows::core::w!("AntiBloat.Glass")).is_invalid()) };
+        let style = || unsafe { (GetWindowLongW(w, GWL_EXSTYLE), GetPropW(w, windows::core::w!("Hyper.Glass")).is_invalid()) };
         let was = style();
         let small = || unsafe { IsIconic(w) }.as_bool();
         let seen = std::cell::Cell::new(0);
@@ -893,7 +893,7 @@ mod tests {
             let mut a = 255u8;
             let layered = GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0;
             if layered { let _ = GetLayeredWindowAttributes(w, None, Some(&mut a), None); }
-            let over = FindWindowW(windows::core::w!("AntiBloat.Veil"), None).is_ok_and(|v| IsWindowVisible(v).as_bool() && win::rect_of(v) == veil::frame(w));
+            let over = FindWindowW(windows::core::w!("Hyper.Veil"), None).is_ok_and(|v| IsWindowVisible(v).as_bool() && win::rect_of(v) == veil::frame(w));
             if a != 0 && !over && (title() != *page.borrow() || a != 255) { seen.set(seen.get() + 1); }
         };
         let got = std::cell::RefCell::new(vec![]);
@@ -934,9 +934,9 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         hit("other"); page.replace(title());
         let r = new(); until(3000, &|_| r.seen().calls.first().is_some_and(|c| c.fresh)); until(400, &|_| false);
-        let v = unsafe { FindWindowW(windows::core::w!("AntiBloat.Veil"), None) };
+        let v = unsafe { FindWindowW(windows::core::w!("Hyper.Veil"), None) };
         let t = Instant::now(); if let Ok(v) = v { menu::tap(v, 100, 100); }
-        check("a press on the picture", v.is_ok() && until(1500, &|_| unsafe { FindWindowW(windows::core::w!("AntiBloat.Veil"), None) }.is_err()) && look().find(&|n| n.is("link") && n.name.starts_with("Lounge")).is_none() && strays().as_deref() == Some("stray 0"), t);
+        check("a press on the picture", v.is_ok() && until(1500, &|_| unsafe { FindWindowW(windows::core::w!("Hyper.Veil"), None) }.is_err()) && look().find(&|n| n.is("link") && n.name.starts_with("Lounge")).is_none() && strays().as_deref() == Some("stray 0"), t);
         drop(r); rest();
         unsafe { let _ = DestroyWindow(hub); }
         assert!(good.get());

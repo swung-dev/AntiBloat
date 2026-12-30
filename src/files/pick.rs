@@ -150,7 +150,7 @@ pub fn run(h: &str) {
 }
 pub(super) fn window_for(d: Dialog, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> {
     let path = d.folder.clone().or_else(|| cfg().picked.clone().map(PathBuf::from).filter(|p| p.is_dir())).unwrap_or_else(|| list::known(&windows::Win32::UI::Shell::FOLDERID_Documents).unwrap_or_default());
-    let (h, v) = window_as(&path.to_string_lossy(), scale, "AntiBloat.Pick", "Files", Some(Pick::new(d.clone())))?;
+    let (h, v) = window_as(&path.to_string_lossy(), scale, "Hyper.Pick", "Files", Some(Pick::new(d.clone())))?;
     unsafe { let _ = SetWindowTextW(h, &HSTRING::from(&d.title)); }
     win::timer(h, LOOK, 400);
     if d.kind == Kind::Save { v.borrow_mut().write_in("pick"); }

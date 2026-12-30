@@ -147,7 +147,7 @@ fn points_and_pulls() {
             v.borrow_mut().strip_open(s);
             pump(20);
             let l = v.borrow().hots.clone();
-            for (r, x) in l { assert!(r.x >= -0.1 && r.right() <= v.borrow().w + 0.1, "{size:?} {x:?} {r:?}"); if !matches!(x, Hit::Close | Hit::Min | Hit::Max) { v.borrow_mut().act(x); pump(2); if let Ok(m) = unsafe { FindWindowW(w!("AntiBloat.Menu"), None) } { win::close(m); } } }
+            for (r, x) in l { assert!(r.x >= -0.1 && r.right() <= v.borrow().w + 0.1, "{size:?} {x:?} {r:?}"); if !matches!(x, Hit::Close | Hit::Min | Hit::Max) { v.borrow_mut().act(x); pump(2); if let Ok(m) = unsafe { FindWindowW(w!("Hyper.Menu"), None) } { win::close(m); } } }
         }
     }
     win::close(h);

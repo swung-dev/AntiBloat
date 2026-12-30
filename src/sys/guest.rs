@@ -49,7 +49,7 @@ fn words(t: &Theme) -> String {
     s
 }
 
-pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("AntiBloat").join("look") }
+pub fn home() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Hyper Desktop").join("look") }
 /// Versioned folder, because Explorer may still have the old DLL loaded
 fn unpack() -> Option<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -66,7 +66,7 @@ fn unpack() -> Option<PathBuf> {
         let _ = CreateDirectoryW(&HSTRING::from(dir.as_os_str()), Some(&a));
         LocalFree(Some(HLOCAL(d.0)));
     }
-    let dll = dir.join("antibloat-look.dll");
+    let dll = dir.join("hyper-look.dll");
     // Compared on every start: only our own build may be loaded
     if std::fs::read(&dll).ok().as_deref() != Some(LIBRARY) && let Err(e) = std::fs::write(&dll, LIBRARY) { crate::log(&format!("look: {e}")); return None; }
     Some(dll)
@@ -153,7 +153,7 @@ unsafe fn through_window(id: u32, dll: &Path, owner: isize, news: isize) -> bool
         let hook = SetWindowsHookExW(WH_CALLWNDPROC, door, Some(lib.into()), thread);
         let mut ok = false;
         if let Ok(hook) = hook {
-            ok = SendMessageTimeoutW(h, RegisterWindowMessageW(w!("AntiBloat.Look")), WPARAM(owner as usize), LPARAM(news), SMTO_ABORTIFHUNG, 3000, None).0 != 0;
+            ok = SendMessageTimeoutW(h, RegisterWindowMessageW(w!("Hyper.Look")), WPARAM(owner as usize), LPARAM(news), SMTO_ABORTIFHUNG, 3000, None).0 != 0;
             let _ = UnhookWindowsHookEx(hook);
         }
         let _ = FreeLibrary(lib);

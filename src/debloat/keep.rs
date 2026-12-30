@@ -6,12 +6,13 @@ use windows::{
     core::{BSTR, HSTRING, PCWSTR},
 };
 
-const NAME: &str = "AntiBloat Keep";
+/// As it was called when the list of changes began, see `journal::old`
+fn name() -> BSTR { BSTR::from(if journal::old() { "AntiBloat Keep" } else { "Hyper Keep" }) }
 /// Everybody may see the task, only administrators may change it
 const RIGHTS: &str = "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)";
 
 /// The task has all rights, so its program lies where only administrators can write
-fn program() -> PathBuf { journal::folder().join("AntiBloat.exe") }
+fn program() -> PathBuf { journal::folder().join(if journal::old() { "AntiBloat.exe" } else { "HyperDesktop.exe" }) }
 
 fn root() -> windows::core::Result<ITaskFolder> {
     unsafe {
@@ -26,7 +27,7 @@ fn safe(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replac
 fn plan(sid: &str, program: &Path, home: &Path) -> String {
     let (program, home) = (safe(&program.to_string_lossy()), safe(&home.to_string_lossy()));
     format!(r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<RegistrationInfo><Author>AntiBloat</Author><Description>Switches off again what Windows has switched on by itself. Runs for a few seconds after you sign in. AntiBloat takes it away when you undo "Keep it switched off".</Description></RegistrationInfo>
+<RegistrationInfo><Author>Hyper</Author><Description>Switches off again what Windows has switched on by itself. Runs for a few seconds after you sign in. Hyper takes it away when you undo "Keep it switched off".</Description></RegistrationInfo>
 <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId><Delay>PT1M</Delay></LogonTrigger></Triggers>
 <Principals><Principal id="Author"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
 <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>7</Priority></Settings>
@@ -35,14 +36,14 @@ fn plan(sid: &str, program: &Path, home: &Path) -> String {
 }
 fn register(xml: &str, how: TASK_CREATION) -> windows::core::Result<()> {
     let no = VARIANT::default();
-    unsafe { root()?.RegisterTask(&BSTR::from(NAME), &BSTR::from(xml), how.0, &no, &no, TASK_LOGON_INTERACTIVE_TOKEN, &VARIANT::from(RIGHTS)) }.map(|_| ())
+    unsafe { root()?.RegisterTask(&name(), &BSTR::from(xml), how.0, &no, &no, TASK_LOGON_INTERACTIVE_TOKEN, &VARIANT::from(RIGHTS)) }.map(|_| ())
         // Windows says yes without a task when it only had to check
         .or_else(|e| if e.code().is_ok() { Ok(()) } else { Err(e) })
 }
 
-pub fn there() -> bool { program().exists() && unsafe { root().and_then(|r| r.GetTask(&BSTR::from(NAME))).and_then(|t| t.Enabled()) }.is_ok_and(|e| e.as_bool()) }
+pub fn there() -> bool { program().exists() && unsafe { root().and_then(|r| r.GetTask(&name())).and_then(|t| t.Enabled()) }.is_ok_and(|e| e.as_bool()) }
 
-/// Copies the running program to where the task finds it, also after an update of AntiBloat
+/// Copies the running program to where the task finds it, also after an update of Hyper
 fn copy() -> Result<PathBuf, String> {
     let (me, to) = (std::env::current_exe().map_err(|e| e.to_string())?, program());
     if me != to { std::fs::copy(&me, &to).map_err(|e| e.to_string())?; }
@@ -57,7 +58,7 @@ pub fn on(whom: &Whom) -> Result<(), String> {
     register(&plan(&engine::sid(), &program(), &home), TASK_CREATION(TASK_CREATE_OR_UPDATE.0 | TASK_DONT_ADD_PRINCIPAL_ACE.0)).map_err(text)
 }
 pub fn off() -> Result<(), String> {
-    if let Ok(r) = root() && unsafe { r.GetTask(&BSTR::from(NAME)) }.is_ok() { unsafe { r.DeleteTask(&BSTR::from(NAME), 0) }.map_err(text)?; }
+    if let Ok(r) = root() && unsafe { r.GetTask(&name()) }.is_ok() { unsafe { r.DeleteTask(&name(), 0) }.map_err(text)?; }
     let p = program();
     // The task takes itself away: its own file can only go at the next start of Windows
     if p.exists() && std::fs::remove_file(&p).is_err() { let _ = unsafe { MoveFileExW(&HSTRING::from(p.as_os_str()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) }; }
@@ -93,7 +94,7 @@ mod tests {
     #[test]
     fn windows_takes_the_plan() {
         com();
-        let xml = plan(&engine::sid(), Path::new(r"C:\ProgramData\AntiBloat\AntiBloat.exe"), Path::new(r"C:\Tom & <Jerry>\AntiBloat.exe"));
+        let xml = plan(&engine::sid(), Path::new(r"C:\ProgramData\Hyper Desktop\HyperDesktop.exe"), Path::new(r"C:\Tom & <Jerry>\HyperDesktop.exe"));
         register(&xml, TASK_VALIDATE_ONLY).unwrap();
         assert!(register(&xml.replace("PT1M", "soon"), TASK_VALIDATE_ONLY).is_err(), "a mistake is found");
         assert!(xml.contains("Tom &amp; &lt;Jerry&gt;") && !xml.contains("<Hidden>"));

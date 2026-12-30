@@ -1,4 +1,4 @@
-//! BloatTerm: tabs and splits with shells in them. Each window is its own process.
+//! hTerm: tabs and splits with shells in them. Each window is its own process.
 mod draw;
 mod keys;
 mod pty;
@@ -98,7 +98,7 @@ fn made(scale: f32) -> windows::core::Result<HWND> {
         tabs: vec![], now: 0, panes: vec![], next: 1, shells: shells::all(&c.term.shells), letters, cell: cell(Font(Face::Mono, letters, 400)), colours: draw::colours(&c.term.colours, &theme()), picture: picture(&c.term.picture),
         finds: None, ask: None, drag: None, link: None, lit: true, typed: Instant::now(), painted: Instant::now(), waits: false, eaten: false, high: 0, last: ((0.0, 0.0), Instant::now(), 0), pointer: (0.0, 0.0),
     };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Term", title: "BloatTerm", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "Hyper.Term", title: "hTerm", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;
@@ -222,7 +222,7 @@ impl Window {
         self.paint();
     }
     fn name(&self) {
-        let s = self.seen(self.at()).map_or("BloatTerm".into(), Pane::title);
+        let s = self.seen(self.at()).map_or("hTerm".into(), Pane::title);
         unsafe { let _ = SetWindowTextW(self.me, &windows::core::HSTRING::from(if self.admin { format!("Administrator: {s}") } else { s })); }
     }
     fn drop_pane(&mut self, id: isize) {

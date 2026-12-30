@@ -91,7 +91,7 @@ pub fn mine(p: &Path) -> bool {
         AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, what, &ext, None, Some(windows::core::PWSTR(b.as_mut_ptr())), &mut n).is_ok().then(|| String::from_utf16_lossy(&b[..(n as usize).saturating_sub(1).min(b.len())]).to_lowercase())
     };
     let (exe, app) = (ask(ASSOCSTR_EXECUTABLE), ask(ASSOCSTR_APPID));
-    theirs(app.as_deref().unwrap_or_default()) || exe.as_ref().is_some_and(|e| e.ends_with(r"\notepad.exe") || e.ends_with(r"\openwith.exe") || e.ends_with(r"\antibloat.exe")) || exe.is_none() && app.is_none()
+    theirs(app.as_deref().unwrap_or_default()) || exe.as_ref().is_some_and(|e| e.ends_with(r"\notepad.exe") || e.ends_with(r"\openwith.exe") || e.ends_with(r"\hyperdesktop.exe")) || exe.is_none() && app.is_none()
 }
 /// AppUserModelID of Windows' Notepad
 pub fn theirs(id: &str) -> bool { let id = id.to_lowercase(); id.starts_with("microsoft.windowsnotepad_") || id.ends_with(r"\notepad.exe") && !id.contains("notepad++") }
@@ -103,9 +103,9 @@ pub fn run(paths: &[String]) {
     let alone = paths.first().is_some_and(|p| p == "--alone");
     let paths: Vec<String> = paths.iter().filter(|p| !p.is_empty() && *p != "--alone").map(|p| file::full(p).to_string_lossy().to_string()).collect();
     // Single window. A second start opens a tab in it.
-    let (first, (here, any)) = (alone || crate::first("AntiBloat.Notepad"), if alone { (None, false) } else { sys::windows::own("AntiBloat.Notepad") });
+    let (first, (here, any)) = (alone || crate::first("Hyper.Notepad"), if alone { (None, false) } else { sys::windows::own("Hyper.Notepad") });
     let alone = alone || any && here.is_none();
-    let here = here.or_else(|| if !first && !any { win::other("AntiBloat.Notepad") } else { None });
+    let here = here.or_else(|| if !first && !any { win::other("Hyper.Notepad") } else { None });
     if let Some(h) = here {
         let b: Vec<u16> = paths.join("\n").encode_utf16().collect();
         let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
@@ -135,7 +135,7 @@ fn window(paths: &[String], scale: f32, alone: bool) -> windows::core::Result<(H
         palette: None, tree: None, page: None, compare: None, goes: None, alone: false,
         born: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
     };
-    let style = win::Style { class: "AntiBloat.Notepad", title: "Notepad", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let style = win::Style { class: "Hyper.Notepad", title: "Notepad", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(n, style)?;
     {
         let mut n = v.borrow_mut();
@@ -374,7 +374,7 @@ impl Notepad {
                 if s.closes && !s.doc.dirty() { self.drop_tab(n); }
                 self.keep_soon();
             }
-            Err(e) => { s.closes = false; self.leaving = false; let guarded = s.path.as_deref().and_then(Path::parent).is_some_and(ops::guarded); self.say(if guarded { "Windows Security blocked this. Allow AntiBloat under Ransomware protection.".into() } else { e }); }
+            Err(e) => { s.closes = false; self.leaving = false; let guarded = s.path.as_deref().and_then(Path::parent).is_some_and(ops::guarded); self.say(if guarded { "Windows Security blocked this. Allow Hyper under Ransomware protection.".into() } else { e }); }
         }
         if self.leaving { win::post(self.me, WM_CLOSE, 0, 0); }
         self.paint();

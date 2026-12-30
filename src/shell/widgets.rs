@@ -21,7 +21,7 @@ pub fn build(main: Screen) {
         l.retain(|(k, h)| { let on = on(ALL[*k].0); if !on { win::close(*h); } on });
         for (k, a) in ALL.iter().enumerate() {
             if !on(a.0) || l.iter().any(|x| x.0 == k) { continue; }
-            let mut s = win::floating("AntiBloat.Thing");
+            let mut s = win::floating("Hyper.Thing");
             s.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             let Ok((h, v)) = win::open(Thing { me: HWND::default(), key: k, screen: main, surface: Surface::default(), shown: String::new(), held: None, at: POINT::default() }, s) else { continue };
             v.borrow_mut().me = h;

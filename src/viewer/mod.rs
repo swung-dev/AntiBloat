@@ -115,10 +115,10 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None, edits: false,
     };
     // WS_CLIPCHILDREN, don't paint over the video
-    let style = win::Style { class: "AntiBloat.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let style = win::Style { class: "Hyper.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(v, style)?;
-    let (stage, _) = win::open(Stage, win::Style { class: "AntiBloat.Stage", title: "", style: WS_CHILD | WS_CLIPSIBLINGS, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: Some(h) })?;
-    let mut lid = win::floating("AntiBloat.Lid");
+    let (stage, _) = win::open(Stage, win::Style { class: "Hyper.Stage", title: "", style: WS_CHILD | WS_CLIPSIBLINGS, ex: WINDOW_EX_STYLE(0), rect: RECT::default(), owner: Some(h) })?;
+    let mut lid = win::floating("Hyper.Lid");
     lid.owner = Some(h);
     lid.ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     let (lid, _) = win::open(Lid { to: h.0 as isize }, lid)?;
@@ -566,7 +566,7 @@ mod tests {
     fn through_a_folder() {
         crate::monkey::apart("viewer");
         crate::monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-viewer-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-viewer-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for (n, w, h) in [("pic 1.bmp", 1600, 900), ("pic 2.bmp", 100, 60), ("pic 10.bmp", 400, 1200)] { bmp(&d.join(n), w, h); }
         std::fs::write(d.join("notes.txt"), "x").unwrap();
@@ -618,7 +618,7 @@ mod tests {
         crate::monkey::apart("viewercut");
         crate::monkey::furnish(true, "dark");
         unsafe { let _ = OleInitialize(None); }
-        let d = std::env::temp_dir().join(format!("antibloat-viewercut-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-viewercut-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for (n, k, s) in [("a.jpg", "peaks", 3), ("b.png", "silk", 5)] { let p = crate::ui::wall::paint(k, 1200, 800, s, crate::ui::wall::BLACK); picture::save((p.w, p.h, &p.data), &d.join(n)).unwrap(); }
         let before = std::fs::read(d.join("a.jpg")).unwrap();
@@ -665,7 +665,7 @@ mod tests {
     #[ignore = "clicks and types at random, only when asked for"]
     fn viewer_holds() {
         crate::monkey::apart("viewerhold");
-        let d = std::env::temp_dir().join(format!("antibloat-viewerhold-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-viewerhold-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for n in 0..24 { bmp(&d.join(format!("{}{n}.bmp", crate::monkey::ODD[n % 9].trim())), 40 + n as i32 * 90, 900 - n as i32 * 30); }
         for n in ["x.png", "y.mp4", "z.mp3"] { std::fs::write(d.join(n), "broken").unwrap(); }

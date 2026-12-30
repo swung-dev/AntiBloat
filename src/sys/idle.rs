@@ -55,7 +55,7 @@ fn sort(all: &[Raw], me: u32, windows: &str, shown: &HashSet<u32>, loud: &HashSe
     let Some(session) = by.get(&me).map(|p| p.session) else { return vec![] };
     let is = |p: &Raw, l: &[&str]| l.iter().any(|n| p.name.eq_ignore_ascii_case(n));
     // The desktop starts everything, that says nothing
-    let root = |p: &Raw| is(p, &["explorer.exe", "antibloat.exe", "svchost.exe"]) || p.id <= 4;
+    let root = |p: &Raw| is(p, &["explorer.exe", "hyperdesktop.exe", "svchost.exe"]) || p.id <= 4;
     // What has a window, and what runs something of the user, with all that these have started
     let mut needed: HashSet<u32> = HashSet::new();
     for p in all { let mut at = Some(p); let mut steps = 0; while let Some(o) = at.filter(|o| !root(o) && steps < 64) { if shown.contains(&o.id) || is(o, RUNS) { needed.insert(p.id); break; } at = up(o); steps += 1; } }
@@ -63,7 +63,7 @@ fn sort(all: &[Raw], me: u32, windows: &str, shown: &HashSet<u32>, loud: &HashSe
     for p in all.iter().filter(|p| shown.contains(&p.id)) { let mut at = up(p); while let Some(o) = at.filter(|o| !root(o)) { if !needed.insert(o.id) { break; } at = up(o); } }
     let mut groups: BTreeMap<String, Vec<(&Raw, String)>> = BTreeMap::new();
     let mut off: HashSet<String> = HashSet::new();
-    for p in all.iter().filter(|p| p.session == session && p.id > 4 && p.id != me && quiet::may(&p.name) && !is(p, &["antibloat.exe"])) {
+    for p in all.iter().filter(|p| p.session == session && p.id > 4 && p.id != me && quiet::may(&p.name) && !is(p, &["hyperdesktop.exe"])) {
         let (name, path) = (p.name.to_lowercase(), path(p.id));
         if path.is_empty() || path.starts_with(windows) || GUARDS.iter().any(|g| name.starts_with(g)) || p.asleep && path.contains(r"\windowsapps\") || name == "msedgewebview2.exe" /* always a part of another program */ || crate::fox::ours(&path) { continue; }
         let key = KNOWN.iter().find(|k| k.0.contains(&name.as_str())).map_or_else(|| home(&path).to_string(), |k| k.1.to_string());

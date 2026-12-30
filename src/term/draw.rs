@@ -19,7 +19,7 @@ pub const LOOKS: [Look; 11] = [
 /// The colours in use, all 256 of them
 #[derive(Clone, PartialEq)]
 pub struct Colours { pub ink: u32, pub back: u32, pub cursor: u32, pub all: Vec<u32> }
-/// `id` empty or unknown: as the rest of AntiBloat
+/// `id` empty or unknown: as the rest of Hyper
 pub fn colours(id: &str, t: &Theme) -> Colours {
     let own = Look { id: "", name: "", ink: t.text.0, back: t.back.0, cursor: t.strong.0, sixteen: if t.dark { [0x1C1C1C, 0xF2686B, 0x4CC38A, 0xE8B04B, 0x5B9DF5, 0xC58AF9, 0x4CC2D4, 0xDADADA, 0x7A7A7A, 0xFF8A8C, 0x6FDDA6, 0xFFCB6B, 0x82B8FF, 0xDDB3FF, 0x76DCEB, 0xFFFFFF] } else { [0x242424, 0xC62A2F, 0x18794E, 0x8F5B00, 0x1A62C9, 0x8A3FC4, 0x0B7285, 0x646464, 0x7C7C7C, 0xDC3B40, 0x218358, 0xAB6D00, 0x2F74DC, 0x9D54D6, 0x0E8AA0, 0x0A0A0A] } };
     let l = LOOKS.iter().find(|l| l.id == id).unwrap_or(&own);

@@ -8,10 +8,12 @@ pub struct Record { pub n: u32, pub run: String, pub entry: String, pub step: St
 #[derive(Serialize, Deserialize)]
 enum Line { Made(Record), /** Topmost registry key that was created */ Key { n: u32, top: String }, Failed { n: u32 }, Undone { n: u32 } }
 
+/// The list began while this was AntiBloat. It stays where it is then: only an administrator can move it, and it is what puts Windows back.
+pub fn old() -> bool { static OLD: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| !cfg!(test) && crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).is_some_and(|d| d.join("AntiBloat").join("journal.jsonl").exists() && !d.join("Hyper Desktop").exists())); *OLD }
 pub fn folder() -> PathBuf {
-    if cfg!(test) { return std::env::temp_dir().join(format!("AntiBloat.Test.{}.{:?}", std::process::id(), std::thread::current().id()).replace('(', "").replace(')', "")); }
+    if cfg!(test) { return std::env::temp_dir().join(format!("Hyper.Test.{}.{:?}", std::process::id(), std::thread::current().id()).replace('(', "").replace(')', "")); }
     // Asked from Windows: a user can set the variable to a folder of their own, and the engine trusts what is in here
-    crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or("C:\\ProgramData".into()).join("AntiBloat")
+    crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or("C:\\ProgramData".into()).join(if old() { "AntiBloat" } else { "Hyper Desktop" })
 }
 fn file() -> PathBuf { folder().join("journal.jsonl") }
 

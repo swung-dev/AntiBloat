@@ -233,7 +233,7 @@ pub fn arrange(n: usize, at: POINT) {
     let mut l: Vec<menu::Item> = kinds::KINDS.iter().enumerate().map(|(n, k)| menu::item(if n == now { sign::CHECK } else { "" }, k.1, put(Some(k.0)))).collect();
     l.push(menu::line());
     l.push(menu::item(sign::CLOSE, "Hide this icon", put(Some("hidden"))));
-    if cfg().kinds.contains_key(&exe) { l.push(menu::item(sign::RESTART, "Where AntiBloat puts it", put(None))); }
+    if cfg().kinds.contains_key(&exe) { l.push(menu::item(sign::RESTART, "Where Hyper puts it", put(None))); }
     menu::show(l, at, true);
 }
 pub fn put_away() -> Vec<String> { sh(|s| s.tray.iter().filter(|i| kind(i) == kinds::HIDDEN).map(|i| i.exe.clone()).collect()) }

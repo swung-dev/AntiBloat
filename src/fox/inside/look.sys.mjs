@@ -1,4 +1,4 @@
-// The colours of AntiBloat, written by it into `look.json` beside the profile. Followed while the browser runs.
+// The colours of Hyper, written by it into `look.json` beside the profile. Followed while the browser runs.
 import { setInterval } from "resource://gre/modules/Timer.sys.mjs";
 import { get, home } from "resource://bloat/store.sys.mjs";
 const S = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);

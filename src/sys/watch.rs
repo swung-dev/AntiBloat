@@ -84,7 +84,7 @@ pub fn autostart(on: bool, to: HWND, message: u32) {
         let mut old = startup::list();
         sleeper(&STARTS, mine, &keys, &STARTS_BELL, || {
             let new = startup::list();
-            for p in arrived(&old, &new) { if !p.command.to_lowercase().contains("antibloat.exe") { win::post(HWND(to as _), message, Box::into_raw(Box::new(p)) as usize, 0); } }
+            for p in arrived(&old, &new) { if !p.command.to_lowercase().contains("hyperdesktop.exe") { win::post(HWND(to as _), message, Box::into_raw(Box::new(p)) as usize, 0); } }
             old = new;
         });
     });

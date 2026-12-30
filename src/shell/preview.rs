@@ -47,7 +47,7 @@ pub fn show(id: &str, name: &str, windows: &[isize], icon: Option<Rc<Image>>, at
     let b = super::menu::take_beside();
     let (x, y) = if b == 0 { (x, y) } else { (if b > 0 { at.x - edge } else { at.x - surface.w + edge }, (at.y - surface.h / 2).clamp(s.all.top - edge + 8, (s.all.bottom - surface.h + edge - 8).max(s.all.top))) };
     let instant = !old.is_invalid();
-    let Ok((me, v)) = win::open(Preview { me: HWND::default(), cards, icon, surface, scale: s.scale, shown: Glide::at(if instant { 1.0 } else { 0.0 }), open: true, x, y, w, h, hover: None }, win::floating("AntiBloat.Preview")) else { return };
+    let Ok((me, v)) = win::open(Preview { me: HWND::default(), cards, icon, surface, scale: s.scale, shown: Glide::at(if instant { 1.0 } else { 0.0 }), open: true, x, y, w, h, hover: None }, win::floating("Hyper.Preview")) else { return };
     let mut p = v.borrow_mut();
     p.me = me;
     NOW.set(me.0 as isize);

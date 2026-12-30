@@ -1,9 +1,9 @@
 /* Something lies behind the panels, so they let it through. */
-#bloatmusic-back { position: fixed; inset: calc(var(--k-blur) * -2); z-index: -1; overflow: hidden; pointer-events: none; }
-#bloatmusic-back > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s ease; }
-#bloatmusic-back > .is-there { opacity: 1; }
-#bloatmusic-back.drifts > * { animation: bloatmusic-drift 70s ease-in-out infinite alternate; }
-@keyframes bloatmusic-drift { from { transform: scale(1.08) translate(-2.5%, -2%); } to { transform: scale(1.22) translate(2.5%, 2%) rotate(1.4deg); } }
+#hmusic-back { position: fixed; inset: calc(var(--k-blur) * -2); z-index: -1; overflow: hidden; pointer-events: none; }
+#hmusic-back > * { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .9s ease; }
+#hmusic-back > .is-there { opacity: 1; }
+#hmusic-back.drifts > * { animation: hmusic-drift 70s ease-in-out infinite alternate; }
+@keyframes hmusic-drift { from { transform: scale(1.08) translate(-2.5%, -2%); } to { transform: scale(1.22) translate(2.5%, 2%) rotate(1.4deg); } }
 html { background: var(--k-ground, #000) !important; }
 /* Everything that is only there to be a ground lets go of its colour. Menus and windows on top keep theirs. */
 body { position: relative; isolation: isolate; background: transparent !important; --k-page: transparent; }

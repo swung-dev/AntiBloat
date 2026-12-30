@@ -1,4 +1,4 @@
-//! The window of BloatClip: what there is, and how it records.
+//! The window of hClip: what there is, and how it records.
 use super::{NEWS, Now, RECORDS, SAVE, engine::Shape, key::Key, long, obs, sound, state};
 use crate::{
     config::{self, Clip, cfg}, files::{list::{self, size_text}, ops},
@@ -41,7 +41,7 @@ struct Window {
 
 fn keep(f: impl FnOnce(&mut Clip)) { config::change(|c| f(&mut c.clip)); }
 pub fn open(hub: HWND, set: bool) {
-    if let Ok(h) = unsafe { FindWindowW(windows::core::w!("AntiBloat.Clip"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if set { with(h, |v| v.act(Hit::Page(true))); } return win::call_over(h); }
+    if let Ok(h) = unsafe { FindWindowW(windows::core::w!("Hyper.Clip"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if set { with(h, |v| v.act(Hit::Page(true))); } return win::call_over(h); }
     config::reload();
     let Ok(h) = made(hub, set, 0.0).inspect_err(|e| crate::log(&format!("clip: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().clip.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
@@ -52,7 +52,7 @@ fn made(hub: HWND, set: bool, scale: f32) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(cfg().clip.size, (940.0, 640.0), (480.0, 360.0), scale);
     let m = unsafe { MonitorFromPoint(POINT { x: s.all.left, y: s.all.top }, MONITOR_DEFAULTTOPRIMARY) };
     let v = Window { me: HWND::default(), hub, scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, set, scroll: Glide::at(0.0), tall: 0.0, drag: None, toast: None, films: vec![], lasts: HashMap::new(), ready: false, sel: None, outs: vec![], ins: vec![], obs: None, picks: None, loud: [0.0; 2], now: state(), screen: ((s.all.right - s.all.left) as u32, (s.all.bottom - s.all.top) as u32), card: crate::DRY || super::has_card(m) };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Clip", title: "BloatClip", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "Hyper.Clip", title: "hClip", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;
@@ -131,7 +131,7 @@ impl Window {
     /// The other parts read the settings again
     fn tell(&self) {
         win::post(self.hub, shell::RELOAD, 0, 0);
-        if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("AntiBloat.Changed")), 0, 0); } }
+        if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("Hyper.Changed")), 0, 0); } }
     }
     fn set(&mut self, f: impl FnOnce(&mut Clip)) { keep(f); self.tell(); }
     fn say(&mut self, s: impl Into<String>) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 4200); self.paint(); }
@@ -189,7 +189,7 @@ impl Window {
         let (c, t, w) = (k.c, k.t, self.w);
         let ink = if self.active { t.strong } else { t.ash };
         if let Some(i) = shell::icon("own:clip", (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
-        k.say("BloatClip", rect(42.0, 0.0, 80.0, TOP), medium(12.5), ink);
+        k.say("hClip", rect(42.0, 0.0, 80.0, TOP), medium(12.5), ink);
         let mut x = 124.0;
         for (name, set) in [("Clips", false), ("Settings", true)] {
             let r = rect(x, 8.0, width(name, medium(12.5)).ceil() + 24.0, 28.0);
@@ -622,7 +622,7 @@ mod tests {
     fn finds_films_and_deletes_them() {
         monkey::apart("clipfilms");
         monkey::furnish(true, "dark");
-        let d = std::env::temp_dir().join(format!("antibloat-clipfilms-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-clipfilms-{}", std::process::id()));
         std::fs::create_dir_all(d.join("folder.mp4")).unwrap();
         for (n, f) in ["old.mp4", "new.MKV", "half.part", "no.txt"].into_iter().enumerate() { std::fs::write(d.join(f), vec![0; 100 * (n + 1)]).unwrap(); std::fs::File::options().write(true).open(d.join(f)).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(500 - n as u64 * 100)).unwrap(); }
         assert_eq!(films(&d).iter().map(|f| (f.name.as_str(), f.size)).collect::<Vec<_>>(), [("new", 200), ("old", 100)]);
@@ -696,7 +696,7 @@ mod tests {
             for (n, f) in v.films.iter().enumerate() { let p = crate::ui::wall::paint(l[n].2, px as u32, px as u32 * 9 / 16, n as u32 * 7 + 3, crate::ui::wall::Inks { light: l[n].3, white: false }); shell::icon_given(&format!("view:{:x}:{}", f.at, f.path.display()), px, p); }
             v.hover = Some(Hit::Tile(1));
             v.paint();
-            v.surface.save("readme-bloatclip.bmp");
+            v.surface.save("readme-hclip.bmp");
         });
         win::close(h);
     }

@@ -1,5 +1,5 @@
 #include <winver.h>
-1 ICON "antibloat.ico"
+1 ICON "hyper.ico"
 2 ICON "files.ico"
 3 ICON "view.ico"
 4 ICON "tasks.ico"
@@ -10,10 +10,10 @@
 9 ICON "web.ico"
 10 ICON "music.ico"
 11 ICON "cord.ico"
-1 24 "antibloat.manifest"
+1 24 "hyper.manifest"
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,45,0,0
-PRODUCTVERSION 1,45,0,0
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,12 +22,12 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "swung-dev"
-      VALUE "FileDescription", "AntiBloat"
-      VALUE "FileVersion", "1.45.0"
+      VALUE "FileDescription", "Hyper"
+      VALUE "FileVersion", "2.0.0"
       VALUE "LegalCopyright", "Copyright (c) 2026 swung-dev, MIT licence"
-      VALUE "ProductName", "AntiBloat"
-      VALUE "ProductVersion", "1.45.0"
-      VALUE "OriginalFilename", "AntiBloat.exe"
+      VALUE "ProductName", "Hyper"
+      VALUE "ProductVersion", "2.0.0"
+      VALUE "OriginalFilename", "HyperDesktop.exe"
     END
   END
   BLOCK "VarFileInfo"

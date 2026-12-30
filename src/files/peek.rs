@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn shows_what_is_there() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        let d = std::env::temp_dir().join(format!("antibloat-peek-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-peek-{}", std::process::id()));
         std::fs::create_dir_all(d.join("Sub")).unwrap();
         let w = crate::ui::wall::paint("dunes", 900, 500, 1, crate::ui::wall::BLACK);
         viewer::picture::save((w.w, w.h, &w.data), &d.join("a.png")).unwrap();

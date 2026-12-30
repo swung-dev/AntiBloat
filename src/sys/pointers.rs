@@ -1,4 +1,4 @@
-//! Own mouse pointers, drawn here and written as files Windows can read. The ones that were set before come back when AntiBloat ends.
+//! Own mouse pointers, drawn here and written as files Windows can read. The ones that were set before come back when Hyper ends.
 use super::reg::{self, Raw, Root};
 use crate::ui::draw::*;
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
@@ -21,7 +21,7 @@ pub type Before = BTreeMap<String, Option<Raw>>;
 
 /// Ink and edge
 fn inks(style: &str) -> (Color, Color) { let (b, w) = (Color(0x101012, 1.0), Color(0xFFFFFF, 1.0)); if style == "black" { (b, w) } else { (w, b) } }
-const ORANGE: Color = Color(0xFF6B1A, 1.0);
+const SPOT: Color = Color(0x8A8A90, 1.0);
 /// In a field of 32 by 32. `turn`: 0 to 1, only for those that move.
 fn drawing(c: &Canvas, k: Kind, (ink, edge): (Color, Color), turn: f32) {
     // First everything a little larger in the colour of the edge, then the same in the ink
@@ -33,9 +33,9 @@ fn drawing(c: &Canvas, k: Kind, (ink, edge): (Color, Color), turn: f32) {
         c.oval(rect(x - r, y - r, 2.0 * r, 2.0 * r), edge, Some(t + 3.0));
         c.oval(rect(x - r, y - r, 2.0 * r, 2.0 * r), ink, Some(t));
         let p: Vec<(f32, f32)> = (0..=14).map(|n| { let a = (turn + n as f32 / 14.0 * 0.3) * std::f32::consts::TAU; (x + a.sin() * r, y - a.cos() * r) }).collect();
-        c.poly(&p, false, ORANGE, Some(t));
+        c.poly(&p, false, SPOT, Some(t));
     };
-    let badge = |s: &dyn Fn()| { c.oval(rect(15.4, 15.4, 14.2, 14.2), edge, None); c.oval(rect(16.6, 16.6, 11.8, 11.8), ORANGE, None); s(); };
+    let badge = |s: &dyn Fn()| { c.oval(rect(15.4, 15.4, 14.2, 14.2), edge, None); c.oval(rect(16.6, 16.6, 11.8, 11.8), SPOT, None); s(); };
     // Two heads and a line between them, turned
     let ends = |a: f32| { let (s, o) = a.sin_cos(); let p = |x: f32, y: f32| (16.0 + x * o - y * s, 16.0 + x * s + y * o); both(&|i, m| { line(&[p(-7.0, 0.0), p(7.0, 0.0)], 2.2, i, m); for d in [-1.0f32, 1.0] { full(&[p(d * 11.6, 0.0), p(d * 6.8, -4.2), p(d * 6.8, 4.2)], i, m); } }); };
     let q = std::f32::consts::FRAC_PI_4;
@@ -47,8 +47,8 @@ fn drawing(c: &Canvas, k: Kind, (ink, edge): (Color, Color), turn: f32) {
         Kind::Wait => ring(16.0, 16.0, 9.0, 3.4),
         Kind::Cross => both(&|i, m| for (a, b) in [((16.0, 3.5), (16.0, 13.0)), ((16.0, 19.0), (16.0, 28.5)), ((3.5, 16.0), (13.0, 16.0)), ((19.0, 16.0), (28.5, 16.0))] { line(&[a, b], 1.6, i, m); }),
         Kind::Text => both(&|i, m| { line(&[(16.0, 7.0), (16.0, 25.0)], 1.8, i, m); for y in [6.2f32, 25.8] { line(&[(12.4, y), (19.6, y)], 1.8, i, m); } }),
-        Kind::Pen => { both(&|i, m| full(&[(4.8, 27.2), (6.8, 20.2), (21.6, 5.4), (26.6, 10.4), (11.8, 25.2)], i, m)); c.poly(&[(4.8, 27.2), (5.9, 23.4), (8.6, 26.1)], true, ORANGE, None); }
-        Kind::No => { c.oval(rect(6.0, 6.0, 20.0, 20.0), edge, Some(6.4)); line(&[(9.4, 9.4), (22.6, 22.6)], 6.4, edge, 0.0); c.oval(rect(6.0, 6.0, 20.0, 20.0), ORANGE, Some(3.4)); line(&[(9.4, 9.4), (22.6, 22.6)], 3.4, ORANGE, 0.0); }
+        Kind::Pen => { both(&|i, m| full(&[(4.8, 27.2), (6.8, 20.2), (21.6, 5.4), (26.6, 10.4), (11.8, 25.2)], i, m)); c.poly(&[(4.8, 27.2), (5.9, 23.4), (8.6, 26.1)], true, SPOT, None); }
+        Kind::No => { c.oval(rect(6.0, 6.0, 20.0, 20.0), edge, Some(6.4)); line(&[(9.4, 9.4), (22.6, 22.6)], 6.4, edge, 0.0); c.oval(rect(6.0, 6.0, 20.0, 20.0), SPOT, Some(3.4)); line(&[(9.4, 9.4), (22.6, 22.6)], 3.4, SPOT, 0.0); }
         Kind::UpDown => ends(2.0 * q), Kind::Sides => ends(0.0), Kind::Fall => ends(q), Kind::Rise => ends(-q),
         Kind::All => both(&|i, m| { for (dx, dy) in [(1.0f32, 0.0f32), (0.0, 1.0)] { line(&[(16.0 - 8.0 * dx, 16.0 - 8.0 * dy), (16.0 + 8.0 * dx, 16.0 + 8.0 * dy)], 2.0, i, m); } for (x, y) in [(1.0f32, 0.0f32), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] { full(&[(16.0 + 12.4 * x, 16.0 + 12.4 * y), (16.0 + 8.6 * x + 3.2 * y, 16.0 + 8.6 * y + 3.2 * x), (16.0 + 8.6 * x - 3.2 * y, 16.0 + 8.6 * y - 3.2 * x)], i, m); } }),
         Kind::Up => both(&|i, m| { line(&[(16.0, 10.0), (16.0, 27.0)], 2.6, i, m); full(&[(16.0, 5.2), (10.8, 12.4), (21.2, 12.4)], i, m); }),
@@ -57,7 +57,7 @@ fn drawing(c: &Canvas, k: Kind, (ink, edge): (Color, Color), turn: f32) {
             both(&|i, m| { for (a, b) in [((12.0, 5.2), (12.0, 17.0)), ((15.9, 12.0), (15.9, 18.0)), ((19.5, 13.0), (19.5, 18.0)), ((22.8, 14.6), (22.8, 20.0)), ((7.4, 17.4), (12.4, 23.0))] { line(&[a, b], 3.4, i, m); } full(&[(11.2, 17.6), (23.7, 17.6), (23.4, 23.4), (21.4, 27.4), (13.6, 27.4), (10.4, 23.4)], i, m); });
             for x in [13.95f32, 17.7, 21.15] { line(&[(x, 14.6), (x, 18.6)], 0.8, edge, 0.0); }
         }
-        Kind::Pin => { arrow(); badge(&|| { c.poly(&[(22.5, 26.6), (19.8, 21.9), (20.4, 19.8), (22.5, 18.9), (24.6, 19.8), (25.2, 21.9)], true, white, None); c.oval(rect(21.5, 20.5, 2.0, 2.0), ORANGE, None); }); }
+        Kind::Pin => { arrow(); badge(&|| { c.poly(&[(22.5, 26.6), (19.8, 21.9), (20.4, 19.8), (22.5, 18.9), (24.6, 19.8), (25.2, 21.9)], true, white, None); c.oval(rect(21.5, 20.5, 2.0, 2.0), SPOT, None); }); }
         Kind::Person => { arrow(); badge(&|| { c.oval(rect(20.7, 18.4, 3.6, 3.6), white, None); c.poly(&[(19.3, 26.2), (19.9, 23.8), (22.5, 22.8), (25.1, 23.8), (25.7, 26.2)], true, white, None); }); }
     }
 }
@@ -131,7 +131,7 @@ pub fn set(style: &str, before: &mut Option<Before>, keep: impl Fn(&Option<Befor
         if !keep(before) { *before = None; return; }
     }
     for (name, k, _) in POINTERS { let _ = reg::write(Root::User, KEY, name, &Raw::text(&file(name, k))); }
-    let _ = reg::write(Root::User, KEY, "", &Raw::text("AntiBloat"));
+    let _ = reg::write(Root::User, KEY, "", &Raw::text("Hyper"));
     let _ = reg::write(Root::User, KEY, "Scheme Source", &Raw::dword(0));
     tell();
 }
@@ -153,7 +153,7 @@ mod tests {
     /// Windows itself reads the files that are written. Nothing is set.
     #[test]
     fn windows_reads_them() {
-        let d = std::env::temp_dir().join(format!("antibloat-pointers-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("hyper-pointers-{}", std::process::id()));
         let t = std::time::Instant::now();
         write(&d, "white").unwrap();
         println!("written in {:?}, {} KB", t.elapsed(), std::fs::read_dir(&d).unwrap().flatten().map(|f| f.metadata().unwrap().len()).sum::<u64>() / 1024);

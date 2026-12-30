@@ -118,7 +118,7 @@ impl Settings {
                 });
             }
             Act::LikeThis => if let Some(p) = self.chosen() { walls::like(&p); },
-            // The picture from before AntiBloat comes back
+            // The picture from before Hyper comes back
             Act::Mine => { config::change(|c| { c.set("wall_auto", "off"); c.set("wall", "own"); }); self.shown = None; self.announce(); }
             Act::Workshop => sys::start("steam://openurl/https://steamcommunity.com/workshop/browse/?appid=431960&browsesort=trend&requiredtags%5B%5D=Video&requiredtags%5B%5D=Everyone", ""),
             Act::NextWall | Act::NeverWall if cfg().on("wall_auto") => { self.note = Some("Looking for another one".into()); if !crate::DRY { win::post(win::hub(), crate::shell::WALLS, if a == Act::NeverWall { 2 } else { 1 }, 0); } }
@@ -126,7 +126,7 @@ impl Settings {
             Act::WallPage => if let Some(p) = self.chosen().filter(|p| p.page.starts_with("https://wallhaven.cc/w/")) { sys::start(&p.page, ""); },
             Act::KeepWall => if let Some(f) = walls::files(crate::ui::dark()).into_iter().next() && let Some(d) = pictures() {
                 let to = crate::files::ops::free(&d.join(f.file_name().map(|n| n.to_string_lossy().replace("picked-", "wallpaper ")).unwrap_or_default()));
-                self.note = Some(match std::fs::create_dir_all(&d).and_then(|_| std::fs::copy(&f, &to)) { Ok(_) => "A copy is in Pictures, AntiBloat".into(), Err(e) => format!("It could not be copied: {e}") });
+                self.note = Some(match std::fs::create_dir_all(&d).and_then(|_| std::fs::copy(&f, &to)) { Ok(_) => "A copy is in Pictures, Hyper".into(), Err(e) => format!("It could not be copied: {e}") });
             },
             _ => {}
         }
@@ -195,7 +195,7 @@ impl Settings {
     pub(super) fn walls(&self, k: &Kit, x: f32, mut y: f32, w: f32) -> f32 {
         let (c, t, cf) = (k.c, k.t, cfg());
         y = self.head(k, x, y, w, "Wallpaper", "");
-        if sys::look::moving_pictures() && (walls::on() || cf.get("wall") != "own") { y += c.lines("Windows shows a slide show or Spotlight at the moment, and AntiBloat would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
+        if sys::look::moving_pictures() && (walls::on() || cf.get("wall") != "own") { y += c.lines("Windows shows a slide show or Spotlight at the moment, and Hyper would end that for good. Choose a single picture in the Windows settings first, then it can be painted over and brought back.", rect(x, y, w, 60.0), text(12.5), t.warn) + 14.0; }
         y = self.now_shown(k, x, y, w);
         let tw = w / TABS.len() as f32;
         c.round(rect(x, y, w, 40.0), t.corner.min(12.0), t.card);
@@ -217,7 +217,7 @@ impl Settings {
         k.say("Only pictures whose tags belong to it", x, y + 30.0, w, text(12.5), t.ash);
         y += 60.0;
         let chip = |key: &'static str, name: &'static str| { let on = walls::may(key); (name, on, Act::Opt(key, if on { "off" } else { "on" }.into())) };
-        let l: Vec<(&str, bool, Act)> = walls::KINDS.iter().filter(|_| web).map(|k| chip(k.key, k.name)).chain([chip(walls::PAINTED, "Painted by AntiBloat"), chip(walls::LIKED, "Favourites")]).chain(self.gallery.engine.0.then(|| chip(walls::ENGINE, "Wallpaper Engine"))).collect();
+        let l: Vec<(&str, bool, Act)> = walls::KINDS.iter().filter(|_| web).map(|k| chip(k.key, k.name)).chain([chip(walls::PAINTED, "Painted by Hyper"), chip(walls::LIKED, "Favourites")]).chain(self.gallery.engine.0.then(|| chip(walls::ENGINE, "Wallpaper Engine"))).collect();
         y = self.chips(k, x, y, w, &l) + 18.0;
         for o in super::options("wall").filter(|o| matches!(o.key, "wall_words" if web) || matches!(o.key, "wall_every" | "wall_tone" | "wall_each" | "wall_web")) { y = self.option(k, x, y, w, o); }
         y + 20.0
@@ -305,7 +305,7 @@ impl Settings {
         }
         k.say("Wallpaper Engine", x, y + 8.0, w, bold(14.0), t.strong);
         let (has, here) = self.gallery.engine;
-        let about = if has { "Videos and scenes that you have there are under Browse. Scenes become a picture with an effect that suits them." } else if here { "Whatever you subscribe to in its Workshop shows up under Browse: videos, and scenes as a picture with an effect." } else { "If you own it on Steam, its videos and scenes show up under Browse. AntiBloat can't download them without it." };
+        let about = if has { "Videos and scenes that you have there are under Browse. Scenes become a picture with an effect that suits them." } else if here { "Whatever you subscribe to in its Workshop shows up under Browse: videos, and scenes as a picture with an effect." } else { "If you own it on Steam, its videos and scenes show up under Browse. Hyper can't download them without it." };
         y += 30.0 + k.c.lines(about, rect(x, y + 30.0, w, 40.0), text(12.5), t.ash) + 12.0;
         if here { let label = "Find some in the Workshop"; k.button(label, x + width(label, medium(13.0)) + 30.0, y, false, Act::Workshop); y += 44.0; }
         y + 20.0

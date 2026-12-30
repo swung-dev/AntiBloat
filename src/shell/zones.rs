@@ -46,7 +46,7 @@ pub fn look() {
             if !d.sheet.is_invalid() { win::close(std::mem::take(&mut d.sheet)); }
             d.screen = s;
             d.areas = areas(s.work, &set(cfg().get("zones")), (8.0 * s.scale) as i32);
-            let mut style = win::floating("AntiBloat.Zones");
+            let mut style = win::floating("Hyper.Zones");
             style.ex |= WS_EX_TRANSPARENT;
             let Ok((h, _)) = win::open(Sheet, style) else { return };
             d.sheet = h;

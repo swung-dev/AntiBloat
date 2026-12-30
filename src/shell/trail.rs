@@ -27,7 +27,7 @@ impl View for Trail { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Opt
 fn listen(h: HWND, on: bool) { let d = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { h } else { HWND::default() } }; unsafe { let _ = RegisterRawInputDevices(&[d], size_of::<RAWINPUTDEVICE>() as u32); } }
 
 fn run() {
-    let mut style = win::floating("AntiBloat.Trail");
+    let mut style = win::floating("Hyper.Trail");
     style.ex |= WS_EX_TRANSPARENT;
     let Ok((h, _)) = win::open(Trail, style) else { return };
     ME.store(h.0 as isize, Relaxed);
@@ -208,7 +208,7 @@ fn streak(path: &[Spot], ms: f32, strong: f32, c: &Shape, s: &mut Surface, sum: 
             if v[3] < 0.002 { continue; }
             let a = strong * (1.0 - (-1.5 * v[3]).exp()) * 255.0;
             let part = |i: usize| (v[i] / v[3] * a + 0.5) as u32;
-            *o = (a + 0.5) as u32 * 0x100_0000 | part(2) << 16 | part(1) << 8 | part(0);
+            *o = ((a + 0.5) as u32) << 24 | part(2) << 16 | part(1) << 8 | part(0);
         }
     }
     Some((left, top))
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn comes_and_goes() {
         crate::monkey::apart("trail");
-        let mut style = win::floating("AntiBloat.Trail");
+        let mut style = win::floating("Hyper.Trail");
         style.ex |= WS_EX_TRANSPARENT;
         let (h, _) = win::open(Trail, style).unwrap();
         let arrow = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap();

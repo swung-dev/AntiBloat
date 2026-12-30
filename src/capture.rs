@@ -27,7 +27,7 @@ struct Capture {
 }
 
 /// Only one at a time chooses
-fn alone() -> Option<HANDLE> { unsafe { let h = CreateMutexW(None, true, w!("AntiBloat.Capture")).ok()?; if GetLastError() == ERROR_ALREADY_EXISTS { let _ = CloseHandle(h); None } else { Some(h) } } }
+fn alone() -> Option<HANDLE> { unsafe { let h = CreateMutexW(None, true, w!("Hyper.Capture")).ok()?; if GetLastError() == ERROR_ALREADY_EXISTS { let _ = CloseHandle(h); None } else { Some(h) } } }
 /// Starts this as its own process
 pub fn begin(what: &str) { sys::ourselves(&format!("--capture {what}")); }
 pub fn run(what: &str) {
@@ -44,7 +44,7 @@ pub fn run(what: &str) {
     };
     // The next picture can be taken while this one is still shown
     unsafe { let _ = CloseHandle(alone); }
-    match then { Some(Then::Film(r, k)) => if crate::first("AntiBloat.Film") { crate::film::run(r, k); }, Some(Then::Shot(s)) => card::show(s), _ => {} }
+    match then { Some(Then::Film(r, k)) => if crate::first("Hyper.Film") { crate::film::run(r, k); }, Some(Then::Shot(s)) => card::show(s), _ => {} }
     win::forget();
 }
 fn all_screens() -> RECT { unsafe { let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)); RECT { left: x, top: y, right: x + GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1), bottom: y + GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1) } } }
@@ -57,7 +57,7 @@ fn window(kind: Kind) -> windows::core::Result<HWND> {
     let p = win::pointer();
     let s = win::screen_at(p);
     let top = RECT { left: s.work.left - r.left, top: s.work.top - r.top, right: s.work.right - r.left, bottom: s.work.bottom - r.top };
-    let (h, v) = win::open(made(shot, windows, kind, s.scale, POINT { x: r.left, y: r.top }, top), win::Style { class: "AntiBloat.Capture", title: "Picture of the screen", style: WS_POPUP, ex: WS_EX_TOPMOST | WS_EX_TOOLWINDOW, rect: r, owner: None })?;
+    let (h, v) = win::open(made(shot, windows, kind, s.scale, POINT { x: r.left, y: r.top }, top), win::Style { class: "Hyper.Capture", title: "Picture of the screen", style: WS_POPUP, ex: WS_EX_TOPMOST | WS_EX_TOOLWINDOW, rect: r, owner: None })?;
     let mut c = v.borrow_mut();
     (c.me, c.at) = (h, ((p.x - r.left) as f32, (p.y - r.top) as f32));
     c.paint();
@@ -283,7 +283,7 @@ impl Capture {
 }
 /// Saves to Pictures\Screenshots, or again to `over`. The error says if controlled folder access blocked it.
 fn save(p: &Pixels, over: Option<PathBuf>) -> Result<PathBuf, bool> {
-    let d = if crate::DRY { std::env::temp_dir().join(format!("antibloat-shots-{}-{:?}", std::process::id(), std::thread::current().id())) } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
+    let d = if crate::DRY { std::env::temp_dir().join(format!("hyper-shots-{}-{:?}", std::process::id(), std::thread::current().id())) } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
     let to = over.unwrap_or_else(|| ops::free(&d.join(format!("Screenshot {}.png", crate::stamp().replace(':', "-")))));
     let done = std::fs::create_dir_all(&d).is_ok() && crate::viewer::picture::save((p.w, p.h, &p.data), &to).is_ok();
     if done { Ok(to) } else { Err(ops::guarded(&d)) }
@@ -374,7 +374,7 @@ mod tests {
     fn pull(c: &mut Capture, l: &[(i32, i32)]) { send(c, WM_LBUTTONDOWN, l[0].0, l[0].1); for p in l { send(c, WM_MOUSEMOVE, p.0, p.1); } let e = l[l.len() - 1]; send(c, WM_LBUTTONUP, e.0, e.1); }
     fn shot() -> Option<card::Shot> { match THEN.take() { Some(Then::Shot(s)) => Some(s), _ => None } }
     fn desk(kind: Kind, k: f32) -> Capture { made(scene(1280, 800), vec![RECT { left: 200, top: 150, right: 820, bottom: 530 }], kind, k, POINT::default(), RECT { left: 0, top: 36, right: 1280, bottom: 800 }) }
-    fn clean() { let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("antibloat-shots-{}-{:?}", std::process::id(), std::thread::current().id()))); }
+    fn clean() { let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("hyper-shots-{}-{:?}", std::process::id(), std::thread::current().id()))); }
     /// The picture is the screen, pixel for pixel, and nothing is chosen that nobody asked for
     #[test]
     fn takes_what_was_dragged() {

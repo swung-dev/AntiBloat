@@ -136,7 +136,7 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
         let me = GetModuleHandleW(None)?;
         let c = WNDCLASSW {
             style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: me.into(), hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("AntiBloat.Files") { 2 } else if s.class == "AntiBloat.View" { 3 } else if s.class == "AntiBloat.Tasks" { 4 } else if s.class == "AntiBloat.Notepad" { 5 } else if s.class == "AntiBloat.Clip" { 6 } else if s.class == "AntiBloat.Term" { 7 } else if s.class == "AntiBloat.Board" { 8 } else if s.class == "AntiBloat.Browser" { 9 } else if s.class == "AntiBloat.Music" { 10 } else if s.class == "AntiBloat.Cord" { 11 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
+            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("Hyper.Files") { 2 } else if s.class == "Hyper.View" { 3 } else if s.class == "Hyper.Tasks" { 4 } else if s.class == "Hyper.Notepad" { 5 } else if s.class == "Hyper.Clip" { 6 } else if s.class == "Hyper.Term" { 7 } else if s.class == "Hyper.Board" { 8 } else if s.class == "Hyper.Browser" { 9 } else if s.class == "Hyper.Music" { 10 } else if s.class == "Hyper.Cord" { 11 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
         };
         RegisterClassW(&c); // fails when it exists already, which is fine
         let r = s.rect;
@@ -303,7 +303,7 @@ pub fn hand(on: bool) -> PCWSTR { if on { IDC_HAND } else { IDC_ARROW } }
 /// State at the time of the current message
 pub fn held(k: VIRTUAL_KEY) -> bool { unsafe { GetKeyState(k.0 as i32) < 0 } }
 pub fn down(k: VIRTUAL_KEY) -> bool { unsafe { GetAsyncKeyState(k.0 as i32) < 0 } }
-pub fn hub() -> HWND { unsafe { FindWindowW(w!("AntiBloat.Hub"), None).unwrap_or_default() } }
+pub fn hub() -> HWND { unsafe { FindWindowW(w!("Hyper.Hub"), None).unwrap_or_default() } }
 
 #[cfg(test)]
 mod tests {
@@ -333,7 +333,7 @@ mod tests {
         impl View for Brief { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { match m { WM_NULL => { close(self.me); assert!(unsafe { IsWindow(Some(self.me)) }.as_bool(), "not in the middle of a message"); } WM_DESTROY => *self.heard.borrow_mut() += 1, _ => return None } DONE } }
         crate::monkey::apart("end");
         let heard = Rc::new(RefCell::new(0));
-        let (h, v) = open(Brief { me: HWND::default(), heard: heard.clone() }, floating("AntiBloat.Brief")).unwrap();
+        let (h, v) = open(Brief { me: HWND::default(), heard: heard.clone() }, floating("Hyper.Brief")).unwrap();
         v.borrow_mut().me = h;
         unsafe { SendMessageW(h, WM_NULL, None, None); }
         crate::monkey::pump(40);
@@ -345,7 +345,7 @@ mod tests {
         let drawn = Rc::new(RefCell::new(vec![]));
         let mut glide = crate::ui::Glide::at(0.0);
         glide.go(1.0, 150.0);
-        let style = Style { class: "AntiBloat.SlowTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 50, bottom: 50 }, owner: None };
+        let style = Style { class: "Hyper.SlowTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: 50, bottom: 50 }, owner: None };
         let (h, _v) = open(Slow { glide, drawn: drawn.clone() }, style).unwrap();
         animate(h);
         timer(h, 1, 800);

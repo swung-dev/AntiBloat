@@ -69,7 +69,7 @@ pub fn make(worn: Config, wall: Option<Pixels>, show: Show) -> Option<Pixels> {
             for (i, at) in &layers { g.image(i, rect(at.x as f32, at.y as f32, i.w as f32, i.h as f32), 0.0, 1.0); }
             if show == Show::Template { return; }
             let t = theme();
-            let name = format!("{}  \u{00B7}  AntiBloat", crate::ui::themes::find(c.get("colors")).name);
+            let name = format!("{}  \u{00B7}  Hyper", crate::ui::themes::find(c.get("colors")).name);
             let f = medium(13.0);
             let wide = crate::ui::draw::width(&name, f) + 24.0;
             let low = c.on("bar") && c.get("bar_edge") == "bottom";

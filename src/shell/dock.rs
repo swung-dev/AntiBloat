@@ -25,7 +25,7 @@ impl View for Edge {
 pub(super) fn fresh(screen: Screen) -> Dock { Dock { seats: None, aim: 0.0, x: 0.0, near: Glide::at(0.0), me: HWND::default(), edge: HWND::default(), screen, surface: Surface::default(), list: vec![], order: vec![], hover: None, pressed: None, drag: None, guest: false, shown: Glide::at(0.0), wide: Glide::at(0.0), out: false, last: String::new(), stay_until: None, fixed: 0, fit: f32::MAX } }
 pub fn open(screen: Screen) -> windows::core::Result<HWND> {
     let d = fresh(screen);
-    let (h, v) = win::open(d, win::floating("AntiBloat.Dock"))?;
+    let (h, v) = win::open(d, win::floating("Hyper.Dock"))?;
     let edge = brings(&screen, h)?;
     let mut d = v.borrow_mut();
     (d.me, d.edge) = (h, edge);
@@ -40,7 +40,7 @@ pub fn open(screen: Screen) -> windows::core::Result<HWND> {
 fn brings(screen: &Screen, dock: HWND) -> windows::core::Result<HWND> { let s = screen.all; line_at(match cfg().get("dock_edge") { "left" => RECT { right: s.left + 1, ..s }, "right" => RECT { left: s.right - 1, ..s }, _ => RECT { top: s.bottom - 1, ..s } }, Some(dock)) }
 pub(super) fn strip(screen: &Screen, top: bool, to: Option<HWND>) -> windows::core::Result<HWND> { let s = screen.all; line_at(if top { RECT { bottom: s.top + 1, ..s } } else { RECT { top: s.bottom - 1, ..s } }, to) }
 fn line_at(r: RECT, to: Option<HWND>) -> windows::core::Result<HWND> {
-    let mut style = win::floating("AntiBloat.Edge");
+    let mut style = win::floating("Hyper.Edge");
     style.rect = r;
     let (edge, _) = win::open(Edge { to }, style)?;
     let mut line = Surface::default();
@@ -146,7 +146,7 @@ impl Dock {
         let mut old = std::mem::take(&mut self.list);
         let mut entry = |id: &str, pinned: bool| {
             // Look up names every time, the app list is empty right after the start
-            let name = match id { "own:view" => "Viewer", "own:files" => "Files", "own:settings" => "AntiBloat", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:clip" => "BloatClip", "own:term" => "BloatTerm", "own:board" => "BloatBoard", "own:web" => "BloatBrowser", "own:music" => "BloatMusic", "own:cord" => "BloatCord", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
+            let name = match id { "own:view" => "Viewer", "own:files" => "Files", "own:settings" => "Hyper", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:clip" => "hClip", "own:term" => "hTerm", "own:board" => "hBoard", "own:web" => "hBrowser", "own:music" => "hMusic", "own:cord" => "hCord", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
             let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
             let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
             if let Some(n) = old.iter().position(|e| e.id == id) { let e = old.remove(n); return Entry { name, windows: vec![], pinned, kind, ..e }; }
@@ -233,7 +233,7 @@ impl Dock {
                     let mark = e.mark.now();
                     let on = ((mark - 0.35) / 0.65).clamp(0.0, 1.0);
                     if on > 0.02 && let Some(g) = color { c.glow(rect(i.x + k * 0.28, i.y + k * 0.42, k * 0.44, k * 0.4), k * 0.2, k * 0.42, g.a(0.3 * on)); }
-                    if e.id == "start" { if t.linux { dots(c, i, t.mark()) } else { start_mark(c, i, t.strong, t.ring) } }
+                    if e.id == "start" { if t.linux { dots(c, i, t.mark()) } else { start_mark(c, i, t.strong) } }
                     else if e.id == "own:bin" { bin(c, i, &t, super::bin_full()); }
                     else if let Some(p) = picture { c.image(&p, i, 0.0, 1.0); }
                     else if super::bare(&address, self.pixels()) { super::tile(c, i, &e.name); }
@@ -448,14 +448,13 @@ pub(super) fn dots(c: &Canvas, r: Rect, color: Color) {
     for i in 0..9 { let (x, y) = (r.x + r.w / 2.0 + ((i % 3) as f32 - 1.0) * 6.5 * k, r.y + r.h / 2.0 + 1.0 + ((i / 3) as f32 - 1.0) * 6.5 * k); c.round(rect(x - 1.7 * k, y - 1.7 * k, 3.4 * k, 3.4 * k), 1.7 * k, color); }
 }
 
-pub fn start_mark(c: &Canvas, r: Rect, color: Color, last: Color) {
-    let k = r.w * 0.27;
-    let g = r.w * 0.07;
-    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    for (a, b, s) in [(-1.0, -1.0, 1.0), (1.0, -1.0, 1.0), (-1.0, 1.0, 1.0), (1.0, 1.0, 0.42f32)] {
-        let (cx, cy) = (x + a * (g / 2.0 + k / 2.0), y + b * (g / 2.0 + k / 2.0));
-        c.round(rect(cx - k * s / 2.0, cy - k * s / 2.0, k * s, k * s), k * s * 0.28, if s < 1.0 { last } else { color });
-    }
+pub fn start_mark(c: &Canvas, r: Rect, color: Color) {
+    // The sign of Hyper as in `assets/icons.py`: an H that leans forward, its crossbar cut free
+    let (k, x, y) = (r.h * 0.62 / 140.0, r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let bar = |left: f32, top: f32, w: f32, h: f32| { let at = |a: f32, b: f32| (x + (a + (198.0 - b) * 0.16 - 128.0) * k, y + (b - 128.0) * k); c.poly(&[at(left, top), at(left + w, top), at(left + w, top + h), at(left, top + h)], true, color, None); };
+    bar(50.0, 58.0, 41.0, 140.0);
+    bar(143.0, 58.0, 41.0, 140.0);
+    bar(102.0, 113.0, 30.0, 30.0);
 }
 
 pub fn app_at(h: HWND, p: POINT) -> Option<String> {
@@ -560,7 +559,7 @@ mod tests {
         let screen = crate::monkey::furnish(true, "dark");
         for material in ["solid", "frost", "clear", "paper"] { for float in ["0", "8"] {
             for (k, v) in [("material", material), ("dock_float", float)] { config::set_for_test(k, v); }
-            let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+            let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(screen) }, win::floating("Hyper.Test")).unwrap();
             let mut d = v.borrow_mut();
             d.list = ["start", "a", "b", "c"].map(|id| Entry { id: id.into(), name: id.into(), windows: vec![], pinned: false, kind: 0, lift: Glide::at(0.0), mark: Glide::at(0.0), hop: None }).into();
             let w = d.width();
@@ -576,7 +575,7 @@ mod tests {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         config::set_for_test("design", "linux");
         config::set_for_test("dock_preview", "off");
-        let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(Screen { scale: 1.0, ..win::screens()[0] }) }, win::floating("AntiBloat.Test")).unwrap();
+        let (_, v) = win::open(Dock { shown: Glide::at(1.0), ..fresh(Screen { scale: 1.0, ..win::screens()[0] }) }, win::floating("Hyper.Test")).unwrap();
         let mut d = v.borrow_mut();
         let all = apps::all();
         let entry = |id: &str, name: &str, n: usize| Entry { id: id.into(), name: name.into(), windows: vec![0; n], pinned: false, kind: 0, lift: Glide::at(0.0), mark: Glide::at(match n { 0 => 0.0, 1 => 0.35, _ => 1.0 }), hop: None };
@@ -611,7 +610,7 @@ mod tests {
             let screen = Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale, ..crate::monkey::furnish(true, "dark") };
             for (edge, align, bar) in [("left", "start", "top"), ("right", "middle", "top"), ("left", "start", "bottom"), ("bottom", "middle", "top"), ("bottom", "start", "top")] {
                 for (k, v) in [("dock_long", "on"), ("dock_edge", edge), ("dock_align", align), ("bar_edge", bar), ("dock_zoom", "off"), ("dock_bin", "on")] { config::set_for_test(k, v); }
-                let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+                let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("Hyper.Test")).unwrap();
                 let mut d = v.borrow_mut();
                 d.me = h;
                 d.refresh();
@@ -640,7 +639,7 @@ mod tests {
         config::change(|c| c.pins = Some((0..34).map(|n| format!("test.app{n}")).collect()));
         for bar in ["top", "bottom"] { for align in ["start", "middle"] { for edge in ["left", "right"] {
             for (k, v) in [("dock_edge", edge), ("bar_edge", bar), ("dock_align", align), ("dock_size", "64"), ("bar_height", "48")] { config::set_for_test(k, v); }
-            let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+            let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("Hyper.Test")).unwrap();
             let mut d = v.borrow_mut();
             d.me = h;
             d.refresh();
@@ -660,7 +659,7 @@ mod tests {
         config::set_for_test("dock_count", "on");
         for (edge, float, align) in [("left", "0", "middle"), ("right", "0", "start"), ("left", "10", "start"), ("right", "10", "middle"), ("bottom", "10", "start")] {
             for (k, v) in [("dock_edge", edge), ("dock_float", float), ("dock_align", align), ("dock_bin", "on")] { config::set_for_test(k, v); }
-            let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+            let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("Hyper.Test")).unwrap();
             let mut d = v.borrow_mut();
             d.me = h;
             d.refresh();
@@ -736,7 +735,7 @@ mod tests {
         let app = |n: &str| apps::App { id: format!("test.{n}"), name: n.into(), target: String::new(), kind: 0 };
         sh(|s| { s.apps = std::rc::Rc::new(["A", "B", "c", "d", "e"].map(app).to_vec()); s.windows = ["c", "d", "e"].iter().enumerate().map(|(i, n)| open::Window { h: i as isize + 1, title: n.to_string(), app: format!("test.{n}"), exe: String::new() }).collect(); s.front = 0; });
         config::change(|c| c.pins = Some(vec!["test.A".into(), "test.B".into()]));
-        let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("AntiBloat.Test")).unwrap();
+        let (h, v) = win::open(Dock { shown: Glide::at(1.0), out: true, ..fresh(screen) }, win::floating("Hyper.Test")).unwrap();
         { let mut d = v.borrow_mut(); d.me = h; d.message(REDRAW, WPARAM(0), LPARAM(0)); }
         let send = |m: u32, w: usize, x: f32| { v.borrow_mut().message(m, WPARAM(w), LPARAM((x * screen.scale) as isize | ((60.0 * screen.scale) as isize) << 16)); };
         let names = || v.borrow().list.iter().map(|e| if e.id == "start" { "|".to_string() } else { format!("{}{}", e.name, if e.pinned { "*" } else { "" }) }).collect::<Vec<_>>().join(" ");

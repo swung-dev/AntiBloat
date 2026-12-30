@@ -49,7 +49,7 @@ impl Window {
     fn paint_nav(&self, k: &Kit<Hit>) {
         let (c, t) = (k.c, k.t);
         if let Some(i) = shell::icon("own:music", (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
-        k.say("BloatMusic", rect(42.0, 0.0, 110.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
+        k.say("hMusic", rect(42.0, 0.0, 110.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
         for (n, (p, glyph, name)) in PAGES.iter().enumerate() {
             let r = rect(10.0, TOP + 6.0 + n as f32 * 37.0, NAV - 20.0, 34.0);
             let on = *p == self.page || self.page == Page::Fonts && *p == Page::Of(Group::Letters);
@@ -199,7 +199,7 @@ impl Window {
         let (c, t) = (k.c, k.t);
         let say = |s: &str, y: f32| { let h = height(s, text(12.5), w - 4.0); c.lines(s, rect(x + 2.0, y, w - 4.0, h + 4.0), text(12.5), t.ash); y + h + 12.0 };
         if self.plugins.is_empty() {
-            y = say("Small programs of other people that add something to Spotify: lyrics, bookmarks, a bin for songs, and a marketplace with hundreds more. The one of AntiBloat is among them. It brings likes, the queue and lyrics into the bar.", y);
+            y = say("Small programs of other people that add something to Spotify: lyrics, bookmarks, a bin for songs, and a marketplace with hundreds more. The one of Hyper is among them. It brings likes, the queue and lyrics into the bar.", y);
             y = say("They were made for Spicetify, which is loaded from GitHub for this, about 25 MB. Spotify closes for a moment.", y);
             if self.busy { k.say("One moment", rect(x + 2.0, y, w, 32.0), medium(13.0), t.strong); } else { let bw = Kit::<Hit>::wide("", "Add the plugins", ""); k.button("", "Add the plugins", "", x + bw, y, true, Hit::AddPlugins); }
             return y + 40.0;

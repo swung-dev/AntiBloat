@@ -100,14 +100,14 @@ pub fn user_dword(path: &str, name: &str) -> Option<u32> { dword(Root::User, pat
 #[cfg(test)]
 mod tests {
     use super::*;
-    const P: &str = r"Software\AntiBloat.Test\reg\deep";
+    const P: &str = r"Software\Hyper Desktop.Test\reg\deep";
     #[test]
     fn round_trip_leaves_nothing_behind() {
         let _ = remove(Root::User, P, "n");
-        remove_empty(Root::User, P, r"Software\AntiBloat.Test\reg");
+        remove_empty(Root::User, P, r"Software\Hyper Desktop.Test\reg");
         let made = write(Root::User, P, "n", &Raw::dword(7)).unwrap();
         assert_eq!(dword(Root::User, P, "n"), Some(7));
-        assert!(made.as_deref().unwrap().starts_with(r"Software\AntiBloat.Test"));
+        assert!(made.as_deref().unwrap().starts_with(r"Software\Hyper Desktop.Test"));
         write(Root::User, P, "s", &Raw::text("häß")).unwrap();
         assert_eq!(string(Root::User, P, "s").as_deref(), Some("häß"));
         remove(Root::User, P, "n").unwrap();
@@ -115,8 +115,8 @@ mod tests {
         assert!(exists(Root::User, P), "still holds a value");
         remove(Root::User, P, "s").unwrap();
         remove(Root::User, P, "never there").unwrap();
-        remove_empty(Root::User, P, r"Software\AntiBloat.Test\reg");
-        assert!(!exists(Root::User, r"Software\AntiBloat.Test\reg"));
+        remove_empty(Root::User, P, r"Software\Hyper Desktop.Test\reg");
+        assert!(!exists(Root::User, r"Software\Hyper Desktop.Test\reg"));
         assert!(exists(Root::User, "Software"));
     }
 }
