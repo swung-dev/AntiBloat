@@ -28,6 +28,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
     ("\u{E8BD}", "BloatCord", "Discord in our design and in a window of its own, without the shop around it. Stays beside the clock, and mutes from every program during a call.", "open:cord"),
+    ("\u{E8F2}", "BloatGram", "Telegram in our design and in a window of its own. Sign in with your number and the code from your phone. Stays beside the clock.", "open:gram"),
     ("\u{E774}", "BloatBrowser, new from the ground", "On Mozilla's engine instead of the one of Edge. Limits for memory and processor, Leak Guard, Airlock, Spaces, Hyper Private and more.", "open:web"),
     ("\u{E8D6}", "BloatMusic", "Another look for Spotify: colours, glass, pictures, GIFs or films behind it, letters, motion and plugins. Seen at once, taken out at any time.", "open:music"),
     ("\u{E823}", "Background", "What runs without a window, and whether anybody needs it. End it, or keep it closed.", "idle"),

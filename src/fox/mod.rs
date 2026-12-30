@@ -3,8 +3,8 @@
 mod brand;
 mod signed;
 
-use crate::{sys::net, ui::win};
-use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::{BOOL, w}};
+use crate::{cord::App, sys::net, ui::win};
+use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::BOOL};
 use std::{collections::BTreeSet, io::{Error, Result}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command};
 
 // All files of `inside`: name and content
@@ -19,9 +19,8 @@ const SYSTEM: &str = "win64-aarch64";
 /// The window that sends reports about crashes, updating by itself, an AI runtime, and what belongs to an installed Firefox. Beginnings of names in the main folder.
 const NOBODY: &[&str] = &["crashreporter", "updater", "update-settings", "maintenanceservice", "default-browser-agent", "pingsender", "private_browsing", "nmhproxy", "onnxruntime", "mozinference", "mozwer", "microsoft.", "coremessagingxp", "marshal", "removed-files", "precomplete", "uninstall"];
 
-/// Folders of the two profiles: the browser and BloatCord
+/// Folder of the profile of the browser. BloatCord and BloatGram have their own, see `App::id`.
 const WEB: &str = "profile";
-pub const CORD: &str = "cord";
 
 fn no(s: impl Into<String>) -> Error { Error::other(s.into()) }
 /// With a `portable.txt` beside the program the browser lives beside it as well, on a stick for example
@@ -118,16 +117,16 @@ pub fn start(private: bool, url: Option<&str>) -> Result<()> {
 }
 /// Our part is put in new, unless something of the engine runs: half old and half new would not fit together
 fn ready(v: &str, d: &Path) { if windows().is_empty() && let Err(e) = put(d).and_then(|()| brand::make(d, v, ICON)) { crate::log(&format!("browser: {e}")); } look(); }
-/// Starts BloatCord, or shows it if it runs
-pub fn cord() -> Result<()> {
+/// Starts BloatCord or BloatGram, or shows it if it runs
+pub fn page(app: App) -> Result<()> {
     let (v, d) = engine().ok_or_else(|| no("The engine is missing"))?;
-    std::fs::create_dir_all(home().join(CORD))?;
+    std::fs::create_dir_all(home().join(app.id()))?;
     ready(&v, &d);
-    bare(&d, CORD).spawn().map(|_| ())
+    bare(&d, app.id()).spawn().map(|_| ())
 }
-/// Whether a window of the engine is the one of BloatCord (`System.mark`)
-pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("AntiBloat.Cord")).is_invalid() } }
-pub fn cord_window() -> Option<HWND> { windows().into_iter().find(|h| is_cord(*h)) }
+/// Whether a window of the engine is the one of BloatCord or BloatGram (`System.mark`)
+pub fn page_of(h: HWND) -> Option<App> { App::ALL.into_iter().find(|a| unsafe { !GetPropW(h, &windows::core::HSTRING::from(a.class())).is_invalid() }) }
+pub fn window_of(app: App) -> Option<HWND> { windows().into_iter().find(|h| page_of(*h) == Some(app)) }
 /// All windows of the engine, also hidden ones
 fn windows() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
@@ -140,7 +139,7 @@ fn windows() -> Vec<HWND> {
 }
 /// Its windows are gone before the browser itself hears of it. The same again brings them back, and the browser may ask who is there first (`Acts.panic`).
 pub fn panic() {
-    let l: Vec<HWND> = windows().into_iter().filter(|h| !is_cord(*h)).collect();
+    let l: Vec<HWND> = windows().into_iter().filter(|h| page_of(*h).is_none()).collect();
     if l.is_empty() { return; }
     for h in l { unsafe { if IsWindowVisible(h).as_bool() { let _ = ShowWindowAsync(h, SW_HIDE); } } }
     std::thread::spawn(|| if let Err(e) = tell(WEB, "panic") { crate::log(&format!("browser: {e}")); });
@@ -175,7 +174,7 @@ pub fn look() {
     let (t, cf) = (crate::ui::theme().whole(), crate::config::cfg());
     // Colours that let something through become whole ones on the ground
     let c = |c: crate::ui::draw::Color| format!("#{:06x}", crate::ui::draw::Color(t.back.0, 1.0).mix(crate::ui::draw::Color(c.0, 1.0), c.1).0);
-    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32, "cord": { "place": &cf.cord.place, "design": cf.cord.design, "stay": cf.cord.stay, "unseen": cf.cord.unseen } }).to_string();
+    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32, "cord": { "place": &cf.cord.place, "design": cf.cord.design, "stay": cf.cord.stay, "unseen": cf.cord.unseen }, "gram": { "design": cf.gram.design, "stay": cf.gram.stay, "unseen": cf.gram.unseen, "ghost": cf.gram.ghost, "kept": cf.gram.kept, "ads": cf.gram.ads, "copy": cf.gram.copy } }).to_string();
     let f = home().join("look.json");
     if std::fs::read_to_string(&f).is_ok_and(|o| o == s) { return; }
     let _ = std::fs::write(f, s);
@@ -262,6 +261,14 @@ mod tests {
         assert!(used.len() > 30 && used.iter().all(|p| list.contains(&format!(" {p}: \""))), "{:?}", used.iter().filter(|p| !list.contains(&format!(" {p}: \""))).collect::<Vec<_>>());
         assert!(!css.contains("url(") && !css.contains("@import") && !css.contains("http"));
         assert_eq!(css.matches('{').count(), css.matches('}').count());
+    }
+    /// What stands beside Telegram asks for nothing outside, and what others wanted to disappear is never kept
+    #[test]
+    fn nothing_of_bloatgram_goes_outside() {
+        let text = |n: &str| String::from_utf8(INSIDE.iter().find(|f| f.0 == n).unwrap().1.to_vec()).unwrap();
+        for n in ["telegram.css", "gram.js", "actors/BloatGramChild.sys.mjs"] { let t = text(n); assert!(!["url(", "@import", "http:", "https:", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"].iter().any(|w| t.contains(w)), "{n}"); assert_eq!(t.matches('{').count(), t.matches('}').count(), "{n}"); }
+        let js = text("gram.js");
+        assert!(js.contains("ttl_period") && js.contains("ttl_seconds") && js.matches("fleeting(").count() == 2);
     }
     /// Loads the real one into the temp folder
     #[test]

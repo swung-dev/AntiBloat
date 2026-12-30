@@ -651,6 +651,7 @@ pub fn settings_menu(at: POINT, up: bool) {
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
         item("\u{E774}", "BloatBrowser", || sys::ourselves("--web")),
         item("\u{E8BD}", "BloatCord", || sys::ourselves("--cord")),
+        item("\u{E8F2}", "BloatGram", || sys::ourselves("--gram")),
         item("\u{E8D6}", "BloatMusic", || sys::ourselves("--music")),
         item("\u{E714}", "BloatClip", || sys::ourselves("--clip")),
         item("\u{E756}", "BloatTerm", || sys::ourselves("--term")),

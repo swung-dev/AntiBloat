@@ -278,11 +278,13 @@ impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec
 pub struct Music { pub size: Option<(i32, i32, bool)>, /** Spotify gives memory back while nobody looks at it */ pub rests: bool }
 impl Default for Music { fn default() -> Music { Music { size: None, rests: true } } }
 
-/// BloatCord
+/// BloatCord and BloatGram
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
-pub struct Cord { /** stable, ptb or canary */ pub place: String, /** Discord wears our design */ pub design: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool }
-impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false } } }
+pub struct Cord { /** stable, ptb or canary */ pub place: String, /** The page wears our design */ pub design: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool,
+    // Only for BloatGram, see `gram.js`. Telegram does not allow them, so they are off until somebody wants them.
+    /** Reading, typing and being online are not said */ pub ghost: bool, /** Deleted and changed messages stay */ pub kept: bool, /** No ads in channels */ pub ads: bool, /** Copying where a chat does not allow it */ pub copy: bool }
+impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false, ghost: false, kept: false, ads: false, copy: false } } }
 
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -328,6 +330,8 @@ pub struct Config {
     pub term: Terminal,
     pub music: Music,
     pub cord: Cord,
+    /// BloatGram. It has only one `place`.
+    pub gram: Cord,
     pub board: Board,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,

@@ -1,0 +1,79 @@
+/* Telegram in the design of AntiBloat. The page keeps most of its look in values of its own, so those come first. The colours --b-… come from `cord.sys.mjs`. */
+
+/* ---- Colours and letters: Telegram's own names for them. A chat may bring a theme of its own, hence .chat ---- */
+:root, :root.night, .night, .chat, .chat .bubbles, .bubble, .popup {
+  --primary-color: var(--b-accent) !important; --primary-color-rgb: var(--b-accent-rgb) !important; --light-primary-color: color-mix(in srgb, var(--b-ink) 7%, transparent) !important; --light-filled-primary-color: var(--b-raised) !important; --dark-primary-color: var(--b-accent-soft) !important;
+  --surface-color: var(--b-card) !important; --surface-color-rgb: var(--b-card-rgb) !important; --background-color: var(--b-back) !important; --background-color-rgb: var(--b-back-rgb) !important; --border-color: var(--b-line) !important;
+  --primary-text-color: var(--b-ink) !important; --primary-text-color-rgb: var(--b-ink-rgb) !important; --secondary-text-color: var(--b-quiet) !important; --light-secondary-text-color: color-mix(in srgb, var(--b-ink) 7%, transparent) !important; --light-filled-secondary-text-color: var(--b-raised) !important; --secondary-color: var(--b-quiet) !important; --link-color: var(--b-link) !important;
+  --danger-color: var(--b-bad) !important; --green-color: var(--b-good) !important; --avatar-online-color: var(--b-good) !important; --chatlist-status-color: var(--b-quiet) !important; --chatlist-pinned-color: var(--b-quiet) !important; --badge-text-color: var(--b-on) !important; --premium-color: var(--b-soft) !important; --premium-gradient: var(--b-raised) !important;
+  --menu-background-color: var(--b-raised) !important; --menu-backdrop-filter: none !important; --input-search-background-color: var(--b-raised) !important; --input-search-border-color: transparent !important; --input-placeholder-color: var(--b-quiet) !important; --input-message-placeholder-color: var(--b-quiet) !important; --old-input-background-color: var(--b-raised) !important; --chat-input-background: var(--b-card) !important;
+  --section-box-shadow-color: transparent !important; --section-box-shadow-big-color: transparent !important; --column-box-shadow-color: transparent !important; --menu-box-shadow-color: #0008 !important; --scrollbar-color: var(--b-line) !important; --monospace-text-color: var(--b-ink) !important; --poll-circle-color: var(--b-quiet) !important; --message-status-color: var(--b-quiet) !important;
+  --font-regular: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; --font-rounded: "Segoe UI Variable Display", "Segoe UI", sans-serif !important; --font-heading: "Segoe UI Variable Display", "Segoe UI", sans-serif !important; --font-monospace: "Cascadia Mono", Consolas, monospace !important; --font-weight-bold: 600 !important;
+}
+/* Names, replies and links in one calm colour instead of one for everybody */
+.chat .bubbles, .bubble, .bubble .reply, .bubble .webpage, .chat-input, .topbar { --peer-color: var(--b-soft) !important; --peer-color-rgb: var(--b-soft-rgb) !important; --message-primary-color: var(--b-soft) !important; }
+.bubble.is-in { --message-background-color: var(--b-card) !important; }
+.bubble.is-out { --message-background-color: var(--b-raised) !important; }
+.bubble { --message-out-background-color: var(--b-raised) !important; --light-message-out-background-color: color-mix(in srgb, var(--b-ink) 7%, transparent) !important; --light-filled-message-out-background-color: var(--b-line) !important; --dark-message-out-background-color: var(--b-line) !important; --message-out-primary-color: var(--b-soft) !important; --light-message-out-primary-color: color-mix(in srgb, var(--b-ink) 7%, transparent) !important; --message-out-gradient-display: none !important; --message-out-gradient-solid-color: var(--b-raised) !important; --message-out-status-color: var(--b-quiet) !important; --message-out-audio-play-button-color: var(--b-on) !important; --message-highlighting-color: color-mix(in srgb, var(--b-ink) 8%, transparent) !important; }
+.avatar-gradient, .avatar-like { --avatar-color-top: var(--b-line) !important; --avatar-color-bottom: var(--b-line) !important; --color-top: var(--b-line) !important; --color-bottom: var(--b-line) !important; }
+.avatar-gradient { color: var(--b-ink) !important; }
+html, body { background: var(--b-back) !important; }
+body, button, input, textarea, .input-message-input { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+::selection { background: color-mix(in srgb, var(--b-ink) 26%, transparent) !important; }
+
+/* ---- No pictures behind anything ---- */
+[class*="_CanvasCommon_"], [class*="_GradientCanvas_"] { display: none !important; }
+[class*="_Layer_"], [class*="_Slot_"] { background: var(--b-back) !important; }
+
+/* ---- Cards on the ground ---- */
+.sidebar { border-radius: var(--b-card-round) !important; box-shadow: none !important; }
+.topbar, .chat-input-wrapper, .rows-wrapper, .rows-wrapper-row, .pinned-container { border-radius: var(--b-card-round) !important; box-shadow: none !important; }
+.z-depth-1 { box-shadow: none !important; }
+.sidebar-header__title, .main-sidebar-title { font: 650 16px "Segoe UI Variable Display", "Segoe UI", sans-serif !important; letter-spacing: -.01em; }
+.input-search-input, .input-field-border { border-radius: var(--b-round) !important; }
+.menu-horizontal-gradient-container, .menu-horizontal-gradient { background: none !important; }
+.menu-horizontal-gradient { display: none !important; }
+
+/* ---- Chats ---- */
+.chatlist-chat { border-radius: 10px !important; }
+.chatlist-chat:hover { background: color-mix(in srgb, var(--b-ink) 4%, transparent) !important; }
+.chatlist-chat.active { background: var(--b-raised) !important; --primary-text-color: var(--b-ink) !important; }
+.chatlist-chat.active :is(.peer-title, .row-title, .row-subtitle, .dialog-subtitle, .user-last-message, .message-time, .i18n, .primary-text) { color: var(--b-ink) !important; }
+.chatlist-chat.active :is(.message-time, .row-title-right, .row-title-right *) { color: var(--b-quiet) !important; background: none !important; }
+.badge, .dialog-subtitle-badge { background: var(--b-accent) !important; color: var(--b-on) !important; font-weight: 650 !important; }
+.badge.badge-gray, .dialog-subtitle-badge.badge-gray, .is-muted .dialog-subtitle-badge { background: var(--b-line) !important; color: var(--b-soft) !important; }
+.btn-new-menu { background: var(--b-raised) !important; color: var(--b-ink) !important; border-radius: calc(var(--b-round) * 1.4) !important; width: 46px !important; height: 46px !important; }
+.btn-new-menu:hover { background: var(--b-line) !important; }
+
+/* ---- Messages: quiet areas without tails ---- */
+.bubble-tail { display: none !important; }
+.bubble-content, .bubble-content-background { border-radius: 13px !important; box-shadow: none !important; }
+.bubble .colored-name, .bubble .colored-name .peer-title, .bubble .reply-title, .webpage-name { color: var(--b-soft) !important; font-weight: 600 !important; }
+[class*="member-tag"] { background: none !important; color: var(--b-quiet) !important; font-weight: 500 !important; }
+.document-ico { background: var(--b-line) !important; color: var(--b-ink) !important; border-radius: 10px !important; }
+.document-ico::after { display: none !important; }
+.bubble.service .service-msg, .bubble.is-date .service-msg { background: var(--b-back) !important; color: var(--b-quiet) !important; backdrop-filter: none !important; font-weight: 500 !important; font-size: 12px !important; }
+.bubble .time, .bubble .time-inner { color: var(--b-quiet) !important; }
+.bubble a:not(.btn-primary, .reply, .webpage) { color: var(--b-link) !important; }
+.bubble a.webpage-name, .bubble .webpage-name a { color: var(--b-quiet) !important; }
+.chatlist-chat.active { --avatar-online-color: var(--b-good) !important; }
+.reaction { --chosen-background-color: var(--b-line) !important; border-radius: 9px !important; }
+
+/* ---- Menus and boxes ---- */
+.btn-menu { border: 1px solid var(--b-line) !important; border-radius: calc(var(--b-round) * 1.2) !important; box-shadow: 0 12px 34px #0009 !important; }
+.btn-menu-item { border-radius: 8px !important; }
+.popup-container { border-radius: calc(var(--b-round) * 1.6) !important; border: 1px solid var(--b-line); }
+.btn-primary:not(.btn-primary-transparent, .btn-secondary) { color: var(--b-on) !important; }
+.btn-primary { text-transform: none !important; border-radius: var(--b-round) !important; font-weight: 600 !important; letter-spacing: 0 !important; }
+.chat-input-control .btn-primary, .chat-input-control .btn-primary * { color: var(--b-ink) !important; }
+.sidebar-left-section-name, .sidebar-left-section-name *, .webpage-name { color: var(--b-quiet) !important; }
+.btn-send, .btn-send-container .btn-circle { color: var(--b-on) !important; }
+
+/* ---- Signing in ---- */
+[class*="_pageSign"], [class*="_cardsContainer_"] > [class*="_card_"] { background: var(--b-card) !important; border-radius: calc(var(--b-round) * 1.6) !important; box-shadow: none !important; }
+
+/* ---- Settings: quiet icons, and no shop. Only the row of Premium has this gradient, in every language. ---- */
+.row-icon-colored { background: none !important; color: var(--b-quiet) !important; }
+.row-icon-colored .row-icon-icon { color: var(--b-quiet) !important; }
+.sidebar-left-section-container:has(.row-icon[style*="--premium-gradient"]) { display: none !important; }
+.chat-tips-mount, .stories-list, .btn-gift, .chat-input .gift, .chat-input-control :is([class*="gift"]), .premium-icon, [class*="_storiesList_"], [class*="premium-promo"] { display: none !important; }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.45.0
+
+**BloatGram**
+- New: Telegram in a window of its own and in our design. Sign in with your number and the code from your phone, or scan the QR code. No key and no developer account are needed.
+- It is Telegram's own page, so chats, groups, channels, voice messages, stickers, polls, folders, several accounts and calls come from Telegram itself.
+- No patterned wallpapers, no tails, no colour for everybody's name, and no stories, Premium, Business or gifts in the way. It follows light, dark and your accent.
+- Closed it stays beside the clock and shows how many chats are unread. It can be black in shared screens.
+- Four switches in the menu of the icon, all off at first: ghost (does not say that you read, type or are online, until you answer), deleted and changed messages stay, no ads in channels, and copying where a chat does not allow it. Telegram's rules do not allow them in other apps, so AntiBloat asks before it switches one on.
+- View-once and self-deleting messages still disappear
+
 ## 1.44.0
 
 **BloatCord**

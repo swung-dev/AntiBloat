@@ -1,6 +1,6 @@
 //! BloatBrowser. The browser itself runs in the engine (`fox`). Here is only its start, and the small window that loads the engine the first time.
 use crate::{
-    config, files::ops, fox, shell::{self, sh},
+    config, cord::App, files::ops, fox, shell::{self, sh},
     ui::{draw::*, kit::{self, Kit}, theme, win::{self, DONE, View}},
 };
 use windows::{
@@ -24,12 +24,12 @@ pub fn run(args: &[String]) {
     }
     unsafe { let _ = OleInitialize(None); }
     if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); }
-    window(private, url, why, false);
+    window(private, url, why, None);
 }
-/// BloatCord needs the same engine
-pub fn load_for_cord() { if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); } window(false, None, None, true); }
-fn window(private: bool, url: Option<String>, why: Option<String>, cord: bool) {
-    let Ok(h) = made(0.0, private, url, why, cord).inspect_err(|e| crate::log(&format!("browser: {e}"))) else { return };
+/// BloatCord and BloatGram need the same engine
+pub fn load_for(app: App) { if !crate::first("AntiBloat.Browser") && let Some(h) = win::other(CLASS) { return win::call_over(h); } window(false, None, None, Some(app)); }
+fn window(private: bool, url: Option<String>, why: Option<String>, page: Option<App>) {
+    let Ok(h) = made(0.0, private, url, why, page).inspect_err(|e| crate::log(&format!("browser: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, SW_SHOWNORMAL); }
     win::focus(h);
     win::run(|_| false);
@@ -38,11 +38,11 @@ fn window(private: bool, url: Option<String>, why: Option<String>, cord: bool) {
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit { Min, Max, Close, Load }
-struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** For BloatCord, not for the browser */ cord: bool, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
+struct Window { me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, private: bool, url: Option<String>, why: Option<String>, /** Not for the browser, but for one of these */ page: Option<App>, /** Bytes that are there, and all of them */ loads: Option<(usize, usize)> }
 /// `scale`: only for tests, 0 uses the screen's
-fn made(scale: f32, private: bool, url: Option<String>, why: Option<String>, cord: bool) -> windows::core::Result<HWND> {
+fn made(scale: f32, private: bool, url: Option<String>, why: Option<String>, page: Option<App>) -> windows::core::Result<HWND> {
     let (s, place) = kit::place(None, (560.0, 330.0), (560.0, 330.0), scale);
-    let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, private, url, why, cord, loads: None };
+    let v = Window { me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, private, url, why, page, loads: None };
     let (h, v) = win::open(v, win::Style { class: "AntiBloat.Browser", title: "BloatBrowser", style: WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
@@ -72,8 +72,8 @@ impl Window {
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
             let k = Kit::new(c, t, self.hover);
-            let name = if self.cord { "BloatCord" } else { "BloatBrowser" };
-            if let Some(i) = shell::icon(if self.cord { "own:cord" } else { "own:web" }, (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
+            let name = self.page.map_or("BloatBrowser", App::name);
+            if let Some(i) = shell::icon(self.page.map_or("own:web", App::tile), (18.0 * self.scale).round() as i32) { c.image(&i, rect(15.0, 13.0, 18.0, 18.0), 0.0, 1.0); }
             k.say(name, rect(42.0, 0.0, 160.0, TOP), medium(12.5), if self.active { t.strong } else { t.ash });
             let (x, w) = (34.0, self.w - 68.0);
             let mut y = TOP + 22.0;
@@ -124,7 +124,7 @@ impl View for Window {
             DONE_WITH => {
                 let r = *unsafe { Box::from_raw(w.0 as *mut Result<(), String>) };
                 self.loads = None;
-                match r.and_then(|()| if self.cord { crate::sys::ourselves("--cord"); Ok(()) } else { fox::start(self.private, self.url.as_deref()).map_err(|e| e.to_string()) }) { Ok(()) => win::post(self.me, WM_CLOSE, 0, 0), Err(e) => { self.why = Some(e); self.paint(); } }
+                match r.and_then(|()| if let Some(a) = self.page { crate::sys::ourselves(a.word()); Ok(()) } else { fox::start(self.private, self.url.as_deref()).map_err(|e| e.to_string()) }) { Ok(()) => win::post(self.me, WM_CLOSE, 0, 0), Err(e) => { self.why = Some(e); self.paint(); } }
             }
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
@@ -156,7 +156,7 @@ mod tests {
         monkey::apart("web");
         for theme in ["dark", "light"] {
             monkey::furnish(true, theme);
-            let h = made(1.0, false, None, None, false).unwrap();
+            let h = made(1.0, false, None, None, None).unwrap();
             let v = win::find(h).unwrap();
             for step in 0..4 {
                 let mut b = v.borrow_mut();

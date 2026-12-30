@@ -45,7 +45,7 @@ function rest() {
   part("page", () => ChromeUtils.registerWindowActor("BloatPage", { parent: { esModuleURI: "resource://bloat/actors/BloatPageParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatPageChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {}, input: { capture: true }, change: { capture: true }, submit: { capture: true }, click: { capture: true }, pagehide: {} } }, matches: ["https://*/*", "http://*/*", "file:///*"], allFrames: true, messageManagerGroups: ["browsers"] }));
   part("cookies", () => Cookies.begin());
   part("words", () => Words.begin());
-  // The same engine with another profile, and a window that only shows Discord
+  // The same engine with another profile, and a window that only shows Discord or Telegram
   if (Cord.is()) return cord();
   part("logins", () => Logins.begin());
   part("guard", () => Guard.begin());
@@ -78,7 +78,8 @@ function rest() {
 }
 
 function cord() {
-  part("page of Discord", () => ChromeUtils.registerWindowActor("BloatCord", { parent: { esModuleURI: "resource://bloat/actors/BloatCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatCordChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"], messageManagerGroups: ["browsers"] }));
+  if (Cord.page.id === "gram") part("page of Telegram", () => ChromeUtils.registerWindowActor("BloatGram", { parent: { esModuleURI: "resource://bloat/actors/BloatCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatGramChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://web.telegram.org/*"], messageManagerGroups: ["browsers"] }));
+  else part("page of Discord", () => ChromeUtils.registerWindowActor("BloatCord", { parent: { esModuleURI: "resource://bloat/actors/BloatCordParent.sys.mjs" }, child: { esModuleURI: "resource://bloat/actors/BloatCordChild.sys.mjs", events: { DOMWindowCreated: {}, DOMContentLoaded: {} } }, matches: ["https://discord.com/*", "https://ptb.discord.com/*", "https://canary.discord.com/*"], messageManagerGroups: ["browsers"] }));
   part("cord", () => Cord.begin());
-  Services.obs.addObserver(win => { part("window", () => Windows.icon(win, "cord.ico")); part("cord", () => Cord.dress(win)); }, "browser-delayed-startup-finished");
+  Services.obs.addObserver(win => { part("window", () => Windows.icon(win, Cord.page.icon)); part("cord", () => Cord.dress(win)); }, "browser-delayed-startup-finished");
 }
