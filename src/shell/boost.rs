@@ -1,5 +1,5 @@
 //! While a game is in front, the programs behind it step back, and Windows gives full power. As soon as something else is in front, all of it goes back.
-//! Never touched: the game and what lies in its folder, services, Windows' own programs, whatever runs as administrator, and programs that are heard.
+//! Never touched: the game, what lies in its folder, what started it and what it starts, services, Windows' own programs, whatever runs as administrator, and programs that are heard.
 use crate::{config::{self, cfg}, debloat::{facts, quiet}, sys::{audio, kinds, procs::{self, Lister, Raw}, windows as open}, ui::win};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf, sync::{Condvar, Mutex}, time::{Duration, Instant}};
@@ -103,16 +103,29 @@ fn may(p: &Raw, path: &str, game: &str, session: u32, windows: &str, loud: &Hash
     let home = game.rsplit_once('\\').map_or(game, |g| g.0);
     p.id > 4 && p.session == session && quiet::may(&name) && !path.is_empty() && !path.starts_with(windows) && !path.starts_with(&format!(r"{home}\")) && !loud.contains(path) && !BESIDE.iter().any(|b| name.starts_with(b))
 }
+/// The game, what started it, and what it has started: a launcher or web pages in the game are often in other folders
+fn family(all: &[Raw], game: impl Fn(&Raw) -> bool) -> HashSet<u32> {
+    let mut down: Vec<&Raw> = all.iter().filter(|p| game(p)).collect();
+    let mut l: HashSet<u32> = down.iter().map(|p| p.id).collect();
+    for p in &down {
+        let mut at = *p;
+        // A number can belong to a later program by now
+        while let Some(up) = all.iter().find(|o| o.id == at.parent && o.born <= at.born) { if !l.insert(up.id) { break; } at = up; }
+    }
+    while let Some(p) = down.pop() { down.extend(all.iter().filter(|c| c.parent == p.id && c.born >= p.born && l.insert(c.id))); }
+    l
+}
 fn step(game: &str, note: &mut Note) {
     let all = Lister::default().read();
     let me = std::process::id();
     let Some(session) = all.iter().find(|p| p.id == me).map(|p| p.session) else { return };
     let windows = std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()).to_lowercase() + r"\";
     let loud = audio::heard();
+    let family = family(&all, |p| game.ends_with(&p.name.to_lowercase()) && procs::path_of(p.id).to_lowercase() == game);
     // Somebody called: that program is needed again
     let (stay, again): (Vec<Stood>, Vec<Stood>) = std::mem::take(&mut note.programs).into_iter().partition(|s| !loud.contains(&procs::path_of(s.id).to_lowercase()));
     note.programs = stay;
-    let new: Vec<Stood> = all.iter().filter(|p| !crate::DRY || p.parent == me /* a test only touches what it has started */).filter(|p| note.programs.iter().all(|s| (s.id, s.born) != (p.id, p.born)) && may(p, &procs::path_of(p.id).to_lowercase(), game, session, &windows, &loud)).filter_map(|p| stands(p.id, p.born)).collect();
+    let new: Vec<Stood> = all.iter().filter(|p| !crate::DRY || p.parent == me /* a test only touches what it has started */).filter(|p| note.programs.iter().all(|s| (s.id, s.born) != (p.id, p.born)) && !family.contains(&p.id) && may(p, &procs::path_of(p.id).to_lowercase(), game, session, &windows, &loud)).filter_map(|p| stands(p.id, p.born)).collect();
     note.programs.extend(new.iter().cloned());
     // Without the note there is no way back
     if !save(note) { note.programs.retain(|s| !new.contains(s)); } else { for s in &new { lower(s); } }
@@ -233,6 +246,16 @@ mod tests {
         assert!(m(&p("chrome.exe"), r"c:\apps\chrome.exe"));
         for (n, path) in [("big.exe", r"c:\games\big\big.exe"), ("helper.exe", r"c:\games\big\bin\helper.exe"), ("Discord.exe", r"c:\apps\discord.exe"), ("vgtray.exe", r"c:\riot vanguard\vgtray.exe"), ("obs64.exe", r"c:\obs\obs64.exe"), ("AutoHotkey64.exe", r"c:\ahk\autohotkey64.exe"), ("SearchHost.exe", r"c:\windows\systemapps\searchhost.exe"), ("explorer.exe", r"c:\x\explorer.exe"), ("AntiBloat.exe", r"c:\x\antibloat.exe"), ("locked.exe", "")] { assert!(!m(&p(n), path), "{n}"); }
         assert!(!m(&Raw { session: 0, ..p("service.exe") }, r"c:\apps\service.exe"), "a service");
+    }
+    /// As seen with VALORANT
+    #[test]
+    fn the_family_of_a_game() {
+        let p = |id, parent, born, name: &str| Raw { id, parent, born, name: name.into(), ..Default::default() };
+        let l = [p(1, 90, 1, "RiotClientServices.exe"), p(2, 1, 2, "Riot Client.exe"), p(3, 1, 3, "VALORANT.exe"), p(4, 3, 4, "VALORANT-Win64-Shipping.exe"), p(5, 4, 5, "EpicWebHelper.exe"), p(6, 5, 6, "EpicWebHelper.exe"),
+            p(7, 4, 2, "older.exe"), p(8, 50, 1, "Telegram.exe"), p(90, 0, 9, "newer.exe")];
+        let mut f: Vec<u32> = family(&l, |p| p.id == 4).into_iter().collect(); f.sort();
+        assert_eq!(f, [1, 3, 4, 5, 6], "not the window of the launcher, and not programs that only got a number again");
+        assert!(family(&l, |_| false).is_empty());
     }
     /// With programs that the test has started
     #[test]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.33.2
+
+- Fixed: the boost also slowed helpers of the game that lie in other folders, for example the launcher `VALORANT.exe` and the web pages inside of the game. What started a game and what the game starts is left alone now.
+
 ## 1.33.1
 
 - Fixed: the bar stayed over games in windowed full screen, for example VALORANT. Such a game starts below the bar, so its lower edge was outside the screen as well. The bar goes away now, and the game's window is moved up to the edge.
