@@ -125,6 +125,7 @@ pub fn install() -> Result<(), String> {
         Ok(())
     };
     made().map_err(|e| e.message())?;
+    crate::was::stand_in();
     config::change(|c| c.set("autostart", "on"));
     // Refresh the icon cache
     unsafe { windows::Win32::UI::Shell::SHChangeNotify(windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED, windows::Win32::UI::Shell::SHCNF_IDLIST, None, None); }
@@ -148,6 +149,7 @@ pub fn uninstall() {
         if r != IDNO { return; }
     }
     close_windows();
+    crate::was::no_stand_in();
     crate::hclip::renew();
     crate::board::renew();
     crate::music::work::leave();

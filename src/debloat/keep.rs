@@ -50,7 +50,15 @@ fn copy() -> Result<PathBuf, String> {
     if !engine::trusted(&to).map_err(text)? { let _ = std::fs::remove_file(&to); return Err("others could change the program of the task".into()); }
     Ok(me)
 }
-pub fn renew() { if there() && let Err(e) = copy() { crate::log(&format!("keep: not renewed, {e}")); } }
+pub fn renew() {
+    if !there() { return; }
+    match copy() {
+        // It was made while this was AntiBloat, and looks at a path where nothing is any more
+        Ok(home) if journal::old() => match register(&plan(&engine::sid(), &program(), &home), TASK_CREATION(TASK_CREATE_OR_UPDATE.0 | TASK_DONT_ADD_PRINCIPAL_ACE.0)) { Ok(()) => crate::was::no_stand_in(), Err(e) => crate::log(&format!("keep: the task was not renewed, {e}")) },
+        Ok(_) => {}
+        Err(e) => crate::log(&format!("keep: not renewed, {e}")),
+    }
+}
 
 pub fn on(whom: &Whom) -> Result<(), String> {
     if whom.0.is_some() { return Err("only works for an account that is an administrator itself".into()); }

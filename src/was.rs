@@ -103,6 +103,14 @@ pub fn settle() -> Vec<&'static str> {
     if left.exists() && std::fs::remove_dir_all(&left).is_err() && !left.join("Browser").exists() { let _ = reg::write(Root::User, r"Software\Microsoft\Windows\CurrentVersion\RunOnce", "Hyper Desktop, old folder", &Raw::text(&format!("cmd.exe /c rmdir /s /q \"{}\"", left.display()))); }
     open
 }
+/// The task that keeps things switched off was made with the old path, and takes itself away when nothing lies there any more. Only an administrator can change it, so until one does (`keep::renew`) a file stands in for the program.
+pub fn stand_in() {
+    if crate::DRY || program().exists() || !crate::debloat::journal::old() || !crate::debloat::keep::there() { return; }
+    let _ = std::fs::create_dir_all(program());
+    let _ = std::fs::write(program().join("AntiBloat.exe"), "This is not a program. AntiBloat is called Hyper now. The task \"AntiBloat Keep\" looks whether something lies here, and would take itself away otherwise.\r\nIt goes by itself the next time Hyper changes something in Windows, and when Hyper is removed.\r\n");
+}
+/// The task knows the new path now, or Hyper is removed
+pub fn no_stand_in() { let f = program().join("AntiBloat.exe"); if !crate::DRY && std::fs::metadata(&f).is_ok_and(|m| m.len() < 2000) { let _ = std::fs::remove_file(f); let _ = std::fs::remove_dir(program()); } }
 /// Windows remembers the way to the picture
 fn wallpaper() {
     const KEY: &str = r"Control Panel\Desktop";

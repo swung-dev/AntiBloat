@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+**Fixed**
+- "Keep it switched off" from the time of AntiBloat would have ended by itself at the next sign-in, because its task looked for the old program. It goes on now, and is moved to the new name the next time Hyper changes something in Windows.
+
+Everything else new is in 2.0.0: AntiBloat is Hyper, with new icons and a calmer look, more privacy in hBrowser, stereo in hCord, and hBlur.
+
 ## 2.0.0
 
 **AntiBloat is Hyper now**
