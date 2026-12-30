@@ -1,4 +1,4 @@
-"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico, notepad.ico, clip.ico, term.ico, board.ico, web.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
+"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico, notepad.ico, clip.ico, term.ico, board.ico, web.ico, music.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
 import io, struct
 from PIL import Image, ImageChops, ImageDraw
 
@@ -135,6 +135,23 @@ def web(n):
     put(img, box(n, a, b, s, s, s * 0.27), ORANGE)
     return done(img, n)
 
+def music(n):
+    """A record on a tile like the others, with the orange square as its label."""
+    p = lambda v: max(1, round(v * n)) if n < 128 else v * n
+    img = canvas(n); x, w = p(0.055), n - 2 * p(0.055); top, h = p(0.13), n - 2 * p(0.13); r = max(1.5, n * 0.09)
+    tile = box(n, x, top, w, h, r); put(img, tile, fall(n, top, h, (158, 158, 163), (104, 104, 109)))
+    if n >= 24: t = max(1, n / 110); rim(img, tile, box(n, x, top + t, w, h + 9, r), 34)
+    disc = Image.new('L', img.size); d = ImageDraw.Draw(disc); cx, cy, q = n / 2 * K, (top + h / 2) * K, h * 0.38 * K
+    d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=255); put(img, disc, (36, 36, 39))
+    if n >= 24:
+        line = Image.new('L', img.size); d = ImageDraw.Draw(line)
+        for part in (0.62, 0.81): d.ellipse([cx - q * part, cy - q * part, cx + q * part, cy + q * part], outline=255, width=max(1, round(n * 0.012 * K)))
+        put(img, line, (92, 92, 97))
+    s = max(3, p(0.17)); a, b = n / 2 - s / 2, top + h / 2 - s / 2
+    if n < 128: a, b = round(a), round(b)
+    put(img, box(n, a, b, s, s, s * 0.27), ORANGE)
+    return done(img, n)
+
 def ico(path, draw):
     l = []
     for n in sorted(MARK): b = io.BytesIO(); draw(n).save(b, 'PNG', optimize=True); l.append((n, b.getvalue()))
@@ -143,5 +160,5 @@ def ico(path, draw):
     open(path, 'wb').write(head + data)
 
 if __name__ == '__main__':
-    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks); ico('assets/notepad.ico', notepad); ico('assets/clip.ico', clip); ico('assets/term.ico', term); ico('assets/board.ico', board); ico('assets/web.ico', web)
+    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks); ico('assets/notepad.ico', notepad); ico('assets/clip.ico', clip); ico('assets/term.ico', term); ico('assets/board.ico', board); ico('assets/web.ico', web); ico('assets/music.ico', music)
     antibloat(256).save('assets/antibloat.png', optimize=True)

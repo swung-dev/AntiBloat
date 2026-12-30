@@ -1,0 +1,10 @@
+/* Panels: how round, how far apart, and what they are made of. */
+div:has(> #global-nav-bar) { --panel-gap: var(--k-gap) !important; }
+#Desktop_LeftSidebar_Id nav, #main-view, #Desktop_PanelContainer_Id {
+  border-radius: var(--k-round) !important;
+  outline: var(--k-edge, none);
+  outline-offset: -1px;
+}
+#Desktop_LeftSidebar_Id nav > div, #main-view > div, #Desktop_PanelContainer_Id > * { border-radius: var(--k-round) !important; }
+[data-testid="card-image"], [data-testid="card-image"] :is(img, div), [data-testid="cover-art-image"], [data-testid="now-playing-widget"] :is(img, a, button):has(> img), [data-testid="tracklist-row"] img { border-radius: var(--k-cover-round) !important; }
+[data-testid*="lyrics-line"] { font-size: calc(1em * var(--k-lyrics)) !important; line-height: 1.3 !important; }

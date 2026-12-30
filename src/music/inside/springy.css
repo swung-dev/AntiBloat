@@ -1,0 +1,9 @@
+/* Things rise a little under the pointer and give way when they are pressed. */
+:root { --k-spring: cubic-bezier(.3, 1.6, .5, 1); }
+[data-testid="card-image"], [data-testid="home-button"] svg, [data-testid="play-button"] button, [data-testid="control-button-playpause"], #Desktop_LeftSidebar_Id [role="row"] img { transition: transform .3s var(--k-spring) !important; }
+:is(a, div, section):hover > * > [data-testid="card-image"] { transform: scale(1.03); }
+[data-testid="home-button"]:hover svg { transform: scale(1.16); }
+[data-testid="control-button-playpause"]:hover { transform: scale(1.09); }
+:is([data-testid="play-button"] button, [data-testid="control-button-playpause"], [data-testid="home-button"] svg):active { transform: scale(.9) !important; }
+#Desktop_LeftSidebar_Id [role="row"]:hover img { transform: scale(1.07); }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0s !important; } }

@@ -1,0 +1,5 @@
+/* Offers to buy something, and cards that somebody paid for. What is spoken or shown between songs stays. */
+[data-testid="upgrade-button"], [data-testid="upsell-download-app-button"], [data-testid="signup-bar"],
+[data-testid="home-ads-container"], [data-testid="home-ad-card"], [data-testid="embedded-ad-carousel"],
+#main-view section:has([data-testid="home-ad-card"], [data-testid="embedded-ad-carousel"]),
+#global-nav-bar button[title*="Premium" i], a[href*="spotify.com/premium" i], a[href*="/premium/" i] { display: none !important; }

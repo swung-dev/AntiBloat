@@ -253,9 +253,9 @@ pub fn spice(on: bool) {
     if on { bridge::begin(hub, LINK, bridge::door()); let plays = sh(|s| s.song.playing && s.song.player == "Spotify"); spicetify::put_in(plays, tell); } else { spicetify::take_out(tell); }
 }
 /// Our own apps in Start: id, name and kind
-const OURS: [(&str, &str, &str); 4] = [("own:web", "BloatBrowser", "web"), ("own:clip", "BloatClip", "media"), ("own:term", "BloatTerm", "work"), ("own:board", "BloatBoard", "media")];
+const OURS: [(&str, &str, &str); 5] = [("own:web", "BloatBrowser", "web"), ("own:music", "BloatMusic", "media"), ("own:clip", "BloatClip", "media"), ("own:term", "BloatTerm", "work"), ("own:board", "BloatBoard", "media")];
 /// Everything of ours that can be opened, as it stands together in Start
-pub const BLOAT: [(&str, &str); 8] = [("own:web", "BloatBrowser"), ("own:files", "Files"), ("own:term", "BloatTerm"), ("own:clip", "BloatClip"), ("own:board", "BloatBoard"), ("own:notepad", "Notepad"), ("own:tasks", "Task Manager"), ("own:settings", "AntiBloat")];
+pub const BLOAT: [(&str, &str); 9] = [("own:web", "BloatBrowser"), ("own:music", "BloatMusic"), ("own:files", "Files"), ("own:term", "BloatTerm"), ("own:clip", "BloatClip"), ("own:board", "BloatBoard"), ("own:notepad", "Notepad"), ("own:tasks", "Task Manager"), ("own:settings", "AntiBloat")];
 /// Windows' Notepad is replaced by ours
 fn notepad(id: &str) -> bool { cfg().on("notepad") && (crate::notepad::theirs(id) || sh(|s| s.apps.iter().any(|a| a.id == id && crate::notepad::theirs(&a.target)))) }
 pub fn picture(id: &str) -> String { if notepad(id) { "own:notepad".into() } else { apps::address(id) } }
@@ -280,7 +280,7 @@ pub fn launch(id: &str) {
 /// Starts an app without looking at open windows
 pub fn begin_app(id: &str) {
     let theirs = || sh(|s| s.apps.iter().any(|a| a.id == id && a.target.to_lowercase().ends_with(r"\taskmgr.exe")));
-    match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} "own:files" => crate::sys::ourselves("--files"), "own:settings" => crate::sys::ourselves("--settings"), "own:notepad" => crate::sys::ourselves("--edit"), "own:clip" => crate::sys::ourselves("--clip"), "own:term" => crate::sys::ourselves("--term"), "own:board" => crate::sys::ourselves("--board"), "own:web" => crate::sys::ourselves("--web"), _ if notepad(id) => crate::sys::ourselves("--edit"), _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
+    match id { "own:tasks" => crate::sys::ourselves("--tasks"), "own:view" => {} "own:files" => crate::sys::ourselves("--files"), "own:settings" => crate::sys::ourselves("--settings"), "own:notepad" => crate::sys::ourselves("--edit"), "own:clip" => crate::sys::ourselves("--clip"), "own:term" => crate::sys::ourselves("--term"), "own:board" => crate::sys::ourselves("--board"), "own:web" => crate::sys::ourselves("--web"), "own:music" => crate::sys::ourselves("--music"), _ if notepad(id) => crate::sys::ourselves("--edit"), _ if cfg().on("key_tasks") && theirs() => crate::sys::ourselves("--tasks"), _ => crate::sys::start(&apps::address(id), "") }
 }
 /// Jump list tasks. A window may have its own id, e.g. per browser profile. `after`: runs after a choice.
 fn offers(id: &str, windows: &[isize], scale: f32, after: impl Fn() + Clone + 'static) -> Vec<menu::Item> {
@@ -315,6 +315,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Term" { return "own:term".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Board" { return "own:board".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Browser" { return "own:web".into(); }
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Music" { return "own:music".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Notepad" { return list.iter().find(|a| cfg().on("notepad") && (crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target))).map_or("own:notepad".into(), |a| a.id.clone()); }
     if !w.app.is_empty() && list.iter().any(|a| a.id == w.app) { return w.app.clone(); }
     if let Some(a) = list.iter().find(|a| !a.target.is_empty() && a.target == w.exe) { return a.id.clone(); }
@@ -512,7 +513,7 @@ impl Hub {
         live::say(live::News { rank, sign: vpn::lock(b.stand), text, ms, part: None, ink, act: None });
     }
     /// Files, Notepad and the others are separate processes
-    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View", "AntiBloat.Snip", "AntiBloat.Clip", "AntiBloat.Term", "AntiBloat.Board", "AntiBloat.Browser"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
+    fn tell_windows(&self) { for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Tasks", "AntiBloat.View", "AntiBloat.Snip", "AntiBloat.Clip", "AntiBloat.Term", "AntiBloat.Board", "AntiBloat.Browser", "AntiBloat.Music"] { if let Ok(f) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(f, RELOAD, 0, 0); } } }
     fn walls(&mut self, how: usize) {
         use crate::sys::walls;
         if !walls::on() || crate::DRY { return; }
@@ -544,6 +545,7 @@ impl Hub {
         let anew = anew || screens != self.screens && (screens.len() != self.screens.len() || screens.iter().zip(&self.screens).any(|(a, b)| a.all != b.all || a.scale != b.scale));
         self.screens = screens;
         self.theme = crate::ui::theme();
+        crate::music::work::follow(self.theme);
         let edges = (c.on("borders") && self.theme.dark).then_some(self.theme);
         if edges != self.edges { for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), edges.as_ref()); } self.edges = edges; }
         let consoles = if c.on("look_consoles") && !self.theme.dark { format!("{:06X} {:06X}", self.theme.back.0, self.theme.strong.0) } else { String::new() };
@@ -660,7 +662,7 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during full screen
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { crate::give_back(); crate::sys::idle::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { crate::give_back(); crate::sys::idle::minute(); crate::music::work::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },

@@ -1,0 +1,20 @@
+/* The manner of the suite's own windows: quiet headings, a plate at the side, and one colour for what is chosen. */
+:root { --k-side: color-mix(in srgb, var(--k-ink) 5%, var(--k-ground)); }
+#main-view h1 { font-size: clamp(24px, 3vw, 38px) !important; line-height: 1.2 !important; letter-spacing: -.02em !important; font-weight: 700 !important; }
+#main-view h2 { font-size: 17px !important; letter-spacing: -.01em; font-weight: 600 !important; }
+#Desktop_LeftSidebar_Id nav, #Desktop_LeftSidebar_Id nav > div { --background-base: var(--k-side) !important; background: var(--k-side) !important; }
+#global-nav-bar { --background-base: transparent !important; background: transparent !important; }
+[data-testid="now-playing-bar"] { background: transparent !important; }
+
+/* Buttons that ask for something, and filters that are on. */
+.encore-dark-theme .encore-inverted-light-set:not([data-testid="control-button-playpause"], [data-testid="control-button-playpause"] *) {
+  --background-base: var(--k-accent) !important;
+  --background-highlight: color-mix(in srgb, var(--k-accent) 88%, white) !important;
+  --background-press: color-mix(in srgb, var(--k-accent) 88%, black) !important;
+  --text-base: var(--k-on-accent) !important;
+  --essential-base: var(--k-on-accent) !important;
+}
+#Desktop_LeftSidebar_Id [aria-selected="true"], #Desktop_LeftSidebar_Id [role="row"]:focus-within { border-radius: 8px; }
+
+/* What lies outside the window is neither laid out nor kept as pictures. */
+#main-view section[data-testid], #main-view [data-testid="grid-container"] > * { content-visibility: auto; contain-intrinsic-size: auto 280px; }

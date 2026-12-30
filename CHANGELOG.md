@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.41.0
+
+**BloatMusic**
+- New app: another look for the Spotify you have. Eight looks to begin with, and everything can be changed: colours, the accent also from the cover of the song, glass, rounding, gaps, fonts, motion, a floating player.
+- A picture, a GIF, a film (MP4, WebM), a folder that takes turns, the cover of the song or two colours behind everything.
+- A small Spotify in the window shows each look before anything is changed. Once Spotify wears one, changes arrive there in about a second.
+- Hides offers for Premium, and on request friends, podcasts and the films of songs. Spoken adverts of free accounts stay.
+- Plugins of Spicetify and its Marketplace, each with a switch. The one of AntiBloat is among them, for likes, the queue and lyrics in the bar.
+- "Take it out" puts Spotify back exactly as it was. After an update of Spotify the look comes back by itself.
+- Looks are small files. Keep your own, or drop one from somebody else on the window.
+- Spotify gives memory back while nobody looks at it. Can be switched off.
+
 ## 1.40.0
 
 **BloatBrowser**

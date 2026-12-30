@@ -6,6 +6,7 @@ use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Com
 pub enum State { /** No Spotify, or the Store version, which can't be patched */ None, /** Not installed */ Missing, /** Not applied, or removed by a Spotify update */ Lost, /** Applied, but without our extension */ Plain, On }
 
 fn var(k: &str) -> PathBuf { PathBuf::from(std::env::var_os(k).unwrap_or_default()) }
+pub fn folder() -> PathBuf { var("APPDATA").join("spicetify") }
 fn config() -> PathBuf { var("APPDATA").join("spicetify").join("config-xpui.ini") }
 /// INI value
 fn setting(text: &str, key: &str) -> Option<String> { text.lines().filter_map(|l| l.split_once('=')).find(|l| l.0.trim() == key).map(|l| l.1.trim().to_string()).filter(|v| !v.is_empty()) }

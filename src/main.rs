@@ -6,6 +6,7 @@ mod capture;
 mod config;
 mod debloat;
 mod files;
+mod music;
 mod film;
 #[cfg(test)]
 mod monkey;
@@ -99,6 +100,7 @@ fn main() {
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
         "--web" => web::run(&args[1..]),
+        "--music" => music::run(arg(1)),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),

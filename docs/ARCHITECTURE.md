@@ -14,6 +14,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
 | `--web [--private] [address]` | BloatBrowser | User |
+| `--music [play]` | BloatMusic, or only Spotify with its look | User |
 | `--pick window` | Files for a dialog of another program | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
@@ -109,6 +110,15 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `store.rs`: history, bookmarks and tabs as JSON in `%LOCALAPPDATA%\AntiBloat\Web`. The engine keeps its own things in `Engine` next to it.
 - `own.rs`, `draw.rs`, `hands.rs`: pages of our own, drawing, input. They run without the engine.
 - Permissions: `never()` lists what is refused without a question, location first.
+
+## BloatMusic
+
+- `look.rs` is one table of everything that can be set. The files, the window and the styles go by it, and what is not in it is left out when a look is read.
+- `weave.rs`: Spotify reads its pages from a folder as well as from `xpui.spa`. The package moves to `%LOCALAPPDATA%\AntiBloat\Music`, and the folder gets our script and style sheet. `relight.rs` gives the colours in Spotify's own styles names.
+- `dress.rs` writes `look.css` and `look.json` into that folder. `inside/page.js` reads them every few seconds, so changes need no restart.
+- `plugins.rs` lets Spicetify work on a copy, without a way to the internet, and takes the result.
+- `work.rs` does all of it beside the window. The shell calls `minute` and `follow`.
+- `the_real_one` and `the_whole_way` (ignored tests) work on a copy of the Spotify of this PC. The first one says which names the styles hold on to are gone after an update of Spotify.
 
 ## Notepad
 

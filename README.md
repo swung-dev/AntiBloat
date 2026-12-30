@@ -16,7 +16,7 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
 It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser uses a web engine, the one Windows already has, and only while it is open.
 
@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.40.0.zip
+Get-FileHash .\AntiBloat-1.41.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -264,6 +264,20 @@ A browser in the look of everything else. The pages come from the Chromium engin
 Good to know: passwords can't be brought over, because browsers lock them. Extensions work only from a folder and have no buttons, since the engine has no store. Without WebView2 the browser says so and shows where to get it.
 
 What goes to Microsoft: SmartScreen compares addresses and downloads with Microsoft's lists. You can switch it off in the browser's settings. The engine is theirs and sends [diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) of its own. The optional part follows the setting in Windows, the required part can't be switched off by any program that uses it. Crash reports stay on your PC.
+
+### BloatMusic
+
+<img src="docs/images/music.png" alt="BloatMusic with looks for Spotify and a small Spotify that shows the chosen one" width="820">
+
+Another look for the Spotify that is installed, the one from spotify.com. Songs, signing in and spoken adverts stay Spotify's.
+
+- **Looks.** Eight to begin with. Colours, glass, rounding, fonts and motion can be changed one by one, and a small Spotify beside them shows the result first.
+- **Behind everything:** a picture, a GIF, a film, a folder that takes turns, the cover of the song, or two colours. Drop a file on the window.
+- **Plugins** of [Spicetify](https://github.com/spicetify/cli) and its [Marketplace](https://github.com/spicetify/marketplace), each with a switch. They are loaded from their official releases when you ask for them, and their checksum is compared. Other people wrote them, and they can do in Spotify what you can.
+- **Take it out** puts Spotify back bit by bit. Spotify closes for a moment for both.
+- After an update of Spotify the look is put in again the next time Spotify is closed.
+
+Good to know: Spotify does not support changed versions. If it redesigns its pages, a look can be wrong in places until AntiBloat follows. The idea and the styles come from Kify, a part of [K Suite](https://github.com/orangeapple5021621/ksuite).
 
 ### BloatClip
 

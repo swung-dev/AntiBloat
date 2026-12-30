@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E8D6}", "BloatMusic", "Another look for Spotify: colours, glass, pictures, GIFs or films behind it, letters, motion and plugins. Seen at once, taken out at any time.", "open:music"),
     ("\u{E823}", "Background", "What runs without a window, and whether anybody needs it. End it, or keep it closed.", "idle"),
     ("\u{E774}", "BloatBrowser", "A browser without the extras: blocks ads and trackers, never gives your location, and unused tabs sleep.", "open:web"),
     ("\u{E977}", "This PC", "Screens, sound, network, Bluetooth, power, mouse and keyboard, without Windows' own Settings.", "page:screens"),

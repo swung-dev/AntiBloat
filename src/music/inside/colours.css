@@ -1,0 +1,59 @@
+/* Spotify's own names for colours, led to ours. */
+.encore-dark-theme, .encore-dark-theme .encore-base-set {
+  --background-base: var(--k-card) !important;
+  --background-highlight: var(--k-lift) !important;
+  --background-press: var(--k-press) !important;
+  --background-elevated-base: var(--k-card) !important;
+  --background-elevated-highlight: var(--k-lift) !important;
+  --background-elevated-press: var(--k-press) !important;
+  --background-tinted-base: color-mix(in srgb, var(--k-ink) 6%, transparent) !important;
+  --background-tinted-highlight: color-mix(in srgb, var(--k-ink) 10%, transparent) !important;
+  --background-tinted-press: color-mix(in srgb, var(--k-ink) 15%, transparent) !important;
+  --text-base: var(--k-ink) !important;
+  --text-subdued: var(--k-quiet) !important;
+  --text-bright-accent: var(--k-accent) !important;
+  --text-positive: var(--k-accent) !important;
+  --essential-base: var(--k-ink) !important;
+  --essential-subdued: color-mix(in srgb, var(--k-quiet) 80%, var(--k-panel)) !important;
+  --essential-bright-accent: var(--k-accent) !important;
+  --essential-positive: var(--k-accent) !important;
+  --decorative-base: var(--k-ink) !important;
+  --decorative-subdued: var(--k-press) !important;
+}
+.encore-dark-theme .encore-inverted-light-set {
+  --background-base: var(--k-ink) !important;
+  --background-highlight: color-mix(in srgb, var(--k-ink) 86%, var(--k-panel)) !important;
+  --background-press: color-mix(in srgb, var(--k-ink) 74%, var(--k-panel)) !important;
+  --background-elevated-base: var(--k-ink) !important;
+  --background-elevated-highlight: color-mix(in srgb, var(--k-ink) 86%, var(--k-panel)) !important;
+  --text-base: var(--k-panel) !important;
+  --text-subdued: color-mix(in srgb, var(--k-panel) 75%, var(--k-ink)) !important;
+  --essential-base: var(--k-panel) !important;
+  --decorative-base: var(--k-panel) !important;
+}
+.encore-dark-theme :is(.encore-bright-accent-set, .encore-positive-set) {
+  --background-base: var(--k-accent) !important;
+  --background-highlight: color-mix(in srgb, var(--k-accent) 88%, white) !important;
+  --background-press: color-mix(in srgb, var(--k-accent) 88%, black) !important;
+  --background-elevated-base: var(--k-accent) !important;
+  --background-elevated-highlight: color-mix(in srgb, var(--k-accent) 88%, white) !important;
+  --text-base: var(--k-on-accent) !important;
+  --essential-base: var(--k-on-accent) !important;
+  --decorative-base: var(--k-on-accent) !important;
+}
+html { background: var(--k-ground) !important; }
+body { background: var(--k-page) !important; }
+[style*="--text-subdued:"] { --text-subdued: var(--k-quiet) !important; }
+
+/* Spotify works out a colour from every cover. It only tints the top of an album's or a playlist's page here. */
+#main-view :empty:is([style*="--background-base:"], [style^="background-color: rgb("]) { background: none !important; }
+#main-view [data-testid="entity-header"] > :empty[style*="--background-base:"] {
+  background: linear-gradient(color-mix(in srgb, var(--background-base) 20%, var(--k-card)), transparent) !important;
+}
+[data-testid="action-bar-row-trailing"] button { color: inherit !important; }
+/* Words on a photo or a coloured tile stay white. */
+#main-view [style*="background-color: rgb("]:not(:empty) { --text-base: #fff !important; --text-subdued: #ffffffd9 !important; color: #fff !important; }
+#main-view [data-testid="topbar"] > :empty { background: var(--k-panel) !important; }
+[data-testid="progress-bar"] { --fg-color: var(--k-accent) !important; --bg-color: color-mix(in srgb, var(--k-ink) 16%, transparent) !important; }
+.os-scrollbar { --os-handle-bg: color-mix(in srgb, var(--k-ink) 22%, transparent) !important; --os-handle-bg-hover: color-mix(in srgb, var(--k-ink) 36%, transparent) !important; --os-handle-bg-active: color-mix(in srgb, var(--k-ink) 46%, transparent) !important; }
+::selection { background: color-mix(in srgb, var(--k-accent) 32%, transparent); }

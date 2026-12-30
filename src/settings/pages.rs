@@ -701,6 +701,10 @@ impl Settings {
         let (c, t) = (k.c, k.t);
         y = self.head(k, x, y, w, "Spotify", "What the page Music of the panel shows.");
         y = self.table(k, x, y, w, "link") + 8.0;
+        let worn = !crate::DRY && crate::music::work::worn();
+        y += self.door(k, if worn { "BloatMusic dresses Spotify" } else { "BloatMusic" }, if worn { "Looks, plugins and taking it out again are there" } else { "Another look for Spotify: colours, glass, pictures or films behind it, and plugins" }, Act::Own("music"), x, y, w) + 8.0;
+        // Two that change the same files get in each other's way
+        if worn { return y; }
         let state = spicetify::state();
         let told = spicetify::told();
         let (about, button) = match state {

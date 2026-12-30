@@ -22,7 +22,7 @@ pub fn look() -> Result<Option<News>, String> {
     let n = read(&t).ok_or("GitHub said something else than expected")?;
     Ok(newer(&n.version, env!("CARGO_PKG_VERSION")).then_some(n))
 }
-fn sha256(b: &[u8]) -> String { use windows::Win32::Security::Cryptography::*; let mut o = [0u8; 32]; unsafe { let _ = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut o); } super::web::hex(&o) }
+pub fn sha256(b: &[u8]) -> String { use windows::Win32::Security::Cryptography::*; let mut o = [0u8; 32]; unsafe { let _ = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut o); } super::web::hex(&o) }
 /// Downloads, verifies the SHA-256, unpacks and runs its installer. Keeps the previous version as `AntiBloat.old.exe`.
 pub fn take(n: &News) -> Result<(), String> {
     if crate::DRY { return Err("not in a test".into()); }

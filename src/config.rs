@@ -271,6 +271,12 @@ pub struct Board {
 }
 impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec![], others: None, hear: true, me: String::new(), mic: false, mic_id: String::new(), program: String::new(), loud: [100, 60, 100, 60], tone: [0, 0], hush: String::new(), stays: false, asked: false } } }
 
+/// BloatMusic. The look itself is in a file of its own.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Music { pub size: Option<(i32, i32, bool)>, /** Spotify gives memory back while nobody looks at it */ pub rests: bool }
+impl Default for Music { fn default() -> Music { Music { size: None, rests: true } } }
+
 /// BloatBrowser. What sites are allowed and what they keep is with the engine.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -322,6 +328,7 @@ pub struct Config {
     pub notepad: Notepad,
     pub clip: Clip,
     pub term: Terminal,
+    pub music: Music,
     pub board: Board,
     pub web: Web,
     /// Port and key for the Spotify extension

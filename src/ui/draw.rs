@@ -150,6 +150,26 @@ pub fn tint(i: &Image) -> Option<Color> {
     Some(Color(b(v[2]) << 16 | b(v[1]) << 8 | b(v[0]), 1.0))
 }
 
+/// Names of all fonts, as Windows writes them in English or in its own language
+pub fn families() -> Vec<String> {
+    TOOLS.with(|t| unsafe {
+        let mut l = None;
+        if t.write.GetSystemFontCollection(&mut l, false).is_err() { return vec![]; }
+        let Some(l) = l else { return vec![] };
+        let mut o: Vec<String> = (0..l.GetFontFamilyCount()).filter_map(|n| {
+            let names = l.GetFontFamily(n).ok()?.GetFamilyNames().ok()?;
+            let (mut at, mut there) = (0, windows::core::BOOL(0));
+            let _ = names.FindLocaleName(windows::core::w!("en-us"), &mut at, &mut there);
+            let at = if there.as_bool() { at } else { 0 };
+            let mut b = vec![0u16; names.GetStringLength(at).ok()? as usize + 1];
+            names.GetString(at, &mut b).ok()?;
+            Some(String::from_utf16_lossy(&b[..b.len() - 1]))
+        }).filter(|s| !s.starts_with('@')).collect();
+        o.sort_by_key(|s| s.to_lowercase());
+        o.dedup();
+        o
+    })
+}
 pub fn has_font(name: &str) -> bool { name.is_empty() || TOOLS.with(|t| { let h = HSTRING::from(name); t.has(windows::core::PCWSTR(h.as_ptr())) }) }
 pub fn width(s: &str, f: Font) -> f32 {
     TOOLS.with(|t| {

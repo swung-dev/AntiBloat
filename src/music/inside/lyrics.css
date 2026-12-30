@@ -1,0 +1,2 @@
+[data-testid*="lyrics-line"] { transition: filter .35s ease, opacity .35s ease, transform .35s cubic-bezier(.2, .9, .25, 1) !important; transform-origin: left center; }
+[data-testid="lyrics-container"]:not(:hover) [data-testid*="lyrics-line"]:not([aria-current], .bloatmusic-now) { filter: blur(1.6px); opacity: .72; }
