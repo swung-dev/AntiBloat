@@ -1,7 +1,9 @@
 //! HTTPS GET with a host whitelist. Sends no identifying headers.
 use windows::{Win32::Networking::WinHttp::*, core::{HSTRING, PCWSTR, w}};
 
-pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
+pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> { fetch(url, hosts, most, &|_, _| {}) }
+/// `on` hears how much of how much is there, 0 if nobody says
+pub fn fetch(url: &str, hosts: &[&str], most: usize, on: &dyn Fn(usize, usize)) -> Result<Vec<u8>, String> {
     let rest = url.strip_prefix("https://").ok_or("not https")?;
     let (host, path) = rest.split_once('/').ok_or("no path")?;
     if !hosts.contains(&host) { return Err("another host".into()); }
@@ -22,12 +24,15 @@ pub fn get(url: &str, hosts: &[&str], most: usize) -> Result<Vec<u8>, String> {
         let (mut code, mut n) = (0u32, 4u32);
         let _ = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut());
         if code != 200 { return Err(format!("{host} answered {code}")); }
+        let (mut long, mut n) = (0u32, 4u32);
+        let _ = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut long as *mut _ as _), &mut n, std::ptr::null_mut());
         let mut out = vec![];
         loop {
             let (mut b, mut got) = ([0u8; 16 << 10], 0u32);
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut got).map_err(|e| e.message())?;
             if got == 0 { return Ok(out); }
             out.extend(&b[..got as usize]);
+            on(out.len(), long as usize);
             if out.len() > most { return Err("more than expected".into()); }
         }
     }

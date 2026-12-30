@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.42.0
+
+**BloatBrowser**
+- New from the ground up, on Gecko, Mozilla's engine, instead of the one of Edge. The first start loads it from Mozilla and checks its signature. Bookmarks, history and tabs of the old one are taken over, sign-ins are not.
+- Limits for memory, loaded tabs and the processor, with a list of what takes how much. The memory stands beside the address.
+- uBlock Origin blocks ads, trackers and cookie banners. Extensions of Firefox work.
+- Leak Guard, straight links, photo cleaner, home network shield, click to load, VPN lock, permissions that run out
+- Airlock, privacy receipt, Burn this site, Glass box, New identity, letters that ask companies for your data
+- Spaces with sign-ins, proxy and VPN lock of their own
+- Hyper Private: nothing on the disk, black in screenshots, locks itself
+- Four levels against fingerprints, and a lab that shows what a site reads
+- Warnings of lookalike addresses, downloads in disguise and commands in the clipboard. A check for weak, repeated and leaked passwords.
+- Passwords, and cookies while the browser is closed, are locked with your Windows account
+- Ctrl + Alt + H hides the browser and its sound at once
+- Streamer mode hides private things, by itself when you share your screen
+
 ## 1.41.0
 
 **BloatMusic**

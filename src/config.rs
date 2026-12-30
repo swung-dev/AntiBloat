@@ -200,6 +200,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "shot_save", "Pictures of the screen are saved at once", "Under Pictures, Screenshots, and they are in the clipboard. Off: only in the clipboard", Toggle, "on"),
     o("keys", "film_sound", "Films of the screen have sound", "What the PC plays. The microphone is never on them", Toggle, "off"),
     o("keys", "key_clips", "Clipboard history", "Needs the clipboard history of Start", Choice(&[("off", "Off"), ("win_v", "Win + V"), ("ctrl_alt_v", "Ctrl + Alt + V")]), "off"),
+    o("keys", "key_panic", "Hide BloatBrowser", "Its windows and its sound are gone at once. The same key brings them back", Choice(&[("off", "Off"), ("ctrl_alt_h", "Ctrl + Alt + H"), ("ctrl_shift_pause", "Ctrl + Shift + Pause")]), "ctrl_alt_h"),
     o("keys", "key_note", "Quick note", "A small sheet below the bar. Also in Start: note, and what you want to keep", Choice(&[("off", "Off"), ("ctrl_alt_n", "Ctrl + Alt + N"), ("win_n", "Win + N")]), "off"),
     o("keys", "key_run", "Win + R opens our run box", "Finishes names of programs and folders, and remembers what you ran. Ctrl + Shift + Enter runs it as administrator. Off: the one of Windows", Toggle, "on"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
@@ -277,15 +278,6 @@ impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec
 pub struct Music { pub size: Option<(i32, i32, bool)>, /** Spotify gives memory back while nobody looks at it */ pub rests: bool }
 impl Default for Music { fn default() -> Music { Music { size: None, rests: true } } }
 
-/// BloatBrowser. What sites are allowed and what they keep is with the engine.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(default)]
-pub struct Web {
-    pub window: Option<(i32, i32, bool)>, /** Empty: the one of Start */ pub search: String, /** Tabs of last time */ pub back: bool, /** Bookmarks below the address */ pub bar: bool, pub shield: bool, /** Sites where nothing is blocked */ pub open: Vec<String>,
-    /** Sites may ask to send notifications */ pub notify: bool, /** Warnings of harmful sites and files */ pub smart: bool, pub passwords: bool, /** Where every file goes */ pub ask: bool, pub folder: Option<String>, /** Minutes until a tab nobody looks at sleeps, and until it goes */ pub sleep: u32, pub gone: u32,
-}
-impl Default for Web { fn default() -> Web { Web { window: None, search: String::new(), back: true, bar: true, shield: true, open: vec![], notify: false, smart: true, passwords: true, ask: false, folder: None, sleep: 3, gone: 30 } } }
-
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -330,7 +322,6 @@ pub struct Config {
     pub term: Terminal,
     pub music: Music,
     pub board: Board,
-    pub web: Web,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,

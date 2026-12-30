@@ -18,7 +18,7 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser uses a web engine, the one Windows already has, and only while it is open.
+It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser uses a web engine. It is loaded when you open the browser for the first time, and runs only while the browser is open.
 
 ## Install
 
@@ -251,19 +251,31 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 ### BloatBrowser
 
-<img src="docs/images/web.png" alt="BloatBrowser with three tabs and a page for new tabs" width="820">
+<img src="docs/images/web.png" alt="BloatBrowser with three tabs and its page of protections" width="820">
 
-A browser in the look of everything else. The pages come from the Chromium engine that Windows already has (WebView2). Microsoft keeps it up to date, so AntiBloat stays small and you get security fixes without waiting for us.
+A browser for every day, in the look of everything else. It runs on Gecko, Mozilla's engine, in the version with long support. On the first start your PC loads it from Mozilla (90 MB, 320 MB on the disk). AntiBloat checks the signature, takes out what nobody needs (reports, the updater, the AI runtime) and puts its own part in. New versions come by themselves, once a day at most. BloatBrowser is not made or endorsed by Mozilla.
 
-- **Blocks ads and trackers.** EasyList and EasyPrivacy are turned into rules of the engine, so no request waits for them. The shield in the address switches it off for one site.
-- **Never gives your location.** Sites are told no, and you are not asked. The same goes for sensors and fonts. Notifications are refused unless you want them.
-- **Light.** An empty tab starts no engine. Tabs you don't look at sleep after three minutes and go after half an hour, unless you have typed something in them. In a game all of them sleep at once.
-- **Private windows** forget everything when you close them. **Bring over** bookmarks and history from Brave, Chrome, Edge, Vivaldi, Opera or Firefox.
-- Tabs of last time, history, bookmarks, downloads, search in the page, and zoom for each site.
+- **Limits you set.** How much memory it may take, how many tabs are loaded, and how much of the processor. Tabs you don't look at go first and come back when you press them. A tab that plays, is in a call or has something typed in it stays. In a game all others rest.
+- **Ads, trackers and cookie banners** are blocked by uBlock Origin, which is loaded from Mozilla's store.
+- **Leak Guard** stops pages from sending what you type to other companies before you press send. **Straight links** skip redirects that only count you. The **photo cleaner** takes place, time and camera out of pictures you upload. The **home network shield** keeps sites away from your router and your devices.
+- **Airlock** cuts one tab off from the internet while its page keeps working. The **privacy receipt** lists whom a page has contacted, and **Burn this site** erases everything about it. The **Glass box** lists every connection the browser itself makes.
+- **Spaces** have sign-ins of their own, for two accounts of one site, and if you like a proxy and a VPN lock.
+- **Hyper Private** keeps everything in memory, is black in screenshots and shared screens, and locks itself.
+- **Fingerprint** protection has four levels, and a lab shows what a site can read about your PC.
+- **Warnings** before it is too late: addresses that only look like one you know, downloads in disguise, commands a page has put into your clipboard, weak and leaked passwords.
+- **Ctrl + Alt + H** hides the browser and its sound at once. The same key brings it back after the sign-in of Windows.
+- Sites never get your location. The engine's part for it is locked off. "Pretend" gives them a place you typed in.
+- Bring over bookmarks, history and more from Chrome, Brave, Edge, Opera, Vivaldi or Firefox. Extensions of Firefox work.
 
-Good to know: passwords can't be brought over, because browsers lock them. Extensions work only from a folder and have no buttons, since the engine has no store. Without WebView2 the browser says so and shows where to get it.
+Good to know:
 
-What goes to Microsoft: SmartScreen compares addresses and downloads with Microsoft's lists. You can switch it off in the browser's settings. The engine is theirs and sends [diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) of its own. The optional part follows the setting in Windows, the required part can't be switched off by any program that uses it. Crash reports stay on your PC.
+- It needs more memory than Brave as soon as many sites are open, because every site runs in a process of its own. The limits are there for that.
+- Passwords of other browsers have to be exported there as a CSV file first. They lock them to themselves.
+- Saved passwords, and cookies while the browser is closed, are locked with your Windows account. Export the passwords before you reset the password of that account.
+- Leak Guard finds plain, encoded and hashed text. It can't see what a page has garbled in a way of its own.
+- Names of sites are looked up encrypted at Quad9. You can choose Mullvad, Cloudflare or Windows instead.
+- Harmful sites are recognised by lists on your PC. For a program you download the engine asks Google, with its name, its address and a sum of it. One switch turns both off.
+- Some films need DRM. The engine loads that part from Google when a site asks for it.
 
 ### BloatMusic
 
@@ -372,7 +384,7 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
 
-**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 9 go to a tab, Ctrl + N window, Ctrl + Shift + N private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F11 full screen, F12 developer tools. A middle click opens in or closes a tab
+**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
 
 **BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 

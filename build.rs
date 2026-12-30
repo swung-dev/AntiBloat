@@ -1,6 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    println!("cargo:rerun-if-changed=src/fox/inside");
+    inside(&PathBuf::from(env::var("OUT_DIR").unwrap()));
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=catalog");
     println!("cargo:rerun-if-changed=look/src");
@@ -15,6 +17,15 @@ fn main() {
     shaders(&PathBuf::from(env::var("OUT_DIR").unwrap()));
 }
 
+/// The part of ours in the engine of BloatBrowser: every file with its name
+fn inside(to: &std::path::Path) {
+    fn all(d: &std::path::Path, l: &mut Vec<PathBuf>) { for e in std::fs::read_dir(d).unwrap().flatten() { if e.path().is_dir() { all(&e.path(), l) } else { l.push(e.path()) } } }
+    let (root, mut l) = (PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/fox/inside"), vec![]);
+    all(&root, &mut l);
+    l.sort();
+    let s: String = l.iter().map(|p| format!("({:?}, include_bytes!({:?})), ", p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"), p.to_string_lossy())).collect();
+    std::fs::write(to.join("inside.rs"), format!("pub const INSIDE: &[(&str, &[u8])] = &[{s}];")).unwrap();
+}
 #[link(name = "d3dcompiler_47", kind = "raw-dylib")]
 unsafe extern "system" { fn D3DCompile(text: *const u8, long: usize, name: *const u8, defines: *const u8, include: *const u8, entry: *const u8, target: *const u8, flags: u32, more: u32, code: *mut *mut Blob, errors: *mut *mut Blob) -> i32; }
 #[repr(C)]

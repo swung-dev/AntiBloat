@@ -314,7 +314,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Clip" { return "own:clip".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Term" { return "own:term".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Board" { return "own:board".into(); }
-    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Browser" { return "own:web".into(); }
+    if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Browser" || crate::fox::ours(&w.exe) { return "own:web".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Music" { return "own:music".into(); }
     if w.exe.ends_with(r"\antibloat.exe") && win::class_of(HWND(w.h as _)) == "AntiBloat.Notepad" { return list.iter().find(|a| cfg().on("notepad") && (crate::notepad::theirs(&a.id) || crate::notepad::theirs(&a.target))).map_or("own:notepad".into(), |a| a.id.clone()); }
     if !w.app.is_empty() && list.iter().any(|a| a.id == w.app) { return w.app.clone(); }
@@ -328,7 +328,7 @@ pub fn app_id(w: &Window, list: &[apps::App]) -> String {
     if w.app.is_empty() || !w.exe.is_empty() { w.exe.clone() } else { w.app.clone() }
 }
 
-struct Hub { me: HWND, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, /** The key for recordings is ours */ record_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
+struct Hub { me: HWND, /** BloatBrowser is there, so its key is ours */ browser: bool, /** Colours of the terminals, empty: their own. `None`: not looked yet. */ consoles: Option<String>, /** Theme on the borders of open windows. `None`: as Windows has them. */ edges: Option<crate::ui::Theme>, /** First scan done */ scanned: bool, since: std::time::Instant, /** Place and time of the last weather query */ town: Option<String>, sky: Option<std::time::Instant>, /** We hid the desktop icons */ bare_desk: bool, /** Timer interval, 0 while paused */ pace: u32, /** Seconds without a shell */ bare: u32, /** Ctrl + T is registered */ files_key: bool, /** The key for recordings is ours */ record_key: bool, watch_bar: HWINEVENTHOOK, meter: Meter, ticks: u32, asked: bool, /** Last applied theme state */ look: String, /** Rounded screen corners and their key */ corners: (Vec<HWND>, String), /** Window positions per monitor setup */ spots: HashMap<String, Vec<arrange::Spot>>, settled: String, /** Hot corners and their key */ hot: (Vec<HWND>, String), /** Last VPN state */ vpn: Option<mullvad::State>, /** Key of the current blurred wallpaper */ glass: String, painted: String, linux: bool, shellhook: u32, explorer: u32, changed: u32, dark: bool, screens: Vec<win::Screen>, theme: crate::ui::Theme }
 
 /// Ctrl + T means something in this window. The program decides: the title of a browser is that of the page, and that can be "YouTube" or "Discord".
 fn uses_ctrl_t(class: &str, title: &str, exe: &str) -> bool {
@@ -445,11 +445,14 @@ impl Hub {
     fn keys(&mut self) {
         let c = cfg();
         let film = crate::bloatclip::film_key();
-        unsafe { let _ = UnregisterHotKey(Some(self.me), 16); }
+        self.browser = crate::fox::engine().is_some();
+        unsafe { let _ = UnregisterHotKey(Some(self.me), 16); let _ = UnregisterHotKey(Some(self.me), 17); }
         self.record_key = false;
         let mut all = true;
         for (id, on, m, k) in [
             (16, film.is_some(), HOT_KEY_MODIFIERS(film.map_or(0, |k| k.with)), VIRTUAL_KEY(film.map_or(0, |k| k.vk))), (10, c.get("key_panel") == "alt_space", MOD_ALT, VK_SPACE), (11, c.get("key_find") == "ctrl_e", MOD_CONTROL, VK_E), (11, c.get("key_find") == "ctrl_shift_e", MOD_CONTROL | MOD_SHIFT, VK_E), (13, c.get("key_overview") == "ctrl_alt_space", MOD_CONTROL | MOD_ALT, VK_SPACE), (12, c.get("key_clips") == "ctrl_alt_v", MOD_CONTROL | MOD_ALT, VK_V), (15, c.get("key_note") == "ctrl_alt_n", MOD_CONTROL | MOD_ALT, VK_N),
+            // Windows calls Pause another name while Ctrl is held
+            (17, self.browser && c.get("key_panic") == "ctrl_alt_h", MOD_CONTROL | MOD_ALT, VK_H), (17, self.browser && c.get("key_panic") == "ctrl_shift_pause", MOD_CONTROL | MOD_SHIFT, VK_CANCEL),
         ] {
             unsafe { if on { let _ = UnregisterHotKey(Some(self.me), id); let ok = RegisterHotKey(Some(self.me), id, m | MOD_NOREPEAT, k.0 as u32).is_ok(); if id == 16 { self.record_key = ok; } else { all &= ok; } } }
         }
@@ -546,6 +549,7 @@ impl Hub {
         self.screens = screens;
         self.theme = crate::ui::theme();
         crate::music::work::follow(self.theme);
+        crate::fox::look();
         let edges = (c.on("borders") && self.theme.dark).then_some(self.theme);
         if edges != self.edges { for x in sh(|s| s.windows.clone()) { open::tint(HWND(x.h as _), edges.as_ref()); } self.edges = edges; }
         let consoles = if c.on("look_consoles") && !self.theme.dark { format!("{:06X} {:06X}", self.theme.back.0, self.theme.strong.0) } else { String::new() };
@@ -662,11 +666,11 @@ impl View for HubView {
                 WALL => { win::stop(me.me, WALL); if !crate::DRY { let h = me.me.0 as isize; std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } let g: Glass = crate::sys::look::glass(); win::post(HWND(h as _), GLASS, Box::into_raw(Box::new(g)) as usize, 0); unsafe { CoUninitialize(); } crate::trim(); }); } }
                 // Also during full screen
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
-                MINUTE => { crate::give_back(); crate::sys::idle::minute(); crate::music::work::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
+                MINUTE => { crate::give_back(); if me.browser != crate::fox::engine().is_some() { me.keys(); } crate::sys::idle::minute(); crate::music::work::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
                 id => { desktops::tick(id); }
             },
-            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::bloatclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
+            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::bloatclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), 17 => crate::fox::panic(), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
             SONG => {
                 let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
                 sh(|s| {
@@ -932,7 +936,7 @@ pub fn run(tries: u32) {
         // OLE for drag and drop
         let _ = windows::Win32::System::Ole::OleInitialize(None);
         let word = |n: &str| RegisterWindowMessageW(&HSTRING::from(n));
-        let hub = Hub { me: HWND::default(), consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, record_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
+        let hub = Hub { me: HWND::default(), browser: false, consoles: None, edges: None, scanned: false, since: std::time::Instant::now(), town: None, sky: None, bare_desk: false, pace: 0, bare: 0, files_key: false, record_key: false, watch_bar: HWINEVENTHOOK::default(), meter: Meter::default(), ticks: 0, asked: false, look: String::new(), corners: Default::default(), spots: HashMap::new(), settled: String::new(), hot: Default::default(), vpn: None, glass: String::new(), painted: String::new(), linux: false, shellhook: word("SHELLHOOK"), explorer: word("TaskbarCreated"), changed: word("AntiBloat.Changed"), dark: false, screens: vec![], theme: crate::ui::theme() };
         // Message-only windows don't receive broadcasts
         let style = win::Style { class: "AntiBloat.Hub", title: "AntiBloat", style: WS_POPUP, ex: WS_EX_TOOLWINDOW, rect: RECT::default(), owner: None };
         let Ok((h, view)) = win::open(HubView { hub, watch: open::Watcher::default() }, style) else { return crate::log("no hub") };

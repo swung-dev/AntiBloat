@@ -1,0 +1,12 @@
+{
+  "policies": {
+    "DisableTelemetry": true, "DisableFirefoxStudies": true, "DisablePocket": true, "DisableFirefoxAccounts": true, "DisableDefaultBrowserAgent": true, "DisableAppUpdate": true, "DisableFeedbackCommands": true,
+    "DontCheckDefaultBrowser": true, "NoDefaultBookmarks": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "SkipTermsOfUse": true,
+    "UserMessaging": { "ExtensionRecommendations": false, "FeatureRecommendations": false, "UrlbarInterventions": false, "SkipOnboarding": true, "MoreFromMozilla": false, "FirefoxLabs": false, "Locked": true },
+    "FirefoxSuggest": { "WebSuggestions": false, "SponsoredSuggestions": false, "ImproveSuggest": false, "Locked": true },
+    "GenerativeAI": { "Enabled": false, "Locked": true },
+    "Permissions": { "Location": { "BlockNewRequests": true, "Locked": true }, "VirtualReality": { "BlockNewRequests": true } },
+    "ExtensionSettings": { "uBlock0@raymondhill.net": { "installation_mode": "normal_installed", "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi", "private_browsing": true } },
+    "3rdparty": { "Extensions": { "uBlock0@raymondhill.net": { "toOverwrite": { "filterLists": ["user-filters", "ublock-filters", "ublock-badware", "ublock-privacy", "ublock-quick-fixes", "ublock-unbreak", "easylist", "easyprivacy", "urlhaus-1", "adguard-spyware-url", "ublock-cookies-easylist", "fanboy-cookiemonster"] } } } }
+  }
+}

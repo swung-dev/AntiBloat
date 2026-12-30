@@ -1,0 +1,16 @@
+body { display: grid; grid-template-columns: 200px minmax(0, 760px); gap: 26px; justify-content: center; padding: 34px 24px 80px; }
+nav { position: sticky; top: 34px; align-self: start; display: grid; gap: 2px; }
+nav a { padding: 8px 12px; border-radius: 9px; color: var(--b-quiet); text-decoration: none; font-weight: 550; }
+nav a:hover { background: var(--b-card); }
+nav a.on { background: var(--b-raised); color: var(--b-ink); }
+nav input { margin-bottom: 10px; width: 100%; }
+section > p { margin: 0 0 14px; max-width: 62ch; }
+.bar { height: 6px; border-radius: 3px; background: var(--b-line); overflow: hidden; margin: 10px 0 2px; display: flex; gap: 2px; }
+.bar i { background: var(--b-accent); }
+.bar i:nth-child(2) { opacity: .6; } .bar i:nth-child(3) { opacity: .35; }
+.list { background: var(--b-card); border-radius: 12px; padding: 6px 16px; margin-bottom: 6px; }
+.list div { display: flex; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--b-line); }
+.list div:last-child { border: 0; }
+.list span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list span { color: var(--b-quiet); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { body { grid-template-columns: 1fr; } nav { position: static; } }

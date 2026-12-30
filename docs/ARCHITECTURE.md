@@ -102,14 +102,20 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 
 ## BloatBrowser
 
-- `api.rs` calls WebView2 without a library in between. Each function stands there with its place in Microsoft's table, taken from `WebView2.idl`. The engine is loaded from the folder of Microsoft's installation only.
-- `engine.rs`: what the engine reports goes into a queue and to the window as a message. Answers that can wait use the engine's deferrals, so nothing calls into a window that is busy.
-- `shield.rs` turns filter lists into `declarativeNetRequest` rules in an extension folder of our own. Leftover boxes are hidden by the classes a page really has. Private windows take no extension, so there every request is compared with the list of names here.
-- Giving the engine new rules (`add_browser_extension`) breaks off every page that is on its way, without an error. So `ready` waits for the rules before it opens the first page, for 1.5 seconds at most, and `fly` opens again what was broken off.
-- `stage` decides what becomes of a tab nobody looks at: less memory, asleep, gone. `STATE` asks the page first whether something was typed.
-- `store.rs`: history, bookmarks and tabs as JSON in `%LOCALAPPDATA%\AntiBloat\Web`. The engine keeps its own things in `Engine` next to it.
-- `own.rs`, `draw.rs`, `hands.rs`: pages of our own, drawing, input. They run without the engine.
-- Permissions: `never()` lists what is refused without a question, location first.
+`web` is only the start and the small window that loads the engine. `fox` looks after the engine: `load` gets the newest ESR from Mozilla, checks the signature (`signed.rs`), unpacks it, removes the files in `NOBODY` and calls `put`. `put` runs before every start as well. It restores each file of ours and deletes everything else in the folders where a script could be slipped in.
+
+Everything the browser does itself is JavaScript in `src/fox/inside` and runs in the engine with all rights. `build.rs` puts the folder into the program.
+
+- `bloat.cfg` is read by the engine while it starts. It sets the defaults, locks what must stay off, and loads `main.sys.mjs`. The settings of the user are not there yet at that point, so `begin` only does what cannot wait and `rest` does the others.
+- `net.sys.mjs` is the one place every request passes. `guard.sys.mjs` adds the rules: each gets a request and answers with a reason to stop it, another address, or nothing.
+- `actors/` stand beside each page. The page cannot see them. What they send is only believed as far as it concerns their own page. Processes of pages cannot read settings that are text, so only numbers and switches reach them.
+- `limits.sys.mjs` measures the private working set of every process and unloads tabs. The processor is limited by a job object (`system.sys.mjs`), which works while the browser runs.
+- `cookies.sys.mjs`: the engine opens its cookies after `begin`, so the file is unlocked there. It is locked again in `profile-before-change-telemetry`, when the engine has closed it. The write-ahead log has to be folded in first.
+- `logins.sys.mjs` gives the store of passwords a random primary password and keeps that with DPAPI. Setting the same password again signs in without a question.
+- `pretend.sys.mjs`: the engine's part for places stays locked off. Even its own way of overriding a place asks Windows first, so the page gets an object of ours.
+- Pages of ours are `chrome://bloat/content/`. No site can open or embed them. They get the modules with `ChromeUtils.importESModule`, because a normal import would make a second copy.
+- `look.json`, `rest` and `old.json` in `%LOCALAPPDATA%\AntiBloat\Browser` are how AntiBloat talks to it: colours, a game runs, data of the first BloatBrowser. The other way is `-bloat word`, with the words in `words.sys.mjs`.
+- On a desktop nobody sees the engine cannot start its graphics process. Tests set `security.sandbox.gpu.level` to 0 there. The product never does.
 
 ## BloatMusic
 

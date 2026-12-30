@@ -65,7 +65,7 @@ fn sort(all: &[Raw], me: u32, windows: &str, shown: &HashSet<u32>, loud: &HashSe
     let mut off: HashSet<String> = HashSet::new();
     for p in all.iter().filter(|p| p.session == session && p.id > 4 && p.id != me && quiet::may(&p.name) && !is(p, &["antibloat.exe"])) {
         let (name, path) = (p.name.to_lowercase(), path(p.id));
-        if path.is_empty() || path.starts_with(windows) || GUARDS.iter().any(|g| name.starts_with(g)) || p.asleep && path.contains(r"\windowsapps\") { continue; }
+        if path.is_empty() || path.starts_with(windows) || GUARDS.iter().any(|g| name.starts_with(g)) || p.asleep && path.contains(r"\windowsapps\") || name == "msedgewebview2.exe" /* always a part of another program */ || crate::fox::ours(&path) { continue; }
         let key = KNOWN.iter().find(|k| k.0.contains(&name.as_str())).map_or_else(|| home(&path).to_string(), |k| k.1.to_string());
         if needed.contains(&p.id) || loud.contains(&path) { off.insert(key.clone()); }
         groups.entry(key).or_default().push((p, path));

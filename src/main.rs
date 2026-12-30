@@ -8,6 +8,7 @@ mod debloat;
 mod files;
 mod music;
 mod film;
+mod fox;
 #[cfg(test)]
 mod monkey;
 mod install;

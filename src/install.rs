@@ -78,7 +78,7 @@ pub fn install() -> Result<(), String> {
     let mut open = vec![];
     if me != to {
         // These restart with their tabs. Versions before 1.2 don't know the message and are just closed.
-        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit"), ("AntiBloat.Browser", crate::web::RENEW, "--web"), ("AntiBloat.Music", crate::music::RENEW, "--music")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
+        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit"), ("AntiBloat.Music", crate::music::RENEW, "--music")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
             open.push(word);
             win::post(h, renew, 0, 0);
             for n in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() { break; }
@@ -150,6 +150,7 @@ pub fn uninstall() {
     crate::bloatclip::renew();
     crate::board::renew();
     crate::music::work::leave();
+    crate::fox::leave();
     stop();
     sys::taskbar::restore();
     sys::look::restore();
@@ -174,6 +175,13 @@ pub fn uninstall() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The number in the file info is written by hand
+    #[test]
+    fn one_version_everywhere() {
+        let (rc, v) = (include_str!("../assets/antibloat.rc"), env!("CARGO_PKG_VERSION"));
+        assert!(rc.matches(&format!("\"{v}\"")).count() == 2 && rc.matches(&format!("VERSION {},0", v.replace('.', ","))).count() == 2);
+        assert!(include_str!("../CHANGELOG.md").contains(&format!("\n## {v}")));
+    }
     /// Every type once, all below the user's own keys, and nothing that decides for the user
     #[test]
     fn the_viewer_can_be_chosen() {

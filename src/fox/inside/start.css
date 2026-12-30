@@ -1,0 +1,10 @@
+body { min-height: 100vh; display: grid; place-content: center; }
+#tiles { display: grid; grid-template-columns: repeat(4, 128px); gap: 14px 0; }
+#tiles a { display: grid; justify-items: center; gap: 10px; padding: 14px 6px; border-radius: 14px; text-decoration: none; color: var(--b-ink); font-size: 12px; position: relative; }
+#tiles a:hover { background: var(--b-card); }
+#tiles i { width: 42px; height: 42px; border-radius: 12px; background: var(--b-raised); display: grid; place-content: center; font-style: normal; font-size: 19px; font-weight: 600; }
+#tiles img { width: 20px; height: 20px; }
+#tiles span { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tiles button { position: absolute; top: 4px; right: 4px; padding: 0; width: 22px; height: 22px; border-radius: 7px; opacity: 0; font-size: 13px; line-height: 1; color: var(--b-quiet); }
+#tiles a:hover button, #tiles button:focus-visible { opacity: 1; }
+@media (max-width: 560px) { #tiles { grid-template-columns: repeat(2, 128px); } }

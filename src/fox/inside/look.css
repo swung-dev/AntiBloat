@@ -1,0 +1,67 @@
+/* The window of BloatBrowser in the look of AntiBloat. The colours come from look.sys.mjs. */
+@namespace html url("http://www.w3.org/1999/xhtml");
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+:root {
+  color-scheme: var(--b-scheme) !important;
+  --toolbox-background-color: var(--b-back) !important; --toolbox-background-color-inactive: var(--b-back) !important; --toolbox-text-color: var(--b-ink) !important; --toolbox-text-color-inactive: var(--b-quiet) !important; --toolbox-background-image: none !important;
+  --toolbar-background-color: var(--b-back) !important; --toolbar-bgcolor: var(--b-back) !important; --toolbar-text-color: var(--b-ink) !important; --toolbar-color: var(--b-ink) !important; --toolbar-color-scheme: var(--b-scheme) !important;
+  --toolbar-field-background-color: var(--b-card) !important; --toolbar-field-background-color-focus: var(--b-card) !important; --toolbar-field-text-color: var(--b-ink) !important; --toolbar-field-text-color-focus: var(--b-ink) !important; --toolbar-field-border-color: transparent !important; --toolbar-field-border-color-focus: var(--b-line) !important;
+  --chrome-content-separator-color: transparent !important; --tabs-navbar-separator-color: transparent !important; --tabs-navbar-separator-style: none !important;
+  --panel-background: var(--b-card) !important; --panel-background-color: var(--b-card) !important; --panel-text-color: var(--b-ink) !important; --panel-border-color: var(--b-line) !important; --panel-separator-color: var(--b-line) !important; --panel-border-radius: 12px !important;
+  --toolbarbutton-border-radius: 8px !important; --toolbarbutton-background-color-hover: var(--b-raised) !important; --toolbarbutton-background-color-active: var(--b-line) !important;
+  --urlbar-background-border-radius: var(--b-round) !important; --urlbar-background-box-shadow-breakout: 0 10px 34px #0009 !important; --urlbarView-hover-background: var(--b-raised) !important; --urlbarView-highlight-background: var(--b-raised) !important; --urlbarView-highlight-color: var(--b-ink) !important;
+  --tab-background-color-selected: var(--b-raised) !important; --tab-selected-textcolor: var(--b-ink) !important; --tab-background-color-hover: var(--b-card) !important; --tab-selected-outline-color: transparent !important; --tab-selected-color-scheme: var(--b-scheme) !important; --tab-border-radius: 9px !important; --tab-min-height: 32px !important; --tab-selected-shadow: none !important; --tab-box-shadow-selected: none !important;
+  --color-accent-primary: var(--b-accent) !important; --color-accent-primary-hover: var(--b-accent) !important; --focus-outline-color: var(--b-quiet) !important; --link-color: var(--b-ink) !important;
+  --newtab-background-color: var(--b-back) !important;
+}
+#navigator-toolbox { border: 0 !important; background: var(--b-back) !important; }
+#TabsToolbar, #nav-bar, #PersonalToolbar, #toolbar-menubar, #browser, #sidebar-main, #sidebar-box { background: var(--b-back) !important; border: 0 !important; box-shadow: none !important; }
+#nav-bar { padding: 1px 6px 5px !important; }
+#PersonalToolbar { padding: 0 8px 4px !important; }
+#personal-toolbar-empty { display: none !important; }
+.titlebar-spacer { display: none !important; }
+#TabsToolbar { padding-inline-start: 6px !important; padding-top: 4px !important; }
+.tab-background { border-radius: 9px !important; box-shadow: none !important; outline: none !important; margin-block: 1px !important; }
+.tab-label { font-weight: 500 !important; }
+.tabbrowser-tab:not([selected]) .tab-label { color: var(--b-quiet) !important; }
+.tabbrowser-tab:not([selected]):hover .tab-label { color: var(--b-ink) !important; }
+/* Unloaded: it is there, but takes nothing */
+.tabbrowser-tab[pending] .tab-icon-image { opacity: .45 !important; }
+#tabs-newtab-button, #new-tab-button { fill: var(--b-quiet) !important; }
+.urlbar-background { box-shadow: none !important; }
+#urlbar[breakout-extend] .urlbar-background { box-shadow: 0 10px 34px #0009 !important; border: 1px solid var(--b-line) !important; }
+/* What only served Mozilla */
+#firefox-view-button, #alltabs-button, #save-to-pocket-button, #fxa-toolbar-menu-button, #sidebar-button, #appMenu-fxa-label2, #appMenu-fxa-status2, #appMenu-fxa-separator, #appMenu-profiles-button, #appMenu-empty-profiles-button, #appMenu-ai-window-button, #context-ask-chat, #context-bookmarklink + #context-pocket, #firefox-view-splitter, #tabs-tray-splitter, #star-button-box + #pocket-button-box { display: none !important; }
+#bloat-memory { -moz-box-align: center; }
+#bloat-memory .toolbarbutton-icon { display: none !important; }
+#bloat-memory .toolbarbutton-text { display: flex !important; font-size: 11px !important; font-variant-numeric: tabular-nums; color: var(--b-quiet) !important; padding: 5px 8px !important; min-width: 0 !important; }
+#bloat-memory:hover .toolbarbutton-text { color: var(--b-ink) !important; }
+#bloat-memory[over] .toolbarbutton-text { color: #e8a33d !important; }
+#bloat-tools { list-style-image: url("chrome://browser/skin/permissions.svg") !important; }
+toolbarspring { display: none !important; }
+.tabbrowser-tab[bloat-airlock] .tab-label::before { content: "⏻ "; color: #e8a33d; }
+#bloat-panel { --panel-padding: 0 !important; }
+#bloat-panel .b-list { width: 330px; max-height: 76vh; overflow-y: auto; padding: 8px; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--b-ink); }
+#bloat-panel h3 { font-size: 11.5px; font-weight: 600; color: var(--b-quiet); margin: 10px 10px 4px; }
+#bloat-panel button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; width: 100%; padding: 7px 10px; border-radius: 8px; cursor: pointer; align-items: center; column-gap: 10px; }
+#bloat-panel button:hover, #bloat-panel button:focus-visible { background: var(--b-raised); }
+#bloat-panel button small { color: var(--b-quiet); font-size: 11.5px; grid-column: 1; }
+#bloat-panel button kbd { font: inherit; font-size: 11px; color: var(--b-quiet); grid-row: 1; grid-column: 2; }
+#bloat-panel button[on] kbd { color: var(--b-on); background: var(--b-accent); border-radius: 6px; padding: 1px 7px; }
+#bloat-say { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9999; background: var(--b-raised); color: var(--b-ink); border: 1px solid var(--b-line); border-radius: 11px; padding: 10px 16px; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; box-shadow: 0 10px 34px #0009; display: flex; gap: 14px; align-items: center; max-width: 70vw; }
+#bloat-say button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 8px; padding: 4px 12px; }
+#bloat-lock { position: fixed; inset: 0; z-index: 2147483647; background: var(--b-back); color: var(--b-ink); display: grid; place-content: center; justify-items: center; gap: 16px; font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+#bloat-lock button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 9px; padding: 8px 20px; }
+#bloat-lock button:focus-visible { outline: 2px solid var(--b-quiet); outline-offset: 2px; }
+:root[bloat-locked] #browser, :root[bloat-locked] #navigator-toolbox { visibility: hidden !important; }
+:root[bloat-hyper] #nav-bar::before { content: "Hyper Private" !important; }
+:root[bloat-streamer] #PersonalToolbar, :root[bloat-streamer] #downloads-button .toolbarbutton-badge-stack::after { visibility: collapse !important; }
+:root[bloat-streamer] .urlbarView-row[type=history], :root[bloat-streamer] .urlbarView-row[type=bookmark], :root[bloat-streamer] .urlbarView-row[type=switchtab] { display: none !important; }
+menupopup, panel { --panel-background: var(--b-card) !important; --panel-border-color: var(--b-line) !important; color: var(--b-ink) !important; }
+menupopup > menuitem[_moz-menuactive], menupopup > menu[_moz-menuactive] { background: var(--b-raised) !important; color: var(--b-ink) !important; border-radius: 7px !important; }
+#statuspanel-label { background: var(--b-card) !important; color: var(--b-quiet) !important; border-color: var(--b-line) !important; border-radius: 0 8px 0 0 !important; }
+findbar { background: var(--b-back) !important; color: var(--b-ink) !important; border-top: 1px solid var(--b-line) !important; }
+.browserContainer, #tabbrowser-tabpanels { background: var(--b-back) !important; }
+:root[privatebrowsingmode] #nav-bar::before { content: "Private"; align-self: center; font-size: 11px; color: var(--b-on); background: var(--b-accent); border-radius: 6px; padding: 3px 8px; margin-inline: 4px; }
+#private-browsing-indicator-with-label { display: none !important; }
+}

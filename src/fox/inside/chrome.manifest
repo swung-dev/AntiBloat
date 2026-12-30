@@ -1,0 +1,9 @@
+content bloat ./ contentaccessible=no
+override chrome://branding/locale/brand.properties chrome://bloat/content/brand.properties
+override chrome://branding/content/icon16.png chrome://bloat/content/icon.png
+override chrome://branding/content/icon32.png chrome://bloat/content/icon.png
+override chrome://branding/content/icon48.png chrome://bloat/content/icon.png
+override chrome://branding/content/icon64.png chrome://bloat/content/icon.png
+override chrome://branding/content/icon128.png chrome://bloat/content/icon.png
+override chrome://branding/content/about-logo.png chrome://bloat/content/icon.png
+override chrome://branding/content/about-logo.svg chrome://bloat/content/icon.png

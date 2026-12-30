@@ -84,9 +84,11 @@ fn work() {
         if !stays(&game, Duration::from_secs(4)) { continue; }
         let (began, mut note, mut most) = (Instant::now(), Note::default(), 0);
         note.power = full_power();
+        crate::fox::rest(true);
         loop { step(&game, &mut note); most = most.max(note.programs.len()); if !stays(&game, EVERY) { break; } }
         let l = Last { game: crate::sys::apps::name_of(&game), minutes: began.elapsed().as_secs() / 60, programs: most, power: note.power.is_some() };
         back(&note);
+        crate::fox::rest(false);
         if l.minutes > 0 { let _ = std::fs::write(last_file(), serde_json::to_string(&l).unwrap_or_default()); }
     }
     unsafe { CoUninitialize(); }
@@ -99,6 +101,7 @@ pub fn end() {
 }
 /// After a crash
 pub fn mend() {
+    crate::fox::rest(false);
     let Some(n) = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str::<Note>(&t).ok()) else { return };
     back(&n);
     if !crate::DRY { crate::log(&format!("boost: {} programs put back from the last time", n.programs.len())); }

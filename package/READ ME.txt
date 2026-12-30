@@ -20,8 +20,9 @@ If you have OBS, its keys, quality, devices and folder are taken over on the fir
 The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
 BLOATBROWSER
-A browser that blocks ads and trackers and never gives your location. It uses the engine Windows has already.
-Settings are in the menu at the upper right. There you can bring bookmarks and history from another browser.
+A browser on Mozilla's engine Gecko, with limits for memory and processor. It blocks ads and trackers and never gives
+your location. The first start loads the engine from Mozilla (90 MB). Not made or endorsed by Mozilla.
+Everything else is behind the button with the two sliders at the upper right. Ctrl + Alt + H hides the browser at once.
 
 BLOATMUSIC
 Another look for Spotify: colours, glass, a picture or film behind it, plugins.
