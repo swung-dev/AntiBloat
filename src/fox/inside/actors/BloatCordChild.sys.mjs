@@ -1,3 +1,5 @@
+import { names, find, weave } from "resource://bloat/parts.sys.mjs";
+import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 // Beside Discord's page: presses its own buttons and reads whether they are on. It never reads messages, names or the sign-in.
 export class BloatCordChild extends JSWindowActorChild {
   handleEvent(e) {
@@ -11,16 +13,32 @@ export class BloatCordChild extends JSWindowActorChild {
   switches() { return [...this.corner()?.querySelectorAll('button[role="switch"]') ?? []].slice(0, 2); }
   receiveMessage({ name, data }) {
     switch (name) {
-      case "cord-state": { const [m, d] = this.switches().map(b => b.getAttribute("aria-checked") === "true"); return { mute: m, deaf: d, call: !!this.corner()?.querySelector('[class*="rtcConnectionStatus"], [class*="connection_"] [class*="voiceButton"]') }; }
+      case "cord-state": { this.wear(); const [m, d] = this.switches().map(b => b.getAttribute("aria-checked") === "true"); return { mute: m, deaf: d, call: !!this.corner()?.querySelector('[class*="rtcConnectionStatus"], [class*="connection_"] [class*="voiceButton"]') }; }
       case "cord-press": this.switches()[data === "deaf" ? 1 : 0]?.click(); return null;
-      case "cord-colors": this.dress(data); return null;
+      case "cord-design": this.dress(data); return null;
     }
     return null;
   }
+  /** `css`: our design with places instead of classes. Empty: Discord as it is. */
   dress(css) {
-    const u = this.contentWindow?.windowUtils;
+    this.css = css;
+    this.count = -1;
+    // Discord loads the styles of a part when it is needed for the first time
+    this.sees ??= (() => { const W = this.contentWindow, o = new W.MutationObserver(() => { clearTimeout(this.soon); this.soon = setTimeout(() => this.wear(), 120); }); o.observe(this.document.head, { childList: true }); return o; })();
+    this.wear();
+  }
+  wear() {
+    const D = this.contentWindow && !Cu.isDeadWrapper(this.contentWindow) ? this.document : null, u = D && this.contentWindow.windowUtils;
     if (!u) return;
-    if (this.sheet) { try { u.removeSheet(this.sheet, u.AUTHOR_SHEET); } catch {} this.sheet = null; }
-    if (css) { this.sheet = Services.io.newURI("data:text/css;charset=utf-8," + encodeURIComponent(css)); u.loadSheet(this.sheet, u.AUTHOR_SHEET); }
+    const n = D.styleSheets.length;
+    if (n === this.count) return;
+    this.count = n;
+    const letters = this.css ? find(names(D.styleSheets)) : {}, text = this.css ? weave(this.css, letters) : "", was = this.sheet;
+    if (text === this.text) return;
+    this.text = text;
+    this.sheet = text ? Services.io.newURI("data:text/css;charset=utf-8," + encodeURIComponent(text)) : null;
+    // First the new one, then the old one goes, so nothing blinks
+    if (this.sheet) u.loadSheet(this.sheet, u.AUTHOR_SHEET);
+    if (was) try { u.removeSheet(was, u.AUTHOR_SHEET); } catch {}
   }
 }

@@ -175,7 +175,7 @@ pub fn look() {
     let (t, cf) = (crate::ui::theme().whole(), crate::config::cfg());
     // Colours that let something through become whole ones on the ground
     let c = |c: crate::ui::draw::Color| format!("#{:06x}", crate::ui::draw::Color(t.back.0, 1.0).mix(crate::ui::draw::Color(c.0, 1.0), c.1).0);
-    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32, "cord": { "place": &cf.cord.place, "colors": cf.cord.colors, "stay": cf.cord.stay, "unseen": cf.cord.unseen } }).to_string();
+    let s = serde_json::json!({ "dark": t.dark, "back": c(t.back), "card": c(t.card), "raised": c(t.raised), "line": c(t.line), "ink": c(t.strong), "quiet": c(t.ash), "accent": c(t.accent), "on": c(t.on_accent), "corner": t.corner.clamp(0.0, 16.0) as u32, "cord": { "place": &cf.cord.place, "design": cf.cord.design, "stay": cf.cord.stay, "unseen": cf.cord.unseen } }).to_string();
     let f = home().join("look.json");
     if std::fs::read_to_string(&f).is_ok_and(|o| o == s) { return; }
     let _ = std::fs::write(f, s);
@@ -251,6 +251,17 @@ mod tests {
         let p: serde_json::Value = serde_json::from_str(&text("policies.json")).unwrap();
         assert!(p["policies"]["Permissions"]["Location"]["Locked"] == true && p["policies"]["DisableTelemetry"] == true);
         for (n, b) in INSIDE.iter().filter(|f| f.0.ends_with(".html")) { let s = String::from_utf8_lossy(b); assert!(s.contains("Content-Security-Policy") && s.contains("object-src 'none'") && !s.contains("unsafe"), "{n}"); }
+    }
+    /// A place in the design that nobody looks up would be left out without a word. And a style may never ask for something from outside.
+    #[test]
+    fn the_design_of_discord_fits_its_parts() {
+        let text = |n: &str| String::from_utf8(INSIDE.iter().find(|f| f.0 == n).unwrap().1.to_vec()).unwrap();
+        let (css, parts) = (text("discord.css"), text("parts.sys.mjs"));
+        let list = &parts[parts.find("export const PARTS").unwrap()..parts.find("const CLASS").unwrap()];
+        let used: BTreeSet<&str> = css.split('@').skip(1).filter_map(|p| p.split_once('.')).map(|p| p.0).collect();
+        assert!(used.len() > 30 && used.iter().all(|p| list.contains(&format!(" {p}: \""))), "{:?}", used.iter().filter(|p| !list.contains(&format!(" {p}: \""))).collect::<Vec<_>>());
+        assert!(!css.contains("url(") && !css.contains("@import") && !css.contains("http"));
+        assert_eq!(css.matches('{').count(), css.matches('}').count());
     }
     /// Loads the real one into the temp folder
     #[test]

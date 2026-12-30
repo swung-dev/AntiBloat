@@ -1,5 +1,5 @@
 // BloatCord: Discord's own page in a window of its own, with a profile of its own. Not another client: Discord sees its page in a browser, and nothing here reads or keeps a sign-in.
-import { setInterval, clearInterval, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
+import { setInterval, clearInterval, setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { Look } from "resource://bloat/look.sys.mjs";
 import { Net } from "resource://bloat/net.sys.mjs";
 import { System } from "resource://bloat/system.sys.mjs";
@@ -11,8 +11,8 @@ const REPORTS = /^\/api\/(v\d+\/)?(science|metrics|track|typing-metrics)(\/|$)|^
 const discord = h => /(^|\.)(discord\.com|discordapp\.com|discord\.gg)$/.test(h);
 export const Cord = {
   is: () => Services.dirsvc.get("ProfD", Ci.nsIFile).leafName === "cord",
-  /** What AntiBloat wants: { place, colors, stay, unseen, reports }. Comes with the colours in `look.json`. */
-  wish: { place: "stable", colors: false, stay: true, unseen: false, reports: true },
+  /** What AntiBloat wants: { place, design, stay, unseen, reports }. Comes with the colours in `look.json`. */
+  wish: { place: "stable", design: true, stay: true, unseen: false, reports: true },
   win: null, state: "", hidden: false, seen: new Set(),
   /** Before the engine reads its settings */
   early() {
@@ -66,13 +66,18 @@ export const Cord = {
   },
   /** AntiBloat has changed what it wants */
   take(o) { const was = this.wish; this.wish = { ...this.wish, ...o }; if (this.win && was.place !== this.wish.place) this.browser().fixupAndLoadURIString(this.home(), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); this.wear(); },
+  /** Discord has loaded */
+  here() { this.wear(); clearTimeout(this.soon); this.soon = setTimeout(() => this.tidy(), 25_000); },
   /** The page is new, or something was changed */
-  wear() { if (!this.win) return; System.unseen(this.win, this.wish.unseen); this.actor()?.sendAsyncMessage("cord-colors", this.wish.colors ? this.colors() : ""); },
-  /** Discord's own names for its colours. When it changes them it simply looks like itself again. */
-  colors() {
-    const l = Look.now, o = {};
-    for (const [c, names] of Object.entries({ back: "background-base-lowest background-base-lower chat-background chat-background-default channel-background-default app-frame-background background-gradient-lowest", card: "background-base-low background-surface-high background-secondary-alt input-background-default modal-background", raised: "background-surface-higher modal-footer-background", line: "background-surface-highest app-frame-border border-subtle border-muted input-border-default", ink: "text-default text-strong interactive-text-active interactive-text-hover input-text-default", quiet: "text-muted text-subtle channel-icon icon-muted" })) for (const n of names.split(" ")) o[n] = l[c];
-    return `:root, .theme-dark, .theme-darker, .theme-midnight, .theme-light { ${Object.entries(o).map(([n, v]) => `--${n}: ${v} !important;`).join(" ")} }`;
+  wear() { if (!this.win) return; System.unseen(this.win, this.wish.unseen); (this.wish.design ? this.design() : Promise.resolve("")).then(css => this.actor()?.sendAsyncMessage("cord-design", css)).catch(e => wrong("cord design", e)); },
+  /** Our design, with the colours of AntiBloat in front */
+  async design() {
+    this.plan ??= await (await fetch("chrome://bloat/content/discord.css")).text();
+    const l = Look.now, dark = l.dark, mix = (a, b, p) => { const n = s => [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)), [x, y] = [n(a), n(b)]; return "#" + x.map((v, i) => Math.round(v * p + y[i] * (1 - p)).toString(16).padStart(2, "0")).join(""); };
+    // An accent without colour cannot mark a link or a mention
+    const n = [1, 3, 5].map(i => parseInt(l.accent.slice(i, i + 2), 16)), grey = Math.max(...n) - Math.min(...n) < 24;
+    const v = { back: l.back, card: l.card, raised: l.raised, line: l.line, ink: l.ink, quiet: l.quiet, accent: l.accent, on: l.on, round: Math.max(6, l.corner) + "px", "card-round": Math.max(8, l.corner + 4) + "px", soft: mix(l.ink, l.quiet, .55), "accent-soft": mix(l.accent, l.back, .86), link: grey ? l.ink : l.accent, mark: grey ? (dark ? "#e8a33d" : "#b26a00") : l.accent, bad: dark ? "#f0685e" : "#c8362c", good: dark ? "#6fcf97" : "#1f8a4c" };
+    return `:root { ${Object.entries(v).map(([k, x]) => `--b-${k}: ${x};`).join(" ")} }\n` + this.plan;
   },
   actor() { try { return this.browser()?.browsingContext.currentWindowGlobal?.getActor("BloatCord"); } catch { return null; } },
   /** Unread messages stand in the title of the page, the rest is asked from its buttons */
@@ -82,13 +87,24 @@ export const Cord = {
     const t = b.contentTitle ?? "", many = /^\((\d+)\)/.exec(t), dot = /^[•\u2022]/.test(t);
     let s = {};
     try { s = await this.actor()?.sendQuery("cord-state") ?? {}; } catch {}
+    this.calls = !!s.call;
     this.tell(JSON.stringify({ unread: many ? Math.min(+many[1], 999) : 0, dot, call: !!s.call, mute: !!s.mute, deaf: !!s.deaf, shares: this.win?.gBrowser.tabs[0]?.getAttribute("sharing") === "screen", hidden: this.hidden }));
   },
   /** `cord.txt` beside the profile: AntiBloat looks at it when it hears the message */
   tell(s) { if (s === this.state) return; this.state = s; try { System.writeHome("cord.txt", s); System.call("AntiBloat.Cord", 0x8000 + 171); } catch (e) { wrong("cord", e); } },
-  hide() { if (this.hidden || !this.win) return; this.hidden = true; System.show(this.win, 0); this.browser().docShellIsActive = false; this.look(); this.rest = setTimeout(() => this.tidy(), 120_000); },
+  hide() { if (this.hidden || !this.win) return; this.hidden = true; System.show(this.win, 0); this.browser().docShellIsActive = false; this.look(); setTimeout(() => this.tidy(), 60_000); },
   show() { if (!this.win) return; if (this.hidden) { this.hidden = false; System.show(this.win, 5); this.browser().docShellIsActive = true; this.look(); } if (this.win.windowState === this.win.STATE_MINIMIZED) this.win.restore(); this.win.focus(); },
-  tidy() { if (this.hidden) { Limits.tidy(); setTimeout(() => this.tidy(), 900_000); } },
+  /** Discord takes 1 GB while it starts and needs two thirds of it afterwards. Out of sight nearly all of it goes back, but not in a call. */
+  async tidy() {
+    Limits.tidy();
+    if (!this.hidden) return;
+    // Tidying itself touches everything once more
+    await new Promise(r => setTimeout(r, 12_000));
+    await Limits.measure();
+    if (this.hidden && !this.calls) System.letGo(Limits.parts.map(p => p.pid));
+    clearTimeout(this.again);
+    this.again = setTimeout(() => this.hidden && this.tidy(), 600_000);
+  },
   press(what) { this.actor()?.sendAsyncMessage("cord-press", what); setTimeout(() => this.look(), 250); },
   /** Signed out here, and nothing of it is left on this PC */
   async forget() { await new Promise(d => Services.clearData.deleteData(Ci.nsIClearDataService.CLEAR_ALL & ~Ci.nsIClearDataService.CLEAR_PERMISSIONS, { onDataDeleted: d })); this.browser()?.fixupAndLoadURIString(this.home(), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); },

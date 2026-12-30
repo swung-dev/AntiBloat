@@ -70,12 +70,12 @@ fn icon(h: HWND, s: Option<&State>, gone: bool) {
     }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Act { Show = 1, Mute, Deaf, Colors, Stay, Unseen, Stable, Ptb, Canary, Reload, Forget, Quit }
+enum Act { Show = 1, Mute, Deaf, Design, Stay, Unseen, Stable, Ptb, Canary, Reload, Forget, Quit }
 /// The menu of the icon: text, what it does, whether it has a mark. `None`: a line.
 fn lines(s: &State) -> Vec<Option<(&'static str, Act, bool)>> {
     let c = &cfg().cord;
     vec![Some((if s.hidden { "Show" } else { "Bring to the front" }, Act::Show, false)), Some(("Mute", Act::Mute, s.mute)), Some(("Deafen", Act::Deaf, s.deaf)), None,
-        Some(("Colours of AntiBloat", Act::Colors, c.colors)), Some(("Stay here when the window is closed", Act::Stay, c.stay)), Some(("Black in shared screens and screenshots", Act::Unseen, c.unseen)), None,
+        Some(("Our design", Act::Design, c.design)), Some(("Stay here when the window is closed", Act::Stay, c.stay)), Some(("Black in shared screens and screenshots", Act::Unseen, c.unseen)), None,
         Some(("Stable", Act::Stable, c.place == "stable")), Some(("Public test (PTB)", Act::Ptb, c.place == "ptb")), Some(("Canary", Act::Canary, c.place == "canary")), None,
         Some(("Load again", Act::Reload, false)), Some(("Sign out and forget everything here", Act::Forget, false)), Some(("Quit", Act::Quit, false))]
 }
@@ -118,7 +118,7 @@ impl Cord {
         let set = |f: &dyn Fn(&mut config::Cord)| { config::change(|c| f(&mut c.cord)); fox::look(); self.say("look"); };
         match a {
             Act::Show => self.say("show"), Act::Mute => self.say("mute"), Act::Deaf => self.say("deafen"), Act::Reload => self.say("reload"), Act::Quit => self.say("quit"),
-            Act::Colors => set(&|c| c.colors ^= true), Act::Stay => set(&|c| c.stay ^= true), Act::Unseen => set(&|c| c.unseen ^= true),
+            Act::Design => set(&|c| c.design ^= true), Act::Stay => set(&|c| c.stay ^= true), Act::Unseen => set(&|c| c.unseen ^= true),
             Act::Stable => set(&|c| c.place = "stable".into()), Act::Ptb => set(&|c| c.place = "ptb".into()), Act::Canary => set(&|c| c.place = "canary".into()),
             Act::Forget => {
                 let sure = unsafe { MessageBoxW(Some(self.me), w!("You are signed out of Discord in BloatCord, and everything it has kept here is erased. Your account and your messages stay as they are."), w!("BloatCord"), MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND) };

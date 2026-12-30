@@ -287,14 +287,21 @@ Good to know:
 
 ### BloatCord
 
-Discord in a window of its own, without the Discord app. It runs on the engine of BloatBrowser with a profile of its own and shows Discord's own page. That is on purpose: other clients that sign in with your account can get it closed.
+<img src="docs/images/cord.png" alt="BloatCord with a made-up server: servers at the left, channels, a conversation and its people" width="820">
 
-- Stays beside the clock when you close it. The icon tells how many messages are unread and whether you are muted.
+Discord in our design and in a window of its own, without the Discord app. It runs on the engine of BloatBrowser with a profile of its own and shows Discord's own page. That is on purpose: clients that sign in by themselves can get your account closed.
+
+- **One calm look.** Cards instead of lines, one title bar instead of two, our letters, and your accent instead of blue. It follows the colours of AntiBloat, light and dark.
+- **Without the shop.** Gifts, stickers, Nitro, quests, boosts and windows that point at new features are hidden. GIFs, emoji, threads, forums, calls and all settings stay.
+- Stays beside the clock when you close it, and gives most of its memory back there. The icon tells how many messages are unread and whether you are muted.
 - Ctrl + Shift + M mutes and Ctrl + Shift + D deafens from every program, but only while you are in a call.
 - Discord's reports about how you use it are stopped. Links open in your browser.
-- On request it wears the colours of AntiBloat, is black in shared screens and screenshots, or opens PTB or Canary. All of this is in the menu of the icon.
+- On request it is black in shared screens and screenshots, or opens PTB or Canary. All of this is in the menu of the icon.
 
-What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. AntiBloat's call page reads the app, not BloatCord.
+Good to know:
+
+- Discord's terms do not allow changes to its app. BloatCord only puts other styles over the page and presses nothing by itself, but nobody can promise what Discord thinks of that. "Our design" in the menu of the icon switches it off.
+- What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. AntiBloat's call page reads the app, not BloatCord.
 
 ### BloatMusic
 

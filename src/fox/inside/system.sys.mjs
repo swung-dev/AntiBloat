@@ -26,6 +26,8 @@ export const System = {
       return out;
     } finally { d.close(); k.close(); }
   },
+  /** Gives the memory of these processes back to Windows. What is needed again comes from there, so this is only for a window nobody sees. */
+  letGo(pids) { const c = lazy.ctypes, k = c.open("kernel32.dll"), P = c.voidptr_t, A = c.winapi_abi; try { const open = k.declare("OpenProcess", A, P, c.uint32_t, c.bool, c.uint32_t), empty = k.declare("K32EmptyWorkingSet", A, c.bool, P), close = k.declare("CloseHandle", A, c.bool, P); for (const id of pids) { const h = open(0x1100, false, id); if (!h.isNull()) { empty(h); close(h); } } } finally { k.close(); } },
   /** So that AntiBloat can tell this window from the others */
   mark(win, name) { this.user("SetPropW", "bool", ["voidptr_t", "char16_t.ptr", "voidptr_t"], this.at(win), name, lazy.ctypes.voidptr_t(1)); },
   show(win, how) { this.user("ShowWindow", "bool", ["voidptr_t", "int"], this.at(win), how); },

@@ -1,0 +1,203 @@
+/* Discord in the design of AntiBloat. "@chat.form" is a part of Discord: `parts.sys.mjs` puts in the class it has today, and leaves out a rule whose part is not there. The colours --b-… come from `cord.sys.mjs`. */
+
+/* ---- Colours and letters: Discord's own names for them ---- */
+:root, .theme-dark, .theme-darker, .theme-midnight, .theme-light, .visual-refresh {
+  --background-base-lowest: var(--b-back) !important; --background-base-lower: var(--b-card) !important; --background-base-low: var(--b-card) !important; --app-frame-background: var(--b-back) !important; --app-frame-border: transparent !important; --background-gradient-lowest: var(--b-back) !important;
+  --background-surface-high: var(--b-card) !important; --background-surface-higher: var(--b-raised) !important; --background-surface-highest: var(--b-raised) !important; --background-secondary-alt: var(--b-card) !important; --bg-surface-raised: var(--b-raised) !important; --background-accent: var(--b-raised) !important; --background-brand: var(--b-accent) !important; --background-code: var(--b-back) !important;
+  --background-mod-muted: color-mix(in srgb, var(--b-ink) 4%, transparent) !important; --background-mod-subtle: color-mix(in srgb, var(--b-ink) 7%, transparent) !important; --background-mod-normal: color-mix(in srgb, var(--b-ink) 10%, transparent) !important; --background-mod-strong: color-mix(in srgb, var(--b-ink) 14%, transparent) !important;
+  --interactive-background-default: transparent !important; --interactive-background-hover: color-mix(in srgb, var(--b-ink) 6%, transparent) !important; --interactive-background-active: color-mix(in srgb, var(--b-ink) 12%, transparent) !important; --interactive-background-selected: color-mix(in srgb, var(--b-ink) 10%, transparent) !important;
+  --chat-background: var(--b-card) !important; --chat-background-default: var(--b-card) !important; --channel-background-default: var(--b-card) !important; --chat-border: transparent !important; --channeltextarea-background: var(--b-raised) !important;
+  --card-background-default: var(--b-raised) !important; --card-border-default: transparent !important; --card-secondary-bg: var(--b-raised) !important; --embed-background: var(--b-raised) !important; --embed-background-alternate: var(--b-raised) !important; --modal-background: var(--b-card) !important; --modal-footer-background: var(--b-card) !important;
+  --border-subtle: var(--b-line) !important; --border-muted: transparent !important; --border-normal: var(--b-line) !important; --border-strong: var(--b-line) !important; --border-focus: var(--b-quiet) !important;
+  --text-default: var(--b-ink) !important; --text-strong: var(--b-ink) !important; --text-subtle: var(--b-soft) !important; --text-muted: var(--b-quiet) !important; --text-brand: var(--b-ink) !important; --text-link: var(--b-link) !important; --chat-text-muted: var(--b-quiet) !important; --channels-default: var(--b-soft) !important; --channel-icon: var(--b-quiet) !important; --channel-text-area-placeholder: var(--b-quiet) !important;
+  --icon-default: var(--b-ink) !important; --icon-strong: var(--b-ink) !important; --icon-subtle: var(--b-soft) !important; --icon-muted: var(--b-quiet) !important; --icon-brand: var(--b-ink) !important; --icon-link: var(--b-link) !important;
+  --interactive-text-default: var(--b-soft) !important; --interactive-text-hover: var(--b-ink) !important; --interactive-text-active: var(--b-ink) !important; --interactive-icon-default: var(--b-soft) !important; --interactive-icon-hover: var(--b-ink) !important; --interactive-icon-active: var(--b-ink) !important; --interactive-muted: var(--b-quiet) !important;
+  --control-primary-background-default: var(--b-accent) !important; --control-primary-background-hover: var(--b-accent-soft) !important; --control-primary-background-active: var(--b-accent-soft) !important; --control-primary-border-default: transparent !important; --control-primary-border-hover: transparent !important; --control-primary-border-active: transparent !important;
+  --control-primary-text-default: var(--b-on) !important; --control-primary-text-hover: var(--b-on) !important; --control-primary-text-active: var(--b-on) !important; --control-primary-icon-default: var(--b-on) !important; --control-primary-icon-hover: var(--b-on) !important; --control-primary-icon-active: var(--b-on) !important;
+  --control-secondary-background-default: var(--b-raised) !important; --control-secondary-background-hover: var(--b-line) !important; --control-secondary-background-active: var(--b-line) !important; --control-secondary-border-default: transparent !important; --control-secondary-border-hover: transparent !important; --control-secondary-border-active: transparent !important; --control-secondary-text-default: var(--b-ink) !important; --control-secondary-text-hover: var(--b-ink) !important; --control-secondary-text-active: var(--b-ink) !important; --control-secondary-icon-default: var(--b-ink) !important; --control-secondary-icon-hover: var(--b-ink) !important;
+  --control-critical-primary-background-default: var(--b-bad) !important; --control-critical-primary-background-hover: color-mix(in srgb, var(--b-bad) 86%, #000) !important; --control-critical-primary-border-default: transparent !important; --control-critical-secondary-text-default: var(--b-bad) !important; --control-critical-secondary-icon-default: var(--b-bad) !important; --control-critical-secondary-border-default: transparent !important;
+  --control-connected-background-default: var(--b-good) !important; --control-connected-background-hover: color-mix(in srgb, var(--b-good) 86%, #000) !important; --control-connected-border-default: transparent !important;
+  --control-expressive-background-default: var(--b-accent) !important; --control-expressive-text-default: var(--b-on) !important; --control-brand-foreground: var(--b-ink) !important; --control-brand-foreground-new: var(--b-ink) !important; --interactive-accent-background-default: var(--b-accent) !important; --interactive-accent-background-hover: var(--b-accent-soft) !important; --interactive-accent-background-selected: var(--b-raised) !important;
+  --input-background-default: var(--b-raised) !important; --input-border-default: transparent !important; --input-border-hover: var(--b-line) !important; --input-border-active: var(--b-quiet) !important; --input-text-default: var(--b-ink) !important; --input-placeholder-text-default: var(--b-quiet) !important;
+  --checkbox-background-selected-default: var(--b-accent) !important; --checkbox-background-selected-hover: var(--b-accent) !important; --checkbox-background-active: var(--b-accent) !important; --checkbox-icon-active: var(--b-on) !important; --checkbox-border-default: var(--b-quiet) !important; --checkbox-border-hover: var(--b-ink) !important; --checkbox-border-selected-default: transparent !important; --checkbox-border-selected-hover: transparent !important;
+  --badge-notification-background: var(--b-accent) !important; --badge-notification-text: var(--b-on) !important; --badge-notification-border: transparent !important; --badge-primary-background: var(--b-raised) !important; --badge-primary-text: var(--b-soft) !important; --badge-primary-border: transparent !important; --background-feedback-notification: var(--b-accent) !important; --icon-feedback-notification: var(--b-accent) !important;
+  --mention-foreground: var(--b-ink) !important; --mention-background: var(--b-line) !important; --message-mentioned-background-default: color-mix(in srgb, var(--b-mark) 9%, transparent) !important; --message-mentioned-background-hover: color-mix(in srgb, var(--b-mark) 13%, transparent) !important; --message-background-hover: color-mix(in srgb, var(--b-ink) 3.5%, transparent) !important; --message-highlight-background-default: color-mix(in srgb, var(--b-ink) 8%, transparent) !important; --message-reacted-background-default: var(--b-line) !important; --message-reacted-text-default: var(--b-ink) !important; --spoiler-hidden-background: var(--b-line) !important;
+  --scrollbar-thin-thumb: var(--b-line) !important; --scrollbar-thin-track: transparent !important; --scrollbar-auto-thumb: var(--b-line) !important; --scrollbar-auto-track: transparent !important; --scrollbar-auto-scrollbar-color-thumb: var(--b-line) !important; --scrollbar-auto-scrollbar-color-track: transparent !important;
+  --background-scrim: #000000b8 !important; --shadow-high: 0 16px 48px #000b !important; --shadow-medium: 0 8px 26px #0009 !important; --shadow-low: none !important; --shadow-ledge: none !important; --shadow-border: none !important; --elevation-high: 0 16px 48px #000b !important; --elevation-low: none !important; --shadow-top-high: none !important; --shadow-top-ledge: none !important; --shadow-top-low: none !important;
+  --brand-500: var(--b-accent) !important; --brand-560: var(--b-accent-soft) !important; --brand-600: var(--b-accent-soft) !important; --brand-360: var(--b-ink) !important; --brand-experiment: var(--b-accent) !important; --blurple-50: var(--b-accent) !important;
+  --radius-xs: 6px !important; --radius-sm: calc(var(--b-round) * .8) !important; --radius-md: var(--b-round) !important; --radius-lg: calc(var(--b-round) * 1.3) !important; --radius-xl: calc(var(--b-round) * 1.5) !important;
+  --font-primary: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; --font-display: "Segoe UI Variable Display", "Segoe UI", sans-serif !important; --font-headline: "Segoe UI Variable Display", "Segoe UI", sans-serif !important; --font-code: "Cascadia Mono", Consolas, monospace !important;
+  --custom-app-top-bar-height: 0px !important; --custom-guild-list-width: 64px !important; --custom-channel-textarea-text-area-height: 48px !important;
+}
+[class*="wanderingCubesItem"], [class*="spinnerItem"] { background: var(--b-ink) !important; }
+html, body, #app-mount, @app.app, @frame.bg { background: var(--b-back) !important; }
+body, button, input, textarea { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+::selection { background: color-mix(in srgb, var(--b-ink) 26%, transparent) !important; }
+
+/* ---- The window: no second title bar, cards on the ground ---- */
+@bar.bar { height: 0 !important; min-height: 0 !important; overflow: visible !important; border: 0 !important; }
+@bar.bar > @bar.title, @bar.bar > @bar.leading { display: none !important; }
+/* The post box of Discord moves into the head of the conversation */
+@bar.trailing { position: absolute !important; top: 7px; inset-inline-end: 20px; z-index: 30; height: 32px; padding: 0 !important; }
+@bar.trailing > a { display: none !important; }
+@shell.base { border: 0 !important; }
+@shell.content { gap: 0 !important; }
+@shell.sidebar { background: none !important; border: 0 !important; margin: 0 0 8px 0; }
+@shell.sidebar::after { display: none !important; }
+@shell.sidebarList { background: var(--b-card) !important; border: 0 !important; border-radius: var(--b-card-round) !important; margin-bottom: calc(var(--custom-app-panels-height, 58px) + 8px) !important; overflow: hidden; }
+@shell.sidebarList > nav, @shell.sidebarList > nav > div { background: none !important; }
+@shell.sidebarResizeHandle { width: 8px !important; inset-inline-end: -8px !important; }
+@shell.page { background: none !important; border: 0 !important; padding: 0 8px 8px 8px; box-sizing: border-box; }
+@shell.panels { inset-inline-start: 8px !important; bottom: 0 !important; width: calc(100% - 8px) !important; background: var(--b-card) !important; border: 0 !important; border-radius: var(--b-card-round) !important; box-shadow: none !important; }
+
+/* ---- Signing in ---- */
+@signin.artwork { display: none !important; }
+@signin.characterBackground { background: var(--b-back) !important; }
+@signin.logoWithText { opacity: .45; }
+@box.authBox { background: var(--b-card) !important; border: 0 !important; border-radius: calc(var(--b-round) * 1.6) !important; box-shadow: none !important; }
+
+/* ---- Servers: on the ground, as rounded squares like everywhere here ---- */
+@servers.wrapper { mask: none !important; background: none !important; }
+@shell.guilds { background: none !important; width: 64px !important; margin-bottom: calc(var(--custom-app-panels-height, 58px) + 8px) !important; }
+@servers.scroller { padding: 0 0 10px !important; gap: 7px !important; background: none !important; }
+@serveritem.listItem { width: 64px !important; }
+@pill.wrapper { inset-inline-start: 0 !important; }
+@pill.item { width: 3px !important; margin-inline-start: 4px !important; border-radius: 3px !important; background: var(--b-accent) !important; }
+@round.circleIconButton { background: var(--b-card) !important; color: var(--b-quiet) !important; border-radius: calc(var(--b-round) * 1.15) !important; }
+@round.circleIconButton:hover { background: var(--b-raised) !important; color: var(--b-ink) !important; }
+@home.childWrapper { background: var(--b-card) !important; color: var(--b-ink) !important; border-radius: calc(var(--b-round) * 1.15) !important; }
+@home.wrapper:hover @home.childWrapper, @home.selected @home.childWrapper { background: var(--b-accent) !important; color: var(--b-on) !important; }
+@separator.guildSeparator { background: var(--b-line) !important; width: 24px !important; height: 1px !important; }
+
+/* ---- Head of a server and its channels ---- */
+@serverhead.header { border: 0 !important; box-shadow: none !important; padding: 10px 10px 4px 14px !important; }
+@serverhead.name { font: 650 15px "Segoe UI Variable Display", "Segoe UI", sans-serif !important; letter-spacing: -.01em; }
+@serverhead.headerEllipseBackdrop, @serverhead.headerEllipseForeground, @serverhead.headerGlass { display: none !important; }
+@serverhead.guildDropdown, @serverhead.inviteButton { background: none !important; border-radius: 9px !important; }
+@serverhead.inviteButton { color: var(--b-quiet) !important; }
+@channels.sectionDivider { height: 0 !important; margin: 4px 0 !important; border: 0 !important; }
+@channels.scroller { background: none !important; }
+@row.wrapper, @row.link { border-radius: 9px !important; }
+@row.name, @row.name * { font-size: 13.5px !important; line-height: 20px !important; }
+@row.icon { width: 18px !important; height: 18px !important; color: var(--b-quiet) !important; }
+@row.iconContainer { display: flex !important; align-items: center; justify-content: center; }
+@row.modeSelected @row.link, @row.modeSelected:hover @row.link { background: var(--b-raised) !important; }
+@row.modeSelected @row.name, @row.modeUnreadImportant @row.name { color: var(--b-ink) !important; font-weight: 600 !important; }
+@row.modeMuted { opacity: .5; }
+@row.unread { background: var(--b-accent) !important; width: 3px !important; height: 8px !important; border-radius: 3px !important; margin-inline-start: 3px !important; }
+@category.name { font-size: 11.5px !important; font-weight: 600 !important; color: var(--b-quiet) !important; letter-spacing: 0 !important; text-transform: none !important; }
+@category.icon { opacity: 0; transition: opacity .15s; }
+@category.wrapper:hover @category.icon { opacity: 1; }
+@category.addButton { color: var(--b-quiet) !important; }
+
+@badge.base { background: var(--b-accent) !important; color: var(--b-on) !important; border: 0 !important; }
+@badge.base * { color: inherit !important; }
+[class*="botTag"] { background: var(--b-line) !important; color: var(--b-soft) !important; border-radius: 5px !important; }
+[class*="botTag"] * { color: inherit !important; }
+
+/* ---- Own corner ---- */
+@own.container { background: none !important; padding: 0 9px !important; height: 50px !important; }
+@own.accountPopoutButtonWrapper { border-radius: 10px !important; }
+@own.accountPopoutButtonWrapper:hover { background: var(--b-raised) !important; }
+@own.buttons { gap: 0 !important; }
+@audio.audioButtonParent { background: none !important; border-radius: 9px !important; }
+@audio.audioButtonParent:hover { background: var(--b-raised) !important; }
+@audio.buttonChevron { opacity: 0; width: 14px !important; margin-inline-start: -4px; }
+@audio.audioButtonParent:hover @audio.buttonChevron { opacity: 1; }
+@panelbutton.button { border-radius: 9px !important; color: var(--b-soft) !important; }
+@panelbutton.button:hover { background: var(--b-raised) !important; color: var(--b-ink) !important; }
+@panelbutton.redGlow, @panelbutton.redGlow:hover { background: none !important; color: var(--b-bad) !important; }
+
+/* ---- The conversation ---- */
+@chat.chat { background: var(--b-card) !important; border: 0 !important; border-radius: var(--b-card-round) !important; overflow: hidden; }
+@chat.content, @chat.chatContent, @chat.content > div { background: none !important; border: 0 !important; }
+@chat.subtitleContainer { background: none !important; border: 0 !important; }
+@head.container { background: none !important; border: 0 !important; box-shadow: none !important; min-height: 46px !important; height: 46px !important; }
+@head.title { font: 650 14.5px "Segoe UI Variable Display", "Segoe UI", sans-serif !important; }
+@head.channelIcon { color: var(--b-quiet) !important; }
+@head.toolbar { gap: 2px !important; }
+@chat.chat @head.toolbar { padding-inline-end: 40px; }
+@head.iconWrapper { border-radius: 9px !important; height: 32px !important; min-width: 32px; margin: 0 !important; color: var(--b-quiet) !important; }
+@head.clickable:hover { background: var(--b-raised) !important; color: var(--b-ink) !important; }
+@head.selected { color: var(--b-ink) !important; }
+@search.search, @searchfield.searchBar { border-radius: 9px !important; border: 0 !important; }
+@searchfield.searchBar { background: var(--b-raised) !important; height: 30px !important; }
+@messages.chatGradient { display: none !important; }
+@msg.message { border-radius: 10px; margin-inline: 8px !important; padding-inline-end: 40px !important; }
+@msg.mentioned { background: color-mix(in srgb, var(--b-mark) 9%, transparent) !important; }
+@msg.mentioned::before, @msg.replying::before { width: 3px !important; border-radius: 3px !important; top: 8px !important; bottom: 8px !important; height: auto !important; inset-inline-start: 3px !important; background: var(--b-mark) !important; }
+@body.username { font-weight: 620 !important; font-size: 14px !important; }
+@body.messageContent { font-size: 14px !important; line-height: 1.45 !important; }
+@body.timestamp { font-size: 11px !important; color: var(--b-quiet) !important; }
+@markup.markup a, @embed.embedTitleLink { color: var(--b-link) !important; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--b-link) 35%, transparent); text-underline-offset: 3px; }
+@markup.markup a:hover { text-decoration-color: currentColor; }
+@markup.markup code { background: var(--b-raised) !important; border: 0 !important; border-radius: 6px !important; }
+@markup.markup pre code { color: var(--b-ink) !important; background: var(--b-back) !important; border-radius: 10px !important; padding: 11px 14px !important; }
+@divider.divider { border-color: var(--b-line) !important; }
+@divider.content { background: none !important; background-color: var(--b-card) !important; color: var(--b-quiet) !important; font-weight: 550 !important; padding: 2px 10px !important; }
+@divider.isUnread { border-color: var(--b-accent) !important; }
+@divider.unreadPill { background: var(--b-accent) !important; color: var(--b-on) !important; }
+@embed.embedFull { border-radius: 11px !important; border-width: 0 0 0 3px !important; background: var(--b-raised) !important; }
+@reaction.reaction, @reaction.reactionBtn { border: 0 !important; border-radius: 9px !important; background: var(--b-raised) !important; }
+@reaction.reaction@reaction.reactionMe { background: color-mix(in srgb, var(--b-ink) 20%, transparent) !important; border: 0 !important; box-shadow: none !important; }
+@reaction.reactionMe @reaction.reactionCount { color: var(--b-ink) !important; }
+@msg.buttonsInner { background: var(--b-raised) !important; border: 0 !important; border-radius: 10px !important; box-shadow: 0 6px 20px #0007 !important; }
+@reaction.burstGlow { display: none !important; }
+
+/* ---- The field one writes in ---- */
+@chat.form { padding: 0 8px !important; }
+@chat.form::before { display: none !important; }
+@chat.channelTextArea { background: var(--b-raised) !important; border: 0 !important; border-radius: 12px !important; margin-bottom: 8px !important; }
+@field.themedBackground, @field.scrollableContainer { background: none !important; border: 0 !important; }
+@field.buttons { gap: 0 !important; margin: 0 6px !important; }
+@field.textArea, @field.textArea * { font-size: 14px !important; line-height: 22px !important; }
+@field.button { color: var(--b-quiet) !important; }
+@field.button:hover { color: var(--b-ink) !important; }
+
+/* ---- Friends and private messages ---- */
+@friends.container { background: var(--b-card) !important; border: 0 !important; border-radius: var(--b-card-round) !important; overflow: hidden; }
+@friends.tabBody, @friends.nowPlayingColumn, @friends.nowPlayingColumn > div { background: none !important; border: 0 !important; }
+@friends.consentCard, @active.header + div:has(button + button) { display: none !important; }
+@friends.item, @friends.item * { font-size: 13.5px !important; }
+@friends.item { border-radius: 9px !important; height: 30px !important; }
+@friends.addFriend { background: var(--b-accent) !important; color: var(--b-on) !important; }
+@friends.addFriend * { color: var(--b-on) !important; }
+@peoplelist.divider { background: none !important; border: 0 !important; height: 2px !important; }
+@peoplelist.rowButton { border-radius: 11px !important; }
+@peoplelist.peopleListItem { border: 0 !important; }
+@dms.privateChannels { background: none !important; }
+@dms.searchBar { border: 0 !important; box-shadow: none !important; padding: 10px 8px 4px !important; height: auto !important; }
+@dms.searchBar button { justify-content: flex-start !important; background: var(--b-raised) !important; border-radius: 9px !important; }
+@dms.searchBar button * { color: var(--b-quiet) !important; font-size: 13px !important; }
+@dms.sectionDivider { background: none !important; border: 0 !important; margin: 3px 0 !important; }
+@dmlist.privateChannelsHeaderContainer, @dmlist.privateChannelsHeaderContainer span { font-size: 11.5px !important; font-weight: 600 !important; color: var(--b-quiet) !important; }
+@dmrow.interactive { border-radius: 10px !important; }
+@dmrow.link [class*="body-md/"] { font-size: 13.5px !important; }
+
+/* ---- People ---- */
+@people.container { background: var(--b-card) !important; border: 0 !important; border-radius: var(--b-card-round) !important; margin-inline-start: 8px; overflow: hidden; }
+@people.members, @people.membersWrap { background: none !important; }
+@people.member [class*="body-md/"] { font-size: 13.5px !important; }
+@people.membersGroup { font-size: 11.5px !important; font-weight: 600 !important; color: var(--b-quiet) !important; text-transform: none !important; letter-spacing: 0 !important; }
+
+/* ---- Calls ---- */
+@call.callContainer, @call.wrapper { background: var(--b-card) !important; border-radius: var(--b-card-round) !important; }
+@callpanel.container { border: 0 !important; padding: 10px 11px 6px !important; }
+@callpanel.actionButtons { gap: 6px !important; }
+@callpanel.button { background: var(--b-raised) !important; border-radius: 9px !important; }
+@callpanel.button:hover { background: var(--b-line) !important; }
+
+/* ---- What lies above: menus, small windows, hints ---- */
+@menu.menu, @menu.submenu { background: var(--b-card) !important; border: 1px solid var(--b-line) !important; border-radius: 12px !important; box-shadow: 0 16px 48px #000b !important; padding: 5px !important; }
+@menu.item { border-radius: 8px !important; }
+@menu.focused, @menu.item:hover { background: var(--b-raised) !important; color: var(--b-ink) !important; }
+@menu.colorDanger { color: var(--b-bad) !important; }
+@menu.separator { border-color: var(--b-line) !important; }
+[role="dialog"] { --modal-background: var(--b-card); }
+
+/* ---- What only wants to sell or to point at itself ---- */
+@hint.popoverGradientWrapper, @layers.layer:has(> * @hint.popoverGradientWrapper), @layers.layer:has(@hint.popoverGradientWrapper) { display: none !important; }
+@field.buttons > div:first-child:not(.expression-picker-chat-input-button), .app-launcher-entrypoint, @field.buttons > div:has(@field.stickerButton) { display: none !important; }
+@dms.privateChannels li:has(a[href="/store"]), @dms.privateChannels li:has(a[href="/shop"]), @dms.privateChannels li:has(a[href="/quest-home"]) { display: none !important; }
+@grid.tile:has([class*="activitiesContainer"]) { display: none !important; }
+@serveritem.listItem:has([data-list-item-id="guildsnav___app-download-button"]), @channels.scroller li:has([data-list-item-id^="channels___skill-trees"]) { display: none !important; }

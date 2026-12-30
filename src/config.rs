@@ -281,8 +281,8 @@ impl Default for Music { fn default() -> Music { Music { size: None, rests: true
 /// BloatCord
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
-pub struct Cord { /** stable, ptb or canary */ pub place: String, /** Discord wears our colours */ pub colors: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool }
-impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), colors: false, stay: true, unseen: false } } }
+pub struct Cord { /** stable, ptb or canary */ pub place: String, /** Discord wears our design */ pub design: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool }
+impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false } } }
 
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]

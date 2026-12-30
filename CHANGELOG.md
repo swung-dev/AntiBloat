@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.44.0
+
+**BloatCord**
+- Discord wears our design: servers on the ground, channels, conversation and people as calm cards, one title bar instead of two, our letters, and your accent instead of blue. It follows light, dark and the colours of AntiBloat at once.
+- Gifts, stickers, the shop, Nitro, quests, server boosts, "Download Apps" and windows that only point at new features are out of the way. Everything else is where it was.
+- The parts of Discord's page are looked up while it runs, so the design goes on after an update of Discord. A part it cannot find just looks like Discord.
+- Beside the clock it gives its memory back: 846 MB became 239 with a test server.
+- "Our design" in the menu of the icon switches it off, and Discord looks like Discord
+
 ## 1.43.0
 
 **BloatCord**

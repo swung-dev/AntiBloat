@@ -130,7 +130,10 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 
 - `cord/mod.rs` is a small process with the icon, its menu and the two keys. The window is the engine with the profile `cord`, see `cord.sys.mjs`. `System.mark` puts a property on that window, so the shell can tell it from the browser.
 - The window tells its state through `cord.txt` and a message: numbers and switches only. The other way is `-bloat word`.
-- `BloatCordChild` finds the two switches in Discord's corner by the part of the class name before the hash, like `sys/discord.rs` does. It presses and reads them, nothing else.
+- `BloatCordChild` finds the two switches in Discord's corner by the part of the class name before the hash, like `sys/discord.rs` does. It presses and reads them and loads the design, nothing else.
+- `discord.css` is the design. It names places like `@chat.form` and never a class of Discord, because those end in letters that change. `parts.sys.mjs` reads Discord's style sheets, finds the letters by names that belong together, and puts them in. A rule whose place is missing is left out. Discord loads styles when it needs them, so this happens again whenever a sheet is added.
+- Entries of lists are hidden by `data-list-item-id`, links by their address. Never by words, because those depend on the language.
+- To work on it without an account, Discord's page can run against a small server with made-up data (gateway, messages, members). Nothing of it is in the repository.
 - Every page that is not Discord's is stopped before it is asked for and handed to the browser of the user. Only `http` and `https` go to `ShellExecute`.
 
 ## BloatMusic
