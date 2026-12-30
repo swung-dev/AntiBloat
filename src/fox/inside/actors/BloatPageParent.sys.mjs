@@ -1,5 +1,5 @@
 const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, { Rules: "resource://bloat/rules.sys.mjs", Texts: "resource://bloat/texts.sys.mjs", Read: "resource://bloat/read.sys.mjs", site: "resource://bloat/net.sys.mjs", Clips: "resource://bloat/clips.sys.mjs", Guard: "resource://bloat/guard.sys.mjs", Say: "resource://bloat/say.sys.mjs", wrong: "resource://bloat/problems.sys.mjs" });
+ChromeUtils.defineESModuleGetters(lazy, { Forget: "resource://bloat/forget.sys.mjs", Rules: "resource://bloat/rules.sys.mjs", Texts: "resource://bloat/texts.sys.mjs", Read: "resource://bloat/read.sys.mjs", site: "resource://bloat/net.sys.mjs", Clips: "resource://bloat/clips.sys.mjs", Guard: "resource://bloat/guard.sys.mjs", Say: "resource://bloat/say.sys.mjs", wrong: "resource://bloat/problems.sys.mjs" });
 export class BloatPageParent extends JSWindowActorParent {
   get browser() { return this.browsingContext?.top?.embedderElement; }
   receiveMessage(m) { try { return this.take(m); } catch (e) { lazy.wrong("page " + m.name, e); return null; } }
@@ -11,6 +11,8 @@ export class BloatPageParent extends JSWindowActorParent {
       case "typed": b.bloatTyped = true; this.held = b; return null;
       case "private": lazy.Guard.hear(b, this.manager.innerWindowId + "/" + m.data.id, m.data.v); return null;
       case "sent": lazy.Guard.sent(b); b.bloatTyped = false; return null;
+      // Somebody signs in here
+      case "signs": if (!this.browsingContext.usePrivateBrowsing) lazy.Forget.keep(lazy.site(this.browsingContext.top.currentWindowGlobal.documentPrincipal.URI ?? b.currentURI)); return null;
       // Whose rules, is what the engine says and not the page
       case "rules": { const s = lazy.site(this.manager.documentPrincipal.URI ?? this.manager.documentURI); return { css: lazy.Rules.css(s), js: lazy.Rules.js(s) }; }
       case "text": if (!this.browsingContext.usePrivateBrowsing) lazy.Texts.hear(this.manager.documentURI.spec, String(m.data.where), String(m.data.text)); return null;

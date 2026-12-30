@@ -17,6 +17,7 @@ export class BloatPageChild extends JSWindowActorChild {
       case "input": case "change":
         // Both reach the page before it could be cleaned otherwise
         if (t?.type === "file") { if (!e.isTrusted || !on("privacy.photos", true) || !(t.files?.length || t.bloatClean)) break; e.stopImmediatePropagation(); if (!t.bloatClean) this.clean(t); break; }
+        if (t?.type === "password" && t.value && !this.signs) { this.signs = true; this.sendAsyncMessage("signs"); }
         if (e.type === "input" && e.isTrusted) this.typed(t);
         break;
       case "submit": case "pagehide": this.sendAsyncMessage("sent"); this.sent = true; break;

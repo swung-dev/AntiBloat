@@ -1,6 +1,9 @@
 const { get } = ChromeUtils.importESModule("resource://bloat/store.sys.mjs");
 const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
 const box = document.getElementById("tiles");
+const win = window.browsingContext.topChromeWindow, words = document.getElementById("words");
+/** Its own picture. Without one the engine gives a globe that is hard to see on a dark ground, so the first letter stands there instead. */
+const drawn = async url => { try { return !!await PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url)); } catch { return false; } };
 /** The sites that are visited most, one tile for each */
 const sites = async () => {
   const db = await PlacesUtils.promiseDBConnection();
@@ -10,14 +13,22 @@ const sites = async () => {
   return [...seen];
 };
 const fill = async () => {
-  box.replaceChildren(...(get("start.tiles") ? await sites() : []).map(([host, url]) => {
+  box.replaceChildren(...await Promise.all((get("start.tiles") ? await sites() : []).map(async ([host, url]) => {
     const a = Object.assign(document.createElement("a"), { href: url }), i = document.createElement("i"), s = Object.assign(document.createElement("span"), { textContent: host }), x = Object.assign(document.createElement("button"), { textContent: "×", title: "Do not show this site here" });
-    const p = Object.assign(new Image(), { src: "page-icon:" + url, alt: "" });
-    p.onerror = () => { i.textContent = host[0].toUpperCase(); };
-    i.append(p);
+    const word = () => { i.className = "word"; i.textContent = host[0].toUpperCase(); };
+    if (await drawn(url)) { const p = Object.assign(new Image(), { src: "page-icon:" + url, alt: "" }); p.onerror = word; i.append(p); } else word();
     x.onclick = e => { e.preventDefault(); const l = JSON.parse(Services.prefs.getStringPref("bloat.start.off", "[]")); Services.prefs.setStringPref("bloat.start.off", JSON.stringify([...l, host].slice(-500))); fill(); };
     a.append(i, s, x);
     return a;
-  }));
+  })));
 };
 fill();
+/** An address opens, everything else goes to the search engine, as in the bar above */
+document.getElementById("ask").onsubmit = e => {
+  e.preventDefault();
+  const t = words.value.trim();
+  if (!t) return;
+  const f = Services.uriFixup, i = f.getFixupURIInfo(t, f.FIXUP_FLAG_ALLOW_KEYWORD_LOOKUP | f.FIXUP_FLAG_FIX_SCHEME_TYPOS);
+  win.openTrustedLinkIn(i.preferredURI.spec, "current", { postData: i.postData });
+};
+words.placeholder = win.gURLBar?.inputField?.placeholder || "Search, or type an address";

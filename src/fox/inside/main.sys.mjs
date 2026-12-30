@@ -8,6 +8,7 @@ import { Alarms } from "resource://bloat/alarms.sys.mjs";
 import { Hyper } from "resource://bloat/hyper.sys.mjs";
 import { Words } from "resource://bloat/words.sys.mjs";
 import { Logins } from "resource://bloat/logins.sys.mjs";
+import { Forget } from "resource://bloat/forget.sys.mjs";
 import { Cord } from "resource://bloat/cord.sys.mjs";
 import { Shield } from "resource://bloat/shield.sys.mjs";
 import { Undo } from "resource://bloat/undo.sys.mjs";
@@ -49,6 +50,7 @@ function rest() {
   if (Cord.is()) return cord();
   part("logins", () => Logins.begin());
   part("guard", () => Guard.begin());
+  part("forget", () => Forget.begin());
   part("pretend", () => Pretend.begin());
   part("spaces", () => Spaces.begin());
   part("identity", () => Identity.begin());
@@ -59,6 +61,7 @@ function rest() {
   Services.obs.addObserver(win => {
     part("window", () => Windows.dress(win));
     part("hyper", () => Hyper.dress(win));
+    part("forget", () => Forget.dress(win));
     part("alarms", () => Alarms.dress(win));
     part("identity", () => Identity.dress(win));
     part("gestures", () => Gestures.dress(win));

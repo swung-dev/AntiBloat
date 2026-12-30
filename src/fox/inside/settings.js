@@ -1,6 +1,7 @@
 // The modules the browser itself uses, not copies of them
 const { get, set } = ChromeUtils.importESModule("resource://bloat/store.sys.mjs");
 const { Limits } = ChromeUtils.importESModule("resource://bloat/limits.sys.mjs");
+const { level } = ChromeUtils.importESModule("resource://bloat/forget.sys.mjs");
 const P = Services.prefs, el = (t, o = {}, ...k) => { const e = Object.assign(document.createElement(t), o); e.append(...k.filter(x => x != null)); return e; };
 /** A setting of ours is `own`, one of the engine is `pref` with the values for off and on */
 const of = r => r.own ? get(r.own) : r.values ? (() => { const v = read(r.pref); return r.values.findIndex(x => x[1] === v); })() : read(r.pref) === (r.on ?? true);
@@ -19,6 +20,8 @@ const PAGES = [
     { pref: "browser.tabs.unloadOnLowMemory", title: "Unload tabs when the PC runs short of memory" },
   ] },
   { id: "privacy", name: "Privacy", about: "No telemetry, no advertising, no account. Sites never get your location: the engine has no way left to ask for it.", rows: [
+    { title: "How private", about: "Everyday: ads, trackers and leaks are stopped, and every site works. Strict: sites are forgotten when you leave them, nothing of a page stays on the disk, and names of sites are never looked up unencrypted. Maximum: also looks like everybody else to sites, and turns off what attacks like to use. Pages get slower, and calls in them don't work", choose: ["Everyday", "Strict", "Maximum"], at: () => get("privacy.level"), take: n => { level(n); open(); } },
+    { own: "privacy.forget", title: "Forget sites when you leave them", about: "Cookies, storage and cache of a site go a minute after its last tab is closed. Sites where you type a password or use “Sign in with” are kept. If you sign in with a code or a passkey, choose “Keep this site” in its menu" },
     { button: ["uBlock Origin", w => w.BrowserAddonUI ? w.BrowserAddonUI.openAddonsMgr("addons://list/extension") : null], title: "Ads and trackers", about: "Blocked by uBlock Origin, with lists against ads, trackers, harmful sites and cookie banners", label: "Open" },
     { pref: "cookiebanners.service.mode", on: 1, off: 0, title: "Reject cookie banners", about: "Presses “Reject all” where there is one" },
     { title: "Names of sites are looked up encrypted", about: "Whoever carries your internet doesn't see which sites you ask for", choose: DNS.map(d => d[0]), at: () => { const u = P.getStringPref("network.trr.uri", ""), m = P.getIntPref("network.trr.mode", 0); return m === 5 ? 3 : Math.max(0, DNS.findIndex(d => d[2] === u)); }, take: n => { P.setIntPref("network.trr.mode", DNS[n][1]); if (DNS[n][2]) { P.setStringPref("network.trr.uri", DNS[n][2]); P.setStringPref("network.trr.custom_uri", DNS[n][2]); } } },

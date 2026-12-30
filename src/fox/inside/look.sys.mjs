@@ -2,7 +2,7 @@
 import { setInterval } from "resource://gre/modules/Timer.sys.mjs";
 import { get, home } from "resource://bloat/store.sys.mjs";
 const S = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
-const USUAL = { dark: true, back: "#000000", card: "#111111", raised: "#1c1c1c", line: "#262626", ink: "#f4f4f4", quiet: "#8f8f8f", accent: "#ffffff", on: "#000000", corner: 10 };
+const USUAL = { dark: true, back: "#0e0e0e", card: "#161616", raised: "#2a2a2a", line: "#2b2b2b", ink: "#ececec", quiet: "#9a9a9a", accent: "#ececec", on: "#0e0e0e", corner: 10 };
 export const Look = {
   now: USUAL, sheet: null, time: 0, /** Hear everything that stands in the file */ ears: new Set(),
   async begin() {

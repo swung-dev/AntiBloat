@@ -1,7 +1,7 @@
 // Settings of BloatBrowser are prefs that begin with "bloat."
 export const USUAL = {
   "limits.on": true, "limits.memory": 1200, "limits.tabs": 10, "limits.idle": 15, "limits.cpu": 0, "limits.show": true, "limits.tidy": true,
-  "privacy.leak": true, "privacy.straight": true, "privacy.home": true, "privacy.embeds": false, "privacy.photos": true, "privacy.expire": true, "privacy.vpn": false, "privacy.streamer": false, "privacy.streamer.auto": true,
+  "privacy.level": 0, "privacy.forget": false, "privacy.kept": "[]", "privacy.leak": true, "privacy.straight": true, "privacy.home": true, "privacy.embeds": false, "privacy.photos": true, "privacy.expire": true, "privacy.vpn": false, "privacy.streamer": false, "privacy.streamer.auto": true,
   "pretend.place": false, "pretend.at": "52.5200, 13.4050", "pretend.devices": false, "pretend.clipboard": false,
   "mail.pattern": "", "panic.on": true, "panic.lock": true,
   "id.level": 1, "id.as": "", "id.zone": "", "id.language": "",

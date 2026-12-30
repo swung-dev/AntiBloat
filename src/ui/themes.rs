@@ -5,7 +5,7 @@ use crate::config::cfg;
 /// Background, card, fold, raised, line, faint, ash, text, strong, accent, ring, good, warn, bad
 pub type Half = [u32; 14];
 /// Background, card, fold, raised, line, faint, ash, text, strong
-const GREYS: [[u32; 9]; 2] = [[0x000000, 0x0F0F0F, 0x1C1C1C, 0x232323, 0x262626, 0x3A3A3A, 0x909090, 0xDADADA, 0xFFFFFF], [0xF6F6F6, 0xFFFFFF, 0xE7E7E7, 0xE4E4E4, 0xDCDCDC, 0xC4C4C4, 0x646464, 0x242424, 0x0A0A0A]];
+const GREYS: [[u32; 9]; 2] = [[0x0E0E0E, 0x161616, 0x202020, 0x2A2A2A, 0x2B2B2B, 0x464646, 0x9A9A9A, 0xD2D2D2, 0xECECEC], [0xF6F6F6, 0xFFFFFF, 0xE7E7E7, 0xE4E4E4, 0xDCDCDC, 0xC4C4C4, 0x646464, 0x242424, 0x0A0A0A]];
 /// Syntax colours: keywords, types, functions, strings, numbers, tags. `None`: defaults.
 type Code = Option<[u32; 6]>;
 pub struct Look { pub id: &'static str, pub name: &'static str, dark: Half, light: Half, code: [Code; 2] }
@@ -13,7 +13,7 @@ pub struct Look { pub id: &'static str, pub name: &'static str, dark: Half, ligh
 /// The first is the original look. `theme()` provides its colours, these are only for the preview.
 pub const LOOKS: &[Look] = &[
     Look { id: "plain", name: "Black and white", code: [None, None],
-        dark: [0x000000, 0x0F0F0F, 0x1C1C1C, 0x232323, 0x262626, 0x3A3A3A, 0x909090, 0xDADADA, 0xFFFFFF, 0xFFFFFF, 0xFF6B1A, 0x4CC38A, 0xE8B04B, 0xF2686B],
+        dark: [0x0E0E0E, 0x161616, 0x202020, 0x2A2A2A, 0x2B2B2B, 0x464646, 0x9A9A9A, 0xD2D2D2, 0xECECEC, 0xECECEC, 0xFF6B1A, 0x4CC38A, 0xE8B04B, 0xF2686B],
         light: [0xF6F6F6, 0xFFFFFF, 0xE7E7E7, 0xE4E4E4, 0xDCDCDC, 0xC4C4C4, 0x646464, 0x242424, 0x0A0A0A, 0x111111, 0xFF6B1A, 0x18794E, 0x8F5B00, 0xC62A2F] },
     Look { id: "midnight", name: "Midnight", code: [None, None],
         dark: [0x0B1020, 0x111831, 0x19223F, 0x222D52, 0x1E2846, 0x3C4A78, 0x8F9CC4, 0xD3DBF5, 0xF5F7FF, 0x7AA2FF, 0x5B8CFF, 0x57C79B, 0xE9BC62, 0xF27B8A],

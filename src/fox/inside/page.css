@@ -1,5 +1,5 @@
 /* All pages of BloatBrowser itself */
-:root { color-scheme: var(--b-scheme, dark); --b-back: #000; }
+:root { color-scheme: var(--b-scheme, dark); --b-back: #0e0e0e; }
 * { box-sizing: border-box; }
 html { background: var(--b-back); color: var(--b-ink); font: 13.5px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; scrollbar-color: var(--b-line) transparent; }
 body { margin: 0; }

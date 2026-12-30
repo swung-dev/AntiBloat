@@ -44,21 +44,21 @@ fn base() -> Theme {
     let k = |h: u32| Color(h, 1.0);
     let mut accent = k(u32::from_str_radix(c.get("accent"), 16).unwrap_or(0xFFFFFF));
     // The accent must stay visible in the other theme
-    if !dark && accent.light() > 0.85 { accent = k(0x111111); } else if dark && accent.light() < 0.12 { accent = k(0xFFFFFF); }
+    if !dark && accent.light() > 0.85 { accent = k(0x111111); } else if dark && accent.light() < 0.12 || dark && c.get("accent") == "FFFFFF" { accent = k(0xECECEC); }
     let on_accent = if accent.light() > 0.55 { k(0x000000) } else { k(0xFFFFFF) };
     let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 0.0 };
     let solid = c.num("solid") / 100.0;
     let linux = c.linux();
     // Default colours of meters and sound bars
     let own = c.get("accent") != "FFFFFF";
-    let (raised, ring, sound) = (if dark { k(0x232323) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
+    let (raised, ring, sound) = (if dark { k(0x2A2A2A) } else { k(0xE4E4E4) }, if own { accent } else { k(0xFF6B1A) }, if own { accent } else if dark { k(0x1ED760) } else { k(0x12A84A) });
     if linux {
-        let (bg, ink) = if dark { (0x000000, 0xFFFFFF) } else { (0xFFFFFF, 0x000000) };
+        let (bg, ink) = if dark { (0x0C0C0C, 0xECECEC) } else { (0xFFFFFF, 0x000000) };
         let corner = match c.get("corners") { "round" => 14.0, "soft" => 8.0, _ => 2.0 };
-        return Theme { dark, back: Color(bg, solid), card: k(if dark { 0x0C0C0C } else { 0xF7F7F7 }), fold: k(if dark { 0x161616 } else { 0xF1F1F1 }), line: k(if dark { 0x2A2A2A } else { 0xE2E2E2 }), strong: k(ink), text: k(if dark { 0xE4E4E4 } else { 0x1C1C1C }), ash: k(if dark { 0x8C8C8C } else { 0x666666 }), faint: k(if dark { 0x4A4A4A } else { 0xC4C4C4 }), accent, on_accent, good: k(if dark { 0x4CC38A } else { 0x18794E }), warn: k(if dark { 0xE8B04B } else { 0x8F5B00 }), bad: k(if dark { 0xF2686B } else { 0xC62A2F }), corner, linux, raised, ring, sound };
+        return Theme { dark, back: Color(bg, solid), card: k(if dark { 0x141414 } else { 0xF7F7F7 }), fold: k(if dark { 0x1D1D1D } else { 0xF1F1F1 }), line: k(if dark { 0x2C2C2C } else { 0xE2E2E2 }), strong: k(ink), text: k(if dark { 0xD6D6D6 } else { 0x1C1C1C }), ash: k(if dark { 0x969696 } else { 0x666666 }), faint: k(if dark { 0x4A4A4A } else { 0xC4C4C4 }), accent, on_accent, good: k(if dark { 0x4CC38A } else { 0x18794E }), warn: k(if dark { 0xE8B04B } else { 0x8F5B00 }), bad: k(if dark { 0xF2686B } else { 0xC62A2F }), corner, linux, raised, ring, sound };
     }
     if dark {
-        Theme { dark, back: Color(0x000000, solid), card: k(0x0F0F0F), fold: k(0x1C1C1C), line: k(0x262626), strong: k(0xFFFFFF), text: k(0xDADADA), ash: k(0x909090), faint: k(0x3A3A3A), accent, on_accent, good: k(0x4CC38A), warn: k(0xE8B04B), bad: k(0xF2686B), corner, linux, raised, ring, sound }
+        Theme { dark, back: Color(0x0E0E0E, solid), card: k(0x161616), fold: k(0x202020), line: k(0x2B2B2B), strong: k(0xECECEC), text: k(0xD2D2D2), ash: k(0x9A9A9A), faint: k(0x464646), accent, on_accent, good: k(0x4CC38A), warn: k(0xE8B04B), bad: k(0xF2686B), corner, linux, raised, ring, sound }
     } else {
         Theme { dark, back: Color(0xF6F6F6, solid), card: k(0xFFFFFF), fold: k(0xE7E7E7), line: k(0xDCDCDC), strong: k(0x0A0A0A), text: k(0x242424), ash: k(0x646464), faint: k(0xC4C4C4), accent, on_accent, good: k(0x18794E), warn: k(0x8F5B00), bad: k(0xC62A2F), corner, linux, raised, ring, sound }
     }

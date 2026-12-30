@@ -8,6 +8,8 @@ const T = Ci.nsIContentPolicy;
 /** Redirects that only count who presses what: site, path, and the parameter with the real address */
 const DETOURS = [[/^(www\.)?google\.[a-z.]+$/, /^\/url$/, ["q", "url"]], [/^lm?\.(facebook|instagram|messenger)\.com$/, /^\/l\.php$/, ["u"]], [/^l\.instagram\.com$/, /^\/$/, ["u"]], [/^out\.reddit\.com$/, /./, ["url"]], [/^(www\.)?youtube\.com$/, /^\/redirect$/, ["q"]], [/^t\.umblr\.com$/, /^\/redirect$/, ["z"]], [/^steamcommunity\.com$/, /^\/linkfilter\/?$/, ["u", "url"]], [/^(www\.)?(html\.)?duckduckgo\.com$/, /^\/l\/?$/, ["uddg"]], [/^away\.vk\.com$/, /^\/away\.php$/, ["to"]], [/^(www\.)?vk\.com$/, /^\/away\.php$/, ["to"]], [/^(www\.)?linkedin\.com$/, /^\/(redir\/redirect|safety\/go)\/?$/, ["url"]], [/^(www\.)?deviantart\.com$/, /^\/users\/outgoing$/, [""]], [/^slack-redir\.net$/, /^\/link$/, ["url"]], [/^(www\.)?curseforge\.com$/, /^\/linkout$/, ["remoteUrl"]], [/^(www\.)?awin1\.com$/, /^\/cread\.php$/, ["ued", "p"]], [/^click\.linksynergy\.com$/, /./, ["murl", "RD_PARM1"]], [/^(www\.)?pixiv\.net$/, /^\/jump\.php$/, [""]]];
 export const straight = s => {
+  // Mozilla is paid for searches, so Google is told with each one where it came from
+  if (/^https:\/\/www\.google\.[a-z.]+\/search\?/.test(s)) { const u = new URL(s); if (!/^firefox/.test(u.searchParams.get("client") ?? "")) return null; for (const p of ["client", "channel"]) u.searchParams.delete(p); return u.href; }
   let u;
   try { u = new URL(s); } catch { return null; }
   if (/^(www\.)?bing\.com$/.test(u.hostname) && u.pathname === "/ck/a") { try { const t = atob(u.searchParams.get("u").slice(2).replace(/-/g, "+").replace(/_/g, "/")); return /^https?:\/\//.test(t) ? new URL(t).href : null; } catch { return null; } }
