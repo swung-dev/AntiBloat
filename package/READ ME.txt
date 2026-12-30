@@ -30,6 +30,7 @@ Pictures with layers. In Files: right click on a picture, "Edit in BloatPaint". 
 
 KEYS
 Windows key ......... Start
+Win + R ............. Run a program, a folder or an address
 Alt + Space ......... Panel
 Ctrl + Shift + Esc .. Task Manager
 Ctrl + T ............ Files (in browsers and editors the key keeps its own meaning)

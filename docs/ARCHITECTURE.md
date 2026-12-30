@@ -14,6 +14,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
 | `--paint [file]` | BloatPaint | User |
+| `--print files...` | Print window. `--given` reads the work from a pipe | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
@@ -93,6 +94,12 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `effects.rs`: a list of functions from pixels to pixels. They run in the background, only one at a time, and the newest numbers win.
 - `files.rs`: OpenRaster is a ZIP of PNG files and is written without packing them again. PSD is only read. Both have their own small reader, tested with thousands of damaged files.
 
+## Print
+
+- `page.rs` divides the work into pages in millimetres and draws them with GDI. Preview and printer use the same code, so a line breaks in the same place on both.
+- `pdf.rs` writes the file itself. Pictures are packed by Windows' PNG and JPEG encoders, because a PDF understands what is inside them. The font goes into the file. A page with letters the font does not have is saved as a picture. A test lets Windows' own PDF reader draw the pages and compares them with the preview.
+- `paper.rs` asks printers on a thread, since one in the network can take seconds.
+
 ## Notepad
 
 - `text.rs`: text as 16 KB chunks with running byte and line counts. Clones share chunks, so worker threads get cheap snapshots.
@@ -102,6 +109,10 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `keep.rs`: session and unsaved texts in `%APPDATA%\AntiBloat\notepad`.
 
 ## Shell
+
+- `order.rs`: the box behind Win + R. Names come from App Paths and the folders in `PATH`, read each time it opens.
+- `trail.rs`: pointer blur. One raw input message wakes its thread, then it follows the pointer once per picture of the screen until the pointer rests.
+- `sys/pointers.rs`: draws the pointers and writes them as `.cur` and `.ani`. Windows refuses an `.ani` that holds a picture of 128 pixels.
 
 The hub window receives shell hook, WinEvent and session notifications and posts them to the parts. Polling is only used where Windows has no event, e.g. GPU load. Windows repaint when their state string changes, and animation timers stop when nothing moves.
 

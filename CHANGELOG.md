@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.37.0
+
+**Print**
+- New print window for pictures and text, with a preview of every page. Opens from Files, the viewer, Notepad and BloatPaint.
+- Printer, paper, direction, pages, copies, both sides, colour or grey, margins, letter size, and up to nine pictures on one page
+- "Save as PDF" needs no printer and works with the print service of Windows turned off. Text stays text that you can search and copy.
+- If printing was turned off to save memory, one press turns it on again
+
+**Win + R**
+- Opens a run box of our own. It finishes the names of programs and folders, and remembers what you ran. Ctrl + Shift + Enter runs it as administrator, Delete takes an entry out of the list.
+- Settings, Keys, "Win + R opens our run box" switches back to the one of Windows
+
+**Mouse pointer**
+- Two sets of pointers, white and black, sharp in every size. Off at first. The ones you had come back when AntiBloat ends.
+- "Pointer blur": a short trail when the pointer moves fast. Off at first. Not in full screen, and it uses nothing while the mouse rests.
+
 ## 1.36.0
 
 **BloatPaint**

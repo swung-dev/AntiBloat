@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.36.0.zip
+Get-FileHash .\AntiBloat-1.37.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -275,6 +275,12 @@ A picture editor with layers. 21 tools, 18 ways to mix layers, 70 effects with a
 
 It opens everything the viewer shows, and PSD files with 8 or 16 bits in RGB or grey. Text layers, masks and layer effects of a PSD are read as plain pixels or left out. Projects are saved as OpenRaster (`.ora`), which Krita and GIMP open too. PNG, JPEG, BMP and TIFF are saved in one layer.
 
+### Print
+
+<img src="docs/images/print.png" alt="Print window with four pictures on one page" width="760">
+
+One print window for pictures and text, with a preview of every page. *Save as PDF* is built in and needs neither a printer nor the print service of Windows.
+
 ### Blur a clip
 
 <img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
@@ -311,6 +317,7 @@ The option *Windows' own parts as well* loads a DLL into Explorer to theme it. I
 | Ctrl + T | Files, unless the active program uses it |
 | Ctrl + E | Search (Linux layout) |
 | Shift + Left / Right | Switch desktop (Linux layout) |
+| Win + R | Run a program, a folder or an address |
 | F8 | Save the last seconds of a game, with BloatClip turned on |
 | Alt + F9 | Start and end a recording, once BloatClip was opened |
 | Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
