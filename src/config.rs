@@ -168,6 +168,7 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "files_viewer", "Built-in viewer", "Opens pictures, videos and music here. Off: in the app Windows uses for them", Toggle, "on"),
     o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
     o("files", "notepad_keep", "Notepad keeps tabs and unsaved text", "Next time everything is there again. Off: it asks about each unsaved file when you close it", Toggle, "on"),
+    o("files", "term", "Built-in terminal", "\"Terminal here\" opens BloatTerm. Off: Windows Terminal", Toggle, "on"),
     o("files", "files_view", "Default view", "Each folder remembers its own view and order", Choice(&[("list", "Details"), ("names", "List"), ("tiles", "Tiles"), ("small", "Small"), ("grid", "Medium"), ("large", "Large"), ("huge", "Extra large")]), "list"),
     o("files", "files_order", "Default order", "Downloads and Screenshots always begin with the newest", Choice(&[("name", "Name"), ("new", "Newest first")]), "name"),
     o("files", "files_ext", "File extensions", "Like .png in photo.png", Toggle, "on"),
@@ -251,6 +252,15 @@ pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32
 #[serde(default)]
 pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace: Option<u32>, pub top: bool, pub pane: bool, pub cores: bool }
 
+/// How BloatTerm looks and what it starts
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Terminal {
+    pub size: Option<(i32, i32, bool)>, /** Name of the shell for new tabs, empty: the first */ pub shell: String, /** Empty: the usual one */ pub font: String, pub letters: u32, /** See `term::draw::LOOKS`, empty: as AntiBloat */ pub colours: String,
+    /** 0 bar, 1 block, 2 line */ pub cursor: u32, /** It does not blink */ pub still: bool, /** Behind the letters, and how much the ground covers it in percent */ pub picture: String, pub dim: u32, /** Lines that are kept */ pub lines: u32, /** A right click pastes */ pub right: bool, /** Own ones: name and command */ pub shells: Vec<(String, String)>, /** Windows Terminal was looked at */ pub asked: bool,
+}
+impl Default for Terminal { fn default() -> Terminal { Terminal { size: None, shell: String::new(), font: String::new(), letters: 12, colours: String::new(), cursor: 0, still: false, picture: String::new(), dim: 78, lines: 10_000, right: false, shells: vec![], asked: false } } }
+
 /// How BloatClip records. Off until somebody turns it on.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -281,6 +291,7 @@ pub struct Config {
     pub tasks: Tasks,
     pub notepad: Notepad,
     pub clip: Clip,
+    pub term: Terminal,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,

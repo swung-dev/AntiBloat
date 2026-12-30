@@ -871,8 +871,9 @@ pub fn in_order(d: &Path) -> Vec<PathBuf> {
 fn known_as(p: &Place) -> Option<String> { match p { Place::Home => None, Place::Bin => Some("bin".into()), Place::Find(..) => Some("search".into()), Place::Dir(d) => Some(d.to_string_lossy().trim_end_matches('\\').to_lowercase()) } }
 fn between(a: (f32, f32), b: (f32, f32)) -> Rect { rect(a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()) }
 fn many(n: usize) -> String { if n == 1 { "1 item".into() } else { format!("{n} items") } }
-/// Windows Terminal, or conhost if it is missing
+/// BloatTerm, or Windows Terminal, or conhost if that is missing
 fn terminal(d: &Path) {
+    if cfg().on("term") { return crate::term::here(d); }
     let wt = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"Microsoft\WindowsApps\wt.exe"));
     // A trailing backslash would escape the quote
     let p = format!("\"{}\"", d.display().to_string().trim_end_matches('\\').to_string() + if d.parent().is_none() { "\\." } else { "" });

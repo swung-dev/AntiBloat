@@ -4,9 +4,9 @@ use crate::{
     config::{self, Clip, cfg}, files::{list::{self, size_text}, ops},
     shell::{self, menu::{self, item}, sh},
     sys::{self, audio::{self, Device}},
-    ui::{Glide, Theme, draw::*, sign, theme, win::{self, DONE, View}},
+    ui::{Glide, draw::*, kit::{self, DOT}, sign, theme, win::{self, DONE, View}},
 };
-use std::{cell::{Cell, RefCell}, collections::HashMap, path::PathBuf};
+use std::{cell::Cell, collections::HashMap, path::PathBuf};
 use windows::{
     Win32::{Foundation::*, Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*}, System::Com::*, UI::{Controls::{MARGINS, WM_MOUSELEAVE}, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}},
     core::{HSTRING, PCWSTR},
@@ -49,14 +49,10 @@ pub fn open(hub: HWND, set: bool) {
 }
 /// `scale`: only for tests, 0 uses the screen's
 fn made(hub: HWND, set: bool, scale: f32) -> windows::core::Result<HWND> {
-    let mut s = win::screen_at(win::pointer());
-    if scale > 0.0 { s.scale = scale; }
-    let size = cfg().clip.size.filter(|_| scale == 0.0).map_or((940.0, 640.0), |w| ((w.0 as f32).max(480.0), (w.1 as f32).max(360.0)));
-    let (w, h) = (((size.0 * s.scale) as i32).min(s.work.right - s.work.left), ((size.1 * s.scale) as i32).min(s.work.bottom - s.work.top));
-    let (x, y) = ((s.work.left + s.work.right - w) / 2, (s.work.top + s.work.bottom - h) / 2);
+    let (s, place) = kit::place(cfg().clip.size, (940.0, 640.0), (480.0, 360.0), scale);
     let m = unsafe { MonitorFromPoint(POINT { x: s.all.left, y: s.all.top }, MONITOR_DEFAULTTOPRIMARY) };
     let v = Window { me: HWND::default(), hub, scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, set, scroll: Glide::at(0.0), tall: 0.0, drag: None, toast: None, films: vec![], lasts: HashMap::new(), ready: false, sel: None, outs: vec![], ins: vec![], obs: None, picks: None, loud: [0.0; 2], now: state(), screen: ((s.all.right - s.all.left) as u32, (s.all.bottom - s.all.top) as u32), card: crate::DRY || super::has_card(m) };
-    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Clip", title: "BloatClip", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None })?;
+    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Clip", title: "BloatClip", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
     {
         let mut v = v.borrow_mut();
         v.me = h;
@@ -94,52 +90,7 @@ fn lasts(p: &std::path::Path) -> Option<u32> {
 }
 fn clock(n: u32) -> String { if n >= 3600 { format!("{}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60) } else { format!("{}:{:02}", n / 60, n % 60) } }
 
-struct Kit<'a> { c: &'a Canvas<'a>, t: Theme, hots: RefCell<Vec<(Rect, Hit)>>, hover: Option<Hit>, view: Cell<Option<Rect>> }
-impl Kit<'_> {
-    fn round(&self, v: f32) -> f32 { v * self.t.corner / 14.0 }
-    /// Only the part that can be seen
-    fn hot(&self, r: Rect, h: Hit) { let r = match self.view.get() { Some(v) => { let (y, b) = (r.y.max(v.y), r.bottom().min(v.bottom())); if b - y < 4.0 { return; } rect(r.x, y, r.w, b - y) } None => r }; self.hots.borrow_mut().push((r, h)); }
-    fn over(&self, h: Hit) -> bool { self.hover == Some(h) }
-    fn say(&self, s: &str, r: Rect, f: Font, c: Color) { self.c.text(s, r, f, c, Align::Left) }
-    fn switch(&self, x: f32, y: f32, on: bool, h: Hit) {
-        let r = rect(x, y, 40.0, 22.0);
-        self.c.round(r, self.t.corner.min(11.0), if on { self.t.accent } else { self.t.faint });
-        self.c.round(rect(if on { x + 21.0 } else { x + 3.0 }, y + 3.0, 16.0, 16.0), self.t.corner.min(8.0), if on { self.t.on_accent } else { self.t.strong });
-        self.hot(rect(x - 5.0, y - 7.0, 50.0, 36.0), h);
-    }
-    fn wide(s: &str, name: &str, chip: &str) -> f32 { width(name, medium(12.5)).ceil() + 24.0 + if s.is_empty() { 0.0 } else { 20.0 } + if chip.is_empty() { 0.0 } else { width(chip, text(11.0)).ceil() + 20.0 } }
-    /// Returns its left edge. `chip`: the key that does the same.
-    fn button(&self, s: &str, name: &str, chip: &str, right: f32, y: f32, main: bool, h: Hit) -> f32 {
-        let w = Self::wide(s, name, chip);
-        let (r, over, t) = (rect(right - w, y, w, 32.0), self.over(h), &self.t);
-        let (back, ink) = if main { (if over { t.accent.mix(t.back.a(1.0), 0.14) } else { t.accent }, t.on_accent) } else { (if over { t.over() } else { t.fold }, t.strong) };
-        self.c.round(r, self.round(9.0), back);
-        let mut x = r.x + 12.0;
-        if !s.is_empty() { self.c.glyph(s, rect(r.x + 8.0, r.y, 20.0, r.h), if s == DOT { 11.0 } else { 12.5 }, if s == DOT { t.bad } else { ink }); x += 20.0; }
-        self.say(name, rect(x, r.y, w, r.h), medium(12.5), ink);
-        if !chip.is_empty() { let cw = width(chip, text(11.0)).ceil() + 12.0; let k = rect(r.right() - cw - 7.0, r.y + 7.0, cw, 18.0); self.c.round(k, self.round(5.0), ink.a(0.13)); self.c.text(chip, k, text(11.0), ink, Align::Center); }
-        self.hot(r, h);
-        r.x
-    }
-    fn picks_wide(l: &[(String, bool, Hit)]) -> f32 { l.iter().map(|p| width(&p.0, medium(12.5)).ceil() + 24.0).sum::<f32>() + 6.0 }
-    fn picks(&self, right: f32, y: f32, most: f32, l: &[(String, bool, Hit)]) -> f32 {
-        let less = ((Self::picks_wide(l) - most) / l.len().max(1) as f32).clamp(0.0, 20.0);
-        let w: Vec<f32> = l.iter().map(|p| width(&p.0, medium(12.5)).ceil() + 24.0 - less).collect();
-        let all = w.iter().sum::<f32>() + 6.0;
-        let mut x = right - all;
-        self.c.round(rect(x, y, all, 32.0), self.round(9.0), self.t.fold);
-        x += 3.0;
-        for (p, w) in l.iter().zip(w) {
-            let r = rect(x, y + 3.0, w, 26.0);
-            if p.1 { self.c.round(r, self.round(7.0), self.t.accent); } else if self.over(p.2) { self.c.round(r, self.round(7.0), self.t.over()); }
-            self.c.text(&p.0, r, medium(12.5), if p.1 { self.t.on_accent } else { self.t.text }, Align::Center);
-            self.hot(r, p.2);
-            x += w;
-        }
-        right - all
-    }
-}
-const DOT: &str = "\u{EA3B}";
+type Kit<'a> = kit::Kit<'a, Hit>;
 /// A line of the settings
 struct Row { name: &'static str, about: String, warns: bool, with: With, /** Level of a sound track below it */ level: Option<usize> }
 enum With { Picks(Vec<(String, bool, Hit)>), /** Buttons from the right, and one that is a choice */ Buttons(Vec<(String, bool, Hit)>) }
@@ -211,7 +162,8 @@ impl Window {
         let (mut hots, mut tall) = (vec![], 0.0);
         self.surface.draw(self.scale, |c| {
             c.clear(t.back.a(1.0));
-            let k = Kit { c, t, hots: RefCell::new(vec![]), hover: self.hover, view: Cell::new(Some(self.page())) };
+            let k = Kit::new(c, t, self.hover);
+            k.view.set(Some(self.page()));
             c.clipped(self.page(), || tall = if self.set { self.paint_set(&k) } else { self.paint_films(&k) });
             k.view.set(None);
             self.paint_bar(&k, tall);
@@ -247,14 +199,7 @@ impl Window {
             k.hot(r, h);
             x = r.right() + 4.0;
         }
-        let big = unsafe { IsZoomed(self.me).as_bool() };
-        for (n, (s, h)) in [("\u{E8BB}", Hit::Close), (if big { "\u{E923}" } else { "\u{E922}" }, Hit::Max), ("\u{E921}", Hit::Min)].into_iter().enumerate() {
-            let r = rect(w - 42.0 * (n as f32 + 1.0), 0.0, 42.0, 30.0);
-            let over = k.over(h);
-            if over { c.fill(r, if h == Hit::Close { Color(0xC42B1C, 1.0) } else { t.over() }); }
-            c.glyph(s, r, 9.5, if over && h == Hit::Close { Color(0xFFFFFF, 1.0) } else { ink });
-            k.hot(r, h);
-        }
+        k.frame(self.me, w, self.active, [Hit::Min, Hit::Max, Hit::Close]);
     }
     /// What it does right now, in words. `true`: something is wrong.
     fn doing(&self) -> (String, bool) {
@@ -279,13 +224,7 @@ impl Window {
     }
     fn paint_toast(&self, k: &Kit) {
         let Some(s) = &self.toast else { return };
-        let w = (width(s, medium(12.5)) + 32.0).min(self.w - 40.0);
-        let r = rect((self.w - w) / 2.0, self.h - 54.0, w, 38.0);
-        k.c.shadow(r, k.round(11.0), 12.0, k.t.shade(0.5));
-        k.c.round(r, k.round(11.0), k.t.raised);
-        k.t.edge(k.c, r, k.round(11.0));
-        k.say(s, rect(r.x + 15.0, r.y, r.w - 26.0, r.h), medium(12.5), k.t.strong);
-        k.hot(r, Hit::Other);
+        k.toast(s, self.w, self.h, Hit::Other);
     }
     fn paint_films(&self, k: &Kit) -> f32 {
         let (c, t, page) = (k.c, k.t, self.page());
@@ -528,20 +467,13 @@ impl View for Window {
         match m {
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
-            WM_NCHITTEST => unsafe {
-                let r = DefWindowProcW(self.me, m, w, l);
-                if r.0 != HTCLIENT as isize { return Some(r); }
-                let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };
-                let _ = ScreenToClient(self.me, &mut p);
-                let at = (p.x as f32 / self.scale, p.y as f32 / self.scale);
-                if at.1 < 5.0 && !IsZoomed(self.me).as_bool() { return Some(LRESULT(HTTOP as isize)); }
-                let h = self.hit(at);
-                return Some(LRESULT(if h == Some(Hit::Max) { HTMAXBUTTON } else if at.1 < TOP && h.is_none() { HTCAPTION } else { HTCLIENT } as isize));
-            },
+            WM_NCHITTEST => return Some(kit::edge(self.me, w, l, self.scale, TOP, |at| self.hit(at).map(|h| h == Hit::Max))),
             WM_NCMOUSEMOVE => {
                 let h = (w.0 as u32 == HTMAXBUTTON).then_some(Hit::Max);
                 if h != self.hover { self.hover = h; self.paint(); }
-                unsafe { let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: self.me, dwHoverTime: 0 }; let _ = TrackMouseEvent(&mut t); } return None; }
+                kit::wait_outside(self.me);
+                return None;
+            }
             WM_NCMOUSELEAVE => { if self.hover == Some(Hit::Max) { self.hover = None; self.paint(); } return None; }
             WM_NCLBUTTONDOWN if w.0 as u32 == HTMAXBUTTON => {}
             WM_NCLBUTTONUP if w.0 as u32 == HTMAXBUTTON => self.act(Hit::Max),

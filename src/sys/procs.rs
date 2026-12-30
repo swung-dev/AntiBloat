@@ -75,6 +75,17 @@ impl Drop for Open { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); 
 pub fn open(id: u32, rights: PROCESS_ACCESS_RIGHTS) -> Option<Open> { if id == 0 { return None; } unsafe { OpenProcess(rights, false, id) }.ok().map(Open) }
 
 impl Open {
+    /// The folder it is in, out of its memory. Needs PROCESS_VM_READ, and only works for 64 bit.
+    pub fn folder(&self) -> Option<String> {
+        let read = |at: usize, to: &mut [u8]| unsafe { windows::Win32::System::Diagnostics::Debug::ReadProcessMemory(self.0, at as _, to.as_mut_ptr() as _, to.len(), None) }.is_ok();
+        let number = |at: usize| { let mut b = [0; 8]; read(at, &mut b).then(|| usize::from_le_bytes(b)) };
+        // What it was started with, and in there the length and the place of the folder
+        let start = number(self.ask::<[usize; 6]>(0)?[1] + 0x20)?;
+        let mut b = vec![0; number(start + 0x38)? & 0xFFFF];
+        if b.is_empty() || !read(number(start + 0x40)?, &mut b) { return None; }
+        let s = String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        Some(if s.len() > 3 { s.trim_end_matches('\\').into() } else { s })
+    }
     fn ask<T: Default>(&self, what: i32) -> Option<T> { let mut v = T::default(); (unsafe { NtQueryInformationProcess(self.0, what, &mut v as *mut T as _, size_of::<T>() as u32, std::ptr::null_mut()) } == 0).then_some(v) }
     /// `None`: not supported by this Windows version
     pub fn net(&self) -> Option<(u64, u64)> { self.ask::<[u64; 2]>(114).map(|n| (n[0], n[1])) }

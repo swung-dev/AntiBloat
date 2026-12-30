@@ -1,0 +1,418 @@
+//! What a program has written: the screen as cells, the lines that scrolled out of it, and the marks that change both (VT sequences, as xterm and Windows know them).
+use std::collections::VecDeque;
+
+/// Colour in 32 bits: the terminal's own, one of 256, or red, green and blue
+pub const OWN: u32 = 0;
+pub const fn nth(n: u8) -> u32 { 1 << 24 | n as u32 }
+pub const fn rgb(c: u32) -> u32 { 2 << 24 | c & 0xFFFFFF }
+pub const BOLD: u16 = 1; pub const DIM: u16 = 2; pub const ITALIC: u16 = 4; pub const UNDER: u16 = 8; pub const TURNED: u16 = 16; pub const HIDDEN: u16 = 32; pub const STRIKE: u16 = 64;
+/// Two cells wide, and the second cell of it
+pub const WIDE: u16 = 128; pub const REST: u16 = 256;
+
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub struct Pen { pub ink: u32, pub back: u32, pub marks: u16, /** Number in `links`, 0: none */ pub link: u16 }
+/// `c`: a letter, or from `MANY` on the number of a letter with signs on it
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cell { c: u32, pub pen: Pen }
+const MANY: u32 = 0x110000;
+const EMPTY: Cell = Cell { c: ' ' as u32, pen: Pen { ink: OWN, back: OWN, marks: 0, link: 0 } };
+impl Cell { fn blank(pen: Pen) -> Cell { Cell { c: ' ' as u32, pen: Pen { back: pen.back, ..EMPTY.pen } } } pub fn empty(&self) -> bool { self.c == ' ' as u32 } }
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Line { pub cells: Vec<Cell>, /** Goes on in the next one, because the window was too narrow */ pub wraps: bool }
+
+#[derive(Clone, Copy, Default)]
+struct Spot { x: usize, y: usize, pen: Pen, lines: [bool; 2], shift: usize, late: bool }
+/// What the mouse tells the program
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Mouse { #[default] Off, Clicks, Drags, All }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shape { Block, Bar, Line }
+#[derive(Default)]
+enum State { #[default] Ground, Escape, /** Which letters */ Letters(u8), Csi, Osc(bool), /** Read over until its end */ Skip(bool) }
+
+pub struct Term {
+    pub w: usize, pub h: usize, rows: Vec<Line>, past: VecDeque<Line>, /** Lines that were ever dropped at the top, so that a place stays the same place */ gone: usize, most: usize,
+    /** The usual screen, while a program has one of its own */ other: Option<(Vec<Line>, Spot)>,
+    at: Spot, saved: Spot, top: usize, low: usize, tabs: Vec<bool>, last: Option<char>,
+    state: State, params: Vec<(u32, bool)>, some: bool, private: u8, between: u8, text: Vec<u8>, bytes: Vec<u8>,
+    pub shown: bool, pub shape: Option<(Shape, bool)>, pub arrows: bool, pub keypad: bool, wraps: bool, origin: bool, insert: bool, pub pastes: bool, pub focus: bool, pub mouse: Mouse, pub sgr: bool, /** The program paints: show it when it is done */ pub holds: bool,
+    pub title: String, titles: Vec<String>, pub folder: Option<String>, links: Vec<String>, many: Vec<String>, pub colours: Vec<Option<u32>>, /** Ink, ground and cursor that a program wants */ pub own: [Option<u32>; 3],
+    /** To be sent back */ pub answer: Vec<u8>, pub rings: bool, pub copied: Option<String>, /** Part of the work that is done, 0 to 100. 200: unknown, 300: failed */ pub progress: Option<u32>, /** What the colours are now, for programs that ask */ pub real: [u32; 2],
+}
+
+/// Cells a letter takes: 0 for signs that sit on another, 2 for Asian letters and emoji
+pub fn wide(c: char) -> usize {
+    let n = c as u32;
+    if n < 0x300 { return if n == 0xAD { 0 } else { 1 }; }
+    if crate::ui::field::joined(c) || matches!(n, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xE0100..=0xE01EF | 0x1160..=0x11FF) { return 0; }
+    if matches!(n, 0x1100..=0x115F | 0x231A..=0x231B | 0x2329..=0x232A | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615 | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
+        | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F004 | 0x1F0CF | 0x1F18E | 0x1F191..=0x1F19A | 0x1F200..=0x1F320 | 0x1F32D..=0x1F335 | 0x1F337..=0x1F37C | 0x1F37E..=0x1F393 | 0x1F3A0..=0x1F3CA | 0x1F3CF..=0x1F3D3 | 0x1F3E0..=0x1F3F0 | 0x1F3F4 | 0x1F3F8..=0x1F43E | 0x1F440 | 0x1F442..=0x1F4FC | 0x1F4FF..=0x1F53D | 0x1F54B..=0x1F54E | 0x1F550..=0x1F567 | 0x1F57A | 0x1F595..=0x1F596 | 0x1F5A4 | 0x1F5FB..=0x1F64F | 0x1F680..=0x1F6C5 | 0x1F6CC | 0x1F6D0..=0x1F6D2 | 0x1F6D5..=0x1F6D7 | 0x1F6DC..=0x1F6DF | 0x1F6EB..=0x1F6EC | 0x1F6F4..=0x1F6FC | 0x1F7E0..=0x1F7EB | 0x1F7F0 | 0x1F90C..=0x1F93A | 0x1F93C..=0x1F945 | 0x1F947..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x20000..=0x3FFFD) { 2 } else { 1 }
+}
+/// The line letters of old terminals
+fn drawn(c: char) -> char { match c { '`' => '◆', 'a' => '▒', 'f' => '°', 'g' => '±', 'j' => '┘', 'k' => '┐', 'l' => '┌', 'm' => '└', 'n' => '┼', 'o' => '⎺', 'p' => '⎻', 'q' => '─', 'r' => '⎼', 's' => '⎽', 't' => '├', 'u' => '┤', 'v' => '┴', 'w' => '┬', 'x' => '│', 'y' => '≤', 'z' => '≥', '{' => 'π', '|' => '≠', '}' => '£', '~' => '·', c => c } }
+
+impl Term {
+    pub fn new(w: usize, h: usize, most: usize) -> Term {
+        let (w, h) = (w.max(2), h.max(1));
+        Term {
+            w, h, rows: vec![Line::default(); h], past: VecDeque::new(), gone: 0, most, other: None, at: Spot::default(), saved: Spot::default(), top: 0, low: h - 1, tabs: vec![], last: None,
+            state: State::Ground, params: vec![], some: false, private: 0, between: 0, text: vec![], bytes: vec![],
+            shown: true, shape: None, arrows: false, keypad: false, wraps: true, origin: false, insert: false, pastes: false, focus: false, mouse: Mouse::Off, sgr: false, holds: false,
+            title: String::new(), titles: vec![], folder: None, links: vec![], many: vec![], colours: vec![None; 256], own: [None; 3], answer: vec![], rings: false, copied: None, progress: None, real: [0xFFFFFF, 0],
+        }
+    }
+    /// Cursor on the screen
+    pub fn cursor(&self) -> (usize, usize) { (self.at.x.min(self.w - 1), self.at.y) }
+    /// Lines that are there, the old ones first
+    pub fn long(&self) -> usize { self.past.len() + self.h }
+    /// Number of the first line that is still there. Lines keep their number while others go.
+    pub fn first(&self) -> usize { self.gone }
+    /// Number of the upper line of the screen
+    pub fn screen(&self) -> usize { self.gone + self.past.len() }
+    pub fn line(&self, n: usize) -> Option<&Line> { let n = n.checked_sub(self.gone)?; if n < self.past.len() { self.past.get(n) } else { self.rows.get(n - self.past.len()) } }
+    pub fn full(&self) -> bool { self.other.is_some() }
+    pub fn link(&self, n: u16) -> Option<&str> { self.links.get((n as usize).checked_sub(1)?).map(String::as_str) }
+    pub fn letter(&self, c: &Cell, out: &mut String) { if c.c >= MANY { out.push_str(self.many.get((c.c - MANY) as usize).map_or("?", |s| s)); } else { out.push(char::from_u32(c.c).unwrap_or('?')); } }
+
+    fn row(&mut self) -> &mut Line { let y = self.at.y; &mut self.rows[y] }
+    /// At least `n` cells
+    fn reach(l: &mut Line, n: usize) { if l.cells.len() < n { l.cells.resize(n, EMPTY); } }
+    /// Half of a wide letter is nothing: it goes as a whole
+    fn tear(l: &mut Line, x: usize) { if l.cells.get(x).is_some_and(|c| c.pen.marks & REST != 0) { let b = Cell::blank(l.cells[x].pen); if x > 0 { l.cells[x - 1] = b; } l.cells[x] = b; } }
+
+    pub fn feed(&mut self, data: &[u8]) {
+        let mut l = data;
+        // Letters that were cut in the middle
+        if !self.bytes.is_empty() {
+            while let [b, rest @ ..] = l { if *b & 0xC0 != 0x80 || self.bytes.len() >= 4 { break; } self.bytes.push(*b); l = rest; }
+            let b = std::mem::take(&mut self.bytes);
+            match std::str::from_utf8(&b) { Ok(s) => { for c in s.chars() { self.take(c); } } Err(e) if e.error_len().is_none() && l.is_empty() => { self.bytes = b; return; } Err(_) => self.take('\u{FFFD}') }
+        }
+        while !l.is_empty() {
+            match std::str::from_utf8(l) {
+                Ok(s) => { self.words(s); return; }
+                Err(e) => {
+                    let (good, bad) = l.split_at(e.valid_up_to());
+                    self.words(std::str::from_utf8(good).unwrap_or(""));
+                    match e.error_len() { Some(n) => { self.take('\u{FFFD}'); l = &bad[n..]; } None => { self.bytes = bad.to_vec(); return; } }
+                }
+            }
+        }
+    }
+    fn words(&mut self, s: &str) { for c in s.chars() { self.take(c); } }
+    fn take(&mut self, c: char) {
+        match &mut self.state {
+            State::Ground => match c { '\0'..='\u{1F}' | '\u{7F}' => self.control(c), c => self.put(c) },
+            State::Osc(ends) | State::Skip(ends) => {
+                let ended = std::mem::take(ends);
+                let skips = matches!(self.state, State::Skip(_));
+                if ended && c == '\\' || c == '\u{7}' && !skips || c == '\u{9C}' { self.state = State::Ground; if !skips { self.osc(); } return; }
+                // Something else begins
+                if ended { self.state = State::Escape; return self.take(c); }
+                if c == '\u{1B}' { match &mut self.state { State::Osc(e) | State::Skip(e) => *e = true, _ => {} } return; }
+                if !skips && self.text.len() < 1 << 20 { let mut b = [0; 4]; self.text.extend(c.encode_utf8(&mut b).bytes()); }
+            }
+            _ if c == '\u{1B}' => self.state = State::Escape,
+            _ if c == '\u{18}' || c == '\u{1A}' => self.state = State::Ground,
+            _ if c < ' ' => self.control(c),
+            State::Escape => self.escape(c),
+            State::Letters(n) => { let n = *n; self.state = State::Ground; if n < 2 { self.at.lines[n as usize] = c == '0'; } else if n == 9 && c == '8' { for l in &mut self.rows { l.cells = vec![Cell { c: 'E' as u32, ..EMPTY }; self.w]; } } }
+            State::Csi => match c {
+                '0'..='9' => { self.some = true; let v = c as u32 - 48; if let Some(p) = self.params.last_mut() { p.0 = p.0.saturating_mul(10).saturating_add(v).min(0xFFFFFF); } }
+                ';' | ':' => { self.some = true; if self.params.len() < 40 { self.params.push((0, c == ':')); } }
+                '<'..='?' => self.private = c as u8,
+                ' '..='/' => self.between = c as u8,
+                '@'..='~' => { self.state = State::Ground; self.csi(c); }
+                _ => self.state = State::Ground,
+            },
+        }
+    }
+    fn control(&mut self, c: char) {
+        match c {
+            '\u{7}' => self.rings = true,
+            '\u{8}' => { self.at.x = self.at.x.min(self.w - 1).saturating_sub(1); self.at.late = false; }
+            '\t' => { self.at.x = self.tab(1); self.at.late = false; }
+            '\n' | '\u{B}' | '\u{C}' => self.down(),
+            '\r' => (self.at.x, self.at.late) = (0, false),
+            '\u{E}' => self.at.shift = 1, '\u{F}' => self.at.shift = 0,
+            '\u{1B}' => self.state = State::Escape,
+            _ => {}
+        }
+    }
+    fn tab(&self, n: usize) -> usize { let mut x = self.at.x; for _ in 0..n { x += 1; while x < self.w - 1 && !self.tabs.get(x).copied().unwrap_or(x.is_multiple_of(8)) { x += 1; } } x.min(self.w - 1) }
+    /// To the next line. At the lower end of the region everything goes up.
+    fn down(&mut self) { self.at.late = false; if self.at.y == self.low { self.up(1); } else if self.at.y + 1 < self.h { self.at.y += 1; } }
+    fn up(&mut self, n: usize) {
+        for _ in 0..n.min(self.h) {
+            let new = Line { cells: if self.at.pen.back == OWN { vec![] } else { vec![Cell::blank(self.at.pen); self.w] }, wraps: false };
+            let mut old = self.rows.remove(self.top);
+            self.rows.insert(self.low, new);
+            if self.top > 0 || self.other.is_some() { continue; }
+            while old.cells.last().is_some_and(|c| *c == EMPTY) { old.cells.pop(); }
+            old.cells.shrink_to_fit();
+            self.past.push_back(old);
+            if self.past.len() > self.most { self.past.pop_front(); self.gone += 1; }
+        }
+    }
+    fn back(&mut self, n: usize) { for _ in 0..n.min(self.h) { self.rows.remove(self.low); self.rows.insert(self.top, Line::default()); } }
+
+    fn put(&mut self, c: char) {
+        let c = if self.at.lines[self.at.shift] { drawn(c) } else { c };
+        let n = wide(c);
+        if n == 0 { return self.sit(c); }
+        if self.at.late && self.wraps { self.row().wraps = true; self.at.x = 0; self.down(); }
+        if self.at.x + n > self.w { if !self.wraps { self.at.x = self.w - n; } else { self.row().wraps = true; self.at.x = 0; self.down(); } }
+        self.last = Some(c);
+        let (x, w, insert, mut pen) = (self.at.x, self.w, self.insert, self.at.pen);
+        let l = self.row();
+        Term::reach(l, x + n);
+        if insert { for _ in 0..n { l.cells.insert(x, EMPTY); } l.cells.truncate(w); }
+        Term::tear(l, x);
+        Term::tear(l, x + n);
+        if n == 2 { pen.marks |= WIDE; }
+        l.cells[x] = Cell { c: c as u32, pen };
+        if n == 2 { l.cells[x + 1] = Cell { c: ' ' as u32, pen: Pen { marks: pen.marks & !WIDE | REST, ..pen } }; }
+        l.wraps = false;
+        self.at.late = x + n >= w;
+        self.at.x = (x + n).min(w - 1);
+    }
+    /// A sign on the letter before
+    fn sit(&mut self, c: char) {
+        let (y, late) = (self.at.y, self.at.late);
+        let mut x = if late { self.at.x } else if self.at.x > 0 { self.at.x - 1 } else { return };
+        if self.rows[y].cells.get(x).is_some_and(|c| c.pen.marks & REST != 0) { x = x.saturating_sub(1); }
+        let Some(cell) = self.rows[y].cells.get(x).copied() else { return };
+        let mut s = String::new();
+        self.letter(&cell, &mut s);
+        if s.chars().count() > 12 { return; }
+        s.push(c);
+        let n = self.many.iter().position(|m| *m == s).unwrap_or_else(|| { if self.many.len() < 60_000 { self.many.push(s); } self.many.len() - 1 });
+        self.rows[y].cells[x].c = MANY + n as u32;
+    }
+
+    fn escape(&mut self, c: char) {
+        self.state = State::Ground;
+        match c {
+            '[' => { self.params = vec![(0, false)]; (self.some, self.private, self.between, self.state) = (false, 0, 0, State::Csi); }
+            ']' => { self.text.clear(); self.state = State::Osc(false); }
+            'P' | 'X' | '^' | '_' => self.state = State::Skip(false),
+            '(' => self.state = State::Letters(0), ')' => self.state = State::Letters(1), '*' | '+' | '-' | '.' | '/' | '%' | ' ' => self.state = State::Letters(5), '#' => self.state = State::Letters(9),
+            '7' => self.saved = self.at, '8' => self.at = self.saved,
+            'D' => self.down(), 'E' => { self.at.x = 0; self.down(); }
+            'M' => { self.at.late = false; if self.at.y == self.top { self.back(1); } else { self.at.y = self.at.y.saturating_sub(1); } }
+            'H' => { let (x, w) = (self.at.x, self.w); self.set_tabs(w); self.tabs[x] = true; }
+            'c' => { let (w, h, most, real) = (self.w, self.h, self.most, self.real); let (past, gone) = (std::mem::take(&mut self.past), self.gone); *self = Term { past, gone, real, ..Term::new(w, h, most) }; }
+            '=' => self.keypad = true, '>' => self.keypad = false,
+            _ => {}
+        }
+    }
+    fn set_tabs(&mut self, w: usize) { for x in self.tabs.len()..w { self.tabs.push(x.is_multiple_of(8)); } }
+    /// The nth number, or what it means when it is not there
+    fn num(&self, n: usize, usual: usize) -> usize { self.params.get(n).map_or(usual, |p| if p.0 == 0 { usual } else { p.0 as usize }) }
+    fn say(&mut self, s: &str) { if self.answer.len() < 4096 { self.answer.extend(s.bytes()); } }
+
+    fn csi(&mut self, c: char) {
+        let n = self.num(0, 1);
+        let (w, h) = (self.w, self.h);
+        if !matches!(c, 'm' | 'h' | 'l' | 'n' | 'c' | 'q' | 'p' | 't' | 'b') { self.at.late = false; }
+        let blank = Cell::blank(self.at.pen);
+        match (self.private, self.between, c) {
+            (0, 0, 'A') => { let top = if self.at.y >= self.top { self.top } else { 0 }; self.at.y = self.at.y.saturating_sub(n).max(top); }
+            (0, 0, 'B' | 'e') => { let low = if self.at.y <= self.low { self.low } else { h - 1 }; self.at.y = (self.at.y + n).min(low); }
+            (0, 0, 'C' | 'a') => self.at.x = (self.at.x + n).min(w - 1), (0, 0, 'D') => self.at.x = self.at.x.saturating_sub(n),
+            (0, 0, 'E') => { self.at.x = 0; self.at.y = (self.at.y + n).min(self.low.max(self.at.y)); } (0, 0, 'F') => { self.at.x = 0; self.at.y = self.at.y.saturating_sub(n); }
+            (0, 0, 'G' | '`') => self.at.x = (n - 1).min(w - 1), (0, 0, 'd') => self.go(self.at.x, n - 1),
+            (0, 0, 'H' | 'f') => self.go(self.num(1, 1) - 1, n - 1),
+            (0, 0, 'I') => self.at.x = self.tab(n), (0, 0, 'Z') => for _ in 0..n.min(w) { self.at.x = (0..self.at.x).rev().find(|x| self.tabs.get(*x).copied().unwrap_or(x.is_multiple_of(8))).unwrap_or(0); },
+            (0 | b'?', 0, 'J') => match self.params[0].0 {
+                0 => { self.wipe(self.at.y, self.at.x, w); for y in self.at.y + 1..h { self.wipe(y, 0, w); } }
+                1 => { for y in 0..self.at.y { self.wipe(y, 0, w); } self.wipe(self.at.y, 0, self.at.x + 1); }
+                2 => {
+                    // What was on the screen can still be read above
+                    if self.other.is_none() && self.rows.iter().any(|l| l.cells.iter().any(|c| *c != EMPTY)) { let used = self.rows.iter().rposition(|l| l.cells.iter().any(|c| *c != EMPTY)).map_or(0, |n| n + 1); let (top, low) = (self.top, self.low); (self.top, self.low) = (0, h - 1); self.up(used); (self.top, self.low) = (top, low); }
+                    for y in 0..h { self.wipe(y, 0, w); }
+                }
+                3 => { self.gone += self.past.len(); self.past.clear(); }
+                _ => {}
+            },
+            (0 | b'?', 0, 'K') => match self.params[0].0 { 0 => self.wipe(self.at.y, self.at.x, w), 1 => self.wipe(self.at.y, 0, self.at.x + 1), 2 => self.wipe(self.at.y, 0, w), _ => {} },
+            (0, 0, 'X') => self.wipe(self.at.y, self.at.x, self.at.x + n),
+            (0, 0, '@') => { let x = self.at.x; let l = self.row(); if l.cells.len() > x { Term::tear(l, x); for _ in 0..n.min(w - x) { l.cells.insert(x, blank); } l.cells.truncate(w); } }
+            (0, 0, 'P') => { let x = self.at.x; let l = self.row(); if l.cells.len() > x { Term::tear(l, x); let to = (x + n).min(l.cells.len()); Term::tear(l, to); l.cells.drain(x..to); }
+                if blank != EMPTY { Term::reach(l, w - n.min(w - x)); l.cells.resize(w, blank); } }
+            (0, 0, 'L' | 'M') if (self.top..=self.low).contains(&self.at.y) => { let y = self.at.y; self.at.x = 0; for _ in 0..n.min(self.low + 1 - y) { if c == 'L' { self.rows.remove(self.low); self.rows.insert(y, Line::default()); } else { self.rows.remove(y); self.rows.insert(self.low, Line::default()); } } }
+            (0, 0, 'S') => self.up(n), (0, 0, 'T') => self.back(n),
+            (0, 0, 'b') => if let Some(c) = self.last { for _ in 0..n.min(w * h) { self.put(c); } },
+            (0, 0, 'g') => { self.set_tabs(w); if self.params[0].0 == 3 { self.tabs.fill(false); } else { let x = self.at.x; self.tabs[x] = false; } }
+            (0, 0, 'r') => { let (a, b) = (n - 1, self.num(1, h).min(h) - 1); if a < b { (self.top, self.low) = (a, b); self.go(0, 0); } }
+            (0, 0, 's') => self.saved = self.at, (0, 0, 'u') => self.at = self.saved,
+            (0, 0, 'm') => self.pen(),
+            (0, 0, 'n') => match self.params[0].0 { 5 => self.say("\x1b[0n"), 6 => { let s = format!("\x1b[{};{}R", self.at.y + 1 - if self.origin { self.top } else { 0 }, self.at.x + 1); self.say(&s); } _ => {} },
+            (0, 0, 'c') => self.say("\x1b[?62;22;52c"), (b'>', 0, 'c') => self.say("\x1b[>41;340;0c"), (b'>', 0, 'q') => self.say(concat!("\x1bP>|BloatTerm ", env!("CARGO_PKG_VERSION"), "\x1b\\")),
+            (0, 0, 't') => match self.params[0].0 { 18 => { let s = format!("\x1b[8;{h};{w}t"); self.say(&s); } 22 => if self.titles.len() < 20 { self.titles.push(self.title.clone()); }, 23 => if let Some(t) = self.titles.pop() { self.title = t; }, _ => {} },
+            (0, b' ', 'q') => self.shape = match self.params[0].0 { 0 => None, 1 | 2 => Some((Shape::Block, self.params[0].0 == 1)), 3 | 4 => Some((Shape::Line, self.params[0].0 == 3)), 5 | 6 => Some((Shape::Bar, self.params[0].0 == 5)), _ => self.shape },
+            (0, b'!', 'p') => { (self.shown, self.arrows, self.origin, self.insert, self.wraps, self.keypad) = (true, false, false, false, true, false); (self.top, self.low, self.at.pen, self.saved) = (0, h - 1, Pen::default(), Spot::default()); }
+            (b'?', b'$', 'p') => { let m = self.params[0].0; let on = match m { 1 => self.arrows, 6 => self.origin, 7 => self.wraps, 25 => self.shown, 1000 => self.mouse != Mouse::Off, 1002 => self.mouse == Mouse::Drags, 1003 => self.mouse == Mouse::All, 1004 => self.focus, 1006 => self.sgr, 1049 | 47 | 1047 => self.other.is_some(), 2004 => self.pastes, 2026 => self.holds, _ => { let s = format!("\x1b[?{m};0$y"); return self.say(&s); } }; let s = format!("\x1b[?{m};{}$y", if on { 1 } else { 2 }); self.say(&s); }
+            (0, 0, 'h' | 'l') => for p in self.params.clone() { if p.0 == 4 { self.insert = c == 'h'; } },
+            (b'?', 0, 'h' | 'l') => for p in self.params.clone() { self.mode(p.0, c == 'h'); },
+            _ => {}
+        }
+    }
+    fn go(&mut self, x: usize, y: usize) { let (top, low) = if self.origin { (self.top, self.low) } else { (0, self.h - 1) }; (self.at.x, self.at.y, self.at.late) = (x.min(self.w - 1), (top + y).min(low), false); }
+    fn wipe(&mut self, y: usize, from: usize, to: usize) {
+        let (b, w) = (Cell::blank(self.at.pen), self.w);
+        let l = &mut self.rows[y];
+        if to >= w { l.wraps = false; }
+        Term::tear(l, from);
+        Term::tear(l, to);
+        if b == EMPTY && to >= l.cells.len() { return l.cells.truncate(from); }
+        let to = to.min(w);
+        Term::reach(l, to);
+        if from < to { l.cells[from..to].fill(b); }
+    }
+    fn mode(&mut self, n: u32, on: bool) {
+        match n {
+            1 => self.arrows = on, 6 => { self.origin = on; self.go(0, 0); } 7 => self.wraps = on, 25 => self.shown = on,
+            1000 => self.mouse = if on { Mouse::Clicks } else { Mouse::Off }, 1002 => self.mouse = if on { Mouse::Drags } else { Mouse::Off }, 1003 => self.mouse = if on { Mouse::All } else { Mouse::Off },
+            1004 => self.focus = on, 1006 => self.sgr = on, 2004 => self.pastes = on, 2026 => self.holds = on,
+            1048 => if on { self.saved = self.at; } else { self.at = self.saved; },
+            47 | 1047 | 1049 if on != self.other.is_some() => {
+                if on { let empty = vec![Line::default(); self.h]; self.other = Some((std::mem::replace(&mut self.rows, empty), self.at)); if n == 1049 { (self.at.x, self.at.y) = (0, 0); } } else if let Some((rows, at)) = self.other.take() { self.rows = rows; self.rows.resize(self.h, Line::default()); if n == 1049 { self.at = at; self.at.y = at.y.min(self.h - 1); self.at.x = at.x.min(self.w - 1); } }
+                (self.top, self.low) = (0, self.h - 1);
+            }
+            _ => {}
+        }
+    }
+    /// Colours and kinds of letters
+    fn pen(&mut self) {
+        let l = std::mem::take(&mut self.params);
+        let mut i = 0;
+        while i < l.len() {
+            // What hangs on with a colon belongs to the number before
+            let sub = l[i + 1..].iter().take_while(|p| p.1).count();
+            let pen = &mut self.at.pen;
+            let mut set = |m: u16, on: bool| if on { pen.marks |= m } else { pen.marks &= !m };
+            match l[i].0 {
+                0 => *pen = Pen { link: pen.link, ..Pen::default() },
+                1 => set(BOLD, true), 2 => set(DIM, true), 3 => set(ITALIC, true), 4 => set(UNDER, sub == 0 || l[i + 1].0 != 0), 7 => set(TURNED, true), 8 => set(HIDDEN, true), 9 => set(STRIKE, true), 21 => set(UNDER, true),
+                22 => set(BOLD | DIM, false), 23 => set(ITALIC, false), 24 => set(UNDER, false), 27 => set(TURNED, false), 28 => set(HIDDEN, false), 29 => set(STRIKE, false),
+                n @ 30..=37 => pen.ink = nth(n as u8 - 30), 39 => pen.ink = OWN, n @ 40..=47 => pen.back = nth(n as u8 - 40), 49 => pen.back = OWN, n @ 90..=97 => pen.ink = nth(n as u8 - 82), n @ 100..=107 => pen.back = nth(n as u8 - 92),
+                n @ (38 | 48 | 58) => {
+                    // With colons there may be a colour space before the three
+                    let v: Vec<u32> = if sub > 0 { l[i + 1..i + 1 + sub].iter().map(|p| p.0).collect() } else { l[i + 1..].iter().take(4).map(|p| p.0).collect() };
+                    let (c, used) = match v[..] { [5, n, ..] => (Some(nth(n.min(255) as u8)), 2), [2, _, r, g, b, ..] if sub >= 5 => (Some((r, g, b)), 0).map_rgb(), [2, r, g, b, ..] => (Some((r, g, b)), 4).map_rgb(), _ => (None, 0) };
+                    if let Some(c) = c { if n == 38 { pen.ink = c; } else if n == 48 { pen.back = c; } }
+                    if sub == 0 { i += used; }
+                }
+                _ => {}
+            }
+            i += 1 + sub;
+        }
+    }
+    fn osc(&mut self) {
+        let t = String::from_utf8_lossy(&std::mem::take(&mut self.text)).into_owned();
+        let (n, rest) = t.split_once(';').unwrap_or((&t, ""));
+        match n {
+            "0" | "2" => self.title = rest.chars().filter(|c| !c.is_control()).take(300).collect(),
+            "7" => self.folder = rest.strip_prefix("file://").and_then(|p| p.split_once('/')).map(|p| p.1.replace("%20", " ").replace('/', "\\")).or(self.folder.take()),
+            "9" => match rest.split(';').collect::<Vec<_>>()[..] { ["9", p] => self.folder = Some(p.trim_matches('"').into()), ["4", state, ref more @ ..] => { let part = more.first().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0).min(100); self.progress = match state { "1" | "4" => Some(part), "2" => Some(300), "3" => Some(200), _ => None }; } _ => {} },
+            // "id=..;address", an empty address ends it
+            "8" => { let to = rest.split_once(';').map_or("", |p| p.1); self.at.pen.link = if to.is_empty() || to.len() > 2000 || self.links.len() >= 60_000 { 0 } else if self.links.last().is_some_and(|l| l == to) { self.links.len() as u16 } else { self.links.push(to.into()); self.links.len() as u16 }; }
+            "52" => if let Some((_, d)) = rest.split_once(';') && d != "?" { self.copied = crate::sys::web::from_base64(d.trim_end_matches('=')).and_then(|b| String::from_utf8(b).ok()); },
+            "4" => for p in rest.split(';').collect::<Vec<_>>().chunks(2) { if let [n, c] = p && let Ok(n) = n.parse::<u8>() && let Some(c) = colour(c) { self.colours[n as usize] = Some(c); } },
+            "104" => if rest.is_empty() { self.colours.fill(None); } else { for n in rest.split(';').filter_map(|n| n.parse::<u8>().ok()) { self.colours[n as usize] = None; } },
+            "10" | "11" | "12" => { let k = n.as_bytes()[1] as usize - 48; if rest == "?" { let c = self.own[k].unwrap_or(self.real[k.min(1)]); let s = format!("\x1b]{n};rgb:{0:02x}{0:02x}/{1:02x}{1:02x}/{2:02x}{2:02x}\x1b\\", c >> 16 & 255, c >> 8 & 255, c & 255); self.say(&s); } else { self.own[k] = colour(rest); } }
+            "110" | "111" | "112" => self.own[n.as_bytes()[2] as usize - 48] = None,
+            _ => {}
+        }
+    }
+
+    /// Another size. Windows writes the screen again after it, so lines are neither broken nor joined here.
+    pub fn resize(&mut self, w: usize, h: usize) {
+        let (w, h) = (w.max(2), h.max(1));
+        if (w, h) == (self.w, self.h) { return; }
+        if h < self.h {
+            // Empty lines below go first, then the upper ones
+            let mut over = self.h - h;
+            while over > 0 && self.at.y + 1 < self.rows.len() && self.rows.last().is_some_and(|l| l.cells.is_empty()) { self.rows.pop(); over -= 1; }
+            (self.top, self.low) = (0, self.rows.len() - 1);
+            for _ in 0..over { let l = self.rows.remove(0); if self.other.is_none() { self.past.push_back(l); if self.past.len() > self.most { self.past.pop_front(); self.gone += 1; } } self.at.y = self.at.y.saturating_sub(1); }
+        }
+        self.rows.resize(h, Line::default());
+        (self.w, self.h, self.top, self.low) = (w, h, 0, h - 1);
+        for l in &mut self.rows { l.cells.truncate(w); }
+        self.at.x = self.at.x.min(w - 1);
+        self.at.y = self.at.y.min(h - 1);
+        self.at.late = false;
+        self.saved.x = self.saved.x.min(w - 1);
+        self.saved.y = self.saved.y.min(h - 1);
+    }
+    pub fn forget(&mut self) { self.gone += self.past.len(); self.past.clear(); }
+
+    /// Text between two places (line, cell), the second one is not in it. `block`: the same cells of each line.
+    pub fn text(&self, a: (usize, usize), b: (usize, usize), block: bool) -> String {
+        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+        let mut s = String::new();
+        for n in a.0.max(self.gone)..=b.0 {
+            let Some(l) = self.line(n) else { break };
+            let (from, to) = if block { (a.1.min(b.1), a.1.max(b.1)) } else { (if n == a.0 { a.1 } else { 0 }, if n == b.0 { b.1 } else { usize::MAX }) };
+            let mut part = String::new();
+            for c in l.cells.iter().take(to).skip(from) { if c.pen.marks & REST == 0 { self.letter(c, &mut part); } }
+            let on = l.wraps && !block && n < b.0;
+            s.push_str(if on { &part } else { part.trim_end() });
+            if n < b.0 && !on { s.push_str("\r\n"); }
+        }
+        s
+    }
+    /// A line as text, and the cell of each letter in it
+    pub fn plain(&self, n: usize) -> (String, Vec<usize>) { let (mut s, mut at) = (String::new(), vec![]); if let Some(l) = self.line(n) { for (x, c) in l.cells.iter().enumerate() { if c.pen.marks & REST == 0 { let from = s.len(); self.letter(c, &mut s); at.resize(at.len() + s.len() - from, x); } } } (s, at) }
+    /// Every place of a text: line, first cell, cell after it. Capitals do not matter.
+    pub fn find(&self, what: &str) -> Vec<(usize, usize, usize)> {
+        let want = what.to_lowercase();
+        let mut l = vec![];
+        if want.is_empty() { return l; }
+        for n in self.gone..self.gone + self.long() {
+            let (s, at) = self.plain(n);
+            let low = s.to_lowercase();
+            // Some capitals have another length in small
+            if low.len() != s.len() { continue; }
+            let mut from = 0;
+            while let Some(k) = low[from..].find(&want) { let a = from + k; let b = a + want.len(); l.push((n, at[a], at.get(b).copied().unwrap_or_else(|| at[b - 1] + 1))); from = b; if l.len() > 5000 { return l; } }
+        }
+        l
+    }
+    /// The word around a place, for a double click: cells from and to
+    pub fn word(&self, n: usize, x: usize) -> (usize, usize) {
+        let Some(l) = self.line(n) else { return (x, x) };
+        let kind = |i: usize| l.cells.get(i).map_or(0, |c| { let mut s = String::new(); self.letter(c, &mut s); match s.chars().next().unwrap_or(' ') { _ if c.pen.marks & REST != 0 => 2, c if c.is_whitespace() => 0, c if c.is_alphanumeric() || "_-./\\~:@%+#?&=$".contains(c) => 2, _ => 1 } });
+        let k = kind(x);
+        let (mut a, mut b) = (x, x + 1);
+        while a > 0 && kind(a - 1) == k { a -= 1; }
+        while b < l.cells.len() && kind(b) == k { b += 1; }
+        (a, b)
+    }
+    /// An address at a place, with its cells: one that the program has marked, or one that can be read there
+    pub fn address(&self, n: usize, x: usize) -> Option<(String, usize, usize)> {
+        let l = self.line(n)?;
+        let link = l.cells.get(x)?.pen.link;
+        if let Some(s) = self.link(link) { let same = |i: &usize| l.cells.get(*i).is_some_and(|c| c.pen.link == link); let a = (0..=x).rev().take_while(same).last().unwrap_or(x); let b = (x..l.cells.len()).take_while(same).last().unwrap_or(x) + 1; return web(s).then(|| (s.to_string(), a, b)); }
+        let (s, at) = self.plain(n);
+        for start in ["https://", "http://"].iter().flat_map(|p| s.match_indices(p).map(|m| m.0)) {
+            let mut e = s[start..].find(|c: char| c.is_whitespace() || c.is_control() || "\"'<>`|{}".contains(c)).map_or(s.len(), |k| start + k);
+            while s[start..e].ends_with(['.', ',', ';', ':', '!', '?']) || [('(', ')'), ('[', ']')].iter().any(|(a, b)| s[start..e].ends_with(*b) && s[start..e].matches(*b).count() > s[start..e].matches(*a).count()) { e -= 1; }
+            let (a, b) = (at[start], at.get(e).copied().unwrap_or_else(|| at[at.len() - 1] + 1));
+            if (a..b).contains(&x) && e > start + 8 { return Some((s[start..e].to_string(), a, b)); }
+        }
+        None
+    }
+}
+/// Only pages. Anything else that a program calls a link could start something.
+fn web(s: &str) -> bool { (s.starts_with("https://") || s.starts_with("http://")) && !s.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"') }
+/// "#rrggbb" or "rgb:rr/gg/bb", also with four digits each
+fn colour(s: &str) -> Option<u32> {
+    if let Some(h) = s.strip_prefix('#').filter(|h| h.len() == 6) { return u32::from_str_radix(h, 16).ok(); }
+    let l: Vec<u32> = s.strip_prefix("rgb:")?.split('/').map(|p| u32::from_str_radix(p.get(..2).unwrap_or(p), 16).ok()).collect::<Option<_>>()?;
+    match l[..] { [r, g, b] => Some(r << 16 | g << 8 | b), _ => None }
+}
+trait MapRgb { fn map_rgb(self) -> (Option<u32>, usize); }
+impl MapRgb for (Option<(u32, u32, u32)>, usize) { fn map_rgb(self) -> (Option<u32>, usize) { (self.0.map(|(r, g, b)| rgb((r & 255) << 16 | (g & 255) << 8 | b & 255)), self.1) } }

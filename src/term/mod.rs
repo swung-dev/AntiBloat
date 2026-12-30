@@ -1,0 +1,391 @@
+//! BloatTerm: tabs and splits with shells in them. Each window is its own process.
+mod draw;
+mod keys;
+mod pty;
+mod shells;
+mod vt;
+mod work;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    config::{self, Terminal, cfg}, files::ops,
+    shell::{self, menu::{self, Item, item, line}, sh},
+    sys,
+    ui::{draw::*, field::{BLINK, Did, EDIT, Field, copy, pasted}, kit::{self, Kit}, sign, strip, theme, win::{self, DONE, View}},
+};
+use draw::{Colours, Marked, Show};
+use keys::{Does, Press, With};
+use pty::Pty;
+use shells::Shell;
+use std::{path::Path, rc::Rc, time::Instant};
+use vt::{Shape, Term};
+use windows::{
+    Win32::{Foundation::*, Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*}, System::{Ole::OleInitialize, Threading::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ}}, UI::{Controls::{MARGINS, WM_MOUSELEAVE}, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}},
+    core::PCWSTR,
+};
+
+const SAID: u32 = win::APP + 150; // l: pane
+const ENDS: u32 = win::APP + 151; // w: exit code, l: pane
+const PICTURE: u32 = win::APP + 152;
+const TOAST: usize = 2;
+const PAINT: usize = 3;
+const FIT: usize = 4;
+const TOP: f32 = 40.0;
+const PAD: f32 = 10.0;
+/// Between two splits
+const GAP: f32 = 7.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hit { Min, Max, Close, Tab(usize), Shut(usize), New, More, Gear, Body(isize), Bar(isize), Edge(usize), Find, Back, Next, Done, Yes, No, Other }
+struct Pane { id: isize, shell: Shell, command: Option<String>, term: Term, pty: Option<Pty>, /** Lines above the end */ up: usize, marked: Option<Marked>, ended: Option<u32> }
+/// How a tab is divided. `beside`: next to each other, otherwise below. `part`: of the first.
+enum Tree { One(isize), Two { beside: bool, part: f32, a: Box<Tree>, b: Box<Tree> } }
+struct Tab { tree: Tree, at: isize, name: String, rings: bool }
+enum Ask { Pane(isize), Tab(usize), All, Paste(isize, String) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Drag { /** Marking letters. The word or line it began with. */ Mark(isize, u8, (usize, usize), (usize, usize)), Program(isize, Press), Bar(isize, f32), Edge(usize), Tab(f32) }
+struct Finds { what: Field, l: Vec<(usize, usize, usize)>, at: usize }
+struct Window {
+    me: HWND, scale: f32, w: f32, h: f32, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, active: bool, full: Option<WINDOWPLACEMENT>, toast: Option<String>, admin: bool,
+    tabs: Vec<Tab>, now: usize, panes: Vec<Pane>, next: isize, shells: Vec<Shell>, letters: f32, cell: (f32, f32), colours: Colours, picture: Option<Rc<Image>>,
+    finds: Option<Finds>, ask: Option<(Ask, String, String, &'static str)>, drag: Option<Drag>, link: Option<(isize, usize, usize, usize)>, /** The cursor can be seen */ lit: bool, typed: Instant, painted: Instant, waits: bool, /** The letter of this key was dealt with */ eaten: bool, high: u16, last: ((f32, f32), Instant, u8), pointer: (f32, f32),
+}
+
+fn keep(f: impl FnOnce(&mut Terminal)) { config::change(|c| f(&mut c.term)); }
+fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Window) }) } }
+
+/// What the command line asks for: `[folder] [-d folder] [-p shell] [-e command ...]`
+#[derive(Default, PartialEq, Debug)]
+struct Wish { folder: Option<String>, shell: Option<String>, command: Option<String> }
+fn wish(l: &[String]) -> Wish {
+    let (mut w, mut l) = (Wish::default(), l.iter());
+    // A quote is left over where somebody wrote "C:\"
+    let folder = |s: &String| { let s = s.trim_end_matches('"'); std::path::absolute(s).map_or(s.into(), |p| p.display().to_string()) };
+    while let Some(s) = l.next() {
+        match s.as_str() {
+            "-d" => w.folder = l.next().map(folder), "-p" => w.shell = l.next().cloned(),
+            "-e" => w.command = Some(l.by_ref().map(|s| if s.contains(' ') && Path::new(s).is_file() { format!("\"{s}\"") } else { s.clone() }).collect::<Vec<_>>().join(" ")).filter(|c| !c.is_empty()),
+            _ => w.folder = Some(folder(s)),
+        }
+    }
+    w
+}
+/// Opens one here, from another of our programs
+pub fn here(d: &Path) { let s = d.display().to_string(); sys::ourselves(&format!("--term -d \"{}\"", if s.ends_with('\\') { format!("{s}.") } else { s })); }
+
+pub fn run(args: &[String]) {
+    unsafe { let _ = OleInitialize(None); }
+    let w = wish(args);
+    // Who comes from Windows Terminal keeps the letters and the shell
+    if !cfg().term.asked { let old = shells::from_windows_terminal(); keep(|t| { t.asked = true; if let Some(o) = old { (t.shell, t.shells, t.letters) = (o.shell, o.own, o.letters.unwrap_or(t.letters)); if has_font(&o.font) { t.font = o.font; } } }); }
+    let Ok(h) = made(0.0).inspect_err(|e| crate::log(&format!("term: {e}"))) else { return };
+    with(h, |v| { let s = v.shell(w.shell.as_deref()); v.open(s, w.folder.as_deref(), w.command); });
+    unsafe { DragAcceptFiles(h, true); let _ = ShowWindow(h, if cfg().term.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
+    win::focus(h);
+    win::run(|_| false);
+    shell::forget_all();
+    win::forget();
+}
+/// `scale`: only for tests, 0 uses the screen's
+fn made(scale: f32) -> windows::core::Result<HWND> {
+    let c = cfg();
+    let (s, place) = kit::place(c.term.size, (980.0, 600.0), (420.0, 240.0), scale);
+    code_font(&c.term.font, true);
+    let letters = c.term.letters.clamp(6, 40) as f32;
+    let v = Window {
+        me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, full: None, toast: None, admin: crate::tasks::elevated(),
+        tabs: vec![], now: 0, panes: vec![], next: 1, shells: shells::all(&c.term.shells), letters, cell: cell(Font(Face::Mono, letters, 400)), colours: draw::colours(&c.term.colours, &theme()), picture: picture(&c.term.picture),
+        finds: None, ask: None, drag: None, link: None, lit: true, typed: Instant::now(), painted: Instant::now(), waits: false, eaten: false, high: 0, last: ((0.0, 0.0), Instant::now(), 0), pointer: (0.0, 0.0),
+    };
+    let (h, v) = win::open(v, win::Style { class: "AntiBloat.Term", title: "BloatTerm", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
+    {
+        let mut v = v.borrow_mut();
+        v.me = h;
+        sh(|s| s.hub = h);
+        ops::menus_dark(theme().dark);
+        unsafe { let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cyTopHeight: 1, ..Default::default() }); }
+    }
+    win::bare(h);
+    v.borrow_mut().resize();
+    Ok(h)
+}
+fn picture(p: &str) -> Option<Rc<Image>> {
+    if p.is_empty() { return None; }
+    let p = crate::viewer::picture::read(Path::new(p)).ok()?.film.into_iter().next()?.0;
+    let k = (1920.0 / p.w.max(p.h) as f32).min(1.0);
+    let p = if k < 1.0 { crate::viewer::picture::smaller((p.w, p.h, &p.data), (p.w as f32 * k) as u32, (p.h as f32 * k) as u32)? } else { p };
+    Some(Rc::new(Image::new(p.w, p.h, p.data)))
+}
+
+impl Tree {
+    fn all(&self, l: &mut Vec<isize>) { match self { Tree::One(n) => l.push(*n), Tree::Two { a, b, .. } => { a.all(l); b.all(l); } } }
+    /// Where each one is, and the edges between them
+    fn lay(&self, r: Rect, panes: &mut Vec<(isize, Rect)>, edges: &mut Vec<(Rect, bool)>) {
+        match self {
+            Tree::One(n) => panes.push((*n, r)),
+            Tree::Two { beside, part, a, b } => {
+                let (x, y) = if *beside { (((r.w - GAP) * part).round(), r.h) } else { (r.w, ((r.h - GAP) * part).round()) };
+                edges.push((if *beside { rect(r.x + x, r.y, GAP, r.h) } else { rect(r.x, r.y + y, r.w, GAP) }, *beside));
+                a.lay(rect(r.x, r.y, x, y), panes, edges);
+                b.lay(if *beside { rect(r.x + x + GAP, r.y, r.w - x - GAP, r.h) } else { rect(r.x, r.y + y + GAP, r.w, r.h - y - GAP) }, panes, edges);
+            }
+        }
+    }
+    fn find(&mut self, n: isize) -> Option<&mut Tree> { match self { Tree::One(m) => if *m == n { Some(self) } else { None }, Tree::Two { a, b, .. } => match a.find(n) { Some(t) => Some(t), None => b.find(n) } } }
+    /// The nth edge in the order of `lay`
+    fn part(&mut self, n: &mut usize) -> Option<(&mut f32, bool)> { match self { Tree::One(_) => None, Tree::Two { part, beside, a, b } => { if *n == 0 { return Some((part, *beside)); } *n -= 1; match a.part(n) { Some(p) => Some(p), None => b.part(n) } } } }
+    /// Without this one. `None`: nothing is left.
+    fn without(self, n: isize) -> Option<Tree> { match self { Tree::One(m) => (m != n).then_some(Tree::One(m)), Tree::Two { beside, part, a, b } => match (a.without(n), b.without(n)) { (Some(a), Some(b)) => Some(Tree::Two { beside, part, a: Box::new(a), b: Box::new(b) }), (a, b) => a.or(b) } } }
+}
+impl Pane {
+    /// Number of the upper line that can be seen
+    fn first(&self) -> usize { self.term.screen() - self.up.min(self.term.screen() - self.term.first()) }
+    fn title(&self) -> String { let t = self.term.title.trim(); if t.is_empty() || t.to_lowercase().ends_with(".exe") { self.shell.name.clone() } else { t.into() } }
+}
+
+impl Window {
+    fn resize(&mut self) {
+        let mut r = RECT::default();
+        unsafe { let _ = GetClientRect(self.me, &mut r); }
+        self.scale = win::scale(self.me);
+        (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
+        self.surface.size(r.right, r.bottom);
+    }
+    fn top(&self) -> f32 { if self.full.is_some() { 0.0 } else { TOP } }
+    fn body(&self) -> Rect { let y = self.top(); rect(0.0, y, self.w, (self.h - y).max(10.0)) }
+    fn lay(&self) -> (Vec<(isize, Rect)>, Vec<(Rect, bool)>) { let (mut p, mut e) = (vec![], vec![]); if let Some(t) = self.tabs.get(self.now) { t.tree.lay(self.body(), &mut p, &mut e); } (p, e) }
+    /// The part of a pane with letters
+    fn inner(&self, r: Rect) -> Rect { rect(r.x + PAD, r.y + 6.0, r.w - 2.0 * PAD, r.h - 10.0) }
+    fn area(&self, id: isize) -> Option<Rect> { self.lay().0.iter().find(|p| p.0 == id).map(|p| self.inner(p.1)) }
+    fn cells(&self, r: Rect) -> (usize, usize) { let r = self.inner(r); (((r.w / self.cell.0) as usize).clamp(2, 1000), ((r.h / self.cell.1) as usize).clamp(1, 500)) }
+    fn at(&self) -> isize { self.tabs.get(self.now).map_or(0, |t| t.at) }
+    fn pane(&mut self, id: isize) -> Option<&mut Pane> { self.panes.iter_mut().find(|p| p.id == id) }
+    fn seen(&self, id: isize) -> Option<&Pane> { self.panes.iter().find(|p| p.id == id) }
+    fn tab_of(&self, id: isize) -> Option<usize> { self.tabs.iter().position(|t| { let mut l = vec![]; t.tree.all(&mut l); l.contains(&id) }) }
+    fn shell(&self, name: Option<&str>) -> Shell { let c = cfg(); let n = name.unwrap_or(&c.term.shell); self.shells.iter().find(|s| s.name.eq_ignore_ascii_case(n)).or(self.shells.first()).cloned().unwrap_or_else(|| Shell::plain("cmd.exe")) }
+    fn say(&mut self, s: impl Into<String>) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 3200); self.paint(); }
+
+    /// As many cells as there is room for
+    fn fit(&mut self) {
+        let l: Vec<(isize, (usize, usize))> = self.lay().0.iter().map(|(n, r)| (*n, self.cells(*r))).collect();
+        for (n, (w, h)) in l { if let Some(p) = self.pane(n) && (p.term.w, p.term.h) != (w, h) { p.term.resize(w, h); p.marked = None; if let Some(t) = &p.pty { t.resize(w, h); } } }
+    }
+    fn begin(&mut self, shell: Shell, folder: Option<&str>, command: Option<String>, size: (usize, usize)) -> isize {
+        let id = self.next;
+        self.next += 1;
+        let mut p = Pane { id, shell, command, term: Term::new(size.0, size.1, cfg().term.lines.clamp(100, 100_000) as usize), pty: None, up: 0, marked: None, ended: None };
+        p.term.real = [self.colours.ink, self.colours.back];
+        self.start(&mut p, folder);
+        self.panes.push(p);
+        id
+    }
+    fn start(&self, p: &mut Pane, folder: Option<&str>) {
+        let (usual, at, more) = p.shell.begins(folder);
+        let c = p.command.clone().unwrap_or(usual);
+        p.ended = None;
+        match Pty::new(&c, &at, &more, (p.term.w, p.term.h), self.me, SAID, ENDS, p.id) { Ok(t) => p.pty = Some(t), Err(e) => { p.term.feed(format!("{} cannot be started: {}\r\n", p.shell.name, e.message().trim()).as_bytes()); p.ended = Some(1); } }
+    }
+    fn open(&mut self, shell: Shell, folder: Option<&str>, command: Option<String>) {
+        let size = self.cells(self.body());
+        let id = self.begin(shell, folder, command, size);
+        let n = (self.now + 1).min(self.tabs.len());
+        self.tabs.insert(n, Tab { tree: Tree::One(id), at: id, name: String::new(), rings: false });
+        self.show(n);
+    }
+    /// The folder of a new one is that of the one in front
+    fn folder(&self) -> Option<String> { let p = self.seen(self.at())?; p.term.folder.clone().or_else(|| p.pty.as_ref().and_then(|t| sys::procs::open(t.id, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?.folder())) }
+    fn split(&mut self, beside: Option<bool>, shell: Option<Shell>) {
+        let id = self.at();
+        let Some((_, r)) = self.lay().0.into_iter().find(|p| p.0 == id) else { return };
+        let beside = beside.unwrap_or(r.w > r.h * 1.6);
+        if (if beside { r.w } else { r.h * 1.8 }) < 260.0 { return self.say("There is no room for another one"); }
+        let shell = shell.or_else(|| self.seen(id).map(|p| p.shell.clone())).unwrap_or_else(|| self.shell(None));
+        let folder = self.folder();
+        let size = self.cells(if beside { rect(0.0, 0.0, (r.w - GAP) / 2.0, r.h) } else { rect(0.0, 0.0, r.w, (r.h - GAP) / 2.0) });
+        let new = self.begin(shell, folder.as_deref(), None, size);
+        let t = &mut self.tabs[self.now];
+        if let Some(n) = t.tree.find(id) { *n = Tree::Two { beside, part: 0.5, a: Box::new(Tree::One(id)), b: Box::new(Tree::One(new)) }; }
+        t.at = new;
+        self.fit();
+        self.name();
+        self.paint();
+    }
+    fn show(&mut self, n: usize) {
+        self.now = n.min(self.tabs.len().saturating_sub(1));
+        if let Some(t) = self.tabs.get_mut(self.now) { t.rings = false; }
+        (self.finds, self.link, self.hover) = (None, None, None);
+        Field::beat(self.me, false);
+        self.fit();
+        self.name();
+        self.wake();
+        self.paint();
+    }
+    fn name(&self) {
+        let s = self.seen(self.at()).map_or("BloatTerm".into(), Pane::title);
+        unsafe { let _ = SetWindowTextW(self.me, &windows::core::HSTRING::from(if self.admin { format!("Administrator: {s}") } else { s })); }
+    }
+    fn drop_pane(&mut self, id: isize) {
+        let Some(n) = self.tab_of(id) else { return };
+        self.panes.retain(|p| p.id != id);
+        self.link = None;
+        let mut t = self.tabs.remove(n);
+        match t.tree.without(id) {
+            Some(tree) => { let mut l = vec![]; tree.all(&mut l); t.tree = tree; if t.at == id { t.at = l[0]; } self.tabs.insert(n, t); }
+            None if self.tabs.is_empty() => return win::post(self.me, WM_CLOSE, 1, 0),
+            None => if self.now > n || self.now >= self.tabs.len() { self.now -= 1; },
+        }
+        self.show(self.now);
+    }
+    /// Programs that run in a shell, for the question before it is closed
+    fn busy(&self, ids: &[isize]) -> Vec<String> {
+        if crate::DRY { return vec![]; }
+        let all = sys::procs::Lister::default().read();
+        let mut l: Vec<String> = self.panes.iter().filter(|p| ids.contains(&p.id)).filter_map(|p| p.pty.as_ref().map(|t| t.id)).flat_map(|id| all.iter().filter(move |p| p.parent == id).map(|p| p.name.trim_end_matches(".exe").to_string())).filter(|n| !["conhost", "OpenConsole", "wslhost"].iter().any(|x| n.eq_ignore_ascii_case(x))).collect();
+        l.sort();
+        l.dedup();
+        l
+    }
+    fn shut(&mut self, what: Ask) {
+        let mut l = vec![];
+        match &what { Ask::Pane(n) => l.push(*n), Ask::Tab(n) => if let Some(t) = self.tabs.get(*n) { t.tree.all(&mut l); }, _ => l.extend(self.panes.iter().map(|p| p.id)) }
+        let busy = self.busy(&l);
+        if busy.is_empty() { return self.shut_now(what); }
+        self.ask = Some((what, format!("Close {}?", if l.len() > 1 { "all of them" } else { "this one" }), format!("{} still {} there and would end", busy.join(", "), if busy.len() == 1 { "runs" } else { "run" }), "Close"));
+        self.paint();
+    }
+    fn shut_now(&mut self, what: Ask) {
+        match what {
+            Ask::Pane(n) => self.drop_pane(n),
+            Ask::Tab(n) => { let mut l = vec![]; if let Some(t) = self.tabs.get(n) { t.tree.all(&mut l); } for p in l { self.drop_pane(p); } }
+            Ask::All => win::post(self.me, WM_CLOSE, 1, 0),
+            Ask::Paste(n, s) => if let Some(p) = self.pane(n) && let Some(t) = &p.pty { t.send(keys::paste(&s, &p.term)); },
+        }
+    }
+
+    // What the shells say
+    fn heard(&mut self, id: isize) {
+        let (me, active, now) = (self.me, self.active, self.tab_of(id) == Some(self.now));
+        let Some(p) = self.pane(id) else { return };
+        let Some(t) = &p.pty else { return };
+        let d = t.inbox.take();
+        let (was, title) = (p.term.screen(), p.term.title.clone());
+        p.term.feed(&d);
+        let answer = std::mem::take(&mut p.term.answer);
+        if !answer.is_empty() { t.send(answer); }
+        // What somebody reads further up stays where it is
+        if p.up > 0 { p.up = (p.up + p.term.screen() - was).min(p.term.screen() - p.term.first()); }
+        let (rings, copied, holds, new) = (std::mem::take(&mut p.term.rings), p.term.copied.take(), p.term.holds, p.term.title != title);
+        if let Some(s) = copied && active && now { copy(me, &s); self.say("A program has copied something"); }
+        if rings && !(now && active) && let Some(n) = self.tab_of(id) {
+            self.tabs[n].rings = true;
+            if !active && !crate::DRY { unsafe { let _ = FlashWindowEx(&FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd: me, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 }); } }
+        }
+        if new && now { self.name(); }
+        if self.finds.is_some() && now { self.look(false); }
+        if now || new || rings { self.soon(if holds { 120 } else { 0 }); }
+    }
+    /// At most 60 times a second, however much is written
+    fn soon(&mut self, ms: u32) {
+        if unsafe { IsIconic(self.me) }.as_bool() || self.waits { return; }
+        if ms == 0 && self.painted.elapsed().as_millis() > 15 { return self.paint(); }
+        self.waits = true;
+        win::timer(self.me, PAINT, ms.max(12));
+    }
+    fn gone(&mut self, id: isize, code: u32) {
+        self.heard(id);
+        let Some(p) = self.pane(id) else { return };
+        // Ctrl + C at an empty prompt or a plain exit
+        if code == 0 || code == 0xC000013A { return self.drop_pane(id); }
+        p.pty = None;
+        p.ended = Some(code);
+        p.term.feed(format!("\r\n\x1b[0m\x1b[2m[{} has ended with {code}. Enter starts it again, Esc closes it]\x1b[0m\r\n", p.shell.name).as_bytes());
+        self.paint();
+    }
+    /// The cursor blinks only while somebody is there
+    fn wake(&mut self) { (self.typed, self.lit) = (Instant::now(), true); let ms = unsafe { GetCaretBlinkTime() }; if self.active && self.finds.is_none() && !cfg().term.still && ms > 0 && ms < 60_000 { win::timer(self.me, BLINK, ms); } }
+    fn send(&mut self, d: Vec<u8>) {
+        let id = self.at();
+        self.wake();
+        let Some(p) = self.pane(id) else { return };
+        (p.up, p.marked) = (0, None);
+        match (&p.pty, p.ended) {
+            (Some(t), _) => t.send(d),
+            (None, Some(_)) => match d.first() { Some(b'\r') => { let n = self.panes.iter().position(|p| p.id == id).unwrap_or(0); let mut p = self.panes.remove(n); let folder = p.term.folder.clone(); self.start(&mut p, folder.as_deref()); self.panes.insert(n, p); } Some(0x1B) => return self.drop_pane(id), _ => {} },
+            _ => {}
+        }
+        self.soon(0);
+    }
+    fn paste(&mut self, s: String) {
+        let id = self.at();
+        let Some(p) = self.seen(id) else { return };
+        let lines = s.trim_end_matches(['\r', '\n']).lines().count();
+        // Without the marks for a paste, each line would run at once
+        if lines > 1 && !p.term.pastes { self.ask = Some((Ask::Paste(id, s), format!("Paste {lines} lines?"), "This program runs each of them at once".into(), "Paste")); return self.paint(); }
+        let d = keys::paste(&s, &p.term);
+        self.send(d);
+    }
+    fn take_copy(&mut self) -> bool {
+        let (id, me) = (self.at(), self.me);
+        let Some(p) = self.pane(id) else { return false };
+        let Some(m) = p.marked.take() else { return false };
+        let s = p.term.text(m.a, m.b, m.block);
+        let ok = !s.is_empty() && copy(me, &s);
+        self.paint();
+        ok
+    }
+    fn scroll(&mut self, id: isize, by: isize) { if let Some(p) = self.pane(id) { let most = p.term.screen() - p.term.first(); let up = (p.up as isize + by).clamp(0, most as isize) as usize; if up != p.up { p.up = up; self.paint(); } } }
+
+    fn look(&mut self, jump: bool) {
+        let id = self.at();
+        let Some(mut f) = self.finds.take() else { return };
+        if let Some(p) = self.pane(id) {
+            f.l = p.term.find(f.what.trim());
+            if jump { let (first, h) = (p.first(), p.term.h); f.at = f.l.iter().rposition(|x| x.0 < first + h).unwrap_or(0); }
+            f.at = f.at.min(f.l.len().saturating_sub(1));
+        }
+        self.finds = Some(f);
+        if jump { self.show_find(); }
+    }
+    fn step(&mut self, by: isize) { if let Some(f) = &mut self.finds && !f.l.is_empty() { f.at = (f.at as isize + by).rem_euclid(f.l.len() as isize) as usize; } self.show_find(); self.paint(); }
+    fn show_find(&mut self) {
+        let id = self.at();
+        let Some(n) = self.finds.as_ref().and_then(|f| f.l.get(f.at)).map(|f| f.0) else { return };
+        if let Some(p) = self.pane(id) { let (first, h) = (p.first(), p.term.h); if n < first || n >= first + h { p.up = p.term.screen().saturating_sub(n.saturating_sub(h / 2)).min(p.term.screen() - p.term.first()); } }
+    }
+    fn zoom(&mut self, to: f32) {
+        let to = to.clamp(6.0, 40.0);
+        if to == self.letters { return; }
+        (self.letters, self.cell) = (to, cell(Font(Face::Mono, to, 400)));
+        keep(|t| t.letters = to as u32);
+        self.fit();
+        self.paint();
+    }
+    /// The settings have changed, here or in another window
+    fn fresh(&mut self) {
+        config::reload();
+        let c = cfg();
+        code_font(&c.term.font, true);
+        self.letters = c.term.letters.clamp(6, 40) as f32;
+        self.cell = cell(Font(Face::Mono, self.letters, 400));
+        self.colours = draw::colours(&c.term.colours, &theme());
+        self.shells = shells::all(&c.term.shells);
+        let real = [self.colours.ink, self.colours.back];
+        for p in &mut self.panes { p.term.real = real; }
+        ops::menus_dark(theme().dark);
+        self.fit();
+        self.paint();
+    }
+    fn entry(&self, s: &'static str, name: impl Into<String>, keys: &'static str, f: impl FnOnce(&mut Window) + 'static) -> Item { let me = self.me.0 as isize; Item { keys, ..item(s, name, move || with(HWND(me as _), f)) } }
+    fn choose(&self, name: String, on: bool, f: impl FnOnce(&mut Terminal) + 'static) -> Item { self.entry(if on { sign::CHECK } else { "" }, name, "", move |v| { keep(f); v.fresh(); }) }
+    fn below(&self, h: Hit) -> POINT { let r = self.hots.iter().find(|x| x.1 == h).map_or(rect(0.0, 0.0, 0.0, TOP), |x| x.0); let mut p = POINT { x: ((r.x + r.w / 2.0) * self.scale) as i32, y: (r.bottom() * self.scale) as i32 }; unsafe { let _ = ClientToScreen(self.me, &mut p); } p }
+}
+
+impl View for Window {
+    fn message(&mut self, m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> { self.hear(m, w, l) }
+    fn cursor(&self, l: LPARAM) -> PCWSTR {
+        let at = win::spot(l, self.scale);
+        match self.hit(at) { Some(Hit::Body(n)) => if self.link.is_some_and(|k| k.0 == n) && win::held(VK_CONTROL) { IDC_HAND } else if self.seen(n).is_some_and(|p| p.term.mouse != vt::Mouse::Off) { IDC_ARROW } else { IDC_IBEAM }, Some(Hit::Find) => IDC_IBEAM, Some(Hit::Edge(n)) => if self.lay().1.get(n).is_some_and(|e| e.1) { IDC_SIZEWE } else { IDC_SIZENS }, Some(Hit::Bar(_) | Hit::Other) | None => IDC_ARROW, _ => IDC_HAND }
+    }
+    fn touched(&mut self) { self.paint(); }
+}

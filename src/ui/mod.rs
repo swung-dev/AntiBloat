@@ -1,6 +1,7 @@
 pub mod draw;
 pub mod field;
 pub mod ground;
+pub mod kit;
 pub mod scenery;
 pub mod themes;
 pub mod wall;

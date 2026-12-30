@@ -1,5 +1,6 @@
 //! Task Manager, its own process. Does nothing while minimised.
 mod act;
+pub use act::{as_admin, elevated};
 mod data;
 pub mod history;
 mod machine;

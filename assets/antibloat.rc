@@ -5,6 +5,7 @@
 4 ICON "tasks.ico"
 5 ICON "notepad.ico"
 6 ICON "clip.ico"
+7 ICON "term.ico"
 1 24 "antibloat.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 1,34,0,0
