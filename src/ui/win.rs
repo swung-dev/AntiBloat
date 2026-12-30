@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::{Dwm::DwmFlush, Gdi::*},
+        Graphics::{Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo}, Gdi::*},
         System::LibraryLoader::GetModuleHandleW,
         UI::{Controls::WM_MOUSELEAVE, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
@@ -154,20 +154,25 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
 /// Drops all views at exit
 pub fn forget() { drop(VIEWS.with(|v| std::mem::take(&mut *v.borrow_mut()))); }
 
-/// Shortest time between two pictures of an animation
-const FRAME: std::time::Duration = std::time::Duration::from_micros(9500);
+/// How often the screen shows a new picture, asked from what puts the windows together
+fn refresh() -> f32 {
+    let mut t = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+    match unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut t) } { Ok(()) if t.rateRefresh.uiDenominator > 0 => t.rateRefresh.uiNumerator as f32 / t.rateRefresh.uiDenominator as f32, _ => 60.0 }
+}
+/// Shortest time between two pictures of an animation: every refresh up to 170 Hz, on faster screens every second or third. A little less than that time, because a refresh is never quite on time.
+fn step(hz: f32) -> std::time::Duration { let hz = if hz.is_finite() { hz.clamp(24.0, 1000.0) } else { 60.0 }; std::time::Duration::from_secs_f32(((hz / 170.0).ceil() - 0.4) / hz) }
 /// Calls `frame` on every vsync until it returns false
 pub fn animate(h: HWND) {
     MOVING.with(|m| { let mut m = m.borrow_mut(); if !m.contains(&(h.0 as isize)) { m.push(h.0 as isize); } });
 }
 
 /// How long to wait after the start of a picture that took `cost`. A slow processor draws fewer of them and has a fifth of its time left for messages and other programs.
-fn pause(cost: std::time::Duration) -> std::time::Duration { FRAME.max(cost + cost / 4) }
+fn pause(cost: std::time::Duration, step: std::time::Duration) -> std::time::Duration { step.max(cost + cost / 4) }
 
 /// `before`: sees every message first, `true` if it handled it
 pub fn run(mut before: impl FnMut(&MSG) -> bool) {
     let mut m = MSG::default();
-    let (mut last, mut wait) = (std::time::Instant::now(), FRAME);
+    let (mut last, mut wait) = (std::time::Instant::now(), std::time::Duration::ZERO);
     // Windows that get one more picture, see below
     let mut ending: Vec<isize> = vec![];
     loop {
@@ -180,7 +185,6 @@ pub fn run(mut before: impl FnMut(&MSG) -> bool) {
             }
             let moving = MOVING.with(|m| std::mem::take(&mut *m.borrow_mut()));
             if moving.is_empty() { let _ = WaitMessage(); continue; }
-            // Every refresh of the screen, on fast screens every second or third: 60 to 80 pictures a second are smooth, 240 only cost more
             loop {
                 if DwmFlush().is_err() { std::thread::sleep(std::time::Duration::from_millis(8)); } // no screen to wait for, as in a remote session
                 if last.elapsed() >= wait { break; }
@@ -195,7 +199,7 @@ pub fn run(mut before: impl FnMut(&MSG) -> bool) {
                 if again { ending.push(h.0 as isize); }
                 if more || again { animate(h); }
             }
-            wait = pause(last.elapsed());
+            wait = pause(last.elapsed(), step(refresh()));
         }
     }
 }
@@ -311,8 +315,14 @@ mod tests {
     #[test]
     fn a_slow_pc_draws_fewer_pictures() {
         let ms = |n: f32| std::time::Duration::from_secs_f32(n / 1000.0);
-        assert_eq!((pause(ms(0.0)), pause(ms(5.0)), pause(ms(7.0))), (FRAME, FRAME, FRAME));
-        for n in [10.0, 20.0, 80.0] { assert!(ms(n).as_secs_f32() / pause(ms(n)).as_secs_f32() <= 0.801, "{n}"); }
+        // Every refresh up to 165 Hz, every second one on faster screens
+        for (hz, every) in [(59.94, 1.0), (60.0, 1.0), (120.0, 1.0), (144.0, 1.0), (165.0, 1.0), (240.0, 2.0), (360.0, 3.0), (f32::NAN, 1.0)] {
+            let (one, s) = (1.0 / if hz.is_nan() { 60.0 } else { hz }, step(hz).as_secs_f32());
+            assert!(s > one * (every - 1.0) && s < one * every - 0.0009, "{hz}");
+        }
+        assert_eq!((pause(ms(0.0), step(144.0)), pause(ms(3.0), step(144.0))), (step(144.0), step(144.0)));
+        for n in [6.0, 10.0, 20.0, 80.0] { assert!(ms(n).as_secs_f32() / pause(ms(n), step(144.0)).as_secs_f32() <= 0.801, "{n}"); }
+        assert!((23.0..1001.0).contains(&refresh()));
     }
     /// Draws slowly and ends by the clock, like all our animations
     struct Slow { glide: crate::ui::Glide, drawn: Rc<RefCell<Vec<f32>>> }

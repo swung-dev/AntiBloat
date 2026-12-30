@@ -39,13 +39,16 @@ class Request {
   }
 }
 export const Net = {
+  /** Sites where the user has switched our rules off. Rules with `always` go on: they are not about the site. */ trusts: () => false,
+  free(r) { try { return !!r.first && this.trusts(r.first); } catch { return false; } },
   /** Each gets a request and may answer { stop: why } or { to: address } */ rules: [], /** Each hears what became of it */ ears: [],
   begin() { Services.obs.addObserver(this, "http-on-modify-request"); },
   observe(ch) {
     if (!(ch instanceof Ci.nsIHttpChannel)) return;
     const r = new Request(ch);
     let what = null;
-    for (const f of this.rules) { try { what = f(r); } catch (e) { wrong("request", e); } if (what) break; }
+    const free = this.free(r);
+    for (const f of this.rules) { if (free && !f.always) continue; try { what = f(r); } catch (e) { wrong("request", e); } if (what) break; }
     if (what?.stop) ch.cancel(Cr.NS_ERROR_ABORT);
     else if (what?.to) try { ch.redirectTo(Services.io.newURI(what.to)); } catch (e) { wrong("redirect", e); }
     for (const f of this.ears) try { f(r, what); } catch (e) { wrong("record", e); }

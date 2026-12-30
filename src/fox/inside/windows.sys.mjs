@@ -10,7 +10,7 @@ export const Windows = {
   own(win, url) { win.switchToTabHavingURI ? win.switchToTabHavingURI(url, true, { ignoreFragment: "whenComparingAndReplace" }) : win.openTrustedLinkIn(url, "tab"); },
   dress(win) {
     if (!once) { once = true; this.widgets(); }
-    win.gInitialPages.push(START, SETTINGS, ...["receipt", "glass", "letters", "lab", "passwords"].map(n => `chrome://bloat/content/${n}.html`));
+    win.gInitialPages.push(START, SETTINGS, ...["receipt", "glass", "letters", "lab", "passwords", "find", "kept", "rules", "slow", "help", "closed"].map(n => `chrome://bloat/content/${n}.html`));
     win.document.documentElement.setAttribute("bloat", "");
     this.icon(win);
     const show = () => { const b = win.document.getElementById("bloat-memory"); if (!b) return; b.hidden = !get("limits.show"); b.setAttribute("label", Limits.used ? `${Math.round(Limits.used / 1048576)} MB` : ""); b.toggleAttribute("over", get("limits.on") && get("limits.memory") > 0 && Limits.used > get("limits.memory") * 1048576); };

@@ -41,13 +41,28 @@
 toolbarspring { display: none !important; }
 .tabbrowser-tab[bloat-airlock] .tab-label::before { content: "⏻ "; color: #e8a33d; }
 #bloat-panel { --panel-padding: 0 !important; }
-#bloat-panel .b-list { width: 330px; max-height: 76vh; overflow-y: auto; padding: 8px; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--b-ink); }
-#bloat-panel h3 { font-size: 11.5px; font-weight: 600; color: var(--b-quiet); margin: 10px 10px 4px; }
-#bloat-panel button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; width: 100%; padding: 7px 10px; border-radius: 8px; cursor: pointer; align-items: center; column-gap: 10px; }
+#bloat-panel .b-list { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 6px; width: 470px; max-height: 84vh; overflow-y: auto; padding: 8px; font: 12.5px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--b-ink); }
+#bloat-panel h3 { grid-column: 1 / -1; font-size: 11.5px; font-weight: 600; color: var(--b-quiet); margin: 9px 10px 3px; }
+#bloat-panel button { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 29px; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+#bloat-panel button[wide] { grid-column: 1 / -1; }
 #bloat-panel button:hover, #bloat-panel button:focus-visible { background: var(--b-raised); }
-#bloat-panel button small { color: var(--b-quiet); font-size: 11.5px; grid-column: 1; }
-#bloat-panel button kbd { font: inherit; font-size: 11px; color: var(--b-quiet); grid-row: 1; grid-column: 2; }
+#bloat-panel button kbd { font: inherit; font-size: 11px; color: var(--b-quiet); white-space: nowrap; }
 #bloat-panel button[on] kbd { color: var(--b-on); background: var(--b-accent); border-radius: 6px; padding: 1px 7px; }
+#bloat-panel .b-note, #bloat-panel .b-qr { grid-template-columns: 1fr; width: 320px; }
+#bloat-panel textarea { height: 190px; resize: none; font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif; background: var(--b-raised); color: var(--b-ink); border: 1px solid transparent; border-radius: 9px; padding: 9px 11px; }
+#bloat-panel textarea:focus { outline: 0; border-color: var(--b-quiet); }
+#bloat-panel img { width: 260px; height: 260px; margin: 6px auto 10px; background: #fff; border-radius: 10px; padding: 10px; }
+#bloat-tools[note] .toolbarbutton-icon { fill: var(--b-accent) !important; box-shadow: 0 9px 0 -7px var(--b-accent); }
+#bloat-peek { position: fixed; inset: 104px 9vw 5vh; z-index: 9000; display: flex; flex-direction: column; background: var(--b-card); border: 1px solid var(--b-line); border-radius: 14px; box-shadow: 0 26px 90px #000c; overflow: hidden; color: var(--b-ink); font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+#bloat-peek .b-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; }
+#bloat-peek span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--b-quiet); }
+#bloat-peek button { all: unset; cursor: pointer; background: var(--b-raised); border-radius: 8px; padding: 5px 12px; font-weight: 550; }
+#bloat-peek button:hover { background: var(--b-line); }
+#bloat-peek browser { flex: 1; min-height: 0; background: #fff; }
+/* Large, and only what everybody needs */
+:root[bloat-simple] :is(#bloat-memory, #unified-extensions-button, #reader-mode-button, #pageActionButton, #tracking-protection-icon-container, #translations-button, #split-view-button) { display: none !important; }
+:root[bloat-simple] :is(.tab-label, #urlbar-input) { font-size: 16px !important; }
+:root[bloat-simple] #nav-bar .toolbarbutton-1 .toolbarbutton-icon { width: 34px !important; height: 34px !important; padding: 7px !important; }
 #bloat-say { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 9999; background: var(--b-raised); color: var(--b-ink); border: 1px solid var(--b-line); border-radius: 11px; padding: 10px 16px; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; box-shadow: 0 10px 34px #0009; display: flex; gap: 14px; align-items: center; max-width: 70vw; }
 #bloat-say button { all: unset; cursor: pointer; font-weight: 600; background: var(--b-accent); color: var(--b-on); border-radius: 8px; padding: 4px 12px; }
 :root[bloat-cord] :is(#nav-bar, #PersonalToolbar, #tabbrowser-tabs, #new-tab-button, #sidebar-main, #sidebar-launcher-splitter, #alltabs-button) { display: none !important; }
@@ -77,4 +92,14 @@ findbar { background: var(--b-back) !important; color: var(--b-ink) !important; 
 #alertTextLabel { color: var(--b-quiet) !important; }
 #alertSourceLabel, #alertSettings { display: none !important; }
 #alertImage { border-radius: 20px !important; }
+}
+/* Pages of the engine, like its settings and its messages about errors */
+@-moz-document url-prefix("about:") {
+:root { --background-color-canvas: var(--b-back) !important; --in-content-page-background: var(--b-back) !important; --background-color-box: var(--b-card) !important; --in-content-box-background: var(--b-card) !important; --background-color-box-info: var(--b-raised) !important; --border-color: var(--b-line) !important; --in-content-border-color: var(--b-line) !important; --text-color: var(--b-ink) !important; --in-content-page-color: var(--b-ink) !important; --text-color-deemphasized: var(--b-quiet) !important;
+  --color-accent-primary: var(--b-accent) !important; --color-accent-primary-hover: var(--b-accent) !important; --color-accent-primary-active: var(--b-accent) !important; --button-background-color-primary: var(--b-accent) !important; --button-background-color-primary-hover: var(--b-accent) !important; --button-background-color-primary-active: var(--b-accent) !important; --button-text-color-primary: var(--b-on) !important; --button-text-color-primary-hover: var(--b-on) !important; --button-text-color-primary-active: var(--b-on) !important; --button-background-color: var(--b-raised) !important; --button-background-color-hover: var(--b-line) !important; }
+}
+@-moz-document url-prefix("about:tabcrashed") { #reportBox, #reportSent, .offers h2 { display: none !important; } }
+/* What there belongs to Mozilla's services, or is done by AntiBloat */
+@-moz-document url-prefix("about:preferences") {
+:is(#policies-container, #policies-container-content, .settings-redesign-promo, #category-ai-features, #category-experimental, #category-about-firefox, #category-more-from-mozilla, #helpButton), setting-group:is([groupid^="defaultBrowser"], [groupid="accountDisabled"], [groupid="account"], [groupid="sync"], [groupid="updates"], [groupid="support"], [groupid="dataCollection"], [groupid="recommendations"], [groupid="firefoxSuggest"], [groupid="ipprotection"], [groupid="profiles"], [groupid="etpBanner"]) { display: none !important; }
 }

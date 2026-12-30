@@ -12,8 +12,9 @@ export const System = {
   unseen(win, yes) { const c = lazy.ctypes, u = c.open("user32.dll"); try { return u.declare("SetWindowDisplayAffinity", c.winapi_abi, c.bool, c.voidptr_t, c.uint32_t)(c.voidptr_t(c.UInt64(this.handle(win))), yes ? 0x11 : 0); } finally { u.close(); } },
   /** Milliseconds since somebody touched the PC */
   idle() { const c = lazy.ctypes, u = c.open("user32.dll"), k = c.open("kernel32.dll"); try { const I = c.StructType("LASTINPUTINFO", [{ cbSize: c.uint32_t }, { dwTime: c.uint32_t }]), i = I(8, 0); u.declare("GetLastInputInfo", c.winapi_abi, c.bool, I.ptr)(i.address()); return (k.declare("GetTickCount", c.winapi_abi, c.uint32_t)() - i.dwTime) >>> 0; } finally { u.close(); k.close(); } },
-  /** Locked with the sign-in of Windows: only this account on this PC can open it again */
+  /** Locked with the sign-in of Windows: only this account on this PC can open it again. On a stick that goes from PC to PC nothing can be locked that way. */
   seal(bytes, open = false) {
+    if (this.homeFile("portable").exists()) return bytes;
     const c = lazy.ctypes, d = c.open("crypt32.dll"), k = c.open("kernel32.dll"), P = c.voidptr_t, B = c.StructType("DATA_BLOB", [{ n: c.uint32_t }, { p: c.uint8_t.ptr }]);
     try {
       const f = open ? d.declare("CryptUnprotectData", c.winapi_abi, c.bool, B.ptr, P, P, P, P, c.uint32_t, B.ptr) : d.declare("CryptProtectData", c.winapi_abi, c.bool, B.ptr, P, P, P, P, c.uint32_t, B.ptr), a = c.uint8_t.array(bytes.length)(bytes), i = B(bytes.length, a.addressOfElement(0)), o = B();
@@ -33,7 +34,11 @@ export const System = {
   at: win => lazy.ctypes.voidptr_t(lazy.ctypes.UInt64(System.handle(win))),
   user(f, gives, takes, ...v) { const c = lazy.ctypes, type = n => n.split(".").reduce((o, p) => o[p], c), u = c.open("user32.dll"); try { return u.declare(f, c.winapi_abi, type(gives), ...takes.map(type))(...v); } finally { u.close(); } },
   /** Opens an address of the web in the browser Windows uses for it */
-  outside(url) { if (!/^https?:\/\/[^\s"<>]+$/i.test(url)) return false; const c = lazy.ctypes, s = c.open("shell32.dll"), P = c.voidptr_t, W = c.char16_t.ptr; try { return Number(c.cast(s.declare("ShellExecuteW", c.winapi_abi, P, P, W, W, W, W, c.int)(null, "open", url, null, null, 1), c.intptr_t).value) > 32; } finally { s.close(); } },
+  outside: url => /^https?:\/\/[^\s"<>]+$/i.test(url) && System.start(url),
+  /** Windows decides which browser is the main one, so its own page opens */
+  main: () => System.start("ms-settings:defaultapps?registeredAppUser=BloatBrowser"),
+  /** Only for the two above */
+  start(url) { const c = lazy.ctypes, s = c.open("shell32.dll"), P = c.voidptr_t, W = c.char16_t.ptr; try { return Number(c.cast(s.declare("ShellExecuteW", c.winapi_abi, P, P, W, W, W, W, c.int)(null, "open", url, null, null, 1), c.intptr_t).value) > 32; } finally { s.close(); } },
   /** Files beside the profile, which AntiBloat reads and writes */
   homeFile(name) { const f = Services.dirsvc.get("ProfD", Ci.nsIFile).parent; f.append(name); return f; },
   readHome(name) { const s = Cc["@mozilla.org/network/file-input-stream;1"].createInstance(Ci.nsIFileInputStream); s.init(this.homeFile(name), 1, 0, 0); try { return NetUtil.readInputStreamToString(s, s.available(), { charset: "UTF-8" }); } finally { s.close(); } },

@@ -1,0 +1,20 @@
+import { el, fill, win, use } from "chrome://bloat/content/kit.js";
+const { Find } = use("commands");
+const page = document.getElementById("page"), box = el("div", { className: "hits" }), q = el("input", { type: "search", placeholder: "Tabs, bookmarks, what you read, tools – or say what to do", spellcheck: false, ariaLabel: "Search for everything" });
+let list = [], at = 0, turn = 0;
+const mark = () => [...box.querySelectorAll("button")].forEach((b, i) => { b.toggleAttribute("on", i === at); if (i === at) b.scrollIntoView({ block: "nearest" }); });
+const go = async i => { const x = list[i]; if (!x) return; const me = win().gBrowser.selectedTab; await x.run(); if (me.isConnected && win().gBrowser.selectedTab !== me) win().gBrowser.removeTab(me); else if (x.kind === "Do") { q.value = ""; look(); } };
+const look = async () => {
+  const n = ++turn, l = await Find.all(win(), q.value);
+  if (n !== turn) return;
+  list = l; at = 0;
+  let kind = "";
+  box.replaceChildren(...l.flatMap((x, i) => [x.kind !== kind ? el("h2", { textContent: kind = x.kind }) : null, el("button", { onclick: () => go(i) }, el("b", { textContent: x.title }), x.about ? el("small", { textContent: x.about }) : null)]).filter(Boolean));
+  if (!q.value) box.replaceChildren(el("h2", { textContent: "You can say" }), ...["close all youtube tabs", "close duplicates", "tidy tabs", "mute all", "focus 25 min", "remind me in 20 minutes to call Anna", "save as pdf", "split view"].map(s => el("button", { onclick: () => { q.value = s; look(); q.focus(); } }, el("b", { textContent: s }))));
+  mark();
+};
+q.addEventListener("input", look);
+q.addEventListener("keydown", e => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, Math.min(list.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))); mark(); } if (e.key === "Enter") { e.preventDefault(); go(at); } if (e.key === "Escape") { if (q.value) { q.value = ""; look(); } else win().gBrowser.removeCurrentTab(); } });
+fill(page, el("h1", { textContent: "Find everything" }), q, box);
+q.focus();
+look();

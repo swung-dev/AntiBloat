@@ -14,6 +14,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
 | `--web [--private] [address]` | BloatBrowser | User |
+| `--cord` | BloatCord: the icon beside the clock, and the start of its window | User |
 | `--music [play]` | BloatMusic, or only Spotify with its look | User |
 | `--pick window` | Files for a dialog of another program | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
@@ -107,6 +108,8 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 Everything the browser does itself is JavaScript in `src/fox/inside` and runs in the engine with all rights. `build.rs` puts the folder into the program.
 
 - `bloat.cfg` is read by the engine while it starts. It sets the defaults, locks what must stay off, and loads `main.sys.mjs`. The settings of the user are not there yet at that point, so `begin` only does what cannot wait and `rest` does the others.
+- `brand.rs` makes `BloatBrowser.exe` out of `firefox.exe`: its signature comes off, name, details and icon are ours. The licence and Mozilla's rules for its names ask for that. The unchanged file stays beside it, because the part for protected video (Widevine) checks it.
+- `crashhelper.exe` stays. Without a catcher Windows shows a message box for every helper that breaks, if its error reports are switched off. `crash.sys.mjs` deletes what it writes.
 - `net.sys.mjs` is the one place every request passes. `guard.sys.mjs` adds the rules: each gets a request and answers with a reason to stop it, another address, or nothing.
 - `actors/` stand beside each page. The page cannot see them. What they send is only believed as far as it concerns their own page. Processes of pages cannot read settings that are text, so only numbers and switches reach them.
 - `limits.sys.mjs` measures the private working set of every process and unloads tabs. The processor is limited by a job object (`system.sys.mjs`), which works while the browser runs.
@@ -116,6 +119,19 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 - Pages of ours are `chrome://bloat/content/`. No site can open or embed them. They get the modules with `ChromeUtils.importESModule`, because a normal import would make a second copy.
 - `look.json`, `rest` and `old.json` in `%LOCALAPPDATA%\AntiBloat\Browser` are how AntiBloat talks to it: colours, a game runs, data of the first BloatBrowser. The other way is `-bloat word`, with the words in `words.sys.mjs`.
 - On a desktop nobody sees the engine cannot start its graphics process. Tests set `security.sandbox.gpu.level` to 0 there. The product never does.
+
+- `keep.sys.mjs` holds the small things (notes, rules, typed text, reminders). Each kind is one file, locked with DPAPI. Settings of the engine are never used for them, because those lie open.
+- `rules.sys.mjs`: a page process asks for the rules of its own site only. Whose rules it gets is decided by what the engine says about the page. Scripts of the user run in a sandbox with the rights of the page.
+- `commands.sys.mjs` is one list of patterns. What is not in it goes to the search.
+- `tricks.sys.mjs` and `grabbing.sys.mjs` run beside the page and only hand over plain data. `grab.sys.mjs` writes the files and escapes everything. Cells of a table are written as text, so a page cannot bring a formula.
+- `sync.sys.mjs`: every PC writes one file and reads the others. AES-256-GCM, the key from the word with PBKDF2 (600,000 rounds). What comes in is checked like something from outside.
+
+## BloatCord
+
+- `cord/mod.rs` is a small process with the icon, its menu and the two keys. The window is the engine with the profile `cord`, see `cord.sys.mjs`. `System.mark` puts a property on that window, so the shell can tell it from the browser.
+- The window tells its state through `cord.txt` and a message: numbers and switches only. The other way is `-bloat word`.
+- `BloatCordChild` finds the two switches in Discord's corner by the part of the class name before the hash, like `sys/discord.rs` does. It presses and reads them, nothing else.
+- Every page that is not Discord's is stopped before it is asked for and handed to the browser of the user. Only `http` and `https` go to `ShellExecute`.
 
 ## BloatMusic
 

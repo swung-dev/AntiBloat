@@ -1,6 +1,6 @@
 // Runs beside a page, never inside of it: the page cannot see it. What is only needed now and then is loaded then.
 const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, { Photos: "resource://bloat/photos.sys.mjs", answer: "resource://bloat/pretend.sys.mjs", setTimeout: "resource://gre/modules/Timer.sys.mjs" });
+ChromeUtils.defineESModuleGetters(lazy, { tricks: "resource://bloat/tricks.sys.mjs", watched: "resource://bloat/tricks.sys.mjs", tables: "resource://bloat/grabbing.sys.mjs", article: "resource://bloat/grabbing.sys.mjs", words: "resource://bloat/grabbing.sys.mjs", selector: "resource://bloat/grabbing.sys.mjs", trial: "resource://bloat/dates.sys.mjs", ContentDOMReference: "resource://gre/modules/ContentDOMReference.sys.mjs", Photos: "resource://bloat/photos.sys.mjs", answer: "resource://bloat/pretend.sys.mjs", setTimeout: "resource://gre/modules/Timer.sys.mjs" });
 const on = (n, usual) => Services.prefs.getBoolPref("bloat." + n, usual);
 /** Fields that hold something about a person: their kind, or what they are called */
 const PRIVATE = /mail|phone|tel|name|address|street|zip|postal|city|birth|iban|card|cc-|cvc|ssn|passw|user|login|vorname|nachname|strasse|plz/i;
@@ -20,7 +20,7 @@ export class BloatPageChild extends JSWindowActorChild {
         if (e.type === "input" && e.isTrusted) this.typed(t);
         break;
       case "submit": case "pagehide": this.sendAsyncMessage("sent"); this.sent = true; break;
-      case "DOMWindowCreated": if (on("pretend.place", false)) this.place(); break;
+      case "DOMWindowCreated": if (on("pretend.place", false)) this.place(); if (on("rules.any", false)) this.rules(); break;
       case "DOMContentLoaded": this.arrived(); break;
       // Pages put something into the clipboard only after a press
       case "click": if (e.isTrusted && on("safe.clipboard", true)) lazy.setTimeout(() => this.safe(() => this.sendAsyncMessage("pressed")), 350); break;
@@ -28,10 +28,37 @@ export class BloatPageChild extends JSWindowActorChild {
   }
   /** The place the user typed in, before the page can ask */
   place() { const [a, b] = ["lat", "lng"].map(n => Services.prefs.getIntPref("bloat.pretend." + n, 9e8) / 1e4); if (a <= 90) lazy.answer(this.contentWindow, [a, b], lazy.setTimeout); }
-  arrived() { if (on("privacy.streamer", false)) this.hide(true); }
+  /** What the user wants different here. Asked for, because processes of pages have no business with the rules of other sites. */
+  async rules() {
+    const r = await this.sendQuery("rules");
+    if (!this.contentWindow || !r) return;
+    this.sheet("rules", r.css);
+    if (!r.js) return;
+    const W = this.contentWindow, go = () => { const s = Cu.Sandbox(W, { sandboxPrototype: W, sameZoneAs: W, wantXrays: false }); try { Cu.evalInSandbox(r.js, s, null, "Your script", 1); } catch (e) { W.console.error("Your script for this site: " + e); } finally { this.sandbox = s; } };
+    if (this.document.readyState === "loading") this.document.addEventListener("DOMContentLoaded", () => this.safe(go), { once: true }); else go();
+  }
+  arrived() {
+    if (this.contentWindow === this.contentWindow.top && on("read.on", false) && !this.manager.browsingContext.usePrivateBrowsing) this.remember(); if (on("privacy.streamer", false)) this.hide(true); }
+  /** Twelve seconds in front of somebody count as read */
+  remember() {
+    let left = 12;
+    const W = this.contentWindow, step = () => { if (!this.contentWindow || Cu.isDeadWrapper(W)) return; const D = this.document; if (!D.hidden && --left <= 0) { if (!D.querySelector("input[type=password]")) this.sendAsyncMessage("read", { title: D.title.slice(0, 300), words: lazy.words(D).slice(0, 20_000) }); return; } lazy.setTimeout(step, 1000); };
+    lazy.setTimeout(step, 1000);
+  }
+  /** Larger fields, for "Never lose text". What is private by its kind is left out. */
+  keep(t) {
+    if (!on("texts", true) || this.manager.browsingContext.usePrivateBrowsing) return;
+    const e = t.isContentEditable ? t.closest('[contenteditable=""], [contenteditable=true], [contenteditable=plaintext-only]') ?? t : t.localName === "textarea" || t.localName === "input" && t.type === "text" && !PRIVATE.test(`${t.name} ${t.id} ${t.autocomplete ?? ""}`) ? t : null;
+    if (!e || e.closest("[role=search]")) return;
+    this.later ??= new WeakMap();
+    if (this.later.get(e)) return;
+    this.later.set(e, true);
+    lazy.setTimeout(() => this.safe(() => { this.later.delete(e); if (this.contentWindow) this.sendAsyncMessage("text", { where: lazy.selector(e).slice(0, 300), text: (e.isContentEditable ? e.innerText : e.value ?? "").slice(0, 40_000) }); }), 1500);
+  }
   typed(t) {
     if (!t || t.type === "search" || t.closest?.("[role=search], form[action*=search]")) return;
     if (!this.told) { this.told = true; this.sendAsyncMessage("typed"); }
+    this.keep(t);
     if (typeof t.value !== "string" || !on("privacy.leak", true)) return;
     if (!this.ids.has(t)) this.ids.set(t, ++this.next);
     const id = this.ids.get(t), v = t.value;
@@ -85,7 +112,31 @@ export class BloatPageChild extends JSWindowActorChild {
       case "streamer": return this.hide(m.data);
       case "write": { const e = this.document.activeElement; if (e && "value" in e) { e.setUserInput?.(m.data) ?? (e.value = m.data); return true; } return false; }
       case "facts": return this.facts();
+      case "rules": return this.sheet("rules", m.data.css);
+      case "pick": { const e = lazy.ContentDOMReference.resolve(m.data); return e && e !== this.document.body && e !== this.document.documentElement ? lazy.selector(e) : null; }
+      case "put": { const e = (m.data.id && lazy.ContentDOMReference.resolve(m.data.id)) ?? this.document.activeElement; if (!e) return false; e.focus(); if (e.isContentEditable) return this.document.execCommand("insertText", false, m.data.text); if (!("value" in e)) return false; e.setUserInput?.(m.data.text); return true; }
+      case "grab": return m.data === "tables" ? lazy.tables(this.document) : m.data === "article" ? lazy.article(this.document) : m.data === "words" ? lazy.words(this.document) : lazy.trial(this.document.body?.innerText.slice(0, 200_000) ?? "");
+      case "tricks": return this.tricks();
+      case "size": { const e = this.document.scrollingElement ?? this.document.documentElement; return { width: Math.min(e.scrollWidth, 8000), height: Math.min(e.scrollHeight, 30_000) }; }
+      case "cover": return this.cover(m.data);
+      case "media": for (const e of this.document.querySelectorAll("video, audio")) { if (m.data.volume >= 0) e.volume = Math.min(1, m.data.volume); if (m.data.speed > 0) e.playbackRate = Math.min(4, m.data.speed); } return;
     }
+  }
+  async tricks() {
+    const { out, clocks } = lazy.tricks(this.contentWindow), all = [...out, ...await lazy.watched(this.contentWindow, clocks, lazy.setTimeout)];
+    this.sheet("tricks", all.length ? "[data-bloat-trick] { outline: 3px solid #e8a33d !important; outline-offset: 2px !important; }" : "");
+    for (const x of all) x.e.setAttribute("data-bloat-trick", "");
+    return all.map(x => ({ why: x.why, what: x.what }));
+  }
+  /** Before a picture: fields, addresses, numbers of phones, cards and accounts are covered. The page itself is not changed. */
+  cover(yes) {
+    const W = this.contentWindow, H = W.CSS.highlights;
+    this.sheet("cover", yes ? "::highlight(bloat-cover) { color: transparent !important; background-color: #8a8a8a !important; } input:not([type=button], [type=submit], [type=checkbox], [type=radio]), textarea { filter: blur(8px) !important; }" : "");
+    if (!yes) { H?.delete("bloat-cover"); return 0; }
+    const w = this.document.createTreeWalker(this.document.body, W.NodeFilter.SHOW_TEXT), l = [], re = /[\w.+-]+@[\w-]+(\.[\w-]+)+|\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b|\b(?:\d[ -]?){13,19}\b|(?<![\w.])(?:\+|00)\d[\d\s()/-]{7,18}\d\b|\b0\d{2,5}[\s/-]\d[\d\s-]{4,12}\d\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+    for (let n; (n = w.nextNode()) && l.length < 3000;) for (const m of n.data.matchAll(re)) { const r = new W.Range(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length); l.push(r); }
+    H.set("bloat-cover", new W.Highlight(...l));
+    return l.length;
   }
   /** What a site can read here, for the fingerprint lab */
   facts() {

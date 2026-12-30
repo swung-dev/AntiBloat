@@ -16,9 +16,9 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, a window for Discord, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser uses a web engine. It is loaded when you open the browser for the first time, and runs only while the browser is open.
+It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser and BloatCord use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
 
 ## Install
 
@@ -264,6 +264,11 @@ A browser for every day, in the look of everything else. It runs on Gecko, Mozil
 - **Fingerprint** protection has four levels, and a lab shows what a site can read about your PC.
 - **Warnings** before it is too late: addresses that only look like one you know, downloads in disguise, commands a page has put into your clipboard, weak and leaked passwords.
 - **Ctrl + Alt + H** hides the browser and its sound at once. The same key brings it back after the sign-in of Windows.
+- **Find everything** with Ctrl + Alt + F, or say what to do: "close all youtube tabs", "focus 25 min", "save as pdf". The words are compared with a list on your PC, nothing is sent.
+- **My page, my rules**: hide parts of a site for good, change its size, width or colours, add styles and scripts of your own.
+- **Nothing gets lost**: typed text comes back, Ctrl + Alt + Z undoes what was closed or deleted, notes stay with their page.
+- **Save a page** as PDF, Markdown, EPUB or Excel, or as a screenshot with addresses and numbers covered.
+- Trick spotter, reminders before a trial ends, watched pages, focus with daily limits, night comfort, split view, peek, mouse gestures, a second account for a site, a mode for old computers, and sync through an encrypted folder of your own.
 - Sites never get your location. The engine's part for it is locked off. "Pretend" gives them a place you typed in.
 - Bring over bookmarks, history and more from Chrome, Brave, Edge, Opera, Vivaldi or Firefox. Extensions of Firefox work.
 
@@ -275,7 +280,21 @@ Good to know:
 - Leak Guard finds plain, encoded and hashed text. It can't see what a page has garbled in a way of its own.
 - Names of sites are looked up encrypted at Quad9. You can choose Mullvad, Cloudflare or Windows instead.
 - Harmful sites are recognised by lists on your PC. For a program you download the engine asks Google, with its name, its address and a sum of it. One switch turns both off.
+- "Find what I read" is off until you switch it on, because it keeps the words of pages. "Never lose text" is on. Both are locked with your Windows account, and private windows are left out.
+- Watched pages are looked at without your sign-ins and without scripts, so pages that need those can't be watched.
+- Portable: put an empty file `portable.txt` beside AntiBloat.exe and start `AntiBloat.exe --web`. Nothing can be locked with an account then, so keep that stick safe.
 - Some films need DRM. The engine loads that part from Google when a site asks for it.
+
+### BloatCord
+
+Discord in a window of its own, without the Discord app. It runs on the engine of BloatBrowser with a profile of its own and shows Discord's own page. That is on purpose: other clients that sign in with your account can get it closed.
+
+- Stays beside the clock when you close it. The icon tells how many messages are unread and whether you are muted.
+- Ctrl + Shift + M mutes and Ctrl + Shift + D deafens from every program, but only while you are in a call.
+- Discord's reports about how you use it are stopped. Links open in your browser.
+- On request it wears the colours of AntiBloat, is black in shared screens and screenshots, or opens PTB or Canary. All of this is in the menu of the icon.
+
+What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. AntiBloat's call page reads the app, not BloatCord.
 
 ### BloatMusic
 
@@ -384,7 +403,9 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
 
-**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
+**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + F find everything, Ctrl + Alt + Z undo, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
+
+**BloatCord:** Ctrl + Shift + M mute, Ctrl + Shift + D deafen, both from every program during a call
 
 **BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 

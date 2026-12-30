@@ -24,6 +24,9 @@ A browser on Mozilla's engine Gecko, with limits for memory and processor. It bl
 your location. The first start loads the engine from Mozilla (90 MB). Not made or endorsed by Mozilla.
 Everything else is behind the button with the two sliders at the upper right. Ctrl + Alt + H hides the browser at once.
 
+BLOATCORD
+Discord's own page in a window, without the Discord app. Closed, it stays beside the clock. The menu of the icon has the rest.
+
 BLOATMUSIC
 Another look for Spotify: colours, glass, a picture or film behind it, plugins.
 Choose a look, press "Put it on Spotify". "Take it out" puts everything back.

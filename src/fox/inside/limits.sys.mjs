@@ -39,7 +39,12 @@ export const Limits = {
   async look() {
     await this.measure();
     for (const f of this.hear) try { f(this); } catch {}
-    if (!get("limits.on")) return;
+    if (!get("limits.on") || this.works) return;
+    this.works = true;
+    try { await this.keep(); } finally { this.works = false; }
+  },
+  works: false,
+  async keep() {
     const now = Date.now(), idle = get("limits.idle") * 60_000, many = get("limits.tabs"), most = get("limits.memory") * MB;
     // AntiBloat puts this file there while a game runs
     const game = await IOUtils.exists(PathUtils.join(home(), "rest")).catch(() => false);
@@ -48,7 +53,8 @@ export const Limits = {
     for (const t of free) {
       const old = idle > 0 && now - t.lastAccessed > idle;
       if (!old && !game && !(many > 0 && left > many) && !(over && now - t.lastAccessed > 30_000)) continue;
-      if (await this.unload(t).catch(() => false)) { left--; gone++; if (over && gone % 3 === 0) over = await this.measure() > most; }
+      if (await this.unload(t).catch(() => false)) { left--; gone++; // Its process needs a moment to be gone. Without that wait every tab would go.
+        if (over) { await new Promise(r => setTimeout(r, 700)); over = await this.measure() > most; } }
     }
     // Nobody looks at any window: what is only kept to be quicker goes, once
     const seen = this.windows().some(w => w.document.hasFocus());

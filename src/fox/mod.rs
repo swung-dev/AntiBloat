@@ -1,5 +1,6 @@
 //! The engine of BloatBrowser: Mozilla's Gecko, the version with long support. It is loaded from Mozilla by the PC of the user, its signature is checked, what nobody needs is taken out, and our own part (folder `inside`) is put in.
 //! Nothing of Mozilla is part of AntiBloat, and nothing of it carries Mozilla's name here.
+mod brand;
 mod signed;
 
 use crate::{sys::net, ui::win};
@@ -15,25 +16,28 @@ const HOSTS: &[&str] = &["product-details.mozilla.org", "download.mozilla.org"];
 const SYSTEM: &str = "win64";
 #[cfg(target_arch = "aarch64")]
 const SYSTEM: &str = "win64-aarch64";
-/// Reports about crashes and use, updating by itself, an AI runtime, and what belongs to an installed Firefox. Beginnings of names in the main folder.
-const NOBODY: &[&str] = &["crashreporter", "crashhelper", "updater", "update-settings", "maintenanceservice", "default-browser-agent", "pingsender", "private_browsing", "nmhproxy", "onnxruntime", "mozinference", "mozwer", "microsoft.", "coremessagingxp", "marshal", "removed-files", "precomplete", "uninstall"];
+/// The window that sends reports about crashes, updating by itself, an AI runtime, and what belongs to an installed Firefox. Beginnings of names in the main folder.
+const NOBODY: &[&str] = &["crashreporter", "updater", "update-settings", "maintenanceservice", "default-browser-agent", "pingsender", "private_browsing", "nmhproxy", "onnxruntime", "mozinference", "mozwer", "microsoft.", "coremessagingxp", "marshal", "removed-files", "precomplete", "uninstall"];
 
 /// Folders of the two profiles: the browser and BloatCord
 const WEB: &str = "profile";
 pub const CORD: &str = "cord";
 
 fn no(s: impl Into<String>) -> Error { Error::other(s.into()) }
+/// With a `portable.txt` beside the program the browser lives beside it as well, on a stick for example
+fn stick(d: &Path) -> Option<PathBuf> { d.join("portable.txt").is_file().then(|| d.join(r"AntiBloat\Browser")) }
 /// Engine, profile and what is passed between the browser and AntiBloat
 pub fn home() -> PathBuf {
     if crate::DRY { return std::env::temp_dir().join(format!("antibloat-fox-{}-{}", std::process::id(), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() })); }
+    if let Some(h) = std::env::current_exe().ok().and_then(|e| stick(e.parent()?)) { return h; }
     PathBuf::from(std::env::var_os("ANTIBLOAT_WEB").or_else(|| std::env::var_os("LOCALAPPDATA")).unwrap_or_default()).join(r"AntiBloat\Browser")
 }
 fn engines() -> PathBuf { home().join("engine") }
 /// "153.9.0esr": only numbers and dots, and the ending
 fn good(v: &str) -> bool { v.strip_suffix("esr").is_some_and(|n| (2..=4).contains(&n.split('.').count()) && n.split('.').all(|p| (1..5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))) }
 fn number(v: &str) -> Vec<u32> { v.trim_end_matches("esr").split('.').map(|p| p.parse().unwrap_or(0)).collect() }
-/// The version in use and its program
-pub fn engine() -> Option<(String, PathBuf)> { let v = std::fs::read_to_string(home().join("engine.txt")).ok()?.trim().to_string(); let exe = engines().join(&v).join("firefox.exe"); (good(&v) && exe.is_file()).then_some((v, exe)) }
+/// The version in use and its folder
+pub fn engine() -> Option<(String, PathBuf)> { let v = std::fs::read_to_string(home().join("engine.txt")).ok()?.trim().to_string(); let d = engines().join(&v); (good(&v) && d.join("firefox.exe").is_file()).then_some((v, d)) }
 /// Whether a path in lower case belongs to it
 pub fn ours(path: &str) -> bool { path.contains(r"\antibloat\browser\engine\") }
 
@@ -60,6 +64,7 @@ pub fn load(v: &str, on: &dyn Fn(usize, usize)) -> Result<()> {
         if !s.success() || !signed::by(&core.join("firefox.exe"), "Mozilla Corporation") || !signed::by(&core.join("xul.dll"), "Mozilla Corporation") { return Err(no("The engine could not be unpacked")); }
         trim(&core)?;
         put(&core)?;
+        brand::make(&core, v, ICON)?;
         let _ = std::fs::remove_dir_all(&to);
         std::fs::rename(&core, &to)?;
         std::fs::write(home().join("engine.txt"), v)
@@ -68,6 +73,9 @@ pub fn load(v: &str, on: &dyn Fn(usize, usize)) -> Result<()> {
     r
 }
 fn trim(d: &Path) -> Result<()> { for e in std::fs::read_dir(d)?.flatten() { let n = e.file_name().to_string_lossy().to_lowercase(); if e.path().is_file() && NOBODY.iter().any(|b| n.starts_with(b)) { std::fs::remove_file(e.path())?; } } Ok(()) }
+const ICON: &[u8] = include_bytes!("inside/web.ico");
+/// Our program, or Mozilla's own if ours could not be made
+fn program(d: &Path) -> PathBuf { let p = d.join(brand::NAME); if p.is_file() { p } else { d.join("firefox.exe") } }
 /// Where a file of ours belongs in the engine
 fn place(n: &str) -> String { match n { "bloat.cfg" => n.into(), "bloat.js" => format!(r"defaults\pref\{n}"), "policies.json" => format!(r"distribution\{n}"), _ => format!(r"bloat\{}", n.replace('/', r"\")) } }
 /// Puts our part in, and takes out what is not ours in the places where something could be slipped in. Done before every start.
@@ -96,11 +104,11 @@ pub fn address(s: &str) -> Option<String> {
 }
 /// Starts the browser, or gives the address to the one that runs
 pub fn start(private: bool, url: Option<&str>) -> Result<()> {
-    let (v, exe) = engine().ok_or_else(|| no("The engine is missing"))?;
+    let (v, d) = engine().ok_or_else(|| no("The engine is missing"))?;
     let profile = home().join(WEB);
     if !profile.exists() { std::fs::create_dir_all(&profile)?; old(); }
-    ready(&exe);
-    let mut c = bare(&exe, WEB);
+    ready(&v, &d);
+    let mut c = bare(&d, WEB);
     if let Some(u) = url { c.arg(if private { "-private-window" } else { "-new-tab" }).arg(u); } else if private { c.arg("-private-window"); }
     // BloatCord may still run on an older one
     let quiet = windows().is_empty();
@@ -109,13 +117,13 @@ pub fn start(private: bool, url: Option<&str>) -> Result<()> {
     Ok(())
 }
 /// Our part is put in new, unless something of the engine runs: half old and half new would not fit together
-fn ready(exe: &Path) { if windows().is_empty() && let Some(d) = exe.parent() && let Err(e) = put(d) { crate::log(&format!("browser: {e}")); } look(); }
+fn ready(v: &str, d: &Path) { if windows().is_empty() && let Err(e) = put(d).and_then(|()| brand::make(d, v, ICON)) { crate::log(&format!("browser: {e}")); } look(); }
 /// Starts BloatCord, or shows it if it runs
 pub fn cord() -> Result<()> {
-    let (_, exe) = engine().ok_or_else(|| no("The engine is missing"))?;
+    let (v, d) = engine().ok_or_else(|| no("The engine is missing"))?;
     std::fs::create_dir_all(home().join(CORD))?;
-    ready(&exe);
-    bare(&exe, CORD).spawn().map(|_| ())
+    ready(&v, &d);
+    bare(&d, CORD).spawn().map(|_| ())
 }
 /// Whether a window of the engine is the one of BloatCord (`System.mark`)
 pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("AntiBloat.Cord")).is_invalid() } }
@@ -138,12 +146,12 @@ pub fn panic() {
     std::thread::spawn(|| if let Err(e) = tell(WEB, "panic") { crate::log(&format!("browser: {e}")); });
 }
 /// One of the words of `words.sys.mjs` for the one that runs with this profile
-pub fn tell(profile: &str, word: &str) -> Result<()> { let (_, exe) = engine().ok_or_else(|| no("The engine is missing"))?; bare(&exe, profile).args(["-bloat", word]).spawn().map(|_| ()) }
+pub fn tell(profile: &str, word: &str) -> Result<()> { let (_, d) = engine().ok_or_else(|| no("The engine is missing"))?; bare(&d, profile).args(["-bloat", word]).spawn().map(|_| ()) }
 /// The engine with one of our profiles, and without somebody else's settings, which could switch its protection off
-fn bare(exe: &Path, profile: &str) -> Command {
-    let mut c = Command::new(exe);
+fn bare(d: &Path, profile: &str) -> Command {
+    let mut c = Command::new(program(d));
     c.arg("-profile").arg(home().join(profile)).creation_flags(0x0800_0000);
-    if let Some(d) = exe.parent() { c.current_dir(d); }
+    c.current_dir(d);
     for (n, _) in std::env::vars_os() { let s = n.to_string_lossy().to_uppercase(); if s.starts_with("MOZ_") || s.starts_with("XRE_") || s.starts_with("XPCOM_") { c.env_remove(&n); } }
     c
 }
@@ -162,6 +170,8 @@ pub fn renew() {
 /// The colours of AntiBloat for the browser, see `look.sys.mjs`
 pub fn look() {
     if !home().exists() { return; }
+    // Then nothing is locked with the account of one PC, see `System.seal`
+    if std::env::current_exe().ok().and_then(|e| stick(e.parent()?)).is_some() { let _ = std::fs::write(home().join("portable"), ""); } else { let _ = std::fs::remove_file(home().join("portable")); }
     let (t, cf) = (crate::ui::theme().whole(), crate::config::cfg());
     // Colours that let something through become whole ones on the ground
     let c = |c: crate::ui::draw::Color| format!("#{:06x}", crate::ui::draw::Color(t.back.0, 1.0).mix(crate::ui::draw::Color(c.0, 1.0), c.1).0);
@@ -198,6 +208,15 @@ mod tests {
         std::fs::write(&f, "").unwrap();
         let u = address(&f.to_string_lossy()).unwrap();
         assert!(u.starts_with("file:///") && u.contains("100%25%20%23") && u.ends_with("/a%20b.html"), "{u}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn portable_only_with_its_file() {
+        let d = std::env::temp_dir().join(format!("antibloat-stick-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(stick(&d), None);
+        std::fs::write(d.join("portable.txt"), "").unwrap();
+        assert!(stick(&d).is_some_and(|h| h.starts_with(&d) && ours(&h.join(r"engine\153.9.0esr\firefox.exe").to_string_lossy().to_lowercase())));
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
@@ -241,9 +260,9 @@ mod tests {
         let v = newest().unwrap();
         let t = std::time::Instant::now();
         load(&v, &|a, b| if a == b { println!("{a} bytes in {:?}", t.elapsed()) }).unwrap();
-        let (have, exe) = engine().unwrap();
-        println!("{have}, {:?}, {}", t.elapsed(), exe.display());
-        assert!(have == v && !exe.with_file_name("updater.exe").exists() && exe.with_file_name("bloat.cfg").exists());
+        let (have, d) = engine().unwrap();
+        println!("{have}, {:?}, {}", t.elapsed(), program(&d).display());
+        assert!(have == v && !d.join("updater.exe").exists() && d.join("bloat.cfg").exists() && program(&d).ends_with(brand::NAME));
         std::fs::remove_dir_all(home()).unwrap();
     }
 }

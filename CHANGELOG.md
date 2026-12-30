@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.43.0
+
+**BloatCord**
+- New app: Discord in a window of its own, on the engine of BloatBrowser. It shows Discord's own page, so nothing about your account changes, and its reports about use are stopped.
+- Closed, it stays beside the clock and goes on. The icon shows unread messages and whether you are muted.
+- Ctrl + Shift + M and Ctrl + Shift + D mute and deafen from every program while you are in a call
+- Links open in your browser. On request in the colours of AntiBloat, black in shared screens, PTB or Canary.
+
+**BloatBrowser**
+- Find everything (Ctrl + Alt + F): tabs, bookmarks, notes, downloads, tools and what you have read. It also takes plain words, like "close all youtube tabs" or "remind me in 20 minutes to call Anna".
+- My page, my rules: hide parts of a site for good, larger or darker, own styles and scripts
+- Never lose text, undo everything (Ctrl + Alt + Z), notes on pages, second account, peek at links, mouse gestures, tidy up, split view with up to four tabs
+- Save a page as PDF, text, book or Excel table. Safe screenshots cover addresses and numbers.
+- Trick spotter, reminders before a trial ends, pages that are watched for changes
+- Focus with closed sites and daily limits, night comfort, simple mode, old computer mode
+- Sync through a folder of your own, encrypted with a word only you know
+- "Site not working?" goes through what can be switched off, and opens the page in another browser
+- "What's slowing me down?" shows processor and memory for each site
+- Portable, with an empty file `portable.txt` beside AntiBloat.exe
+- The program is called BloatBrowser.exe now, with its own icon and details, also in the Task Manager
+- A helper of the engine that breaks no longer brings up a message of Windows. What it writes down is thrown away.
+- The engine's own pages wear the colours of AntiBloat, and what belongs to Mozilla's services is gone from its settings
+- The memory limit unloads only as many tabs as it has to
+
+**Everywhere**
+- Animations follow the screen: 120, 144 or 165 pictures a second instead of 60 to 80. Slow PCs still draw fewer.
+
 ## 1.42.0
 
 **BloatBrowser**

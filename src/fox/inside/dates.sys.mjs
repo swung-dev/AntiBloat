@@ -1,0 +1,2 @@
+// Reads out of the words of a page how long something is free: the number of days, or null
+export const trial = t => { const m = /(\d{1,3})[\s-]*(day|days|tage?|week|weeks|wochen?|month|months|monate?)\b[^.]{0,40}\b(free|trial|gratis|kostenlos|test)/i.exec(t) ?? /\b(?:free|trial|gratis|kostenlos|test)\b[^.]{0,40}?(\d{1,3})[\s-]*(day|days|tage?|week|weeks|wochen?|month|months|monate?)\b/i.exec(t); if (!m) return null; const n = +m[1] * (/^w/i.test(m[2]) ? 7 : /^m/i.test(m[2]) ? 30 : 1); return n > 0 && n <= 365 ? n : null; };

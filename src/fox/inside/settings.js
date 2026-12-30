@@ -63,6 +63,23 @@ const PAGES = [
   { id: "mail", name: "Email", about: "A different address for each site shows you who passes it on. Many providers accept “+something” before the @, and with a domain of your own anything works.", rows: [
     { own: "mail.pattern", title: "What your addresses look like", about: "{site} becomes the name of the site: me+{site}@mail.example", field: v => !v || /^[^\s@]*\{site\}[^\s@]*@[^\s@]+\.[^\s@]+$/.test(v) },
   ] },
+  { id: "helpers", name: "Helpers", rows: [
+    { own: "texts", title: "Never lose text", about: "Keeps what you type into larger fields for two weeks, locked on this PC. The right button in a field brings it back" },
+    { own: "read.on", title: "Find what I read", about: "Remembers the words of pages you look at, on this PC only. Never private windows or pages with a password field" },
+    { own: "gestures", title: "Mouse gestures", about: "Hold the right button and draw: left goes back, right goes on, down opens a tab, down and right closes it, down and left brings it back, up and down loads again" },
+    { own: "peek", title: "Peek at links", about: "The right button on a link opens it in a sheet above the page" },
+    { button: ["", w => w.switchToTabHavingURI("about:keyboard", true)], title: "Keyboard shortcuts", about: "Change every one of them", label: "Open" },
+    { button: ["", w => w.switchToTabHavingURI("chrome://bloat/content/rules.html", true, { ignoreFragment: "whenComparingAndReplace" })], title: "My page, my rules", about: "What you changed on which site", label: "Open" },
+  ] },
+  { id: "focus", name: "Focus", about: "Closes sites for a while, or after so many minutes a day. The time only counts while you look at the site.", focus: true, rows: [] },
+  { id: "comfort", name: "Comfort", rows: [
+    { own: "night.on", title: "Night comfort", about: "Warmer and darker pages in the evening" },
+    { own: "night.from", title: "From", field: v => /^([01]?\d|2[0-3]):[0-5]\d$/.test(v) }, { own: "night.to", title: "Until", field: v => /^([01]?\d|2[0-3]):[0-5]\d$/.test(v) },
+    { own: "night.strength", title: "How strong", slide: [10, 100, 5], unit: v => v + " %" },
+    { own: "simple", title: "Simple mode", about: "Everything larger, and only the buttons everybody needs" },
+    { own: "old", title: "Old computer mode", about: "Fewer processes, little movement, tabs rest early. Works completely after the next start" },
+  ] },
+  { id: "sync", name: "Sync", about: "Takes bookmarks, notes, rules, reminders and settings to your other PCs through a folder of yours: Syncthing, a cloud, a USB stick. Everything in it is encrypted with a word only you know (AES-256). There is no server and no account. It only adds: what you delete on one PC stays on the others.", sync: true, rows: [] },
   { id: "look", name: "Look", rows: [
     { own: "look.follow", title: "The colours of AntiBloat", about: "Follows light, dark and your accent at once" },
     { pref: "browser.uidensity", on: 1, off: 0, title: "Low bars" },
@@ -71,6 +88,7 @@ const PAGES = [
     { own: "start.tiles", title: "Sites you visit most on a new tab" },
   ] },
   { id: "start", name: "Start and search", rows: [
+    { button: ["", () => ChromeUtils.importESModule("resource://bloat/system.sys.mjs").System.main()], title: "Main browser", about: "Windows opens its own page for this. Choose BloatBrowser there", label: "Open" },
     { pref: "browser.startup.page", on: 3, off: 1, title: "Tabs of last time come back", about: "Each is loaded when you look at it" },
     { button: ["Search engines", w => w.openPreferences("paneSearch")], title: "Search engine", about: "Which one gets what you type, and shortcuts for others", label: "Choose" },
     { pref: "browser.download.useDownloadDir", on: false, off: true, title: "Ask where every file goes" },
@@ -81,6 +99,7 @@ const PAGES = [
   ] },
   { id: "engine", name: "Engine", about: "BloatBrowser runs on Mozilla's engine Gecko, the version with long support. It is loaded from Mozilla, its signature is checked, and what nobody needs is taken out. Newer versions come by themselves. BloatBrowser is not made or endorsed by Mozilla.", rows: [
     { title: "Version", text: () => Services.appinfo.version },
+    { button: ["", w => w.openPreferences("paneLanguages")], title: "Language of the menus", about: "The engine speaks about 100 languages. The pages of BloatBrowser itself are in English", label: "Choose" },
     { title: "Every site in a process of its own", about: "A page that breaks out finds nothing of the others", text: () => Services.appinfo.fissionAutostart ? "On" : "Off" },
     { button: ["", w => w.openPreferences()], title: "All settings of the engine", label: "Open" },
     { button: ["", w => w.openTrustedLinkIn("about:addons", "tab")], title: "Extensions", label: "Open" },
@@ -141,6 +160,26 @@ const spaces = () => {
   show();
   return box;
 };
+const focus = () => {
+  const { Focus } = ChromeUtils.importESModule("resource://bloat/focus.sys.mjs"), f = Focus.now(), box = el("div"), again = () => open();
+  const add = el("input", { type: "text", placeholder: "site.example", spellcheck: false }), name = v => { const u = v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(u) ? u : ""; };
+  const go = el("button", { textContent: Focus.on() ? "End it" : "Start", className: "main" }), min = el("select", {}, ...[15, 25, 45, 60, 90, 120, 240].map(m => el("option", { value: m, textContent: m + " min", selected: m === 25 }))), put = el("button", { textContent: "Add" });
+  go.onclick = () => { Focus.on() ? Focus.stop() : Focus.start(+min.value); again(); };
+  put.onclick = () => { const s = name(add.value); if (s) { Focus.change(x => { if (!x.sites.includes(s)) x.sites.push(s); }); again(); } else add.style.borderColor = "#e8a33d"; };
+  // One that is switched off stays in the list until it is taken out
+  const sites = f.known = [...new Set([...f.known ?? [], ...f.sites, ...Object.keys(f.limits)])];
+  return [el("div", { className: "card" }, el("div", {}, el("b", { textContent: Focus.on() ? `Focus until ${new Date(f.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Focus" }), el("p", { textContent: "The marked sites are closed for this time" })), Focus.on() ? null : min, go),
+    ...sites.map(s => { const c = el("input", { type: "checkbox", className: "switch", checked: f.sites.includes(s), ariaLabel: `Close ${s} while focusing` }), l = el("select", { ariaLabel: `Minutes a day for ${s}` }, ...[0, 10, 20, 30, 45, 60, 90, 120].map(m => el("option", { value: m, textContent: m ? m + " min a day" : "No limit", selected: m === (f.limits[s] ?? 0) }))), x = el("button", { textContent: "Take out" }); c.onchange = () => Focus.change(y => { y.sites = y.sites.filter(z => z !== s); if (c.checked) y.sites.push(s); }); l.onchange = () => Focus.change(y => { if (+l.value) y.limits[s] = +l.value; else delete y.limits[s]; }); x.onclick = () => { Focus.change(y => { y.sites = y.sites.filter(z => z !== s); y.known = y.known.filter(z => z !== s); delete y.limits[s]; }); again(); }; return el("div", { className: "card" }, el("div", {}, el("b", { textContent: s }), f.limits[s] ? el("p", { textContent: `${Math.round((f.used[s] ?? 0) / 60)} minutes today` }) : null), l, c, x); }),
+    el("div", { className: "card" }, el("div", {}, add), put)];
+};
+const sync = () => {
+  const { Sync } = ChromeUtils.importESModule("resource://bloat/sync.sys.mjs"), at = get("sync.folder");
+  if (at) { const stop = el("button", { textContent: "Stop", className: "bad" }), now = el("button", { textContent: "Now", className: "main" }); stop.onclick = () => { Sync.stop(); open(); }; now.onclick = async () => { now.disabled = true; try { await Sync.round(); } catch (e) { Sync.said = "It did not work: " + e.message; } open(); }; return [el("div", { className: "card" }, el("div", {}, el("b", { textContent: at }), el("p", { textContent: [get("sync.last") ? "Last " + new Date(get("sync.last") * 1000).toLocaleString() : "", Sync.said].filter(Boolean).join(" · ") })), now, stop)]; }
+  const where = el("input", { type: "text", placeholder: "C:\\Users\\…\\Sync", spellcheck: false }), word = el("input", { type: "password", placeholder: "Ten letters or more" }), pick = el("button", { textContent: "Choose" }), go = el("button", { textContent: "Begin", className: "main" }), said = el("p");
+  pick.onclick = () => { const f = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker); f.init(win().browsingContext, "Folder for sync", Ci.nsIFilePicker.modeGetFolder); f.open(r => { if (r === Ci.nsIFilePicker.returnOK) where.value = f.file.path; }); };
+  go.onclick = async () => { go.disabled = true; said.textContent = "Working…"; try { await Sync.start(where.value.trim(), word.value); open(); } catch (e) { Sync.stop(); go.disabled = false; said.textContent = e.name === "OperationError" ? "The word does not fit to what is already in the folder" : "It did not work: " + e.message; } };
+  return [el("div", { className: "card" }, el("div", {}, el("b", { textContent: "Folder" })), where, pick), el("div", { className: "card" }, el("div", {}, el("b", { textContent: "Your word" }), el("p", { textContent: "The same on each PC. If you forget it, the files in the folder are lost, your data here is not" })), word), el("div", { className: "row" }, go, said)];
+};
 /** An identity of your choice */
 const custom = () => {
   const { AS, goodZone, goodLanguage } = ChromeUtils.importESModule("resource://bloat/identity.sys.mjs"), ids = ["", ...Object.keys(AS)];
@@ -152,7 +191,7 @@ const open = () => {
   const id = location.hash.slice(1), at = PAGES.find(p => p.id === id) ?? PAGES[0];
   for (const a of document.querySelectorAll("nav a")) a.classList.toggle("on", a.hash === "#" + at.id);
   document.title = at.name;
-  document.getElementById("page").replaceChildren(el("section", {}, el("h1", { textContent: at.name }), at.about ? el("p", { textContent: at.about }) : null, at.live ? live() : null, at.spaces ? spaces() : null, ...at.rows.map(row), ...(at.identity && get("id.level") === 3 ? custom() : [])));
+  document.getElementById("page").replaceChildren(el("section", {}, el("h1", { textContent: at.name }), at.about ? el("p", { textContent: at.about }) : null, at.live ? live() : null, at.spaces ? spaces() : null, ...at.rows.map(row), ...(at.identity && get("id.level") === 3 ? custom() : []), ...(at.focus ? focus() : []), ...(at.sync ? sync() : [])));
 };
 document.getElementById("nav").append(...PAGES.map(p => el("a", { href: "#" + p.id, textContent: p.name })));
 addEventListener("hashchange", open);

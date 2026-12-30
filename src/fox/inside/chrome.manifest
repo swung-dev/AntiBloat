@@ -14,3 +14,10 @@ override chrome://global/skin/illustrations/kit-in-circle.svg chrome://bloat/con
 override chrome://global/skin/illustrations/no-connection.svg chrome://bloat/content/none.svg
 override chrome://global/skin/illustrations/security-error.svg chrome://bloat/content/none.svg
 override chrome://global/skin/illustrations/error-malformed-url.svg chrome://bloat/content/none.svg
+override chrome://branding/content/about-logo@2x.png chrome://bloat/content/icon.png
+override chrome://branding/content/about-logo-private.png chrome://bloat/content/icon.png
+override chrome://branding/content/about-logo-private@2x.png chrome://bloat/content/icon.png
+override chrome://branding/content/about.png chrome://bloat/content/icon.png
+override chrome://branding/content/about-wordmark.svg chrome://bloat/content/none.svg
+override chrome://branding/content/firefox-wordmark.svg chrome://bloat/content/none.svg
+override chrome://branding/content/document_pdf.svg chrome://bloat/content/none.svg

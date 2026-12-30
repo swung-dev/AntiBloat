@@ -6,6 +6,8 @@ export const USUAL = {
   "mail.pattern": "", "panic.on": true, "panic.lock": true,
   "id.level": 1, "id.as": "", "id.zone": "", "id.language": "",
   "safe.lookalike": true, "safe.clipboard": true, "safe.downloads": true, "safe.logins": true, "safe.cookies": true, "safe.signin": true, "hyper.hide": true, "hyper.lock": 5,
+  "texts": true, "read.on": false, "gestures": true, "peek": true, "simple": false, "old": false,
+  "night.on": false, "night.from": "21:00", "night.to": "06:30", "night.strength": 40, "sync.folder": "", "sync.last": 0,
   "look.follow": true, "start.tiles": true, "start.clock": false,
 };
 const kind = v => typeof v === "boolean" ? "Bool" : typeof v === "number" ? "Int" : "String";

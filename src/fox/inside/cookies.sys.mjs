@@ -2,26 +2,27 @@
 import { get } from "resource://bloat/store.sys.mjs";
 import { wrong } from "resource://bloat/problems.sys.mjs";
 import { System } from "resource://bloat/system.sys.mjs";
-const DB = "cookies.sqlite", LOCK = "cookies.lock";
+const FILES = ["cookies", "read"];
 /** Names that servers give and only servers read */
 const SIGNIN = /^(__Secure-|__Host-)?(phpsessid|jsessionid|asp\.net_sessionid|\.aspxauth|\.aspnetcore\..*|connect\.sid|laravel_session|wordpress_(sec|logged_in)_.*|sessionid|session_id|sid|ssid|_session|_session_id|.*_session|user_session|auth_token|access_token|refresh_token|remember_token|remember_web_.*|next-auth\.session-token(\.\d)?|authjs\.session-token(\.\d)?)$/i;
 export const isSignIn = n => SIGNIN.test(n);
 export const Cookies = {
   /** Before the engine opens them */
-  open() {
-    const b = System.read(LOCK);
+  open() { for (const n of FILES) try { this.unlock(n); } catch (e) { wrong(n, e); } },
+  unlock(n) {
+    const DB = n + ".sqlite", LOCK = n + ".lock", b = System.read(LOCK);
     if (!b) return;
     // Both are there only if the PC went off in between, and then the open one is the newer one
-    if (!System.file(DB).exists()) { const p = System.seal(b, true); if (!p) { System.file(LOCK).renameTo(null, LOCK + ".old"); throw new Error("the cookies cannot be opened with this sign-in of Windows"); } System.write(DB, p); }
+    if (!System.file(DB).exists()) { const p = System.seal(b, true); if (!p) { System.file(LOCK).renameTo(null, LOCK + ".old"); throw new Error("it cannot be opened with this sign-in of Windows"); } System.write(DB, p); }
     System.remove(LOCK);
   },
   begin() {
-    Services.obs.addObserver(() => { try { if (get("safe.cookies")) this.lock(); } catch (e) { wrong("cookies", e); } }, "profile-before-change-telemetry");
-    Services.obs.addObserver(s => { try { this.one(s.QueryInterface(Ci.nsICookieNotification)); } catch (e) { wrong("cookie", e); } }, "cookie-changed");
-    Services.obs.addObserver(s => { try { this.one(s.QueryInterface(Ci.nsICookieNotification)); } catch (e) { wrong("cookie", e); } }, "private-cookie-changed");
+    Services.obs.addObserver(() => { try { if (get("safe.cookies")) for (const n of FILES) this.lock(n); } catch (e) { wrong("cookies", e); } }, "profile-before-change-telemetry");
+    Services.obs.addObserver(s => { try { this.sign(s.QueryInterface(Ci.nsICookieNotification)); } catch (e) { wrong("cookie", e); } }, "cookie-changed");
+    Services.obs.addObserver(s => { try { this.sign(s.QueryInterface(Ci.nsICookieNotification)); } catch (e) { wrong("cookie", e); } }, "private-cookie-changed");
   },
-  lock() {
-    const f = System.file(DB), wal = System.file(DB + "-wal"), end = Date.now() + 3000;
+  lock(n) {
+    const DB = n + ".sqlite", LOCK = n + ".lock", f = System.file(DB), wal = System.file(DB + "-wal"), end = Date.now() + 3000;
     // The engine closes it on a thread of its own
     Services.tm.spinEventLoopUntil("BloatBrowser: cookies are closed", () => Date.now() > end || !f.exists() || System.free(f.path));
     if (!f.exists() || !System.free(f.path)) return false;
@@ -38,7 +39,7 @@ export const Cookies = {
     for (const x of [DB, DB + "-wal", DB + "-shm"]) System.remove(x);
     return true;
   },
-  one(n) {
+  sign(n) {
     if (n.action !== Ci.nsICookieNotification.COOKIE_ADDED && n.action !== Ci.nsICookieNotification.COOKIE_CHANGED || !get("safe.signin")) return;
     const c = n.cookie.QueryInterface(Ci.nsICookie);
     if (c.isHttpOnly || !isSignIn(c.name)) return;

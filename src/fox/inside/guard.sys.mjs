@@ -1,6 +1,7 @@
 // The protections that look at requests: Airlock, Leak Guard, straight links, the home network, embedded parts, the VPN lock, and the two records.
 import { get } from "resource://bloat/store.sys.mjs";
 import { Net, isPrivate, siteOf } from "resource://bloat/net.sys.mjs";
+import { Rules } from "resource://bloat/rules.sys.mjs";
 import { Vpn } from "resource://bloat/vpn.sys.mjs";
 const T = Ci.nsIContentPolicy;
 
@@ -21,7 +22,9 @@ const EMBEDS = { "youtube.com": "YouTube", "youtube-nocookie.com": "YouTube", "v
 export const Guard = {
   /** What was typed and not sent yet, per tab. Only in memory. */ typed: new WeakMap(), /** Embedded parts that were asked for */ wanted: new Set(), /** What each page has contacted */ told: new WeakMap(), /** What the browser itself has contacted */ own: [], leaks: 0,
   begin() {
-    Net.rules.push(r => this.airlock(r), r => this.vpn(r), r => this.home(r), r => this.detour(r), r => this.leak(r), r => this.embed(r));
+    const always = f => Object.assign(f, { always: true });
+    Net.trusts = s => Rules.off(s);
+    Net.rules.push(always(r => this.airlock(r)), always(r => this.vpn(r)), r => this.home(r), r => this.detour(r), r => this.leak(r), r => this.embed(r));
     Net.ears.push((r, what) => this.record(r, what));
     Net.begin();
   },
