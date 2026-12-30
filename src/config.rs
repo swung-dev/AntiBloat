@@ -275,6 +275,12 @@ pub struct Painter {
 }
 impl Default for Painter { fn default() -> Painter { Painter { window: None, size: 12, hard: 80, solid: 100, tolerance: 24, how: 0, soft: 0, joined: true, all: false, grad: 0, clear: false, shape: 0, fill: 0, corner: 0, arrow: true, dashes: false, font: String::new(), letters: 48, bold: false, italic: false, under: false, grid: true, quality: 92 } } }
 
+/// What was chosen for the last print
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Printing { pub window: Option<(i32, i32, bool)>, /** Empty: the one Windows uses */ pub printer: String, /** 0 none to 3 wide, for pictures and for text */ pub margin: [u32; 2], /** Points */ pub letters: u32, pub numbers: bool, pub head: bool }
+impl Default for Printing { fn default() -> Printing { Printing { window: None, printer: String::new(), margin: [1, 2], letters: 10, numbers: true, head: true } } }
+
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -317,6 +323,7 @@ pub struct Config {
     pub term: Terminal,
     pub board: Board,
     pub paint: Painter,
+    pub print: Printing,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,

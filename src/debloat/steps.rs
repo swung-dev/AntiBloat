@@ -60,6 +60,8 @@ fn service_set(name: &str, start: u32, delayed: bool) -> windows::core::Result<(
     }
     Ok(())
 }
+/// Starts a service, also one that was switched off
+pub fn wake(name: &str) -> windows::core::Result<()> { unsafe { let s = service(name, SERVICE_START | SERVICE_CHANGE_CONFIG)?; let _ = ChangeServiceConfigW(s.0, ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE), SERVICE_DEMAND_START, SERVICE_ERROR(SERVICE_NO_CHANGE), None, None, None, None, None, None, None); StartServiceW(s.0, None) } }
 fn service_start(name: &str) { unsafe { if let Ok(s) = service(name, SERVICE_START) { let _ = StartServiceW(s.0, None); } } }
 
 

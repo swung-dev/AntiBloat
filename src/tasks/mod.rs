@@ -1,5 +1,7 @@
 //! Task Manager, its own process. Does nothing while minimised.
 mod act;
+/// This service of Windows runs now
+pub fn service_runs(name: &str) -> bool { services::hosted().values().flatten().any(|s| s.0 == name) }
 pub use act::{as_admin, elevated};
 mod data;
 pub mod history;

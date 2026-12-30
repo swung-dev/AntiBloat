@@ -41,7 +41,7 @@ impl Window {
                 self.entry("\u{E8A5}", "New", "Ctrl + N", |v| v.key_new()), self.entry(sign::FOLDER, "Open", "Ctrl + O", |v| v.key_open()), line(),
                 self.entry("\u{E74E}", "Save", "Ctrl + S", |v| v.save(false)), self.entry("", "Save as", "Ctrl + Shift + S", |v| v.save(true)),
                 { let me = self.me.0 as isize; Item { live: Some((menu::Live::Slide(self.o.quality as f32, 100.0), Box::new(move |x| if let menu::Live::Slide(q, _) = x { with(HWND(me as _), |v| { v.o.quality = (q as u32).max(10); v.store(); }); }))), ..item("", "Quality of JPEG", || {}) } },
-                line(), self.when(self.path.is_some(), self.entry("", "Show in the folder", "", |v| if let Some(p) = &v.path { shell::show_in_folder(&p.to_string_lossy()); })), self.entry(sign::CLOSE, "Close", "Ctrl + W", |v| win::post(v.me, WM_CLOSE, 0, 0)),
+                line(), self.entry("\u{E749}", "Print", "Ctrl + P", |v| v.print()), self.when(self.path.is_some(), self.entry("", "Show in the folder", "", |v| if let Some(p) = &v.path { shell::show_in_folder(&p.to_string_lossy()); })), self.entry(sign::CLOSE, "Close", "Ctrl + W", |v| win::post(v.me, WM_CLOSE, 0, 0)),
             ],
             1 => vec![
                 self.when(back.is_some() || self.busy(), self.entry("\u{E7A7}", &back.filter(|_| !self.busy()).map_or("Undo".into(), |b| format!("Undo: {}", b.to_lowercase())), "Ctrl + Z", |v| v.act(Hit::Back))), self.when(again.is_some(), self.entry("\u{E7A6}", &again.map_or("Redo".into(), |b| format!("Redo: {}", b.to_lowercase())), "Ctrl + Y", |v| v.act(Hit::Again))), line(),
@@ -380,7 +380,7 @@ impl Window {
         let step = if shift { 10.0 } else { 1.0 };
         match k {
             VK_Z if ctrl => self.act(if shift { Hit::Again } else { Hit::Back }), VK_Y if ctrl => self.act(Hit::Again),
-            VK_N if ctrl && shift => self.act(Hit::New), VK_N if ctrl => self.key_new(), VK_O if ctrl => self.key_open(), VK_S if ctrl => self.save(shift), VK_W if ctrl => self.act(Hit::Close),
+            VK_N if ctrl && shift => self.act(Hit::New), VK_N if ctrl => self.key_new(), VK_O if ctrl => self.key_open(), VK_S if ctrl => self.save(shift), VK_P if ctrl => self.print(), VK_W if ctrl => self.act(Hit::Close),
             VK_C if ctrl => self.copy(false, shift), VK_X if ctrl => self.copy(true, false), VK_V if ctrl => self.paste(),
             VK_A if ctrl => self.all(), VK_D if ctrl => self.none(), VK_I if ctrl => self.rest(), VK_J if ctrl => self.act(Hit::Twin), VK_F if ctrl => self.once_more(),
             VK_E if ctrl => { self.finish(); if shift { self.art.flat(); } else { self.art.merge(); } self.paint(); }

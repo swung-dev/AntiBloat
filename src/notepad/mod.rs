@@ -2,14 +2,13 @@
 mod code;
 mod compare;
 mod doc;
-mod file;
+pub mod file;
 pub mod find;
 mod keep;
 mod page;
 mod paint;
 mod palette;
-mod print;
-mod text;
+pub mod text;
 mod tree;
 mod view;
 
@@ -47,8 +46,6 @@ const DIALOG: u32 = win::APP + 166;
 pub const RENEW: u32 = win::APP + 167;
 const OPEN: usize = 0x4E42; // WM_COPYDATA: paths from a second start, one in each line
 const HEARD: u32 = win::APP + 168; // w: Box<palette::Heard>
-const PRINT: u32 = win::APP + 169;
-const PRINTED: u32 = win::APP + 170; // w 1: it worked, l: how many pages
 const FOLDER: usize = usize::MAX;
 const TOAST: usize = 31;
 const KEEP: usize = 32;
@@ -120,7 +117,7 @@ pub fn run(paths: &[String]) {
     let Ok((h, _view)) = window(&paths, 0.0, alone).inspect_err(|e| crate::log(&format!("notepad: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().notepad.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
-    win::run(|m| match m.message { DIALOG if m.wParam.0 == FOLDER => { folder_dialog(m.hwnd); true } DIALOG => { dialog(m.hwnd, m.wParam.0 as u64); true } PRINT => { print::ask(m.hwnd); true } _ => false });
+    win::run(|m| match m.message { DIALOG if m.wParam.0 == FOLDER => { folder_dialog(m.hwnd); true } DIALOG => { dialog(m.hwnd, m.wParam.0 as u64); true } _ => false });
     shell::forget_all();
     win::forget();
 }
@@ -224,6 +221,7 @@ impl Notepad {
         let l: Vec<Item> = ["", "Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code", "Hack", "Source Code Pro", "IBM Plex Mono", "Iosevka", "Lucida Console", "Courier New"].into_iter().filter(|f| has_font(f)).map(|f| self.entry(if now == f { sign::CHECK } else { "" }, if f.is_empty() { "Usual" } else { f }, "", move |n| { n.keep(|c| c.font = f.into()); n.letters_new(); })).collect();
         menu::show(l, self.below(Hit::View, false), false);
     }
+    fn print(&mut self) { let s = self.sheet(); let t = s.text(); crate::print::give(&s.title, s.doc.indent.size.max(1), t.pieces().collect::<String>().into_bytes(), false); }
     fn apart(&mut self) {
         let s = self.sheet();
         let (Some(p), false) = (s.path.clone(), s.doc.dirty()) else { return self.say("Save this text first. A second window only takes files") };
@@ -658,7 +656,7 @@ impl Notepad {
             self.entry("\u{E710}", "New tab", "Ctrl+N", |n| { n.blank(); n.paint(); }), self.entry(sign::FOLDER, "Open", "Ctrl+O", |n| win::post(n.me, DIALOG, 0, 0)), line(),
             self.entry("\u{E74E}", "Save", "Ctrl+S", |n| n.save(n.at)), self.entry("\u{E792}", "Save as", "Ctrl+Shift+S", |n| win::post(n.me, DIALOG, n.sheet().id as usize, 0)), self.entry("", "Save all", "", |n| n.save_all()), line(),
         ];
-        l.extend([self.entry("\u{E749}", "Print", "", |n| win::post(n.me, PRINT, 0, 0)), self.entry("\u{E78B}", "Open in a second window", "", |n| n.apart()), line()]);
+        l.extend([self.entry("\u{E749}", "Print", "", |n| n.print()), self.entry("\u{E78B}", "Open in a second window", "", |n| n.apart()), line()]);
         if self.sheet().path.is_some() { l.extend(self.entries_path(self.at)); l.push(line()); }
         l.push(self.entry(sign::CLOSE, "Close tab", "Ctrl+W", |n| n.close_tab(n.at)));
         l.push(self.entry("", "Close window", "Alt+F4", |n| win::post(n.me, WM_CLOSE, 0, 0)));
@@ -979,7 +977,6 @@ impl View for Notepad {
             SAVED => { let a = *unsafe { Box::from_raw(w.0 as *mut Saved) }; self.saved(a); }
             LOOKED => { let a = *unsafe { Box::from_raw(w.0 as *mut Vec<(u64, Stamp)>) }; self.looked(a); }
             HEARD => { let h = *unsafe { Box::from_raw(w.0 as *mut palette::Heard) }; self.palette_heard(h); }
-            PRINTED => self.say(if w.0 == 1 { format!("Printed, {}", if l.0 == 1 { "1 page".into() } else { format!("{} pages", l.0) }) } else { "The printer did not take it.".into() }),
             FOUND => { let (t, a) = *unsafe { Box::from_raw(w.0 as *mut (u64, Vec<Range<usize>>)) }; self.found(t, a); }
             INKED => { let (id, version, from, a) = *unsafe { Box::from_raw(w.0 as *mut Inked) }; if let Some(n) = self.find_id(id) && self.sheets[n].doc.version == version { self.sheets[n].marked(from, a); self.paint(); } }
             WM_TIMER => match w.0 {

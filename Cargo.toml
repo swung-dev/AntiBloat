@@ -36,7 +36,7 @@ version = "0.101"
 features = [
   "ApplicationModel", "Foundation", "Foundation_Collections", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "Management_Deployment", "Media_Control", "Media_Ocr", "Storage_Streams",
   "Win32_Foundation", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm",
-  "Win32_Graphics_Dxgi_Common", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
   "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Devices_Display", "Win32_Networking_NetworkListManager", "Win32_Networking_WinHttp", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_EnhancedStorage",
   "Win32_Storage_FileSystem", "Win32_System_Performance", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console",
   "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Ole",
@@ -51,3 +51,8 @@ features = [
 type_complexity = "allow"
 too_many_arguments = "allow"
 chunks_exact_to_as_chunks = "allow"
+
+# Only for tests: Windows' own reader checks the PDF files that are written
+[dev-dependencies.windows]
+version = "0.101"
+features = ["Data_Pdf", "Storage"]

@@ -65,6 +65,9 @@ struct Window {
 
 fn keep(f: impl FnOnce(&mut Painter)) { config::change(|c| f(&mut c.paint)); }
 fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Window) }) } }
+/// For printing: all layers together, nothing shines through
+pub fn flat(p: &Path) -> Result<(usize, usize, Vec<u32>), String> { files::open(p).map(|a| (a.w, a.h, a.all)) }
+pub fn over_white(v: u32) -> u32 { art::over(0xFFFF_FFFF, v, 256, Mode::Normal) }
 /// Kinds that nothing else here opens
 pub fn ours(p: &Path) -> bool { p.extension().is_some_and(|e| ["ora", "psd", "psb"].iter().any(|x| e.eq_ignore_ascii_case(x))) }
 pub fn edits(p: &Path) -> bool { ours(p) || crate::viewer::kind(p) == Some(crate::viewer::Kind::Picture) }
@@ -171,6 +174,7 @@ impl Window {
         let to = self.path.clone().filter(|p| !other && (files::layered(p) || self.art.layers.len() == 1) && !["psd", "psb", "gif", "webp", "ico", "heic", "avif"].iter().any(|e| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e))));
         match to { Some(p) => self.write_to(p), None => choose(self.me, true, self.path.clone(), self.art.layers.len() > 1) }
     }
+    fn print(&mut self) { self.finish(); let name = self.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().to_string()); match crate::viewer::picture::packed((self.art.w, self.art.h, &self.art.all), "png", 1.0) { Ok(b) => crate::print::give(&name, 4, b, true), Err(e) => self.say(e.message()) } }
     fn write_to(&mut self, p: PathBuf) {
         match files::save(&self.art, &p, self.o.quality.clamp(10, 100) as f32 / 100.0) {
             Ok(()) => {

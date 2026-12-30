@@ -619,6 +619,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if one && !first.dir { let p = first.path.clone(); m.push(item("\u{E7AC}", "Open with", move || sys::start("rundll32.exe", &format!("shell32.dll,OpenAs_RunDLL {}", p.display())))); }
         if one && !first.dir && crate::paint::edits(&first.path) { let p = first.path.clone(); m.push(item("\u{E790}", "Edit in BloatPaint", move || sys::ourselves(&format!("--paint \"{}\"", p.display())))); }
         if one && !first.dir && crate::notepad::known(&first.path) { let p = first.path.clone(); m.push(item("\u{E70F}", "Edit in Notepad", move || crate::notepad::start(&p))); }
+        if l.iter().all(|f| !f.dir && if one { crate::print::prints(&f.path) } else { crate::paint::edits(&f.path) }) { let s: String = l.iter().take(60).map(|f| format!(" \"{}\"", f.path.display())).collect(); m.push(item("\u{E749}", "Print", move || sys::ourselves(&format!("--print{s}")))); }
         if matches!(self.tab().place, Place::Find(..)) || self.tab().place == Place::Home { let p = first.path.clone(); m.push(self.entry(sign::FOLDER, "Open file location", move |f| if let Some(d) = p.parent() { f.go(Place::Dir(d.into())); f.tab_mut().then = Some((vec![p], false)); })); }
         m.extend([line(), self.entry("\u{E8C6}", "Cut", |f| f.copy(true)), self.entry("\u{E8C8}", "Copy", |f| f.copy(false))]);
         if one && first.dir && ops::has() { let p = first.path.clone(); m.push(self.entry("\u{E77F}", "Paste into folder", move |f| f.paste(Some(p)))); }

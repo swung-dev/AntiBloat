@@ -127,7 +127,7 @@ pub fn packed((w, h, px): (usize, usize, &[u32]), to: &str, quality: f32) -> win
     unsafe {
         let f = factory()?;
         let s = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-        let (kind, form) = match to { "jpg" | "jpeg" => (&GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR), "bmp" => (&GUID_ContainerFormatBmp, GUID_WICPixelFormat24bppBGR), "tif" | "tiff" => (&GUID_ContainerFormatTiff, GUID_WICPixelFormat32bppBGRA), _ => (&GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA) };
+        let (kind, form) = match to { "jpg" | "jpeg" => (&GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR), "png24" => (&GUID_ContainerFormatPng, GUID_WICPixelFormat24bppBGR), "bmp" => (&GUID_ContainerFormatBmp, GUID_WICPixelFormat24bppBGR), "tif" | "tiff" => (&GUID_ContainerFormatTiff, GUID_WICPixelFormat32bppBGRA), _ => (&GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA) };
         let e = f.CreateEncoder(kind, std::ptr::null())?;
         e.Initialize(&s, WICBitmapEncoderNoCache)?;
         let (mut out, mut bag) = (None, None);
