@@ -9,7 +9,7 @@ fn local() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or
 fn home() -> PathBuf { local().join(r"Programs\AntiBloat") }
 fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\AntiBloat.lnk") }
 /// Links in the start menu: name, start option, what it is, number of the icon
-const APPS: [(&str, &str, &str, i32); 3] = [("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
+const APPS: [(&str, &str, &str, i32); 4] = [("BloatBrowser", "--web", "Browser of AntiBloat", 8), ("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
 
 /// The page of AntiBloat in Windows' settings where it can be made the default app
@@ -38,6 +38,22 @@ fn viewer(exe: &str) -> Vec<(String, String, String)> {
         }
     }
     put(KNOWN.into(), "AntiBloat", ABOUT.into());
+    l.extend(browser(exe));
+    l
+}
+const BROWSER: &str = r"Software\Clients\StartMenuInternet\BloatBrowser";
+/// The same for BloatBrowser, for links and pages
+fn browser(exe: &str) -> Vec<(String, String, String)> {
+    const PAGE: &str = "AntiBloat.Page";
+    let (c, about) = (format!(r"Software\Classes\{PAGE}"), format!(r"{BROWSER}\Capabilities"));
+    let mut l: Vec<(String, String, String)> = [
+        (c.clone(), "", "Web page".to_string()), (format!(r"{c}\DefaultIcon"), "", format!("{exe},-9")), (format!(r"{c}\Application"), "ApplicationName", "BloatBrowser".into()), (format!(r"{c}\Application"), "ApplicationIcon", format!("{exe},-9")), (format!(r"{c}\shell\open\command"), "", format!("\"{exe}\" --web \"%1\"")),
+        (BROWSER.into(), "", "BloatBrowser".into()), (format!(r"{BROWSER}\DefaultIcon"), "", format!("{exe},-9")), (format!(r"{BROWSER}\shell\open\command"), "", format!("\"{exe}\" --web")),
+        (about.clone(), "ApplicationName", "BloatBrowser".into()), (about.clone(), "ApplicationDescription", "Browser of AntiBloat".into()), (about.clone(), "ApplicationIcon", format!("{exe},-9")), (format!(r"{about}\Startmenu"), "StartMenuInternet", "BloatBrowser".into()),
+    ].into_iter().map(|(k, n, t)| (k, n.to_string(), t)).collect();
+    for p in ["http", "https"] { l.push((format!(r"{about}\URLAssociations"), p.into(), PAGE.into())); }
+    for e in ["htm", "html", "xhtml", "shtml", "mht", "mhtml", "pdf", "svg"] { l.push((format!(r"{about}\FileAssociations"), format!(".{e}"), PAGE.into())); l.push((format!(r"Software\Classes\.{e}\OpenWithProgids"), PAGE.into(), String::new())); }
+    l.push((KNOWN.into(), "BloatBrowser".into(), about));
     l
 }
 /// Takes back what `viewer` has written. Keys that others use as well stay.
@@ -48,6 +64,9 @@ fn no_viewer() {
         for e in ends.split(' ') { let top = format!(r"Software\Classes\.{e}"); reg::remove_empty(Root::User, &format!(r"{top}\OpenWithProgids"), &top); }
     }
     reg::remove_empty(Root::User, &format!(r"{ABOUT}\FileAssociations"), r"Software\AntiBloat");
+    let _ = reg::remove_tree(Root::User, r"Software\Classes\AntiBloat.Page");
+    let _ = reg::remove_tree(Root::User, BROWSER);
+    for e in ["htm", "html", "xhtml", "shtml", "mht", "mhtml", "pdf", "svg"] { let top = format!(r"Software\Classes\.{e}"); reg::remove_empty(Root::User, &format!(r"{top}\OpenWithProgids"), &top); }
 }
 
 /// Ends the shell and waits until the taskbar is back
@@ -59,7 +78,7 @@ pub fn install() -> Result<(), String> {
     let mut open = vec![];
     if me != to {
         // These restart with their tabs. Versions before 1.2 don't know the message and are just closed.
-        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
+        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit"), ("AntiBloat.Browser", crate::web::RENEW, "--web")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
             open.push(word);
             win::post(h, renew, 0, 0);
             for n in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() { break; }
@@ -118,7 +137,7 @@ pub fn install() -> Result<(), String> {
 /// Open windows lock the exe
 pub fn close_windows() {
     use windows::Win32::UI::WindowsAndMessaging::*;
-    for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Settings"] { if let Ok(h) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(h, WM_CLOSE, 0, 0); } }
+    for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Settings", "AntiBloat.Browser"] { if let Ok(h) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(h, WM_CLOSE, 0, 0); } }
 }
 pub fn uninstall() {
     if !journal::standing().is_empty() {
@@ -163,7 +182,7 @@ mod tests {
             assert_eq!(l.iter().filter(|x| x.1 == format!(".{e}") && x.2 == class(k)).count(), 1, "{e}");
         }
         for (key, name, text) in &l {
-            assert!(key.starts_with(r"Software\Classes\AntiBloat.") || key.starts_with(ABOUT) || key == KNOWN || key.ends_with(r"\OpenWithProgids") && text.is_empty() && name.starts_with("AntiBloat."), "{key} {name}");
+            assert!(key.starts_with(r"Software\Classes\AntiBloat.") || key.starts_with(ABOUT) || key.starts_with(BROWSER) || key == KNOWN || key.ends_with(r"\OpenWithProgids") && text.is_empty() && name.starts_with("AntiBloat."), "{key} {name}");
         }
         assert!(l.iter().any(|x| x.0 == r"Software\Classes\AntiBloat.Music\shell\open\command" && x.2 == r#""C:\x\AntiBloat.exe" --view "%1""#));
     }

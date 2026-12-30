@@ -649,6 +649,7 @@ pub fn settings_menu(at: POINT, up: bool) {
         item(sign::SHIELD, "Remove bloat", || sys::ourselves("--settings debloat")),
         line(),
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
+        item("\u{E774}", "BloatBrowser", || sys::ourselves("--web")),
         item("\u{E714}", "BloatClip", || sys::ourselves("--clip")),
         item("\u{E756}", "BloatTerm", || sys::ourselves("--term")),
         item(sign::GEAR, "Windows settings", || sys::start("ms-settings:", "")),

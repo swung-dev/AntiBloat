@@ -270,6 +270,15 @@ pub struct Board {
 }
 impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec![], others: None, hear: true, me: String::new(), mic: false, mic_id: String::new(), program: String::new(), loud: [100, 60, 100, 60], tone: [0, 0], hush: String::new(), stays: false, asked: false } } }
 
+/// BloatBrowser. What sites are allowed and what they keep is with the engine.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Web {
+    pub window: Option<(i32, i32, bool)>, /** Empty: the one of Start */ pub search: String, /** Tabs of last time */ pub back: bool, /** Bookmarks below the address */ pub bar: bool, pub shield: bool, /** Sites where nothing is blocked */ pub open: Vec<String>,
+    /** Sites may ask to send notifications */ pub notify: bool, /** Warnings of harmful sites and files */ pub smart: bool, pub passwords: bool, /** Where every file goes */ pub ask: bool, pub folder: Option<String>, /** Minutes */ pub sleep: u32,
+}
+impl Default for Web { fn default() -> Web { Web { window: None, search: String::new(), back: true, bar: true, shield: true, open: vec![], notify: false, smart: true, passwords: true, ask: false, folder: None, sleep: 3 } } }
+
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -311,6 +320,7 @@ pub struct Config {
     pub clip: Clip,
     pub term: Terminal,
     pub board: Board,
+    pub web: Web,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,
@@ -458,7 +468,8 @@ impl Config {
     pub fn save(&self) -> std::io::Result<()> {
         let to = file();
         std::fs::create_dir_all(to.parent().unwrap())?;
-        let new = to.with_extension("new");
+        // Every app is a process of its own, and two may save at once
+        let new = to.with_extension(format!("{}.new", std::process::id()));
         std::fs::write(&new, serde_json::to_string_pretty(self)?)?;
         std::fs::rename(new, to)
     }

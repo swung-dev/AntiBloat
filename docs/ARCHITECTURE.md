@@ -13,6 +13,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
+| `--web [--private] [address]` | BloatBrowser | User |
 | `--pick window` | Files for a dialog of another program | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
@@ -95,6 +96,15 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 ## Settings about the PC
 
 `settings/pc`: every page is a list of rows with a title and one kind of control. They are read and changed on a thread. Wi-Fi networks nearby are never asked for, because Windows treats that as a question about the location of the PC. A test keeps such calls out of the source. A change that could make the screen black comes with its way back.
+
+## BloatBrowser
+
+- `api.rs` calls WebView2 without a library in between. Each function stands there with its place in Microsoft's table, taken from `WebView2.idl`. The engine is loaded from the folder of Microsoft's installation only.
+- `engine.rs`: what the engine reports goes into a queue and to the window as a message. Answers that can wait use the engine's deferrals, so nothing calls into a window that is busy.
+- `shield.rs` turns filter lists into `declarativeNetRequest` rules in an extension folder of our own. Leftover boxes are hidden by the classes a page really has. Private windows take no extension, so there every request is compared with the list of names here.
+- `store.rs`: history, bookmarks and tabs as JSON in `%LOCALAPPDATA%\AntiBloat\Web`. The engine keeps its own things in `Engine` next to it.
+- `own.rs`, `draw.rs`, `hands.rs`: pages of our own, drawing, input. They run without the engine.
+- Permissions: `never()` lists what is refused without a question, location first.
 
 ## Notepad
 

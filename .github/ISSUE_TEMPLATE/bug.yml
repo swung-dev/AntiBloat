@@ -13,7 +13,7 @@ body:
     id: part
     attributes:
       label: Part
-      options: [Bar, Dock, Start, Panel, Discord call, Wallpaper, Files, Notepad, Viewer, Task Manager, Debloater, Browsers, Optimize, Settings, Installation]
+      options: [Bar, Dock, Start, Panel, Discord call, Wallpaper, Files, Notepad, Viewer, BloatBrowser, BloatClip, BloatTerm, BloatBoard, Task Manager, Debloater, Browsers, Optimize, Settings, Installation]
     validations:
       required: true
   - type: input
@@ -21,7 +21,7 @@ body:
     attributes:
       label: AntiBloat version
       description: Bottom left in the settings
-      placeholder: 1.35.0
+      placeholder: 1.39.0
     validations:
       required: true
   - type: input

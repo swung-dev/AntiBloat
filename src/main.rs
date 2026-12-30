@@ -19,6 +19,7 @@ mod templates;
 mod term;
 mod ui;
 mod viewer;
+mod web;
 
 pub fn log(line: &str) {
     use std::io::Write;
@@ -97,6 +98,7 @@ fn main() {
         "--pick" => files::pick::run(arg(1)),
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
+        "--web" => web::run(&args[1..]),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),

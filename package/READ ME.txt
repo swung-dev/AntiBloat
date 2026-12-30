@@ -19,6 +19,10 @@ Type BloatClip in Start and turn on Replay. In a game, F8 saves the last 30 seco
 If you have OBS, its keys, quality, devices and folder are taken over on the first start. The rest is on its page Settings.
 The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
+BLOATBROWSER
+A browser that blocks ads and trackers and never gives your location. It uses the engine Windows has already.
+Settings are in the menu at the upper right. There you can bring bookmarks and history from another browser.
+
 BLOATTERM
 A terminal with tabs. In Files: right click, "Terminal here". Ctrl + Shift + T opens a tab, Ctrl + Shift + D splits it.
 

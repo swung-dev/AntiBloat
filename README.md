@@ -16,9 +16,9 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-It's written in Rust and uses Direct2D. There is no Electron, no web view, no account and no telemetry.
+It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser uses a web engine, the one Windows already has, and only while it is open.
 
 ## Install
 
@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.38.0.zip
+Get-FileHash .\AntiBloat-1.39.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -239,6 +239,22 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 <img src="docs/images/space.png" alt="Disk usage map" width="820">
 
+### BloatBrowser
+
+<img src="docs/images/web.png" alt="BloatBrowser with three tabs and a page for new tabs" width="820">
+
+A browser in the look of everything else. The pages come from the Chromium engine that Windows already has (WebView2). Microsoft keeps it up to date, so AntiBloat stays small and you get security fixes without waiting for us.
+
+- **Blocks ads and trackers.** EasyList and EasyPrivacy are turned into rules of the engine, so no request waits for them. The shield in the address switches it off for one site.
+- **Never gives your location.** Sites are told no, and you are not asked. The same goes for sensors and fonts. Notifications are refused unless you want them.
+- **Light.** An empty tab starts no engine. Tabs you don't look at sleep after three minutes and go after two hours. In a game all of them sleep at once.
+- **Private windows** forget everything when you close them. **Bring over** bookmarks and history from Brave, Chrome, Edge, Vivaldi, Opera or Firefox.
+- Tabs of last time, history, bookmarks, downloads, search in the page, and zoom for each site.
+
+Good to know: passwords can't be brought over, because browsers lock them. Extensions work only from a folder and have no buttons, since the engine has no store. Without WebView2 the browser says so and shows where to get it.
+
+What goes to Microsoft: SmartScreen compares addresses and downloads with Microsoft's lists. You can switch it off in the browser's settings. The engine is theirs and sends [diagnostic data](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) of its own. The optional part follows the setting in Windows, the required part can't be switched off by any program that uses it. Crash reports stay on your PC.
+
 ### BloatClip
 
 <img src="docs/images/bloatclip.png" alt="BloatClip with clips of today and yesterday" width="820">
@@ -331,6 +347,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
 
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
+
+**BloatBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 9 go to a tab, Ctrl + N window, Ctrl + Shift + N private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F11 full screen, F12 developer tools. A middle click opens in or closes a tab
 
 **BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 

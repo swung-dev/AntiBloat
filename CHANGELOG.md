@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.39.0
+
+**BloatBrowser**
+- New app: a browser with tabs, bookmarks, history, downloads, private windows and search in the page. It uses the Chromium engine Windows already has, which Microsoft keeps up to date.
+- Blocks ads and trackers with EasyList and EasyPrivacy, and takes the parts out of links that follow you. One press switches that off for a site.
+- Sites never get your location and can't ask for it. Pop-ups nobody clicked for stay closed, and pages can't start programs that were used for attacks.
+- Tabs you don't look at sleep, and all of them sleep while a game runs. An empty tab starts no engine at all.
+- Brings bookmarks and history from Brave, Chrome, Edge, Vivaldi, Opera and Firefox
+- Can be chosen as the main browser in Windows. Settings of the browser, "Open links with BloatBrowser".
+
+**Fixed**
+- Two apps that saved settings in the same moment could lose one of the changes
+
 ## 1.38.0
 
 **Start**

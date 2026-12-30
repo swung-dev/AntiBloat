@@ -56,7 +56,7 @@ fn take(to: To, l: Vec<PathBuf>) {
 fn quoted(l: &[PathBuf]) -> String { l.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ") }
 /// Command line for desktop programs, IApplicationActivationManager for Store apps
 fn open_with(id: &str, l: Vec<PathBuf>) {
-    match id { "own:notepad" => return sys::ourselves(&format!("--edit {}", quoted(&l))), "own:view" => return sys::ourselves(&format!("--view {}", quoted(&l[..1]))), "own:files" => return sys::ourselves(&format!("--files {}", quoted(&l[..1]))), _ if id.starts_with("own:") => return, _ => {} }
+    match id { "own:notepad" => return sys::ourselves(&format!("--edit {}", quoted(&l))), "own:web" => return for p in l.iter().take(8) { sys::ourselves(&format!("--web \"{}\"", p.display())); }, "own:view" => return sys::ourselves(&format!("--view {}", quoted(&l[..1]))), "own:files" => return sys::ourselves(&format!("--files {}", quoted(&l[..1]))), _ if id.starts_with("own:") => return, _ => {} }
     let target = sh(|s| s.apps.iter().find(|a| a.id == id).map(|a| a.target.clone())).filter(|t| !t.is_empty()).unwrap_or(id.to_string());
     if target.to_lowercase().ends_with(".exe") && Path::new(&target).exists() { return sys::start(&target, &quoted(&l)); }
     let (id, name) = (id.to_string(), super::name_of(id));

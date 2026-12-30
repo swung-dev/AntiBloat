@@ -1,4 +1,4 @@
-"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico, notepad.ico, clip.ico, term.ico, board.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
+"""Draws antibloat.ico, files.ico, folder.ico, view.ico, tasks.ico, notepad.ico, clip.ico, term.ico, board.ico, web.ico and antibloat.png. Run it from the project folder: python assets/icons.py (needs Pillow)."""
 import io, struct
 from PIL import Image, ImageChops, ImageDraw
 
@@ -119,6 +119,22 @@ def board(n):
     for i, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))): put(img, box(n, a + dx * (s + g), b + dy * (s + g), s, s, s * 0.27), ORANGE if i == 1 else (240, 240, 242))
     return done(img, n)
 
+def web(n):
+    """A globe on a tile like the others, and the orange square as the place on it one looks at."""
+    p = lambda v: max(1, round(v * n)) if n < 128 else v * n
+    img = canvas(n); x, w = p(0.055), n - 2 * p(0.055); top, h = p(0.13), n - 2 * p(0.13); r = max(1.5, n * 0.09)
+    tile = box(n, x, top, w, h, r); put(img, tile, fall(n, top, h, (158, 158, 163), (104, 104, 109)))
+    if n >= 24: t = max(1, n / 110); rim(img, tile, box(n, x, top + t, w, h + 9, r), 34)
+    line = Image.new('L', img.size); d = ImageDraw.Draw(line); cx, cy, q, wide = n / 2 * K, (top + h / 2) * K, h * 0.36 * K, round(max(1.1, n * 0.05) * K)
+    d.ellipse([cx - q, cy - q, cx + q, cy + q], outline=255, width=wide)
+    d.ellipse([cx - q * 0.46, cy - q, cx + q * 0.46, cy + q], outline=255, width=wide)
+    d.rectangle([cx - q + wide / 2, cy - wide / 2, cx + q - wide / 2, cy + wide / 2], fill=255)
+    put(img, line, (240, 240, 242))
+    s = max(3, p(0.17)); a, b = n / 2 + h * 0.36 * 0.72 - s / 2, top + h / 2 + h * 0.36 * 0.72 - s / 2
+    if n < 128: a, b = round(a), round(b)
+    put(img, box(n, a, b, s, s, s * 0.27), ORANGE)
+    return done(img, n)
+
 def ico(path, draw):
     l = []
     for n in sorted(MARK): b = io.BytesIO(); draw(n).save(b, 'PNG', optimize=True); l.append((n, b.getvalue()))
@@ -127,5 +143,5 @@ def ico(path, draw):
     open(path, 'wb').write(head + data)
 
 if __name__ == '__main__':
-    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks); ico('assets/notepad.ico', notepad); ico('assets/clip.ico', clip); ico('assets/term.ico', term); ico('assets/board.ico', board)
+    ico('assets/antibloat.ico', antibloat); ico('assets/files.ico', files); ico('assets/folder.ico', folder); ico('assets/view.ico', view); ico('assets/tasks.ico', tasks); ico('assets/notepad.ico', notepad); ico('assets/clip.ico', clip); ico('assets/term.ico', term); ico('assets/board.ico', board); ico('assets/web.ico', web)
     antibloat(256).save('assets/antibloat.png', optimize=True)
