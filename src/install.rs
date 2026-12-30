@@ -1,5 +1,5 @@
 //! Per-user install and uninstall. The exe does it itself, no admin rights needed.
-use crate::{config, cord::App, debloat::journal, sys::{self, reg::{self, Raw, Root}}, ui::win, viewer::{ENDINGS, Kind}};
+use crate::{config, debloat::journal, sys::{self, reg::{self, Raw, Root}}, ui::win, viewer::{ENDINGS, Kind}};
 use std::path::PathBuf;
 use windows::{Win32::{System::Com::*, UI::Shell::*}, core::{HSTRING, Interface}};
 
@@ -9,7 +9,7 @@ fn local() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or
 fn home() -> PathBuf { local().join(r"Programs\AntiBloat") }
 fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\AntiBloat.lnk") }
 /// Links in the start menu: name, start option, what it is, number of the icon
-const APPS: [(&str, &str, &str, i32); 7] = [("BloatBrowser", "--web", "Browser of AntiBloat", 8), ("BloatCord", "--cord", "Discord in a window of AntiBloat", 10), ("BloatGram", "--gram", "Telegram in a window of AntiBloat", 11), ("BloatMusic", "--music", "Another look for Spotify", 9), ("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
+const APPS: [(&str, &str, &str, i32); 6] = [("BloatBrowser", "--web", "Browser of AntiBloat", 8), ("BloatCord", "--cord", "Discord in a window of AntiBloat", 10), ("BloatMusic", "--music", "Another look for Spotify", 9), ("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
 
 /// The page of AntiBloat in Windows' settings where it can be made the default app
@@ -78,7 +78,7 @@ pub fn install() -> Result<(), String> {
     let mut open = vec![];
     if me != to {
         // These restart with their tabs. Versions before 1.2 don't know the message and are just closed.
-        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit"), ("AntiBloat.Music", crate::music::RENEW, "--music"), (App::Cord.class(), crate::cord::RENEW, "--cord again"), (App::Gram.class(), crate::cord::RENEW, "--gram again")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
+        for (class, renew, word) in [("AntiBloat.Files", crate::files::RENEW, "--files"), ("AntiBloat.Notepad", crate::notepad::RENEW, "--edit"), ("AntiBloat.Music", crate::music::RENEW, "--music"), (crate::cord::CLASS, crate::cord::RENEW, "--cord again")] { if let Ok(h) = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(&HSTRING::from(class), None) } {
             open.push(word);
             win::post(h, renew, 0, 0);
             for n in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() { break; }
@@ -137,7 +137,7 @@ pub fn install() -> Result<(), String> {
 /// Open windows lock the exe
 pub fn close_windows() {
     use windows::Win32::UI::WindowsAndMessaging::*;
-    for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Settings", "AntiBloat.Browser", "AntiBloat.Music", App::Cord.class(), App::Gram.class()] { if let Ok(h) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(h, WM_CLOSE, 0, 0); } }
+    for c in ["AntiBloat.Files", "AntiBloat.Notepad", "AntiBloat.Settings", "AntiBloat.Browser", "AntiBloat.Music", crate::cord::CLASS] { if let Ok(h) = unsafe { FindWindowW(&HSTRING::from(c), None) } { win::post(h, WM_CLOSE, 0, 0); } }
 }
 pub fn uninstall() {
     if !journal::standing().is_empty() {

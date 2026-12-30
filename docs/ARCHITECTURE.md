@@ -15,7 +15,6 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--board` | BloatBoard | User |
 | `--web [--private] [address]` | BloatBrowser | User |
 | `--cord` | BloatCord: the icon beside the clock, and the start of its window | User |
-| `--gram` | BloatGram, the same for Telegram | User |
 | `--music [play]` | BloatMusic, or only Spotify with its look | User |
 | `--pick window` | Files for a dialog of another program | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
@@ -136,15 +135,6 @@ Everything the browser does itself is JavaScript in `src/fox/inside` and runs in
 - Entries of lists are hidden by `data-list-item-id`, links by their address. Never by words, because those depend on the language.
 - To work on it without an account, Discord's page can run against a small server with made-up data (gateway, messages, members). Nothing of it is in the repository.
 - Every page that is not Discord's is stopped before it is asked for and handed to the browser of the user. Only `http` and `https` go to `ShellExecute`.
-
-## BloatGram
-
-Shares everything with BloatCord: `cord::App` in Rust and `PAGES` in `cord.sys.mjs` say what is different.
-
-- `telegram.css` is the design. Telegram keeps most of its look in values like `--primary-color`, so nothing has to be looked up. The shop is found by its gradient, not by its words, so it goes in every language.
-- `gram.js` holds the four switches. `BloatGramChild` puts it in front of the page's background part (a shared worker) only if one of them is on, and the page loads once more when one is changed. It waits for the end of a call. The page puts up its parts for each account as `self.apiManager`, and `gram.js` wraps `invokeApi` and `saveUpdate` there.
-- Kept messages are in the IndexedDB `bloatgram` of the profile, at most 5,000. They are put back into the answer of `messages.getHistory`. Messages with `ttl_period` or `ttl_seconds` are never kept.
-- For the icon only two numbers leave the page: unread chats, and whether there is a call.
 
 ## BloatMusic
 

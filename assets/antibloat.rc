@@ -10,7 +10,6 @@
 9 ICON "web.ico"
 10 ICON "music.ico"
 11 ICON "cord.ico"
-12 ICON "gram.ico"
 1 24 "antibloat.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 1,45,0,0

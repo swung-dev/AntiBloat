@@ -18,7 +18,7 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, a window for Discord, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
-It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser, BloatCord and BloatGram use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
+It's written in Rust and uses Direct2D. There is no Electron, no account, and AntiBloat itself sends no telemetry. Only BloatBrowser and BloatCord use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
 
 ## Install
 
@@ -302,24 +302,6 @@ Good to know:
 
 - Discord's terms do not allow changes to its app. BloatCord only puts other styles over the page and presses nothing by itself, but nobody can promise what Discord thinks of that. "Our design" in the menu of the icon switches it off.
 - What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. AntiBloat's call page reads the app, not BloatCord.
-
-### BloatGram
-
-<img src="docs/images/gram.png" alt="BloatGram with made-up chats: the list at the left, a group with a file, a voice message and a poll" width="820">
-
-Telegram in a window of its own, in the design of AntiBloat. Enter your number and the code that Telegram sends to your phone, or scan the QR code. Nothing else is needed.
-
-- It is Telegram's own page, so everything it can do works here: groups, channels, folders, voice messages, stickers, polls, several accounts, calls.
-- No stories, Premium, Business or gifts in the way. "Our design" in the menu of the icon switches the look off.
-- Closed it stays beside the clock and shows how many chats are unread.
-- Off at first, in the menu of the icon: **ghost** (does not say that you read, type or are online; a chat counts as read when you answer), **deleted and changed messages stay** (a changed one shows what it said before when you point at its time), **no ads in channels**, and **copying where a chat does not allow it**.
-
-Good to know:
-
-- Telegram's rules do not allow these four in other apps, and it can limit or close an account for them. AntiBloat asks before it switches one on. While all four are off, nothing is added to Telegram's page but styles.
-- Kept messages lie on your PC, beside the ones Telegram's page keeps there itself. They only cover what arrived while BloatGram was running. "Sign out and forget everything here" erases them.
-- View-once and self-deleting messages still disappear: that was the choice of the person who sent them.
-- Secret chats exist only in Telegram's own apps, not in its page.
 
 ### BloatMusic
 
