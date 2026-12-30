@@ -9,7 +9,7 @@ fn local() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or
 fn home() -> PathBuf { local().join(r"Programs\AntiBloat") }
 fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\AntiBloat.lnk") }
 /// Links in the start menu: name, start option, what it is, number of the icon
-const APPS: [(&str, &str, &str, i32); 4] = [("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7), ("BloatPaint", "--paint", "Pictures with layers, of AntiBloat", 8)];
+const APPS: [(&str, &str, &str, i32); 3] = [("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
 
 /// The page of AntiBloat in Windows' settings where it can be made the default app
@@ -88,6 +88,8 @@ pub fn install() -> Result<(), String> {
             l.SetDescription(&HSTRING::from("File manager of AntiBloat"))?;
             l.SetIconLocation(&HSTRING::from(to.as_os_str()), 1)?;
             l.cast::<IPersistFile>()?.Save(&HSTRING::from(link().with_file_name("Files.lnk").as_os_str()), true)?;
+            // There was a picture editor from 1.36 to 1.37
+            let _ = std::fs::remove_file(link().with_file_name("BloatPaint.lnk"));
             for (name, args, about, icon) in APPS { l.SetArguments(&HSTRING::from(args))?; l.SetDescription(&HSTRING::from(about))?; l.SetIconLocation(&HSTRING::from(to.as_os_str()), icon)?; l.cast::<IPersistFile>()?.Save(&HSTRING::from(link().with_file_name(format!("{name}.lnk")).as_os_str()), true)?; }
         }
         let exe = to.display();
@@ -132,7 +134,7 @@ pub fn uninstall() {
     sys::taskbar::restore();
     sys::look::restore();
     let _ = std::fs::remove_file(link());
-    for n in ["Files"].into_iter().chain(APPS.map(|a| a.0)) { let _ = std::fs::remove_file(link().with_file_name(format!("{n}.lnk"))); }
+    for n in ["Files", "BloatPaint"].into_iter().chain(APPS.map(|a| a.0)) { let _ = std::fs::remove_file(link().with_file_name(format!("{n}.lnk"))); }
     let _ = reg::remove(Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat");
     for n in reg::values(Root::User, LISTED) { let _ = reg::remove(Root::User, LISTED, &n); }
     reg::remove_empty(Root::User, LISTED, LISTED);

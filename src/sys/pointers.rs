@@ -61,11 +61,13 @@ fn drawing(c: &Canvas, k: Kind, (ink, edge): (Color, Color), turn: f32) {
         Kind::Person => { arrow(); badge(&|| { c.oval(rect(20.7, 18.4, 3.6, 3.6), white, None); c.poly(&[(19.3, 26.2), (19.9, 23.8), (22.5, 22.8), (25.1, 23.8), (25.7, 26.2)], true, white, None); }); }
     }
 }
+/// Colours multiplied with their opacity, back to those without
+fn loosen(v: u32) -> u32 { match v >> 24 { 0 => 0, 255 => v, a => { let c = |s: u32| ((v >> s & 255) * 255 + a / 2) / a; a << 24 | c(16).min(255) << 16 | c(8).min(255) << 8 | c(0).min(255) } } }
 /// Pixels with colours that are not multiplied, as files want them
 fn picture(s: &mut Surface, k: Kind, i: (Color, Color), n: i32, turn: f32) -> Vec<u32> {
     s.size(n, n);
     s.draw(n as f32 / 32.0, |c| drawing(c, k, i, turn));
-    s.dots().iter().map(|v| crate::paint::loosen(*v)).collect()
+    s.dots().iter().map(|v| loosen(*v)).collect()
 }
 /// A file with one picture for each size
 fn cur(l: &[(i32, Vec<u32>)], hot: (f32, f32)) -> Vec<u8> {

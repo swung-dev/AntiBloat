@@ -13,8 +13,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
-| `--paint [file]` | BloatPaint | User |
-| `--print files...` | Print window. `--given` reads the work from a pipe | User |
+| `--pick window` | Files for a dialog of another program | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
@@ -87,18 +86,15 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 
 `engine.rs` has one thread for each output, because two devices have two clocks. Both keep their own place in every sound and sleep while nothing plays. Microphone and program go through a buffer of at most a tenth of a second.
 
-## BloatPaint
+## Files for other programs
 
-- `art.rs`: layers, mixing, selection and steps back. Pixels are `0xAARRGGBB` and not multiplied with their opacity, so nothing is lost where something shines through. A step keeps only the part that has changed. Steps use at most a sixteenth of the memory.
-- `tools.rs`: a stroke is a map of how much each pixel got, and is always applied to the layer as it was before, so a stroke that crosses itself does not get darker.
-- `effects.rs`: a list of functions from pixels to pixels. They run in the background, only one at a time, and the newest numbers win.
-- `files.rs`: OpenRaster is a ZIP of PNG files and is written without packing them again. PSD is only read. Both have their own small reader, tested with thousands of damaged files.
+- The shell hears that a dialog comes to the front (`EVENT_SYSTEM_FOREGROUND`), 30 to 200 ms before it can be seen. If it is one for files, it is made transparent and `--pick` starts for it.
+- `files/pick.rs` reads kind, folder, types and name from the dialog with ordinary window messages. The answer is typed into its name field and its button is pressed. A folder needs the button twice.
+- When anything is not as expected, or the process ends without an answer, Windows' dialog is shown again. The tests open real dialogs on an invisible desktop.
 
-## Print
+## Settings about the PC
 
-- `page.rs` divides the work into pages in millimetres and draws them with GDI. Preview and printer use the same code, so a line breaks in the same place on both.
-- `pdf.rs` writes the file itself. Pictures are packed by Windows' PNG and JPEG encoders, because a PDF understands what is inside them. The font goes into the file. A page with letters the font does not have is saved as a picture. A test lets Windows' own PDF reader draw the pages and compares them with the preview.
-- `paper.rs` asks printers on a thread, since one in the network can take seconds.
+`settings/pc`: every page is a list of rows with a title and one kind of control. They are read and changed on a thread. Wi-Fi networks nearby are never asked for, because Windows treats that as a question about the location of the PC. A test keeps such calls out of the source. A change that could make the screen black comes with its way back.
 
 ## Notepad
 

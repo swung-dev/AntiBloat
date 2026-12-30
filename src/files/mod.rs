@@ -633,9 +633,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         let mut m = vec![self.entry(sign::OPEN, "Open", |f| f.open_chosen(false))];
         if one && first.dir { m.push(self.entry(sign::APPS, "Open in a new tab", |f| { f.open_chosen(true); f.paint(); })); }
         if one && !first.dir { let p = first.path.clone(); m.push(item("\u{E7AC}", "Open with", move || sys::start("rundll32.exe", &format!("shell32.dll,OpenAs_RunDLL {}", p.display())))); }
-        if one && !first.dir && crate::paint::edits(&first.path) { let p = first.path.clone(); m.push(item("\u{E790}", "Edit in BloatPaint", move || sys::ourselves(&format!("--paint \"{}\"", p.display())))); }
         if one && !first.dir && crate::notepad::known(&first.path) { let p = first.path.clone(); m.push(item("\u{E70F}", "Edit in Notepad", move || crate::notepad::start(&p))); }
-        if l.iter().all(|f| !f.dir && if one { crate::print::prints(&f.path) } else { crate::paint::edits(&f.path) }) { let s: String = l.iter().take(60).map(|f| format!(" \"{}\"", f.path.display())).collect(); m.push(item("\u{E749}", "Print", move || sys::ourselves(&format!("--print{s}")))); }
         if matches!(self.tab().place, Place::Find(..)) || self.tab().place == Place::Home { let p = first.path.clone(); m.push(self.entry(sign::FOLDER, "Open file location", move |f| if let Some(d) = p.parent() { f.go(Place::Dir(d.into())); f.tab_mut().then = Some((vec![p], false)); })); }
         m.extend([line(), self.entry("\u{E8C6}", "Cut", |f| f.copy(true)), self.entry("\u{E8C8}", "Copy", |f| f.copy(false))]);
         if one && first.dir && ops::has() { let p = first.path.clone(); m.push(self.entry("\u{E77F}", "Paste into folder", move |f| f.paste(Some(p)))); }
@@ -877,7 +875,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
 
 
 /// Opens files with our viewer or Notepad, the rest with their default app
-fn start(p: &Path) { if crate::paint::ours(p) { sys::ourselves(&format!("--paint \"{}\"", p.display())) } else if cfg().on("files_viewer") && crate::viewer::kind(p).is_some() { sys::ourselves(&format!("--view \"{}\"", p.display())) } else if cfg().on("notepad") && crate::notepad::mine(p) { crate::notepad::start(p) } else { sys::start(&p.to_string_lossy(), "") } }
+fn start(p: &Path) { if cfg().on("files_viewer") && crate::viewer::kind(p).is_some() { sys::ourselves(&format!("--view \"{}\"", p.display())) } else if cfg().on("notepad") && crate::notepad::mine(p) { crate::notepad::start(p) } else { sys::start(&p.to_string_lossy(), "") } }
 /// Files of a folder in the order it is displayed, for the viewer
 pub fn in_order(d: &Path) -> Vec<PathBuf> {
     let p = Place::Dir(d.into());

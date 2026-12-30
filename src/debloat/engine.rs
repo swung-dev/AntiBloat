@@ -9,7 +9,7 @@ use windows::{
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
-pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, /** The user confirmed that protection may be turned off */ pub unprotect: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change>, /** Services that are to run afterwards. Only the one for printing is taken. */ pub wake: Vec<String> }
+pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, /** The user confirmed that protection may be turned off */ pub unprotect: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change> }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, /** Running processes before and after */ Count { before: usize, after: usize }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
 
@@ -170,7 +170,6 @@ pub fn work(job: &Job) {
     if made + undone > 0 { sweep(&whom, 3, |_| true); }
     for c in &job.clean { let b = cleanup::clean(c); say(News::Freed { bytes: b }); say(News::Step); }
     for c in &job.startup { match startup::set(c, &whom) { Ok(()) => made += 1, Err(x) => { failed += 1; told(false, format!("{}: {x}", c.name)); } } say(News::Step); }
-    if job.wake.iter().any(|s| s == "Spooler") && let Err(e) = steps::wake("Spooler") { failed += 1; told(false, format!("The print service does not start: {}", e.message())); }
     say(News::Count { before, after: quiet::count() });
     say(News::End { made, undone, failed, explorer: restart == Restart::Explorer, pc: restart == Restart::Pc });
 }

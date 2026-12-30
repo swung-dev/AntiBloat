@@ -6,6 +6,7 @@ mod looks;
 mod more;
 mod optimize;
 mod pages;
+pub mod pc;
 mod templates;
 
 use crate::{
@@ -50,6 +51,7 @@ const NAV: f32 = 214.0;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
+    /** A row of the pages about this PC, and which of its buttons */ Row(usize, usize), /** The screen stays like this (false) or goes back */ PcBack(bool), /** Windows' own page */ PcMore(&'static str),
     Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), /** A goal of the page Optimize */ Aim(&'static str), /** The option of AntiBloat that goes with it */ Extra, /** How far the browsers are cleaned */ Browse(Level), BrowseOne(&'static str), /** Gives browsers their secure DNS back */ Mend, Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
     Start(usize), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, /** Windows' page for default apps */ Defaults, /** Opens one of our apps */ Own(&'static str), Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
@@ -61,6 +63,7 @@ enum Remove { Package(String), Command(String) }
 struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, /** Processes before and after */ count: Option<(usize, usize)>, end: Option<News>, stores: Vec<String> }
 
 pub struct Settings {
+    pc: pc::Pc,
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, gallery: gallery::Gallery, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
@@ -75,13 +78,14 @@ pub struct Settings {
 pub const PAGES: &[(&str, &str, &str)] = {
     use crate::ui::sign::*;
     &[("home", "Home", HOME), ("new", "What's new", "\u{E789}"), ("debloat", "Debloat", SHIELD), ("browsers", "Browsers", "\u{E774}"), ("optimize", "Optimize", "\u{EC4A}"), ("apps", "Apps", APPS), ("startup", "Startup", START), ("get", "Get apps", "\u{E896}"), ("clean", "Clean up", BROOM), ("rights", "App permissions", "\u{E8D7}"), ("history", "History and undo", HISTORY),
-      ("", "Desktop", ""), ("templates", "Templates", "\u{F246}"), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}")]
+      ("", "Desktop", ""), ("templates", "Templates", "\u{F246}"), ("look", "Look", PAINT), ("wall", "Wallpaper", "\u{E91B}"), ("desk", "On the wallpaper", "\u{E121}"), ("bar", "Top bar", ""), ("dock", "Dock", ""), ("launcher", "Launcher", SEARCH), ("windows", "Windows", "\u{E737}"), ("scenes", "Scenes", "\u{E81E}"), ("files", "Files", FOLDER), ("keys", "Keys", KEYS), ("link", "Spotify", "\u{E8D6}"), ("vpn", "Mullvad VPN", LOCK), ("system", "AntiBloat", GEAR), ("trust", "What it touches", "\u{E946}"),
+      ("", "This PC", ""), ("screens", "Screens", "\u{E7F4}"), ("sound", "Sound", "\u{E767}"), ("network", "Network", "\u{E774}"), ("bluetooth", "Bluetooth", "\u{E702}"), ("power", "Power", "\u{E945}"), ("devices", "Mouse and keyboard", "\u{E962}")]
 };
 /// What the sidebar shows: name, icon, and the pages in it as tabs
 pub const AREAS: &[(&str, &str, &[&str])] = {
     use crate::ui::sign::*;
     &[("Home", HOME, &["home"]), ("Debloat", SHIELD, &["debloat", "browsers", "rights", "history"]), ("Optimize", "\u{EC4A}", &["optimize"]), ("Apps", APPS, &["apps", "startup", "get"]), ("Clean up", BROOM, &["clean"]),
-      ("Look", PAINT, &["templates", "look", "wall", "desk"]), ("Bar and Start", "", &["bar", "dock", "launcher"]), ("Windows and keys", KEYS, &["windows", "scenes", "keys"]), ("Files", FOLDER, &["files"]), ("Music and VPN", "\u{E8D6}", &["link", "vpn"]), ("AntiBloat", GEAR, &["system", "new", "trust"])]
+      ("Look", PAINT, &["templates", "look", "wall", "desk"]), ("Bar and Start", "", &["bar", "dock", "launcher"]), ("Windows and keys", KEYS, &["windows", "scenes", "keys"]), ("Files", FOLDER, &["files"]), ("Music and VPN", "\u{E8D6}", &["link", "vpn"]), ("This PC", "\u{E977}", &["screens", "sound", "network", "bluetooth", "power", "devices"]), ("AntiBloat", GEAR, &["system", "new", "trust"])]
 };
 /// The options most people look for. The others of the page are behind one line.
 fn first(page: &str) -> Option<&'static [&'static str]> {
@@ -122,6 +126,7 @@ pub fn run(page: &str) {
         v.listen();
         if v.page == "wall" { v.look_at_wall(); v.open_gallery(); }
         if v.page == "link" { v.look_for_spice(); }
+        v.pc_open();
         v.frame_colors();
         v.resize();
         v.paint();
@@ -138,6 +143,7 @@ impl Settings {
         // Read once, it takes longer than all the numbers together
         let startup = startup::list();
         let mut v = Settings {
+            pc: Default::default(),
             goal: "", suits: facts::goal(), extra: true, depth: Level::Recommended, running: vec![], boosted: crate::shell::boost::last(), places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
@@ -295,6 +301,7 @@ impl Settings {
         self.side_to();
         self.review = false;
         self.look = None;
+        self.pc_open();
         if page != "wall" { self.gallery = Default::default(); }
         if page != "templates" { templates::rest(); }
         self.find.clear();
@@ -321,6 +328,7 @@ impl Settings {
         self.clash = None;
         match a {
             Act::Page(p) => self.go(p),
+            Act::Row(row, n) => self.pc_act(row, n), Act::PcBack(undo) => self.pc_back(undo), Act::PcMore(p) => sys::start(p, ""),
             Act::Connect => self.places.turn(), Act::OtherServer => self.places.other(), Act::Place(n) => self.places.choose(n), Act::Fold(n) => self.places.fold(n, None),
             Act::Level(l) => { self.page = "debloat"; self.scroll.jump(0.0); self.choose(l); }
             Act::Aim(g) => self.aim(g),
@@ -459,6 +467,7 @@ impl View for Settings {
             WM_RBUTTONUP => if let Some(Act::Type(f)) = self.hit(l).map(|n| self.hots[n].1.clone()) { if self.typing != f { self.write_in(f); self.paint(); } let me = self.me; self.line().menu(me, win::pointer()); },
             EDIT => { let (n, me) = (w.0, self.me); let d = self.line().command(n, me); self.edited(d); }
             WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if !self.typing.is_empty() { self.line().compose(me, k, 0.0); } return None; }
+            WM_TIMER if w.0 == pc::TICK => self.pc_tick(),
             WM_TIMER => match w.0 { WORK => self.hear(), SEARCH => { win::stop(self.me, SEARCH); if self.page == "wall" { self.shelve(true); self.paint(); } } BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, _ => { win::timer(self.me, NUMBERS, 2000); if self.page == "home" && !self.tiny && self.work.is_none() { let n = measure::quick(self.now.startup); if n != self.now { self.now = n; self.paint(); } } else if self.page == "browsers" && !self.tiny && self.work.is_none() && !self.review { let n = self.count_browsers(); if n != self.running { self.running = n; self.paint(); } } else if self.page == "link" && !self.tiny {
                 // Asked again after an update, so the page says what is true now
                 let busy = matches!(sys::spicetify::told(), Some(Ok(_)));
@@ -492,6 +501,8 @@ impl View for Settings {
             CARE => { let n = *unsafe { Box::from_raw(w.0 as *mut care::News) }; self.care_news(n); }
             PAINTED => { self.note = Some(*unsafe { Box::from_raw(w.0 as *mut String) }); self.paint(); }
             LISTED => { self.installed = Some(*unsafe { Box::from_raw(w.0 as *mut Vec<Installed>) }); self.paint(); }
+            pc::READ => { let (p, l) = *unsafe { Box::from_raw(w.0 as *mut (&'static str, Vec<pc::Row>)) }; self.pc_heard(p, l); }
+            pc::DID => { let r = *unsafe { Box::from_raw(w.0 as *mut pc::Done) }; self.pc_did(r); }
             x if x == win::APP + 72 => { if let Some(p) = w.0.checked_sub(1).and_then(|n| PAGES.get(n)) { self.go(p.0); self.paint(); } }
             WM_MOUSEMOVE => {
                 if let Some((n, _)) = &self.part && w.0 & 1 != 0 {
@@ -500,6 +511,7 @@ impl View for Settings {
                     return DONE;
                 }
                 if self.slide.is_some() { self.slide_to(l); return DONE; }
+                if let Some(n) = self.pc_pulls() { let x = win::spot(l, self.scale).0; self.pc_pull(n, x, false); return DONE; }
                 if self.line().dragging() { let x = win::spot(l, self.scale).0; self.line().drag(x); self.paint(); return DONE; }
                 let h = self.hit(l).map(|n| self.hots[n].1.clone());
                 if h != self.hover { self.hover = h; self.paint(); }
@@ -515,10 +527,12 @@ impl View for Settings {
                     _ => self.write_in(""),
                 }
                 if let Some(Act::Part(n)) = self.pressed { self.part = Some((n, cfg().bar_order().iter().map(|s| s.to_string()).collect())); unsafe { SetCapture(self.me); } self.paint(); }
+                if let Some(Act::Row(n, _)) = self.pressed && self.pc_slides(n) { unsafe { SetCapture(self.me); } let x = win::spot(l, self.scale).0; self.pc_pull(n, x, false); }
                 if let Some(Act::Slide(k)) = self.pressed { self.slide = Some((k, 0.0)); unsafe { SetCapture(self.me); } self.slide_to(l); }
             }
             WM_LBUTTONUP if self.line().dragging() => { self.line().up(); unsafe { let _ = ReleaseCapture(); } self.pressed = None; }
             WM_LBUTTONUP if self.part.is_some() => { unsafe { let _ = ReleaseCapture(); } if let Some((_, l)) = self.part.take() { config::change(|c| c.bar_order = l); self.announce(); } self.pressed = None; self.paint(); }
+            WM_LBUTTONUP if self.pc_pulls().is_some() => { unsafe { let _ = ReleaseCapture(); } if let Some(n) = self.pc_pulls() { let x = win::spot(l, self.scale).0; self.pc_pull(n, x, true); } self.pressed = None; }
             WM_LBUTTONUP => {
                 if let Some((k, v)) = self.slide.take() { unsafe { let _ = ReleaseCapture(); } self.set(k, &(v as i32).to_string()); self.paint(); }
                 else { let a = self.hit(l).map(|n| self.hots[n].1.clone()); match a { Some(a) if self.pressed.as_ref() == Some(&a) => self.act(a), _ => self.paint() } }
@@ -596,6 +610,8 @@ pub fn split(c: &str) -> (String, String) {
 }
 pub fn options(page: &str) -> impl Iterator<Item = &'static config::Opt> { OPTIONS.iter().filter(move |o| o.page == page) }
 
+#[cfg(test)]
+impl Settings { fn sized_for_test(page: &'static str, w: f32, h: f32) -> Settings { let mut s = Settings::new(page, 1.0); (s.w, s.h) = (w, h); s.surface.size(w as i32, h as i32); s } }
 #[cfg(test)]
 mod tests {
     #[test]

@@ -11,8 +11,6 @@ mod film;
 mod monkey;
 mod install;
 mod notepad;
-mod paint;
-mod print;
 mod settings;
 mod shell;
 mod sys;
@@ -99,8 +97,6 @@ fn main() {
         "--pick" => files::pick::run(arg(1)),
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
-        "--paint" => paint::run(arg(1)),
-        "--print" => print::run(&args[1..]),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),
@@ -120,5 +116,24 @@ fn main() {
             std::process::exit(0);
         }
         other => log(&format!("unknown: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Windows takes some questions as questions about where the PC is, and shows a prompt: the location itself, and the Wi-Fi networks nearby.
+    #[test]
+    fn nothing_asks_where_the_pc_is() {
+        let mut todo = vec![std::path::PathBuf::from("src")];
+        let mut files = 0;
+        while let Some(d) = todo.pop() { for f in std::fs::read_dir(d).unwrap().flatten() {
+            let p = f.path();
+            if p.is_dir() { todo.push(p); continue; }
+            let Ok(t) = std::fs::read_to_string(&p) else { continue };
+            files += 1;
+            for bad in [concat!("Wlan", "Get"), concat!("Wlan", "Scan"), concat!("Wlan", "Open"), concat!("wlan ", "show"), concat!("Geo", "locator"), concat!("ILoc", "ation")] { assert!(!t.contains(bad), "{} has {bad}", p.display()); }
+        } }
+        let features = std::fs::read_to_string("Cargo.toml").unwrap();
+        assert!(files > 80 && !features.contains(concat!("Management_", "WiFi")) && !features.contains(concat!("Devices_Geo", "location")));
     }
 }

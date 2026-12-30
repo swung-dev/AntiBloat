@@ -118,7 +118,7 @@ impl Launcher {
         ids.extend(c.pins.iter().flatten().cloned());
         ids.extend(open.iter().map(|w| super::app_id(w, &list)));
         let mut l: Vec<Row> = vec![];
-        for i in ids { if let Some(a) = list.iter().find(|a| a.id == i) && !l.iter().any(|r| r.what == What::App(i.clone())) { l.push(app(a)); } }
+        for i in ids { if !l.iter().any(|r| r.what == What::App(i.clone())) { l.extend(known(&list, &i)); } }
         l.truncate(9);
         l
     }
@@ -142,9 +142,11 @@ impl Launcher {
     /// Without a query: pins, then all apps by category
     fn shelves(&mut self, top: Option<&Vec<String>>) {
         let (list, c) = (sh(|s| s.apps.clone()), cfg());
-        let pins: Vec<Row> = top.into_iter().flatten().filter_map(|p| list.iter().find(|a| a.id == *p)).map(app).collect();
+        let pins: Vec<Row> = top.into_iter().flatten().filter_map(|p| known(&list, p)).collect();
+        let ours: Vec<Row> = super::BLOAT.iter().map(own).collect();
         let all = c.on("start_all");
-        let shown = list.iter().filter_map(|a| { let k = kinds::of(a); (all || k != kinds::HIDDEN).then_some((k.min(kinds::OTHER), a)) });
+        // Ours stand together at the top, and only there
+        let shown = list.iter().filter(|a| !a.id.starts_with("own:") && !a.target.ends_with(r"\antibloat.exe")).filter_map(|a| { let k = kinds::of(a); (all || k != kinds::HIDDEN).then_some((k.min(kinds::OTHER), a)) });
         let mut groups: Vec<(usize, String, Vec<Row>)> = vec![];
         for (k, a) in shown {
             let (at, name) = if c.get("start_sort") == "kind" { (k, kinds::KINDS[k].1.to_string()) } else { let l = a.name.chars().next().filter(|c| c.is_alphabetic()).map_or("#".to_string(), |c| c.to_uppercase().collect()); (l.chars().next().map_or(0, |c| c as usize), l) };
@@ -157,7 +159,7 @@ impl Launcher {
         self.cells.clear();
         self.rows.clear();
         let first = (if self.linux { String::new() } else { "Pinned".into() }, pins);
-        for (n, (name, rows)) in std::iter::once(first).chain(groups.into_iter().map(|g| (g.1, g.2))).enumerate() {
+        for (n, (name, rows)) in [first, ("Bloat apps".into(), ours)].into_iter().chain(groups.into_iter().map(|g| (g.1, g.2))).enumerate() {
             if rows.is_empty() { continue; }
             if !name.is_empty() { self.heads.push((name, y)); y += head; }
             for i in 0..rows.len() { self.cells.push(rect(x + (i % COLS) as f32 * w, y + (i / COLS) as f32 * h, w, h - gap / 4.0)); }
@@ -442,6 +444,8 @@ impl Launcher {
                     let (id, me) = (id.clone(), self.me.0 as isize);
                     l.push(item(if on { sign::UNPIN } else { sign::PIN }, if on { "Unpin from top" } else { "Pin to top" }, move || { crate::config::change(|c| { let p = c.start.get_or_insert_default(); p.retain(|x| *x != id); if !on { p.push(id); } }); win::post(HWND(me as _), REDRAW, 0, 0); }));
                 }
+                // Ours have their group, and go with AntiBloat
+                if id.starts_with("own:") { return menu::show(l, win::pointer(), false); }
                 let (id2, me) = (id.clone(), self.me.0 as isize);
                 l.push(item("\u{E8DE}", "Move to another group", move || move_menu(id2, HWND(me as _))));
                 l.push(item(sign::SHIELD, "Run as administrator", { let r = r.clone(); move || with(HWND(me as _), |l| l.start(r, true)) }));
@@ -466,6 +470,9 @@ fn names(c: &Canvas, s: &str, r: Rect, color: Color) {
 
 /// Key for learned choices
 fn key(w: &What) -> Option<String> { match w { What::App(s) | What::Setting(s) | What::File(s) => Some(s.clone()), What::Do(..) => None } }
+/// Of the list, or one of ours that is not in it
+fn known(list: &[apps::App], id: &str) -> Option<Row> { list.iter().find(|a| a.id == id).map(app).or_else(|| super::BLOAT.iter().find(|b| b.0 == id).map(own)) }
+fn own(b: &(&str, &str)) -> Row { Row { what: What::App(b.0.into()), name: b.1.into(), more: "App".into() } }
 fn app(a: &apps::App) -> Row { Row { what: What::App(a.id.clone()), name: a.name.clone(), more: "App".into() } }
 
 fn with(h: HWND, f: impl FnOnce(&mut Launcher)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Launcher) }); } }
@@ -597,6 +604,23 @@ mod tests {
             win::close(h);
         }
     }
+    /// All of ours in one group, once, and each of them opens something
+    #[test]
+    fn ours_stand_together() {
+        crate::monkey::apart("ours");
+        crate::monkey::furnish(true, "dark");
+        sh(|s| { let mut l = (*s.apps).clone(); l.push(apps::App { id: "own:clip".into(), name: "BloatClip".into(), target: String::new(), kind: 0 }); l.push(apps::App { id: "link".into(), name: "AntiBloat".into(), target: r"c:\x\antibloat.exe".into(), kind: 0 }); s.apps = std::rc::Rc::new(l); });
+        for linux in [true, false] {
+            let mut l = fresh(win::screen_at(POINT::default()), "Robin".into());
+            l.linux = linux;
+            l.shelves(Some(&vec!["own:tasks".to_string(), "test.app3".into()]));
+            let ids: Vec<String> = l.rows.iter().filter_map(|r| key(&r.what)).collect();
+            assert_eq!(ids[..2], ["own:tasks", "test.app3"], "pinned ones first");
+            assert_eq!(ids[2..2 + super::super::BLOAT.len()], super::super::BLOAT.map(|b| b.0.to_string()));
+            assert!(l.heads.iter().filter(|h| h.0 == "Bloat apps").count() == 1 && !ids.contains(&"link".to_string()) && ids.iter().filter(|i| *i == "own:clip").count() == 1);
+            for (id, _) in super::super::BLOAT { assert!(apps::picture_of(id, 32).is_some(), "{id} has a picture"); }
+        }
+    }
     #[test]
     fn marking_with_the_mouse() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
@@ -708,6 +732,16 @@ mod answers_tests {
             win::close(h);
             config::set_for_test("clips", "off");
         }
+    }
+    #[test]
+    #[ignore = "only draws, for a look"]
+    fn ours_look() {
+        crate::monkey::apart("ourslook");
+        for theme in ["dark", "light"] { for linux in [true, false] {
+            crate::monkey::furnish(linux, theme);
+            crate::config::change(|c| { let l = vec!["test.app1".to_string(), "test.app2".into(), "own:clip".into()]; c.start = Some(l.clone()); c.pins = Some(l); });
+            if let Some((s, _)) = picture(win::screen_at(POINT::default())) { s.save(&format!("start-{}-{theme}.bmp", if linux { "linux" } else { "win" })); }
+        } }
     }
     #[test]
     #[ignore = "only draws, for a look"]

@@ -100,58 +100,6 @@ fn memory(f: &IWICImagingFactory, (w, h, data): Raw) -> windows::core::Result<IW
 pub fn smaller(p: Raw, w: u32, h: u32) -> Option<Pixels> { let f = factory().ok()?; let b = memory(&f, p).ok()?; pixels(&f, &sized(&f, &b.cast().ok()?, w, h).ok()?).ok() }
 pub fn turned(p: Raw, how: WICBitmapTransformOptions) -> Option<Pixels> { unsafe { let f = factory().ok()?; let b = memory(&f, p).ok()?; let r = f.CreateBitmapFlipRotator().ok()?; r.Initialize(&b, how).ok()?; pixels(&f, &r.cast().ok()?).ok() } }
 
-/// For editing: every pixel as it is in the file, 0xAARRGGBB, colours not multiplied with their opacity. Needs COM.
-pub fn exact(from: Result<&Path, &[u8]>) -> windows::core::Result<(usize, usize, Vec<u32>)> {
-    unsafe {
-        let f = factory()?;
-        let d = match from { Ok(p) => f.CreateDecoderFromFilename(&HSTRING::from(p), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?, Err(b) => { let s = f.CreateStream()?; s.InitializeFromMemory(b)?; f.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnLoad)? } };
-        let (n, ico) = (d.GetFrameCount()?, d.GetContainerFormat()? == GUID_ContainerFormatIco);
-        let size = |i: u32| d.GetFrame(i).and_then(|x| { let (mut w, mut h) = (0, 0); x.GetSize(&mut w, &mut h)?; Ok(w * h) }).unwrap_or(0);
-        let frame = d.GetFrame(if ico { (0..n).max_by_key(|i| size(*i)).unwrap_or(0) } else { 0 })?;
-        let turn = turn_of(frame.GetMetadataQueryReader().ok().and_then(|r| number(&r, "System.Photo.Orientation")).unwrap_or(1));
-        let mut s: IWICBitmapSource = frame.cast()?;
-        if turn != 0 { let r = f.CreateBitmapFlipRotator()?; r.Initialize(&f.CreateBitmapFromSource(&s, WICBitmapCacheOnLoad)?, WICBitmapTransformOptions(turn))?; s = r.cast()?; }
-        let c = f.CreateFormatConverter()?;
-        c.Initialize(&s, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
-        let (mut w, mut h) = (0, 0);
-        c.GetSize(&mut w, &mut h)?;
-        if w == 0 || h == 0 || w as u64 * h as u64 > 120_000_000 { return Err(E_OUTOFMEMORY.into()); }
-        let mut data = vec![0u32; w as usize * h as usize];
-        c.CopyPixels(std::ptr::null(), w * 4, std::slice::from_raw_parts_mut(data.as_mut_ptr() as *mut u8, data.len() * 4))?;
-        Ok((w as usize, h as usize, data))
-    }
-}
-/// The other way round, as a file in memory. `to`: ending in small letters.
-pub fn packed((w, h, px): (usize, usize, &[u32]), to: &str, quality: f32) -> windows::core::Result<Vec<u8>> {
-    use windows::Win32::System::Com::{STREAM_SEEK_SET, StructuredStorage::*};
-    unsafe {
-        let f = factory()?;
-        let s = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-        let (kind, form) = match to { "jpg" | "jpeg" => (&GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR), "png24" => (&GUID_ContainerFormatPng, GUID_WICPixelFormat24bppBGR), "bmp" => (&GUID_ContainerFormatBmp, GUID_WICPixelFormat24bppBGR), "tif" | "tiff" => (&GUID_ContainerFormatTiff, GUID_WICPixelFormat32bppBGRA), _ => (&GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA) };
-        let e = f.CreateEncoder(kind, std::ptr::null())?;
-        e.Initialize(&s, WICBitmapEncoderNoCache)?;
-        let (mut out, mut bag) = (None, None);
-        e.CreateNewFrame(&mut out, &mut bag)?;
-        let out = out.ok_or(E_FAIL)?;
-        if kind == &GUID_ContainerFormatJpeg && let Some(b) = &bag { let p = PROPBAG2 { pstrName: PWSTR(w!("ImageQuality").as_ptr() as _), ..Default::default() }; let _ = b.Write(1, &p, &windows::Win32::System::Variant::VARIANT::from(quality)); }
-        out.Initialize(bag.as_ref())?;
-        out.SetSize(w as u32, h as u32)?;
-        let mut real = form;
-        out.SetPixelFormat(&mut real)?;
-        let c = f.CreateFormatConverter()?;
-        c.Initialize(&f.CreateBitmapFromMemory(w as u32, h as u32, &GUID_WICPixelFormat32bppBGRA, w as u32 * 4, std::slice::from_raw_parts(px.as_ptr() as *const u8, px.len() * 4))?, &real, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
-        out.WriteSource(&c, std::ptr::null())?;
-        out.Commit()?;
-        e.Commit()?;
-        let mut long = 0;
-        s.Seek(0, windows::Win32::System::Com::STREAM_SEEK_END, Some(&mut long))?;
-        s.Seek(0, STREAM_SEEK_SET, None)?;
-        let mut b = vec![0u8; long as usize];
-        s.Read(b.as_mut_ptr() as _, b.len() as u32, None).ok()?;
-        Ok(b)
-    }
-}
-
 /// PNG by extension, otherwise JPEG. Writes a temp file and renames it. Needs COM.
 pub fn save(p: Raw, to: &Path) -> windows::core::Result<()> {
     let (w, h, data) = p;

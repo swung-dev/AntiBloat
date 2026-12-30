@@ -365,8 +365,6 @@ impl Viewer {
             act("\u{E71B}", "Copy path", |v| { let t = v.path().to_string_lossy().to_string(); crate::ui::field::copy(v.me, &t); v.say("Path copied"); }),
         ];
         if self.kind() == Kind::Picture { l.extend([act("\u{E7A8}", "Cut and make smaller", |v| v.trim_begin()), act("\u{E89F}", if self.pair.is_some() { "End comparing" } else { "Compare with the next one" }, |v| v.pair_begin())]); }
-        if self.kind() == Kind::Picture { let p = d.clone(); l.push(item("\u{E749}", "Print", move || sys::ourselves(&format!("--print \"{}\"", p.display())))); }
-        if self.kind() == Kind::Picture { let p = d.clone(); l.push(item("\u{E790}", "Edit in BloatPaint", move || sys::ourselves(&format!("--paint \"{}\"", p.display())))); }
         if self.shape.is_some() { l.push(act("\u{E70F}", "Hide parts and cut", |v| v.clip_begin())); }
         if self.kind() == Kind::Picture { l.push(item("\u{E771}", "Set as background", move || { if let Err(e) = background(&d) { crate::log(&format!("background: {e}")); } })); }
         l.extend([act("\u{E786}", if self.slides { "End slideshow" } else { "Slideshow" }, |v| v.slideshow()), line(), act(sign::BIN, "Delete", |v| v.delete()), act("\u{E946}", "Properties", |v| ops::properties(v.me, &[v.path().to_path_buf()]))]);

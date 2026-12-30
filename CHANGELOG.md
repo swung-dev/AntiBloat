@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.38.0
+
+**Start**
+- New group "Bloat apps" below the pinned ones: Files, BloatTerm, BloatClip, BloatBoard, Notepad, Task Manager and AntiBloat in one place
+
+**Removed**
+- BloatPaint, the print window and printing from Notepad. Pictures and documents stay as they are.
+
+**Settings, This PC**
+- Six new pages for what used to need Windows' own Settings: screens, sound, network, Bluetooth, power, and mouse and keyboard
+- Screens: resolution, refresh rate, size, direction, HDR, main screen, brightness. A change goes back by itself after 15 seconds unless you keep it.
+- Sound: devices, microphones, and the volume of every program
+- Network: addresses, and name servers from Cloudflare, Quad9 or Google. Nothing asks for your location. Warns when everything goes through another PC, as some malware sets it up.
+- Bluetooth: switch, pair and remove devices. Power: plan, sleep, buttons, for cable and battery.
+- What is missing there is one press away in Windows
+
+**Files**
+- Can take the place of Windows' window for opening and saving, in all programs. Off at first: Settings, Files, "Files as the window to open and save".
+- Nothing is loaded into other programs. Windows' own window stays for programs with administrator rights and for those that add buttons of their own, and one button brings it back at any time.
+
 ## 1.37.0
 
 **Print**

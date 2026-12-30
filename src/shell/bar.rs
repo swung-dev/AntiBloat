@@ -651,7 +651,6 @@ pub fn settings_menu(at: POINT, up: bool) {
         item(sign::PULSE, "Task Manager", || sys::ourselves("--tasks")),
         item("\u{E714}", "BloatClip", || sys::ourselves("--clip")),
         item("\u{E756}", "BloatTerm", || sys::ourselves("--term")),
-        item("\u{E790}", "BloatPaint", || sys::ourselves("--paint")),
         item(sign::GEAR, "Windows settings", || sys::start("ms-settings:", "")),
         item(sign::SCREEN, "Show the desktop", super::answers::show_desktop),
         if super::widgets::wanted() { let on = super::widgets::is_moving(); item(if on { sign::CHECK } else { "\u{E7C2}" }, if on { "Done moving" } else { "Move things on the wallpaper" }, move || super::widgets::moving(!on)) } else { item("\u{E121}", "Put a clock on the wallpaper", || sys::ourselves("--settings desk")) },

@@ -8,7 +8,7 @@ mod keep;
 mod page;
 mod paint;
 mod palette;
-pub mod text;
+mod text;
 mod tree;
 mod view;
 
@@ -221,7 +221,6 @@ impl Notepad {
         let l: Vec<Item> = ["", "Cascadia Code", "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code", "Hack", "Source Code Pro", "IBM Plex Mono", "Iosevka", "Lucida Console", "Courier New"].into_iter().filter(|f| has_font(f)).map(|f| self.entry(if now == f { sign::CHECK } else { "" }, if f.is_empty() { "Usual" } else { f }, "", move |n| { n.keep(|c| c.font = f.into()); n.letters_new(); })).collect();
         menu::show(l, self.below(Hit::View, false), false);
     }
-    fn print(&mut self) { let s = self.sheet(); let t = s.text(); crate::print::give(&s.title, s.doc.indent.size.max(1), t.pieces().collect::<String>().into_bytes(), false); }
     fn apart(&mut self) {
         let s = self.sheet();
         let (Some(p), false) = (s.path.clone(), s.doc.dirty()) else { return self.say("Save this text first. A second window only takes files") };
@@ -656,7 +655,7 @@ impl Notepad {
             self.entry("\u{E710}", "New tab", "Ctrl+N", |n| { n.blank(); n.paint(); }), self.entry(sign::FOLDER, "Open", "Ctrl+O", |n| win::post(n.me, DIALOG, 0, 0)), line(),
             self.entry("\u{E74E}", "Save", "Ctrl+S", |n| n.save(n.at)), self.entry("\u{E792}", "Save as", "Ctrl+Shift+S", |n| win::post(n.me, DIALOG, n.sheet().id as usize, 0)), self.entry("", "Save all", "", |n| n.save_all()), line(),
         ];
-        l.extend([self.entry("\u{E749}", "Print", "", |n| n.print()), self.entry("\u{E78B}", "Open in a second window", "", |n| n.apart()), line()]);
+        l.extend([self.entry("\u{E78B}", "Open in a second window", "", |n| n.apart()), line()]);
         if self.sheet().path.is_some() { l.extend(self.entries_path(self.at)); l.push(line()); }
         l.push(self.entry(sign::CLOSE, "Close tab", "Ctrl+W", |n| n.close_tab(n.at)));
         l.push(self.entry("", "Close window", "Alt+F4", |n| win::post(n.me, WM_CLOSE, 0, 0)));

@@ -218,36 +218,6 @@ pub fn code_font(name: &str, plain: bool) {
 }
 thread_local!(static CODE_FONT: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) });
 
-/// Text in any font of the PC, over several lines
-pub struct Written(IDWriteTextLayout);
-impl Written {
-    pub fn new(s: &str, family: &str, size: f32, heavy: bool, slanted: bool, under: bool) -> Option<Written> {
-        TOOLS.with(|t| unsafe {
-            let f = t.write.CreateTextFormat(&HSTRING::from(family), None, if heavy { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, if slanted { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL }, DWRITE_FONT_STRETCH_NORMAL, size, w!("")).ok()?;
-            let u: Vec<u16> = s.encode_utf16().collect();
-            let l = t.write.CreateTextLayout(&u, &f, 1e5, 1e5).ok()?;
-            let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            if under { let _ = l.SetUnderline(true, DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 }); }
-            Some(Written(l))
-        })
-    }
-    /// Room it takes, with what reaches over it
-    pub fn size(&self) -> (f32, f32) { let mut m = DWRITE_TEXT_METRICS::default(); unsafe { let _ = self.0.GetMetrics(&mut m); } (m.widthIncludingTrailingWhitespace, m.height) }
-    /// Where the caret stands before this letter (UTF-16), and how tall it is
-    pub fn caret(&self, n: usize) -> (f32, f32, f32) { let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default()); unsafe { let _ = self.0.HitTestTextPosition(n as u32, false, &mut x, &mut y, &mut m); } (x, y, m.height) }
-}
-/// Names of all fonts, in the language of Windows
-pub fn families() -> Vec<String> {
-    let mut l: Vec<String> = TOOLS.with(|t| unsafe {
-        let mut c = None;
-        if t.write.GetSystemFontCollection(&mut c, false).is_err() { return vec![]; }
-        let Some(c) = c else { return vec![] };
-        (0..c.GetFontFamilyCount()).filter_map(|n| { let s = c.GetFontFamily(n).ok()?.GetFamilyNames().ok()?; let (mut at, mut there) = (0, windows::core::BOOL(0)); let _ = s.FindLocaleName(w!("en-us"), &mut at, &mut there); if !there.as_bool() { at = 0; } let mut b = vec![0u16; s.GetStringLength(at).ok()? as usize + 1]; s.GetString(at, &mut b).ok()?; Some(String::from_utf16_lossy(&b[..b.len() - 1])) }).collect()
-    });
-    l.sort_by_key(|n| n.to_lowercase());
-    l.dedup();
-    l
-}
 /// One laid-out editor row, positions in UTF-16 units
 pub struct Row { l: IDWriteTextLayout, n: u32, pub wide: f32, /** Fixed pitch: width of a character */ even: Option<f32>, /** Cached picture of rows with emoji, which are slow to draw */ keeps: Option<f32>, pic: RefCell<Option<(f32, Color, ID2D1Bitmap)>> }
 /// Character width and row height of the editor font
@@ -388,7 +358,6 @@ impl Canvas<'_> {
         let shape = || -> windows::core::Result<ID2D1PathGeometry> { unsafe { let g = self.t.d2d.CreatePathGeometry()?; let s = g.Open()?; s.BeginFigure(v(first), D2D1_FIGURE_BEGIN_FILLED); for q in &p[1..] { s.AddLine(v(q)); } s.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN }); s.Close()?; Ok(g) } };
         if let Ok(g) = shape() { unsafe { match thick { Some(t) => self.on.DrawGeometry(&g, self.paint(c), t, &self.t.round), None => self.on.FillGeometry(&g, self.paint(c), None) } } }
     }
-    pub fn written(&self, w: &Written, at: (f32, f32), c: Color) { unsafe { self.on.DrawTextLayout(Vector2 { x: at.0, y: at.1 }, &w.0, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT); } }
     pub fn path(&self, p: &[(f32, f32)], c: Color, thick: f32) { for q in p.windows(2) { self.line(q[0], q[1], c, thick); } }
     pub fn ring(&self, x: f32, y: f32, radius: f32, part: f32, thick: f32, rest: Color, c: Color) {
         unsafe {

@@ -90,7 +90,7 @@ fn names(typed: &str, known: &[String], old: &[String]) -> Vec<Line> {
 /// Ours instead of a program that is not there, or that they replace. The rest of the line goes along.
 fn ours(what: &str, there: impl Fn(&str) -> bool) -> Option<&'static str> {
     let w = what.to_lowercase();
-    match w.strip_suffix(".exe").unwrap_or(&w) { "taskmgr" if cfg().on("key_tasks") => Some("--tasks"), "notepad" if cfg().on("notepad") => Some("--edit"), "wt" if !there("wt") => Some("--term"), "mspaint" | "pbrush" if !there("mspaint") => Some("--paint"), _ => None }
+    match w.strip_suffix(".exe").unwrap_or(&w) { "taskmgr" if cfg().on("key_tasks") => Some("--tasks"), "notepad" if cfg().on("notepad") => Some("--edit"), "wt" if !there("wt") => Some("--term"), _ => None }
 }
 /// The program, and what goes along with it
 fn parts(typed: &str) -> (String, String) {
@@ -230,7 +230,7 @@ mod tests {
         assert!(paths(r"C:\no such folder\x").is_empty() && paths("x").is_empty());
         assert_eq!(parts(r#""C:\Windows\explorer.exe" /e"#), (r"C:\Windows\explorer.exe".into(), "/e".into()));
         assert_eq!((parts(r"%SystemRoot%\System32"), parts("https://a.b/c d"), parts("ping -t x")), ((expand(r"%SystemRoot%\System32"), "".into()), ("https://a.b/c d".into(), "".into()), ("ping".into(), "-t x".into())));
-        assert_eq!((ours("MSPAINT.exe", |_| false), ours("mspaint", |_| true), ours("wt", |_| false), ours("cmd", |_| false)), (Some("--paint"), None, Some("--term"), None));
+        assert_eq!((ours("WT.exe", |_| false), ours("wt", |_| true), ours("cmd", |_| false)), (Some("--term"), None, None));
         let k = known_now();
         assert!(k.iter().any(|n| n.eq_ignore_ascii_case("cmd")) && k.iter().any(|n| n.eq_ignore_ascii_case("services.msc")), "{}", k.len());
     }

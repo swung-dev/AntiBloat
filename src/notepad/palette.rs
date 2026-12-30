@@ -15,7 +15,7 @@ pub enum Heard { Files(PathBuf, Vec<PathBuf>), Found(u64, Vec<Row>) }
 pub type Command = (&'static str, &'static str, fn(&mut Notepad));
 pub const COMMANDS: &[Command] = &[
     ("New tab", "Ctrl+N", |n| { n.blank(); n.paint(); }), ("Open a file", "Ctrl+O", |n| win::post(n.me, DIALOG, 0, 0)), ("Save", "Ctrl+S", |n| n.save(n.at)), ("Save as", "Ctrl+Shift+S", |n| win::post(n.me, DIALOG, n.sheet().id as usize, 0)), ("Save all", "", |n| n.save_all()), ("Close tab", "Ctrl+W", |n| n.close_tab(n.at)), ("Open the closed tab again", "Ctrl+Shift+T", |n| if let Some(p) = n.shut.pop() { n.open(&p); n.paint(); }),
-    ("Open in a second window", "", |n| n.apart()), ("Print", "", |n| n.print()),
+    ("Open in a second window", "", |n| n.apart()),
     ("Folder at the side", "Ctrl+B", |n| n.tree_turn()), ("Choose the folder", "", |n| win::post(n.me, DIALOG, FOLDER, 0)), ("Open a file of the folder", "Ctrl+P", |n| n.ask_for(Kind::Files)), ("Search in all files", "Ctrl+Shift+F", |n| n.ask_for(Kind::Inside)),
     ("Find", "Ctrl+F", |n| n.strip_open(Strip::Find)), ("Replace", "Ctrl+H", |n| n.strip_open(Strip::Replace)), ("Go to line", "Ctrl+G", |n| n.strip_open(Strip::Go)),
     ("Undo", "Ctrl+Z", |n| n.back(true)), ("Redo", "Ctrl+Y", |n| n.back(false)), ("Select next match", "Ctrl+D", |n| n.same(false)), ("Select all matches", "Alt+F3", |n| n.same(true)), ("Select the line", "Ctrl+L", |n| { n.sheet_mut().doc.mark_lines(); n.see(false); }),

@@ -270,21 +270,6 @@ pub struct Board {
 }
 impl Default for Board { fn default() -> Board { Board { size: None, sounds: vec![], others: None, hear: true, me: String::new(), mic: false, mic_id: String::new(), program: String::new(), loud: [100, 60, 100, 60], tone: [0, 0], hush: String::new(), stays: false, asked: false } } }
 
-/// What the tools of BloatPaint are set to
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(default)]
-pub struct Painter {
-    pub window: Option<(i32, i32, bool)>, pub size: u32, /** Percent */ pub hard: u32, pub solid: u32, pub tolerance: u32, /** A new selection: 0 instead, 1 added, 2 taken away, 3 only both */ pub how: u32, /** Soft edge of a selection */ pub soft: u32, /** Only what hangs together */ pub joined: bool, /** Looks at all layers */ pub all: bool,
-    /** Kind of the gradient, and whether it ends in nothing */ pub grad: u32, pub clear: bool, pub shape: u32, /** 0 line, 1 filled, 2 both */ pub fill: u32, pub corner: u32, pub arrow: bool, pub dashes: bool, /** Empty: Segoe UI */ pub font: String, pub letters: u32, pub bold: bool, pub italic: bool, pub under: bool, /** Lines between the pixels when they are large */ pub grid: bool, /** Of JPEG, percent */ pub quality: u32,
-}
-impl Default for Painter { fn default() -> Painter { Painter { window: None, size: 12, hard: 80, solid: 100, tolerance: 24, how: 0, soft: 0, joined: true, all: false, grad: 0, clear: false, shape: 0, fill: 0, corner: 0, arrow: true, dashes: false, font: String::new(), letters: 48, bold: false, italic: false, under: false, grid: true, quality: 92 } } }
-
-/// What was chosen for the last print
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(default)]
-pub struct Printing { pub window: Option<(i32, i32, bool)>, /** Empty: the one Windows uses */ pub printer: String, /** 0 none to 3 wide, for pictures and for text */ pub margin: [u32; 2], /** Points */ pub letters: u32, pub numbers: bool, pub head: bool }
-impl Default for Printing { fn default() -> Printing { Printing { window: None, printer: String::new(), margin: [1, 2], letters: 10, numbers: true, head: true } } }
-
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -326,8 +311,6 @@ pub struct Config {
     pub clip: Clip,
     pub term: Terminal,
     pub board: Board,
-    pub paint: Painter,
-    pub print: Printing,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,
