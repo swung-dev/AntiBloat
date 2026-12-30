@@ -5,6 +5,10 @@
 **Start**
 - New group "Bloat apps" below the pinned ones: Files, BloatTerm, BloatClip, BloatBoard, Notepad, Task Manager and AntiBloat in one place
 
+**Fixed**
+- An app that closed itself, for example Notepad during an update, could stay behind without a window and then not open again
+- Files, Notepad, BloatBoard, Task Manager and the settings now open a new window when the one that is there hangs
+
 **Removed**
 - BloatPaint, the print window and printing from Notepad. Pictures and documents stay as they are.
 

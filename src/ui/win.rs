@@ -44,6 +44,7 @@ extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // Can arrive while the view is borrowed
     if m == WM_NCCALCSIZE && w.0 == 1 && BARE.with(|b| b.borrow().contains(&(h.0 as isize))) { return frame_of(h, w, l); }
     if m == HERE { crate::sys::desktops::come(h); return LRESULT(0); }
+    if m == END { close(h); return LRESULT(0); }
     if m == WM_NCDESTROY { VIEWS.with(|v| v.borrow_mut().remove(&(h.0 as isize))); }
     // Reentrant message, leave it to Windows
     if let Some(answer) = view.as_ref().and_then(|v| v.try_borrow_mut().ok().and_then(|mut v| v.message(m, w, l))) {
@@ -205,7 +206,16 @@ pub fn stop(h: HWND, id: usize) { unsafe { let _ = KillTimer(Some(h), id); } }
 pub fn scale(h: HWND) -> f32 { unsafe { GetDpiForWindow(h).max(48) as f32 / 96.0 } }
 pub fn place(h: HWND, r: RECT, after: HWND, flags: SET_WINDOW_POS_FLAGS) { unsafe { let _ = SetWindowPos(h, Some(after), r.left, r.top, r.right - r.left, r.bottom - r.top, flags | SWP_NOACTIVATE); } }
 pub fn hide(h: HWND) { unsafe { let _ = ShowWindow(h, SW_HIDE); } }
-pub fn close(h: HWND) { unsafe { let _ = DestroyWindow(h); } }
+/// A window that closes itself in the middle of a message would never hear of its own end, and its process would stay without a window. So then it closes right after that message.
+pub fn close(h: HWND) { if find(h).is_some_and(|v| v.try_borrow_mut().is_err()) { post(h, END, 0, 0) } else { unsafe { let _ = DestroyWindow(h); } } }
+const END: u32 = APP + 191;
+/// Window of another process of ours that is there only once. One that is just starting gets a moment. `None`: it hangs or has no window, so there has to be a new one.
+pub fn other(class: &str) -> Option<HWND> {
+    let class = HSTRING::from(class);
+    for _ in 0..25 { if let Ok(h) = unsafe { FindWindowW(&class, None) } && !hangs(h) { return Some(h); } std::thread::sleep(std::time::Duration::from_millis(100)); }
+    None
+}
+pub fn hangs(h: HWND) -> bool { unsafe { IsHungAppWindow(h) }.as_bool() }
 pub fn visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
 pub fn class_of(h: HWND) -> String { let mut b = [0u16; 128]; let n = unsafe { GetClassNameW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
 pub fn title_of(h: HWND) -> String { let mut b = [0u16; 256]; let n = unsafe { GetWindowTextW(h, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
@@ -309,6 +319,18 @@ mod tests {
     impl View for Slow {
         fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None }
         fn frame(&mut self) -> bool { self.drawn.borrow_mut().push(self.glide.now()); std::thread::sleep(std::time::Duration::from_millis(70)); self.glide.moving() }
+    }
+    #[test]
+    fn a_window_hears_of_its_own_end() {
+        struct Brief { me: HWND, heard: Rc<RefCell<u32>> }
+        impl View for Brief { fn message(&mut self, m: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { match m { WM_NULL => { close(self.me); assert!(unsafe { IsWindow(Some(self.me)) }.as_bool(), "not in the middle of a message"); } WM_DESTROY => *self.heard.borrow_mut() += 1, _ => return None } DONE } }
+        crate::monkey::apart("end");
+        let heard = Rc::new(RefCell::new(0));
+        let (h, v) = open(Brief { me: HWND::default(), heard: heard.clone() }, floating("AntiBloat.Brief")).unwrap();
+        v.borrow_mut().me = h;
+        unsafe { SendMessageW(h, WM_NULL, None, None); }
+        crate::monkey::pump(40);
+        assert_eq!((*heard.borrow(), unsafe { IsWindow(Some(h)) }.as_bool()), (1, false));
     }
     #[test]
     fn the_last_picture_is_the_end() {

@@ -115,6 +115,8 @@ impl Dialog {
         self.kind == Kind::Open && ask().unwrap_or(false)
     }
 }
+/// Only the part before the ending is marked. Who types a whole name over it does not want the ending twice.
+fn once(typed: &str, was: &str) -> String { let Some(e) = Path::new(was).extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())) else { return typed.into() }; if typed.to_lowercase().ends_with(&format!("{e}{e}")) { typed[..typed.len() - e.len()].into() } else { typed.into() } }
 /// Endings of a type, when its name says them: "Pictures (*.png;*.jpg)". Empty: everything, or not known.
 fn endings(kind: &str) -> Vec<String> {
     let Some(a) = kind.rfind("(*") else { return vec![] };
@@ -170,7 +172,8 @@ impl Files {
     }
     pub(super) fn picked(&mut self) {
         let Some(p) = &self.pick else { return };
-        let (typed, kind, here) = (p.name.trim().to_string(), p.d.kind, self.here());
+        let (mut typed, kind, here) = (p.name.trim().to_string(), p.d.kind, self.here());
+        if kind == Kind::Save { typed = once(&typed, &p.d.name); }
         let names: Vec<String> = if typed.starts_with('"') { typed.split('"').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect() } else if typed.is_empty() { vec![] } else { vec![typed] };
         let mut l: Vec<PathBuf> = names.iter().map(|n| path_of(n, &here)).collect();
         match kind {
@@ -364,6 +367,7 @@ mod tests {
     }
     #[test]
     fn types_with_endings() {
+        assert_eq!([("mine.txt.txt", "note.txt"), ("mine.TXT.txt", "note.txt"), ("mine.txt", "note.txt"), ("a.tar.gz", "note.gz"), ("x", "note")].map(|(t, w)| once(t, w)), ["mine.txt", "mine.TXT", "mine.txt", "a.tar.gz", "x"]);
         assert_eq!((endings("Pictures (*.png;*.JPG)"), endings("Text (*.txt, *.log)"), endings("All (*.*)"), endings("Word"), endings("Odd (*.ba?)")), (vec![".png".to_string(), ".jpg".into()], vec![".txt".to_string(), ".log".into()], vec![], vec![], vec![]));
         assert_eq!((folder(r"C:\Windows"), folder(r"C:\no such one"), folder("whatever")), (Some(r"C:\Windows".into()), None, None));
     }

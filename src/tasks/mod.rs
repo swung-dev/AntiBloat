@@ -55,9 +55,8 @@ pub fn run(page: &str) {
     first_in_line();
     // The elevated instance replaces the normal one
     let admin = act::elevated();
-    if !crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok() {
-        if let Ok(h) = unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) } { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } win::call_over(h); }
-        return;
+    if (!crate::first(if admin { "AntiBloat.Tasks.Admin" } else { "AntiBloat.Tasks" }) || !admin && unsafe { FindWindowW(w!("AntiBloat.Tasks"), None) }.is_ok()) && let Some(h) = win::other("AntiBloat.Tasks") {
+        unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } } if let Some(p) = page { win::post(h, SAID + 1, p, 0); } return win::call_over(h);
     }
     let Ok((h, _view)) = window(0.0, page).inspect_err(|e| crate::log(&format!("tasks: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().tasks.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }

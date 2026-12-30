@@ -73,14 +73,13 @@ pub fn run(path: &str) {
     let path = path.trim_matches('"');
     // Single window. A second start opens a tab in it.
     let (first, (here, any)) = (crate::first("AntiBloat.Files"), crate::sys::windows::own("AntiBloat.Files"));
-    // On another virtual desktop a new window opens. `!first && !any`: the first instance is still starting.
-    if here.is_some() || !first && !any {
-        if let Some(h) = here {
-            let b: Vec<u16> = path.encode_utf16().collect();
-            let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
-            unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
-            win::focus(h);
-        }
+    // On another virtual desktop a new window opens. `!first && !any`: the first instance is still starting, or hangs.
+    let here = here.or_else(|| if !first && !any { win::other("AntiBloat.Files") } else { None });
+    if let Some(h) = here {
+        let b: Vec<u16> = path.encode_utf16().collect();
+        let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
+        unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
+        win::focus(h);
         return;
     }
     let Ok((h, _view)) = window(path, 0.0).inspect_err(|e| crate::log(&format!("files: {e}"))) else { return };

@@ -106,7 +106,7 @@ pub fn fetch(h: isize) {
 pub fn own(class: &str) -> (Option<HWND>, bool) {
     let class = windows::core::HSTRING::from(class);
     let (mut at, mut any) = (None, false);
-    while let Ok(h) = unsafe { FindWindowExW(None, at, &class, None) } { any = true; if super::desktops::is_here(h) { return (Some(h), true); } at = Some(h); }
+    while let Ok(h) = unsafe { FindWindowExW(None, at, &class, None) } { any = true; if super::desktops::is_here(h) && !crate::ui::win::hangs(h) { return (Some(h), true); } at = Some(h); }
     (None, any)
 }
 /// Same relative position on another monitor

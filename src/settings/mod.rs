@@ -109,9 +109,8 @@ pub fn run(page: &str) {
     let hello = match page { "hello" => Some(0), "keep" => Some(hello::STEPS - 1), _ => None };
     let page = if hello.is_some() { Some("hello") } else { PAGES.iter().map(|p| p.0).find(|p| !p.is_empty() && *p == page) };
     // Single window. A second start switches the page and brings it to the front.
-    if !crate::first("AntiBloat.Settings") {
-        if let Ok(h) = unsafe { FindWindowW(&HSTRING::from("AntiBloat.Settings"), None) } { let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); win::call_over(h); }
-        return;
+    if !crate::first("AntiBloat.Settings") && let Some(h) = win::other("AntiBloat.Settings") {
+        let n = page.and_then(|p| PAGES.iter().position(|x| x.0 == p)).map_or(0, |n| n + 1); win::post(h, win::APP + 72, n, 0); return win::call_over(h);
     }
     let s = win::screen_at(win::pointer());
     let (w, h) = ((1080.0 * s.scale) as i32, (740.0 * s.scale) as i32);
@@ -391,7 +390,7 @@ impl Settings {
             Act::Store(f) => sys::start(&format!("ms-windows-store://pdp/?{}={f}", if f.contains('_') { "PFN" } else { "ProductId" }), ""),
             Act::Close => self.work = None,
             // The installed copy opens a new window
-            Act::Install => match crate::install::install() { Ok(()) => unsafe { let _ = DestroyWindow(self.me); }, Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, count: None, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
+            Act::Install => match crate::install::install() { Ok(()) => win::close(self.me), Err(e) => { crate::log(&format!("install: {e}")); self.work = Some(Work { running: None, total: 1, done: 0, now: String::new(), said: vec![(false, e)], freed: 0, count: None, end: Some(News::End { made: 0, undone: 0, failed: 1, explorer: false, pc: false }), stores: vec![] }); } },
             Act::Follow(n) => if let Some(a) = self.follow.get(n).cloned() && !self.asking {
                 (self.asking, self.told) = (true, None);
                 let me = self.me.0 as isize;

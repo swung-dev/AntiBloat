@@ -42,7 +42,7 @@ pub fn renew() -> bool { let Some(h) = there() else { return false }; let seen =
 
 pub fn run() {
     unsafe { let _ = OleInitialize(None); }
-    if !crate::first("AntiBloat.BloatBoard") { if let Some(h) = there() { win::post(h, SHOW, 0, 0); win::call_over(h); } return; }
+    if !crate::first("AntiBloat.BloatBoard") && let Some(h) = win::other("AntiBloat.Board") { win::post(h, SHOW, 0, 0); return win::call_over(h); }
     let Ok(h) = made(0.0).inspect_err(|e| crate::log(&format!("board: {e}"))) else { return };
     unsafe { DragAcceptFiles(h, true); let _ = ShowWindow(h, if cfg().board.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);

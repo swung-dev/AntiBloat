@@ -105,13 +105,12 @@ pub fn run(paths: &[String]) {
     // Single window. A second start opens a tab in it.
     let (first, (here, any)) = (alone || crate::first("AntiBloat.Notepad"), if alone { (None, false) } else { sys::windows::own("AntiBloat.Notepad") });
     let alone = alone || any && here.is_none();
-    if here.is_some() || !first && !any {
-        if let Some(h) = here {
-            let b: Vec<u16> = paths.join("\n").encode_utf16().collect();
-            let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
-            unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
-            win::focus(h);
-        }
+    let here = here.or_else(|| if !first && !any { win::other("AntiBloat.Notepad") } else { None });
+    if let Some(h) = here {
+        let b: Vec<u16> = paths.join("\n").encode_utf16().collect();
+        let c = COPYDATASTRUCT { dwData: OPEN, cbData: b.len() as u32 * 2, lpData: b.as_ptr() as _ };
+        unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None); if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } }
+        win::focus(h);
         return;
     }
     let Ok((h, _view)) = window(&paths, 0.0, alone).inspect_err(|e| crate::log(&format!("notepad: {e}"))) else { return };
