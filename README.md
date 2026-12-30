@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.33.0.zip
+Get-FileHash .\AntiBloat-1.33.1.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -126,7 +126,7 @@ All goals keep the number of processes low and make the scans of Defender quiete
 
 - Programs behind it run at a lower priority, on the efficient cores if there are any, and Windows takes their memory first when it gets short
 - Windows uses its power mode "Best performance", if the PC is plugged in and has the Balanced plan
-- Programs that play or record sound, recorders, overlays, tools for mouse, keyboard and controller, and anti-cheat are left alone. The game is never touched, and neither are services or programs that run as administrator
+- Programs that play or record sound, recorders, overlays, tools for mouse, keyboard and controller, and anti-cheat are left alone. The boost never touches the game, nor services or programs that run as administrator
 - What was there before is written down first. It comes back as soon as another window is in front, and after a crash at the next start
 
 It is a part of the desktop and not a process of its own, so there is nothing more in the background. Not included, because I found no reliable measurement that shows a gain on current Windows: memory cleaners, network tweaks, timer resolution, `Win32PrioritySeparation` and "ultimate" power plans.

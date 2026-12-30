@@ -65,7 +65,7 @@ The page Optimize (`settings/optimize.rs`) is another way to choose from the sam
 
 The hub window receives shell hook, WinEvent and session notifications and posts them to the parts. Polling is only used where Windows has no event, e.g. GPU load. Windows repaint when their state string changes, and animation timers stop when nothing moves.
 
-The taskbar is hidden and the bar registers itself as an app bar. In full screen the bar hides but keeps its space. `ABN_FULLSCREENAPP` isn't reliable, so `taken()` checks the active window itself.
+The taskbar is hidden and the bar registers itself as an app bar. In full screen the bar hides but keeps its space. `ABN_FULLSCREENAPP` isn't reliable, so `taken()` checks the active window itself, and what lies behind it if that window is small. Some games in windowed full screen start where the free area starts, as large as the screen: `win::sunk` recognises them and `windows::lift` moves them to the corner of the screen, with one `SetWindowPos` from outside.
 
 Dropdowns (`hang.rs`) report their horizontal position to the bar, which interrupts its bottom line there. Both draw the same curve, so it looks like one outline.
 

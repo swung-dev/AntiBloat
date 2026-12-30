@@ -252,9 +252,18 @@ pub fn fills(h: HWND, s: &Screen) -> bool {
     unsafe {
         if h.is_invalid() || h == GetShellWindow() || h == GetDesktopWindow() { return false; }
         let r = rect_of(h);
-        r.left <= s.all.left && r.top <= s.all.top && r.right >= s.all.right && r.bottom >= s.all.bottom
+        (r.left <= s.all.left && r.top <= s.all.top && r.right >= s.all.right && r.bottom >= s.all.bottom || spans(h, s, s.all) || sunk(h, s))
             && !matches!(class_of(h).as_str(), "WorkerW" | "Progman" | "XamlExplorerHostIslandWindow" | "ForegroundStaging" | "Windows.UI.Core.CoreWindow") && visible(h)
     }
+}
+
+/// Some games in windowed full screen start where the free area starts: as large as the screen, but below the bar, with their lower edge outside
+pub fn sunk(h: HWND, s: &Screen) -> bool { (s.work.left, s.work.top) != (s.all.left, s.all.top) && spans(h, s, s.work) }
+/// Without a frame, as large as the screen, and in the corner of `at`. Unreal takes one line off its window while another one is in front.
+fn spans(h: HWND, s: &Screen, at: RECT) -> bool {
+    let (r, a) = (rect_of(h), s.all);
+    let plain = unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & (WS_CAPTION | WS_THICKFRAME).0 == 0;
+    plain && (r.left, r.top) == (at.left, at.top) && r.right - r.left >= a.right - a.left && r.bottom - r.top + 1 >= a.bottom - a.top
 }
 
 /// Brings a window of another of our processes here, also from another virtual desktop

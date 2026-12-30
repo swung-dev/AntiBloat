@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.33.1
+
+- Fixed: the bar stayed over games in windowed full screen, for example VALORANT. Such a game starts below the bar, so its lower edge was outside the screen as well. The bar goes away now, and the game's window is moved up to the edge.
+- A small window in front of a game or a film no longer brings the bar back. A maximised or snapped one still does.
+
 ## 1.33.0
 
 **Clips**

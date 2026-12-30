@@ -175,6 +175,22 @@ pub fn uncover(h: HWND) -> bool {
     }
 }
 
+/// Puts a game that hangs over the lower edge where the screen starts. The bar is hidden meanwhile.
+pub fn lift(h: HWND, s: &win::Screen) {
+    // A game that puts itself back at once is left alone after the fourth time
+    thread_local!(static WAS: std::cell::RefCell<HashMap<isize, (std::time::Instant, u32)>> = std::cell::RefCell::default());
+    if crate::DRY && process_of(h) != std::process::id() || !win::sunk(h, s) { return; }
+    let times = WAS.with_borrow_mut(|w| {
+        w.retain(|h, _| unsafe { IsWindow(Some(HWND(*h as _))) }.as_bool());
+        let e = w.entry(h.0 as isize).or_insert((std::time::Instant::now(), 0));
+        e.1 = if e.1 > 4 || e.0.elapsed().as_secs() < 2 { e.1 + 1 } else { 1 };
+        e.0 = std::time::Instant::now();
+        e.1
+    });
+    if times > 4 { return; }
+    unsafe { let _ = SetWindowPos(h, None, s.all.left, s.all.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }
+}
+
 /// Dark borders, and dark title bars for consoles. Gone when the window closes.
 pub fn tint(h: HWND, t: Option<&crate::ui::Theme>) {
     const NORMAL: u32 = 0xFFFF_FFFF;

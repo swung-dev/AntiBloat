@@ -359,7 +359,7 @@ impl Hub {
         // Also without a change, because full screen doesn't alter the list
         tell_all(REDRAW);
         if new && cfg().on("look_guest") { guest::meet(); }
-        if cfg().on("bar") { let mut again = false; for x in sh(|s| s.windows.clone()) { again |= open::uncover(HWND(x.h as _)); } if again { win::timer(self.me, SCAN, 250); } }
+        if cfg().on("bar") { let mut again = false; for x in sh(|s| s.windows.clone()) { let h = HWND(x.h as _); again |= open::uncover(h); open::lift(h, &win::screen_of(h)); } if again { win::timer(self.me, SCAN, 250); } }
         if cfg().on("arrange_auto") { let s = arrange::screens(&self.screens); if self.settled.is_empty() { self.settled = s.clone(); }
             if s == self.settled { let l = arrange::look(&sh(|x| x.windows.clone())); self.spots.insert(s, l); } }
         tray::stay_first();
@@ -865,11 +865,13 @@ fn job(w: usize, from: isize) {
     live::say(live::News { rank: 4, sign: SIGN, text: left, ms: 5000, part: Some(part), ink: live::Ink::Plain, act: Some(Rc::new(move || open::bring(HWND(from as _)))) });
 }
 fn taken(s: &win::Screen) -> bool { taken_by(s, unsafe { GetForegroundWindow() }, &sh(|x| x.windows.iter().map(|w| HWND(w.h as _)).collect::<Vec<_>>())) }
-/// `list`: windows in z-order, used while the focus is on another monitor
+/// `list`: windows in z-order. Used while the focus is on another monitor or on a small window over a game. Only a window that reaches up to the bar brings it back.
 fn taken_by(s: &win::Screen, front: HWND, list: &[HWND]) -> bool {
     let here = |h: HWND| { let (r, a) = (win::rect_of(h), s.all); let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2); x >= a.left && x < a.right && y >= a.top && y < a.bottom };
     let between = front.is_invalid() || matches!(win::class_of(front).as_str(), "XamlExplorerHostIslandWindow" | "ForegroundStaging");
-    win::fills(front, s) || (between || !here(front)) && list.iter().find(|h| here(**h)).is_some_and(|h| win::fills(*h, s))
+    let low = cfg().get("bar_edge") == "bottom";
+    let meets = |h: HWND| { let r = win::rect_of(h); if low { r.bottom >= s.work.bottom } else { r.top <= s.work.top } };
+    win::fills(front, s) || (between || !here(front) || list.contains(&front)) && list.iter().find(|h| here(**h) && (win::fills(**h, s) || meets(**h))).is_some_and(|h| win::fills(*h, s))
 }
 
 pub fn read_apps(hub: isize) {
@@ -1041,17 +1043,58 @@ mod tests {
         let window = |rect: RECT| { let h = win::open(Nothing, win::Style { class: "AntiBloat.Test", title: "x", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
         let (film, small, below) = (window(s.all), window(RECT { left: left + 50, top: top + 50, right: left + 700, bottom: top + 500 }), window(RECT { top: top + 36, ..s.all }));
         let far = window(RECT { left: right + 10, top, right: right + 500, bottom });
-        assert!(taken_by(&s, film, &[film]) && !taken_by(&s, small, &[small, film]) && !taken_by(&s, below, &[below, film]), "what is in front decides");
-        assert!(taken_by(&s, far, &[far, film]) && !taken_by(&s, far, &[far, small, film]), "the keyboard is on another screen");
+        let s = win::Screen { work: RECT { top: top + 36, ..s.all }, ..s };
+        assert!(taken_by(&s, film, &[film]) && taken_by(&s, small, &[small, film]) && !taken_by(&s, below, &[below, film]), "a small window in front of it doesn't bring the bar, a large one does");
+        assert!(!taken_by(&s, small, &[small, below, film]) && !taken_by(&s, small, &[small]) && !taken_by(&s, small, &[film]), "the film is behind a large window, there is none, or something of ours is in front");
+        assert!(taken_by(&s, far, &[far, film]) && taken_by(&s, far, &[far, small, film]) && !taken_by(&s, far, &[far, below, film]), "the keyboard is on another screen");
         assert!(taken_by(&s, HWND::default(), &[film]) && !taken_by(&s, HWND::default(), &[]), "nothing is in front for a moment");
         let bar = bar::open(s).unwrap();
         let shows = |list: &[HWND]| { sh(|x| x.windows = list.iter().map(|h| Window { h: h.0 as isize, title: String::new(), app: String::new(), exe: String::new() }).collect()); unsafe { SendMessageW(bar, REDRAW, None, None); } let v = win::find(bar).unwrap(); let t = std::time::Instant::now(); while v.borrow_mut().frame() { assert!(t.elapsed().as_secs() < 3, "it never rests"); crate::monkey::pump(5); } (win::visible(bar), win::rect_of(bar)) };
         let there = shows(&[]);
         assert!(there.0 && there.1.top == top, "{there:?}");
         assert_eq!(shows(&[film]), (false, there.1));
-        assert_eq!(shows(&[small, film]), there);
+        assert_eq!(shows(&[small, film]), (false, there.1));
+        assert_eq!(shows(&[below, film]), there);
         sh(|x| x.windows = vec![Window { h: film.0 as isize, title: String::new(), app: String::new(), exe: String::new() }]);
         assert!(!win::visible(bar::open(s).unwrap()), "a new bar while the film goes on");
+    }
+    /// VALORANT, as it was reported: 1920 x 1080 at 0,36
+    #[test]
+    fn a_game_below_the_bar_goes_up() {
+        crate::monkey::apart("game");
+        let s = crate::monkey::furnish(true, "dark");
+        let s = win::Screen { work: RECT { top: s.all.top + 36, ..s.all }, ..s };
+        let low = RECT { top: s.all.top + 36, bottom: s.all.bottom + 36, ..s.all };
+        let window = |style, rect| { let h = win::open(Nothing, win::Style { class: "AntiBloat.Test", title: "x", style, ex: WINDOW_EX_STYLE(0), rect, owner: None }).unwrap().0; unsafe { let _ = ShowWindow(h, SW_SHOWNA); } h };
+        let game = window(WS_POPUP | WS_MINIMIZEBOX, low);
+        assert!(win::fills(game, &s) && taken_by(&s, game, &[game]), "the bar goes although the game is not at the edge");
+        open::lift(game, &s);
+        crate::monkey::pump(20);
+        assert_eq!(win::rect_of(game), s.all);
+        assert!(win::fills(game, &s));
+        // One line less while a small window is in front, as measured there
+        let small = window(WS_POPUP, RECT { left: s.all.left + 50, top: s.all.top + 90, right: s.all.left + 700, bottom: s.all.top + 500 });
+        for top in [s.all.top, low.top] {
+            unsafe { let _ = SetWindowPos(game, None, low.left, top, s.all.right - s.all.left, s.all.bottom - s.all.top - 1, SWP_NOZORDER | SWP_NOACTIVATE); }
+            assert!(taken_by(&s, small, &[small, game]), "{top}");
+            open::lift(game, &s);
+            crate::monkey::pump(20);
+            assert_eq!(win::rect_of(game), RECT { bottom: s.all.bottom - 1, ..s.all });
+        }
+        unsafe { let _ = SetWindowPos(game, None, 0, 0, s.all.right - s.all.left, s.all.bottom - s.all.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
+        // Not a game: a frame, not as large as the screen, or somewhere else
+        for (style, rect) in [(WS_POPUP | WS_THICKFRAME, low), (WS_POPUP, RECT { bottom: s.all.bottom, ..low }), (WS_POPUP, RECT { top: low.top + 1, bottom: low.bottom + 1, ..low })] {
+            let h = window(style, rect);
+            let was = win::rect_of(h);
+            open::lift(h, &s);
+            crate::monkey::pump(20);
+            assert!(!win::fills(h, &s) && win::rect_of(h) == was, "{rect:?}");
+        }
+        // One that always goes back is left alone after a few times
+        let mut times = 0;
+        for _ in 0..20 { unsafe { let _ = SetWindowPos(game, None, low.left, low.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } open::lift(game, &s); crate::monkey::pump(5); times += (win::rect_of(game) == s.all) as i32; }
+        assert!((1..6).contains(&times), "{times}");
+        assert!(win::fills(game, &s), "the bar stays away all the same");
     }
     struct Nothing;
     impl View for Nothing { fn message(&mut self, _: u32, _: WPARAM, _: LPARAM) -> Option<LRESULT> { None } }
