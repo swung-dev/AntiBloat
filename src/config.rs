@@ -171,6 +171,7 @@ pub const OPTIONS: &[Opt] = &[
     o("files", "notepad", "Built-in Notepad", "Opens text files and takes the place of Windows' Notepad. Files of your code editor stay with it", Toggle, "on"),
     o("files", "notepad_keep", "Notepad keeps tabs and unsaved text", "Next time everything is there again. Off: it asks about each unsaved file when you close it", Toggle, "on"),
     o("files", "term", "Built-in terminal", "\"Terminal here\" opens BloatTerm. Off: Windows Terminal", Toggle, "on"),
+    o("files", "files_pick", "Files as the window to open and save", "In all programs, instead of the one of Windows. That one stays for programs with administrator rights and for those that add buttons of their own to it", Toggle, "off"),
     o("files", "files_view", "Default view", "Each folder remembers its own view and order", Choice(&[("list", "Details"), ("names", "List"), ("tiles", "Tiles"), ("small", "Small"), ("grid", "Medium"), ("large", "Large"), ("huge", "Extra large")]), "list"),
     o("files", "files_order", "Default order", "Downloads and Screenshots always begin with the newest", Choice(&[("name", "Name"), ("new", "Newest first")]), "name"),
     o("files", "files_ext", "File extensions", "Like .png in photo.png", Toggle, "on"),
@@ -334,6 +335,8 @@ pub struct Config {
     /// Locked catalogue entries. No level or button changes them.
     pub locked: Vec<String>,
     pub recent: Vec<String>,
+    /// Folder in which another program opened or saved something last
+    pub picked: Option<String>,
     /// What was run with Win + R, the last one first
     pub runs: Vec<String>,
     /// Version whose news were read, and the one that was announced in the bar

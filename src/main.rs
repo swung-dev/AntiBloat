@@ -96,6 +96,7 @@ fn main() {
         "--settings" => settings::run(arg(1)),
         "--follow" => for a in sys::follow::all().iter().filter(|a| a.name.eq_ignore_ascii_case(arg(1)) || arg(1) == "all" && !matches!(a.how, sys::follow::How::Discord(_))) { let r = if a.on == Some(true) { Ok(()) } else { sys::follow::set(a, true) }; log(&format!("follow {}: {}", a.name, r.err().unwrap_or("yes".into()))); },
         "--files" => files::run(arg(1)),
+        "--pick" => files::pick::run(arg(1)),
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
         "--paint" => paint::run(arg(1)),

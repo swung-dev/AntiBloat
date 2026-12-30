@@ -35,7 +35,7 @@ fn folder() -> String { std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into
 impl Files {
     pub(super) fn pane(&self) -> f32 { if cfg().on("files_details") && self.over.is_none() && self.w - WIDE - PANE > 620.0 && self.tab().place != Place::Home { PANE } else { 0.0 } }
     /// Everything right of the sidebar
-    pub(super) fn whole(&self) -> Rect { rect(WIDE + 2.0, TOP + TOOLS, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - FOOT) }
+    pub(super) fn whole(&self) -> Rect { rect(WIDE + 2.0, TOP + TOOLS, self.w - WIDE - 5.0 - self.pane(), self.h - TOP - TOOLS - FOOT - self.low()) }
     /// `other`: the pane with the second folder
     fn half(&self, other: bool) -> Rect { let a = self.whole(); let w = (a.w - 9.0) / 2.0; Rect { x: if self.right != other { a.x + w + 9.0 } else { a.x }, w, ..a } }
     pub(super) fn beside_room(&self) -> Option<Rect> { self.beside.filter(|_| self.over.is_none()).map(|_| self.half(true)) }
@@ -86,9 +86,10 @@ impl Files {
             c.fade.set(1.0);
             self.paint_empty(&k);
             self.paint_beside(&k);
-            if pane > 0.0 { self.paint_pane(&k, rect(w - pane + 2.0, TOP + TOOLS, pane - 8.0, h - TOP - TOOLS - FOOT)); }
+            if pane > 0.0 { self.paint_pane(&k, rect(w - pane + 2.0, TOP + TOOLS, pane - 8.0, h - TOP - TOOLS - FOOT - self.low())); }
             self.paint_foot(&k, w - pane);
-            if self.over.is_none() { self.paint_pill(&k); } else { k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Side(_))); self.paint_over(&k); }
+            self.paint_pick(&k);
+            if self.over.is_none() { if self.pick.is_none() { self.paint_pill(&k); } } else { k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Side(_))); self.paint_over(&k); }
             self.paint_tools(&k);
             self.paint_tabs(&k);
             self.paint_peek(&k);
@@ -192,7 +193,7 @@ impl Files {
         };
         let parts = self.side.windows(2).filter(|w| w[0].3 != w[1].3).count() + 2;
         let rows = (self.side.len() + 1) as f32 * side() + self.drives.len() as f32 * 31.0;
-        let air = ((self.h - FOOT - y - rows) / parts as f32).clamp(1.0, 10.0).floor();
+        let air = ((self.h - FOOT - self.low() - y - rows) / parts as f32).clamp(1.0, 10.0).floor();
         for (n, (p, name, s, part)) in self.side.iter().enumerate() {
             if n > 0 && self.side[n - 1].3 != *part { y += air; }
             row(n, y, s, name, if n == 0 { *place == Place::Home } else { *place == Place::Dir(p.clone()) }, side());
@@ -200,7 +201,7 @@ impl Files {
         }
         y += air;
         for (n, d) in self.drives.iter().enumerate() {
-            if y > self.h - 72.0 { break; }
+            if y > self.h - 72.0 - self.low() { break; }
             row(self.side.len() + n, y, if d.stick { "\u{E88E}" } else { "\u{EDA2}" }, &d.name, *place == Place::Dir(d.path.clone()), 30.0);
             let bar = rect(33.0, y + 23.0, WIDE - 46.0, 2.0);
             let part = 1.0 - d.free as f32 / d.all.max(1) as f32;
@@ -421,7 +422,7 @@ impl Files {
 
     fn paint_foot(&self, k: &Kit, right: f32) {
         let (tab, t) = (self.tab(), k.t);
-        let y = self.h - FOOT;
+        let y = self.h - FOOT - self.low();
         if tab.place == Place::Home { return; }
         let mut s = many(tab.items.len());
         if let Some(q) = Some(self.find.trim()).filter(|q| !q.is_empty() && !matches!(tab.place, Place::Find(..))) { s = format!("{s} with \u{201C}{q}\u{201D}"); }

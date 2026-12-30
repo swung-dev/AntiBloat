@@ -9,6 +9,7 @@ pub mod list;
 pub mod ops;
 mod paint;
 mod peek;
+pub mod pick;
 
 use crate::{
     config::{self, cfg},
@@ -47,7 +48,7 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize), /** Title of a group */ Fold(usize) }
+enum Hit { /** The row for choosing a file: name, type, yes, no, Windows' own window */ Pick(usize), Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize), /** Title of a group */ Fold(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
@@ -57,6 +58,7 @@ struct Watch(isize);
 impl Drop for Watch { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self.0 as _)); } } }
 
 struct Files {
+    /** Another program opens or saves with it */ pick: Option<pick::Pick>,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, tabs: Vec<Tab>, tab: usize, hots: Vec<(Rect, Hit)>, hover: Option<Hit>,
     /** Path, name, icon, group */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** Hidden extension while renaming */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
@@ -84,7 +86,14 @@ pub fn run(path: &str) {
     let Ok((h, _view)) = window(path, 0.0).inspect_err(|e| crate::log(&format!("files: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().window.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
-    win::run(|m| match m.message {
+    win::run(after);
+    unsafe { let _ = RevokeDragDrop(h); }
+    shell::forget_all();
+    win::forget();
+}
+/// What cannot be done inside of the view, because it blocks
+fn after(m: &MSG) -> bool {
+    match m.message {
         DRAG => {
             let l = with(m.hwnd, |f| { f.fell = None; f.chosen() }).unwrap_or_default();
             if !l.is_empty() {
@@ -96,13 +105,11 @@ pub fn run(path: &str) {
         }
         NATIVE => { if let Some((l, d)) = with(m.hwnd, |f| (f.chosen(), f.tab().place.dir().map(Path::to_path_buf))) { ops::windows_menu(m.hwnd, &l, d.as_deref(), win::pointer()); } true }
         _ => false,
-    });
-    unsafe { let _ = RevokeDragDrop(h); }
-    shell::forget_all();
-    win::forget();
+    }
 }
 /// `scale`: only for tests, 0 uses the screen's
-fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> {
+fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> { window_as(path, scale, "AntiBloat.Files", "Files", None) }
+fn window_as(path: &str, scale: f32, class: &'static str, title: &'static str, pick: Option<pick::Pick>) -> windows::core::Result<(HWND, Rc<std::cell::RefCell<Files>>)> {
     let mut s = win::screen_at(win::pointer());
     if scale > 0.0 { s.scale = scale; }
     let size = cfg().window.filter(|_| scale == 0.0).map_or((900.0, 580.0), |w| ((w.0 as f32).max(600.0), (w.1 as f32).max(340.0)));
@@ -111,7 +118,9 @@ fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::
     crate::ui::draw::windows_font();
     let mut v = Files::new();
     v.scale = s.scale;
-    let style = win::Style { class: "AntiBloat.Files", title: "Files", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
+    let picks = pick.is_some();
+    v.pick = pick;
+    let style = win::Style { class, title, style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
     let (h, v) = win::open(v, style)?;
     {
         let mut v = v.borrow_mut();
@@ -125,7 +134,7 @@ fn window(path: &str, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::
             let _ = RegisterDragDrop(h, &t);
         }
         v.sidebar();
-        let old = cfg().tabs.clone();
+        let old = if picks { vec![] } else { cfg().tabs.clone() };
         if !old.is_empty() { config::change(|c| c.tabs.clear()); }
         for t in &old { v.visit(t); }
         if old.is_empty() || !path.is_empty() { v.visit(path); }
@@ -185,7 +194,7 @@ impl Files {
         let z = Glide::at(0.0);
         Files {
             me: HWND::default(), scale: 1.0, w: 0.0, h: 0.0, surface: Surface::default(), tabs: vec![], tab: 0, hots: vec![], hover: None, side: vec![], drives: vec![],
-            view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
+            pick: None, view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
             press: None, frame: None, before: HashSet::new(), flip: false, bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
         }
     }
@@ -217,7 +226,7 @@ impl Files {
         std::thread::spawn(move || win::post(HWND(me as _), SIDE, Box::into_raw(Box::new(list::drives())) as usize, 0));
     }
 
-    fn remember(&self) { let now = win::size_to_keep(self.me, &self.full, self.scale); if now.is_some() && cfg().window != now { config::change(|c| c.window = now); } }
+    fn remember(&self) { if self.pick.is_some() { return; } let now = win::size_to_keep(self.me, &self.full, self.scale); if now.is_some() && cfg().window != now { config::change(|c| c.window = now); } }
 
     /// Opens a path in a new tab. For a file: its folder with the file selected.
     fn visit(&mut self, s: &str) {
@@ -348,10 +357,12 @@ impl Files {
         // List view has no room for group titles
         let (hidden, by, down, apart) = (cfg().on("files_hidden"), self.by, self.down, self.apart && self.view != See::List);
         let q = self.find.trim().to_lowercase();
+        let pick = self.pick.take();
+        let fits = |i: &Item| pick.as_ref().is_none_or(|p| p.fits(i));
         let t = self.tab_mut();
         let at = t.items.get(t.at).map(|i| i.path.clone());
         let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
-        let mut l: Vec<Rc<Item>> = t.all.iter().filter(|i| (hidden || !i.hidden) && { let n = i.name.to_lowercase(); words.iter().all(|w| n.contains(w)) }).cloned().collect();
+        let mut l: Vec<Rc<Item>> = t.all.iter().filter(|i| (hidden || !i.hidden) && fits(i) && { let n = i.name.to_lowercase(); words.iter().all(|w| n.contains(w)) }).cloned().collect();
         list::sort(&mut l, by, down);
         t.groups = if apart { list::group(&mut l, by, down) } else { vec![] };
         t.items = l;
@@ -359,6 +370,7 @@ impl Files {
         if let Some(p) = at { t.at = t.items.iter().position(|i| i.path == p).unwrap_or(t.at); }
         t.at = t.at.min(t.items.len().saturating_sub(1));
         t.anchor = t.anchor.min(t.items.len().saturating_sub(1));
+        self.pick = pick;
     }
     fn arrived(&mut self, (turn, r): Answer) {
         let Some(n) = self.tabs.iter().position(|t| t.turn == turn) else { return };
@@ -402,6 +414,7 @@ impl Files {
     fn all(&mut self) { let l = (0..self.tab().items.len()).filter(|n| !self.away(*n)).map(|n| self.tab().items[n].path.clone()).collect(); self.tab_mut().chosen = l; self.weigh(); self.pill(); self.paint(); }
     fn pill(&mut self) { let on = !self.tab().chosen.is_empty() && !matches!(self.tab().place, Place::Home); self.pill.go(on as i32 as f32, 170.0); win::animate(self.me); }
     fn weigh(&mut self) {
+        self.name_it();
         let l = self.chosen_items();
         let [i] = &l[..] else { return };
         if !i.dir || !cfg().on("files_details") || self.weight.as_ref().is_some_and(|w| w.0 == i.path) { return; }
@@ -413,12 +426,13 @@ impl Files {
 
     fn open(&mut self, p: &Path, new_tab: bool) {
         let to = if p.is_dir() { Some(p.to_path_buf()) } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { list::target(p).filter(|t| t.is_dir()) } else { None };
-        match to { Some(d) if new_tab => self.open_tab(Place::Dir(d)), Some(d) => self.go(Place::Dir(d)), None => start(p) }
+        match to { Some(d) if new_tab => self.open_tab(Place::Dir(d)), Some(d) => self.go(Place::Dir(d)), None if self.pick.is_some() => self.picked(), None => start(p) }
     }
     fn open_chosen(&mut self, new_tab: bool) {
         if self.tab().place == Place::Bin { return; }
         let l = self.chosen();
         if let [p] = &l[..] { let p = p.clone(); return self.open(&p, new_tab); }
+        if self.pick.is_some() { return self.picked(); }
         // Refuse to open too many at once
         for p in l.iter().take(15) { if p.is_dir() { self.open_tab(Place::Dir(p.clone())) } else { start(p) } }
     }
@@ -477,7 +491,7 @@ impl Files {
     }
     fn write_in(&mut self, f: &'static str) { self.typing = f; Field::beat(self.me, !f.is_empty()); }
     fn stop_typing(&mut self) { self.naming = None; self.write_in(""); }
-    fn line(&mut self) -> &mut Field { match self.typing { "address" => &mut self.address, "name" => &mut self.name, t if t.starts_with("many") => match &mut self.over { Some(over::Over::Many(m)) => &mut m.fields[t.as_bytes()[4] as usize - 48], _ => &mut self.find }, _ => &mut self.find } }
+    fn line(&mut self) -> &mut Field { match self.typing { "pick" if self.pick.is_some() => self.pick.as_mut().map(|p| &mut p.name).unwrap_or(&mut self.find), "address" => &mut self.address, "name" => &mut self.name, t if t.starts_with("many") => match &mut self.over { Some(over::Over::Many(m)) => &mut m.fields[t.as_bytes()[4] as usize - 48], _ => &mut self.find }, _ => &mut self.find } }
     fn edited(&mut self, d: Did) { if d == Did::Changed && self.typing.starts_with("many") { self.many_typed(); }
         if d == Did::Changed && self.typing == "find" { self.tab_mut().scroll.jump(0.0); self.arrange(); self.pill(); }
         if d != Did::No { self.paint(); } }
@@ -509,6 +523,7 @@ impl Files {
                 self.paint();
             }
             "name" => self.renamed(),
+            "pick" => self.picked(),
             "find" => {
                 let q = self.find.trim().to_string();
                 let d = self.here();
@@ -524,6 +539,7 @@ impl Files {
     fn whole_screen(&mut self) { win::whole(self.me, &mut self.full); }
     fn act(&mut self, h: Hit, new_tab: bool) {
         match h {
+            Hit::Pick(n) => self.pick_act(n),
             Hit::Tab(n) => self.show_tab(n), Hit::TabClose(n) => self.close_tab(n), Hit::NewTab => { self.open_tab(Place::Home); self.paint(); }
 Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(if n == self.tab { sign::CHECK } else { "" }, &t.place.title(), move |f| { f.show_tab(n); f.paint(); })).collect(), win::pointer(), false),
             Hit::Min => unsafe { let _ = ShowWindow(self.me, SW_MINIMIZE); },
@@ -689,7 +705,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
     fn button_down(&mut self, at: (f32, f32), double: bool) {
         let hit = self.hit(at);
         if let Some(Hit::Edge(n)) = hit { if double { config::change(|c| c.columns = None); return self.paint(); } self.edge = Some((n, at.0, self.columns()[n])); unsafe { SetCapture(self.me); } return; }
-        let field = match &hit { Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(n) => many::FIELDS[*n - 20], Some(Hit::Find) => "find", Some(Hit::Name) => "name", Some(Hit::Address) if self.typing == "address" => "address", _ => "" };
+        let field = match &hit { Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(n) => many::FIELDS[*n - 20], Some(Hit::Pick(0)) => "pick", Some(Hit::Find) => "find", Some(Hit::Name) => "name", Some(Hit::Address) if self.typing == "address" => "address", _ => "" };
         if !field.is_empty() { if self.typing != field { if self.typing == "name" { self.renamed(); } self.write_in(field); } self.line().down(at.0, double); unsafe { SetCapture(self.me); } return self.paint(); }
         if self.typing == "name" { self.renamed(); } else if !self.typing.is_empty() && hit != Some(Hit::FindClear) { self.write_in(""); }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
@@ -776,6 +792,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
         if self.over.is_some() && !alt && !ctrl && self.over_key(k) { return true; }
         if !self.typing.is_empty() && !alt {
             match k {
+                VK_ESCAPE if self.typing == "pick" => { self.answer(None); return true; }
                 VK_ESCAPE => { if self.typing == "find" { self.find.clear(); self.arrange(); } self.stop_typing(); self.paint(); return true; }
                 VK_RETURN => { self.entered(); return true; }
                 VK_DOWN if self.typing == "find" => { self.write_in(""); if !self.tab().items.is_empty() { self.choose(0, false, false); } self.paint(); return true; }
@@ -818,6 +835,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             VK_F2 => self.rename(), VK_DELETE => self.delete(shift),
             VK_RETURN => self.open_chosen(ctrl), VK_BACK => self.step(true),
             VK_ESCAPE if self.full.is_some() && self.tab().chosen.is_empty() => self.whole_screen(),
+            VK_ESCAPE if self.pick.is_some() => self.answer(None),
             VK_ESCAPE => { self.cut.clear(); self.none(); self.paint(); }
             VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT => { let (x, y) = match k { VK_DOWN => (0, 1), VK_UP => (0, -1), VK_LEFT => (-1, 0), _ => (1, 0) }; let by = self.beside(x, y) - self.tab().at as isize; if by != 0 || self.tab().chosen.is_empty() { go(self, if by == 0 { 1 } else { by }) } }
             VK_HOME => go(self, -(n as isize) - 1), VK_END => go(self, n as isize + 1), VK_NEXT => go(self, page), VK_PRIOR => go(self, -page),
@@ -952,6 +970,10 @@ impl View for Files {
                 win::post(self.me, WM_CLOSE, 0, 0);
             }
             WM_DEVICECHANGE => { self.sidebar(); return None; }
+            pick::BACK => self.answered(w.0 == 2),
+            pick::MANY => { if let Some(p) = &mut self.pick { p.many = true; } }
+            WM_CLOSE if self.pick.as_ref().is_some_and(|p| !p.over && p.d.there()) => self.answer(None),
+            WM_TIMER if w.0 == pick::LOOK => self.pick_look(),
             WM_TIMER => match w.0 { BLINK => if self.typing.is_empty() { Field::beat(self.me, false) } else { self.paint() }, SCANS => if matches!(&self.over, Some(over::Over::Space(s)) if s.root.is_none()) { self.paint() } else { win::stop(self.me, SCANS) }, TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); } _ => return None },
             READ => { let a = *unsafe { Box::from_raw(w.0 as *mut Answer) }; self.arrived(a); }
             CHANGED if self.beside.is_some_and(|b| self.tabs[b].turn == w.0 as u64) => self.load_beside(),
@@ -1005,12 +1027,12 @@ impl View for Files {
             WM_CHAR => { let c = w.0 as u32; if !self.typing.is_empty() { let d = self.line().char(c); self.edited(d); } else if c > 32 && c != 127 && !win::held(VK_CONTROL) && let Some(c) = char::from_u32(c) { self.jump(c); } }
             EDIT => { let me = self.me; let d = self.line().command(w.0, me); self.edited(d); }
             WM_IME_STARTCOMPOSITION => { let (me, k) = (self.me, self.scale); if !self.typing.is_empty() { self.line().compose(me, k, 0.0); } return None; }
-            WM_DESTROY => { self.remember(); unsafe { PostQuitMessage(0); } }
+            WM_DESTROY => { self.remember(); if self.pick.is_none() || !crate::DRY { unsafe { PostQuitMessage(0); } } }
             _ => return None,
         }
         DONE
     }
-    fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, Some(Hit::Edge(_)) => IDC_SIZEWE, Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(&n) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_) | Hit::Beside(_)) => IDC_ARROW, _ => IDC_HAND } }
+    fn cursor(&self, l: LPARAM) -> PCWSTR { match self.hit(win::spot(l, self.scale)) { Some(Hit::Find | Hit::Name | Hit::Pick(0)) => IDC_IBEAM, Some(Hit::Address) => IDC_IBEAM, Some(Hit::Edge(_)) => IDC_SIZEWE, Some(Hit::Over(n)) if matches!(self.over, Some(over::Over::Many(_))) && (20..23).contains(&n) => IDC_IBEAM, None | Some(Hit::Item(_) | Hit::Bar | Hit::Tab(_) | Hit::Beside(_)) => IDC_ARROW, _ => IDC_HAND } }
     fn touched(&mut self) { self.paint(); }
     fn frame(&mut self) -> bool { let on = if let Some((_, at)) = self.frame { self.pull_frame(at) } else { self.paint(); false }; on || self.pill.moving() || self.come.moving() || self.tabs.get(self.tab).is_some_and(|t| t.scroll.moving()) }
 }

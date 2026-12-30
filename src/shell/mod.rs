@@ -814,11 +814,24 @@ impl Front {
         if on && thread != 0 { self.hook.set(unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(event), id, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) }); }
     }
 }
+/// Files takes the place of a dialog for opening and saving. The process that does it is watched: without an answer Windows' own window is shown again.
+fn pick(h: HWND) {
+    use crate::files::pick::*;
+    if crate::DRY || !is_one(h) || !hide(h) { return; }
+    let h = h.0 as isize;
+    std::thread::spawn(move || {
+        let r = std::env::current_exe().and_then(|me| std::process::Command::new(me).args(["--pick", &h.to_string()]).spawn()).and_then(|mut c| c.wait());
+        if let Err(e) = &r { crate::log(&format!("files for a dialog: {e}")); }
+        if hidden(HWND(h as _)) { reveal(HWND(h as _)); }
+    });
+}
 extern "system" fn event(_: HWINEVENTHOOK, e: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
     // Windows mixes every step of the mouse into the events of the active window, 1000 a second with a fast one. So nobody listens while it moves, and a look now and then is enough.
     if object == OBJID_CURSOR.0 { return AHEAD.with(|f| if !f.hook.get().is_invalid() { f.listen(false); f.pointer.set(win::pointer()); win::timer(sh(|s| s.hub), GLANCE, 250); }); }
     if object != 0 { return; }
     if e == EVENT_OBJECT_SHOW { if (cfg().on("dock") || cfg().on("bar") && cfg().get("bar_windows") != "off") && matches!(win::class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && open::process_of(h) != std::process::id() { win::hide(h); } return; }
+    // Comes before the window can be seen
+    if e == EVENT_SYSTEM_FOREGROUND && !win::visible(h) && cfg().on("files_pick") { pick(h); }
     // Ignore child objects
     if e == EVENT_OBJECT_LOCATIONCHANGE && h != unsafe { GetForegroundWindow() } { return; }
     let hub = sh(|s| s.hub);
