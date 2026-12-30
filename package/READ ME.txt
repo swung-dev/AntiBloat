@@ -25,6 +25,9 @@ A terminal with tabs. In Files: right click, "Terminal here". Ctrl + Shift + T o
 BLOATBOARD
 A soundboard. To be heard in calls you need Voicemeeter or VB-CABLE: choose its input in BloatBoard and its output as microphone in Discord.
 
+BLOATPAINT
+Pictures with layers. In Files: right click on a picture, "Edit in BloatPaint". Save as .ora to keep the layers.
+
 KEYS
 Windows key ......... Start
 Alt + Space ......... Panel

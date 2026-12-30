@@ -242,6 +242,8 @@ impl Window {
     fn hit(&self, at: (f32, f32)) -> Option<Hit> { self.hots.iter().rev().find(|h| h.0.has(at)).map(|h| h.1) }
     fn sound(&self, n: usize) -> Option<u32> { cfg().board.sounds.get(n).map(|s| s.id) }
     fn change(&mut self, id: u32, f: impl FnOnce(&mut Noise)) { self.set(|b| if let Some(s) = b.sounds.iter_mut().find(|s| s.id == id) { f(s); }); }
+    /// Percent, 200 at most, also while it plays
+    fn louder(&mut self, id: u32, v: f32) { self.engine.louder(id as usize, v / 100.0); keep(|b| if let Some(s) = b.sounds.iter_mut().find(|s| s.id == id) { s.loud = v as u32; }); }
     fn act(&mut self, h: Hit) {
         if !matches!(h, Hit::HushKey) && self.picks.take().is_some() { self.claim(); }
         match h {
@@ -275,7 +277,7 @@ impl Window {
         let mut l = vec![
             self.entry("\u{E765}", if s.key.is_empty() { "Give it a key" } else { "Another key" }, move |v| v.pick(id)),
             self.entry("\u{E70F}", "Rename", move |v| { let mut f = Field::default(); f.put(&s.name); f.all(); v.names = Some((id, f)); Field::beat(v.me, true); v.paint(); }),
-            Item { live: Some((menu::Live::Slide(s.loud as f32 / 200.0, 0.5), Box::new(move |x| if let menu::Live::Slide(v, _) = x { with(HWND(me as _), |w| { w.engine.louder(id as usize, v * 2.0); keep(|b| if let Some(s) = b.sounds.iter_mut().find(|s| s.id == id) { s.loud = (v * 200.0) as u32; }); }); }))), ..item(sign::SOUND[2], "Volume", || {}) },
+            Item { live: Some((menu::Live::Slide(s.loud as f32, 200.0), Box::new(move |x| if let menu::Live::Slide(v, _) = x { with(HWND(me as _), |w| w.louder(id, v)); }))), ..item(sign::SOUND[2], "Volume", || {}) },
             line(), tick("Over and over", s.loops, |s, on| s.loops = on), line(),
         ];
         for (a, name) in ["Pressed again: it stops", "Pressed again: from the start", "Pressed again: on top of itself"].into_iter().enumerate() { l.push(self.entry(if s.again == a as u32 { sign::CHECK } else { "" }, name, move |v| v.change(id, |s| s.again = a as u32))); }
@@ -477,7 +479,13 @@ mod tests {
             v.slide(0, v.w);
             v.slide(4, 0.0);
             assert_eq!((cfg().board.loud[0], cfg().board.tone[0]), (150, -18));
+            // The slider in the menu of a sound works in percent, like all others
+            v.louder(1, 130.0);
+            assert_eq!(cfg().board.sounds[0].loud, 130);
+            v.menu(0);
         });
+        assert_eq!(menu::slider("Volume"), Some((130.0, 200.0)));
+        win::close(menu::window());
         let d2 = |n: &str, main| Device { id: n.into(), name: n.into(), main };
         assert_eq!(cable(&[d2("Speakers", true), d2("CABLE Input (VB-Audio)", false), d2("Voicemeeter Input (VB)", false)]).map(|d| d.id.as_str()), Some("Voicemeeter Input (VB)"));
         assert!(cable(&[d2("Speakers", true)]).is_none());

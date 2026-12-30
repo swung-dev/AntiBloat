@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.35.0.zip
+Get-FileHash .\AntiBloat-1.36.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -267,6 +267,14 @@ Windows itself still opens its own console when another program starts one. Anti
 
 A soundboard with keys that work in games. It needs no driver of its own: choose the input of Voicemeeter or VB-CABLE as the device for the others, and its output as the microphone in Discord. Your real microphone and the sound of one program can be mixed in.
 
+### BloatPaint
+
+<img src="docs/images/paint.png" alt="BloatPaint with a picture of four layers" width="820">
+
+A picture editor with layers. 21 tools, 18 ways to mix layers, 70 effects with a live preview, and up to 200 steps back. A picture that is pasted or dropped in becomes its own layer, which can be moved, scaled and turned.
+
+It opens everything the viewer shows, and PSD files with 8 or 16 bits in RGB or grey. Text layers, masks and layer effects of a PSD are read as plain pixels or left out. Projects are saved as OpenRaster (`.ora`), which Krita and GIMP open too. PNG, JPEG, BMP and TIFF are saved in one layer.
+
 ### Blur a clip
 
 <img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
@@ -326,6 +334,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 
 **BloatTerm:** Ctrl + Shift + T new tab, Ctrl + Shift + W close, Ctrl + Tab next tab, Ctrl + Shift + D split, Alt + Shift + plus / minus split beside / below, Alt + arrows go to a split, Alt + Shift + arrows resize it, Ctrl + Shift + F find, Ctrl + Shift + N new window, Ctrl + Shift + K clear, Ctrl + plus / minus / 0 size, Ctrl + V paste, F11 full screen. Alt while marking marks a block
+
+**BloatPaint:** one letter for each tool: M move, H look around, S rectangle, D ellipse, L by hand, W alike, R crop, K colour, B brush, P pencil, E eraser, F fill, G gradient, C copy from another place, U blur, J lighten, N darken, O shape, I line, T text, Z zoom. X swaps the colours, [ and ] change the size, Space moves the picture, the wheel zooms. Shift keeps squares, circles and angles even
 
 **Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 

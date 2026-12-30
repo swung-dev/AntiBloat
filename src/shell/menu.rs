@@ -66,6 +66,14 @@ pub fn show_until(items: Vec<Item>, at: POINT, up: bool, done: Option<Box<dyn Fn
 
 #[cfg(test)]
 pub fn window() -> HWND { HWND(OPEN.get() as _) }
+/// Value and end of the slider with this name in the open menu
+#[cfg(test)]
+pub fn slider(name: &str) -> Option<(f32, f32)> {
+    let v = win::find(HWND(OPEN.get() as _))?;
+    let mut v = v.borrow_mut();
+    let m = unsafe { &mut *(&mut *v as *mut dyn View as *mut Menu) };
+    m.items.iter().find(|i| i.text == name).and_then(|i| match i.live { Some((Live::Slide(v, most), _)) => Some((v, most)), _ => None })
+}
 #[cfg(test)]
 pub fn lines() -> Vec<String> {
     let Some(v) = is_open().then(|| win::find(HWND(OPEN.get() as _))).flatten() else { return vec![] };

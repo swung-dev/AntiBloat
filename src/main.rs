@@ -11,6 +11,7 @@ mod film;
 mod monkey;
 mod install;
 mod notepad;
+mod paint;
 mod settings;
 mod shell;
 mod sys;
@@ -96,6 +97,7 @@ fn main() {
         "--files" => files::run(arg(1)),
         "--view" => viewer::run(arg(1), arg(2) == "edit"),
         "--board" => board::run(),
+        "--paint" => paint::run(arg(1)),
         "--term" => term::run(&args[1..]),
         "--clip" => bloatclip::run(if args.len() > 1 { arg(1) } else { "open" }),
         "--tasks" => tasks::run(arg(1)),

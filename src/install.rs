@@ -9,7 +9,7 @@ fn local() -> PathBuf { PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or
 fn home() -> PathBuf { local().join(r"Programs\AntiBloat") }
 fn link() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs\AntiBloat.lnk") }
 /// Links in the start menu: name, start option, what it is, number of the icon
-const APPS: [(&str, &str, &str, i32); 3] = [("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7)];
+const APPS: [(&str, &str, &str, i32); 4] = [("BloatClip", "--clip", "Replay and recording of AntiBloat", 5), ("BloatTerm", "--term", "Terminal of AntiBloat", 6), ("BloatBoard", "--board", "Soundboard of AntiBloat", 7), ("BloatPaint", "--paint", "Pictures with layers, of AntiBloat", 8)];
 pub fn installed() -> bool { std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d == home())) }
 
 /// The page of AntiBloat in Windows' settings where it can be made the default app

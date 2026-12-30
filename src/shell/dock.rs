@@ -146,7 +146,7 @@ impl Dock {
         let mut old = std::mem::take(&mut self.list);
         let mut entry = |id: &str, pinned: bool| {
             // Look up names every time, the app list is empty right after the start
-            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:clip" => "BloatClip", "own:term" => "BloatTerm", "own:board" => "BloatBoard", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
+            let name = match id { "own:view" => "Viewer", "own:tasks" => "Task Manager", "own:notepad" => "Notepad", "own:clip" => "BloatClip", "own:term" => "BloatTerm", "own:board" => "BloatBoard", "own:paint" => "BloatPaint", "own:bin" => "Recycle Bin", _ => id.strip_prefix("dir:").map_or("", |d| d.trim_end_matches('\\').rsplit('\\').next().unwrap_or(d)) }.to_string();
             let name = if !name.is_empty() { name } else { list.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| old.iter().find(|e| e.id == id && !e.name.is_empty()).map(|e| e.name.clone()).unwrap_or_else(|| if id.contains('\\') { apps::name_of(id) } else { String::new() })) };
             let kind = list.iter().find(|a| a.id == id).map_or_else(|| kinds::guess(id, &name, id), kinds::of);
             if let Some(n) = old.iter().position(|e| e.id == id) { let e = old.remove(n); return Entry { name, windows: vec![], pinned, kind, ..e }; }

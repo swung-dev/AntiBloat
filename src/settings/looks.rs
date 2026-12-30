@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E790}", "BloatPaint", "Pictures with layers: 21 tools, 18 ways to mix them, 70 effects. Opens PSD, and saves OpenRaster for Krita and GIMP.", "open:paint"),
     ("\u{E756}", "BloatTerm", "A terminal with tabs, splits and search, in the colours of your desktop. PowerShell, Command Prompt, Git Bash and WSL.", "open:term"),
     ("\u{E8D6}", "BloatBoard", "A soundboard with keys. Into your microphone through Voicemeeter or VB-CABLE, with Spotify if you like.", "open:board"),
     ("\u{E7C8}", "BloatClip", "Press a key in a game, and the last seconds are saved. Records as well, and takes your keys, quality and folder over from OBS.", "open:clip"),

@@ -13,6 +13,7 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
 | `--term [folder] [-d folder] [-p shell] [-e command]` | BloatTerm | User, or elevated on request |
 | `--board` | BloatBoard | User |
+| `--paint [file]` | BloatPaint | User |
 | `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
@@ -84,6 +85,13 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 ## BloatBoard
 
 `engine.rs` has one thread for each output, because two devices have two clocks. Both keep their own place in every sound and sleep while nothing plays. Microphone and program go through a buffer of at most a tenth of a second.
+
+## BloatPaint
+
+- `art.rs`: layers, mixing, selection and steps back. Pixels are `0xAARRGGBB` and not multiplied with their opacity, so nothing is lost where something shines through. A step keeps only the part that has changed. Steps use at most a sixteenth of the memory.
+- `tools.rs`: a stroke is a map of how much each pixel got, and is always applied to the layer as it was before, so a stroke that crosses itself does not get darker.
+- `effects.rs`: a list of functions from pixels to pixels. They run in the background, only one at a time, and the newest numbers win.
+- `files.rs`: OpenRaster is a ZIP of PNG files and is written without packing them again. PSD is only read. Both have their own small reader, tested with thousands of damaged files.
 
 ## Notepad
 

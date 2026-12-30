@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.36.0
+
+**BloatPaint**
+- New app: a picture editor with layers, 21 tools, 18 ways to mix layers and 70 effects with a live preview
+- Selections by rectangle, ellipse, hand or colour, with soft edges. What is selected can be moved, scaled and turned.
+- Opens PSD files of Photoshop with their layers. Saves OpenRaster, which Krita and GIMP open too, and PNG, JPEG, BMP and TIFF.
+- Text in any font of the PC, eight shapes, lines with arrows, gradients, and a brush that copies from another place
+- "Edit in BloatPaint" in Files and in the viewer. Pictures can be dropped into the window or pasted, and become a layer.
+
+**BloatBoard**
+- Fixed: the volume of a single sound could only be set to 0 % or 200 %
+
 ## 1.35.0
 
 **BloatTerm**
