@@ -52,7 +52,7 @@ pub fn look() -> Facts {
 fn two_halves(processor: &str) -> bool { ["900X3D", "950X3D", "945HX3D", "955HX3D"].iter().any(|n| processor.contains(n)) }
 /// 8 GB, of which the graphics unit may have taken some, or a little more is shown
 const SMALL: u64 = 8_800 << 20;
-fn memory() -> u64 { let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() }; unsafe { if GlobalMemoryStatusEx(&mut m).is_err() { return u64::MAX; } } m.ullTotalPhys }
+pub fn memory() -> u64 { let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() }; unsafe { if GlobalMemoryStatusEx(&mut m).is_err() { return u64::MAX; } } m.ullTotalPhys }
 /// Games that Windows has seen on this PC: whole paths, lower case
 pub fn games() -> Vec<String> {
     const SEEN: &str = r"System\GameConfigStore\Children";

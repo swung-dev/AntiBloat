@@ -10,7 +10,8 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--guard <pid>` | Watchdog. Restarts the shell after a crash (up to three times) and restores the taskbar | User |
 | `--settings [page]` | Settings and debloater UI | User |
 | `--files [path]` | File manager | User |
-| `--view <file>` | Image, video and music viewer, edits clips | User |
+| `--view <file> [edit]` | Image, video and music viewer, edits clips | User |
+| `--clip [open, quiet, film, save, end]` | BloatClip: replay, recording and its window. Only while a game, a recording or the window needs it | User |
 | `--edit [files]` | Notepad. A second start opens a tab in the first | User |
 | `--consoles <back> <text>` | Colours of the classic consoles, ends at once | User |
 | `--tasks [page]` | Task Manager | User, or elevated on request |
@@ -27,6 +28,7 @@ Closing a window ends its process.
 |---|---|
 | `src/shell` | Bar, dock, Start, panel, tray, menus, widgets |
 | `src/files`, `src/viewer`, `src/notepad`, `src/tasks`, `src/settings` | The other windows |
+| `src/bloatclip` | Replay and recording |
 | `src/debloat` | Catalogue, engine, journal, undo |
 | `src/sys` | Windows APIs, Spotify, Discord, Mullvad, network |
 | `src/ui` | Windows, message loop, drawing, text input, themes |
@@ -52,6 +54,19 @@ Policies that Chromium marks as sensitive are ignored on PCs without a domain, `
 The page Optimize (`settings/optimize.rs`) is another way to choose from the same catalogue: `? for games` lets a goal choose an entry, `? also games` only shows it there. `facts::goal()` suggests a goal from memory, threads and the games Windows knows.
 
 `shell/boost.rs` works while a game is in front. The hub tells it about each new window in front; a thread starts with the first game and ends with the last. It writes the priority, power throttling and memory priority of each program to `boost.json` before it changes them, looks every 20 seconds for programs that came later or are heard by now, and puts everything back as soon as another window is in front. Programs that were started by one that had stepped back inherit its priority, so those are put right as well. After a crash the next start reads the file.
+
+## BloatClip
+
+One process with two parts: a hidden hub (`mod.rs`) and the window (`window.rs`). The shell starts it when `boost::game` finds a game in front and Replay is on; it ends 4 seconds after nothing needs it.
+
+- `engine.rs`: Windows.Graphics.Capture gives the picture of the screen as a texture, the video processor of Direct3D 11 fits it into the film and turns it into NV12, and a hardware encoder of Media Foundation packs it as H.264. One thread, one tick per picture. The rate is constant: without a new picture the last one is packed again. Another program can keep the encoder busy, so up to 10 pictures wait in a queue.
+- The quality is a fixed quantizer. Drivers accept `AVEncVideoEncodeQP` in every form, but NVIDIA's only follows a plain 64 bit number.
+- `store.rs`: ring of packed pictures and PCM, all in time since Windows started. It is cut at whole pictures, which come every 2 seconds, so a clip can be up to 2 seconds longer than asked for.
+- `sound.rs`: WASAPI loopback and microphone. Windows stamps loopback sound with the moment it will be heard, about 90 ms ahead with Bluetooth, and that is taken out.
+- `mux.rs`: the sink writer puts the packed pictures into an MP4 as they are and packs only the sound. Replay and recording share one encoder.
+- `obs.rs`: reads `user.ini`, `basic.ini`, the scene file and `recordEncoder.json`.
+
+Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release bloatclip::engine::tests::real -- --ignored --exact --nocapture`.
 
 ## Notepad
 

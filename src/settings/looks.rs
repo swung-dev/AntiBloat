@@ -27,6 +27,7 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E7C8}", "BloatClip", "Press a key in a game, and the last seconds are saved. Records as well, and takes your keys, quality and folder over from OBS.", "clip"),
     ("\u{E774}", "Browsers without the extras", "Edge, Chrome, Brave and Firefox on one page: no offers, no AI, no usage data, less memory. And your secure DNS stays on.", "page:browsers"),
     ("\u{EC4A}", "Optimize", "For games, for everyday use or for a weak PC. One list, chosen for this PC, with few processes and nothing that cannot be undone.", "page:optimize"),
     ("\u{E7FC}", "A boost while you play", "Programs behind the game step back, and Windows gives full power. What you hear, record or steer with is left alone, and so is the game.", "boost"),
@@ -102,7 +103,7 @@ impl Settings {
             c.glyph(s, rect(r.x + 8.0, r.y, 44.0, r.h), 18.0, t.strong);
             c.text(name, rect(r.x + 58.0, r.y + 11.0, w - 220.0, 21.0), medium(14.0), t.strong, Align::Left);
             c.lines(about, rect(r.x + 58.0, r.y + 32.0, w - 190.0, 36.0), text(12.0), t.ash);
-            if let Some(p) = how.strip_prefix("page:") { k.button("Look", r.right() - 16.0, r.y + 20.0, false, Act::Page(super::PAGES.iter().map(|x| x.0).find(|x| *x == p).unwrap_or("look"))); } else if let Some(o) = config::option(how) {
+            if *how == "clip" { k.button("Open", r.right() - 16.0, r.y + 20.0, false, Act::Clip); } else if let Some(p) = how.strip_prefix("page:") { k.button("Look", r.right() - 16.0, r.y + 20.0, false, Act::Page(super::PAGES.iter().map(|x| x.0).find(|x| *x == p).unwrap_or("look"))); } else if let Some(o) = config::option(how) {
                 let on = !matches!(cf.get(o.key), "off");
                 let to = if matches!(o.kind, config::Kind::Toggle) { if on { "off" } else { "on" } } else if on { "off" } else { "bars" };
                 k.switch(r.right() - 58.0, r.y + 25.0, on, true, Act::Opt(o.key, to.into()));

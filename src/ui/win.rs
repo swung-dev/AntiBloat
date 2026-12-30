@@ -138,7 +138,7 @@ pub fn open<V: View + 'static>(view: V, s: Style) -> windows::core::Result<(HWND
         let me = GetModuleHandleW(None)?;
         let c = WNDCLASSW {
             style: CS_DBLCLKS, lpfnWndProc: Some(procedure), hInstance: me.into(), hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("AntiBloat.Files") { 2 } else if s.class == "AntiBloat.View" { 3 } else if s.class == "AntiBloat.Tasks" { 4 } else if s.class == "AntiBloat.Notepad" { 5 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
+            hIcon: LoadIconW(Some(me.into()), PCWSTR(if s.class.starts_with("AntiBloat.Files") { 2 } else if s.class == "AntiBloat.View" { 3 } else if s.class == "AntiBloat.Tasks" { 4 } else if s.class == "AntiBloat.Notepad" { 5 } else if s.class == "AntiBloat.Clip" { 6 } else { 1 } as _)).unwrap_or_default(), lpszClassName: PCWSTR(class.as_ptr()), ..Default::default()
         };
         RegisterClassW(&c); // fails when it exists already, which is fine
         let r = s.rect;
@@ -245,6 +245,7 @@ fn screen(m: HMONITOR) -> Option<Screen> {
     Some(Screen { all: i.rcMonitor, work: i.rcWork, scale: x as f32 / 96.0, main: i.dwFlags & 1 != 0 })
 }
 pub fn screen_of(h: HWND) -> Screen { unsafe { screen(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or_else(|| screen_at(POINT::default())) }
+pub fn screen_of_monitor(m: HMONITOR) -> Screen { screen(m).unwrap_or_else(|| screen_at(POINT::default())) }
 pub fn screen_at(p: POINT) -> Screen { unsafe { screen(MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY)) }.unwrap_or(Screen { all: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, work: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, scale: 1.0, main: true }) }
 
 pub fn covered(s: &Screen) -> bool { fills(unsafe { GetForegroundWindow() }, s) }

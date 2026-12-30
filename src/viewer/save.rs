@@ -239,7 +239,11 @@ pub mod tests {
             own.SetUINT64(&MF_MT_FRAME_RATE, pack((FPS as u32, 1))).unwrap();
             let (put, out) = picture_types(&own, Part { x: 0, y: 0, w, h }, &own).unwrap();
             let film = writer.AddStream(&out).unwrap();
-            writer.SetInputMediaType(film, &put, None).unwrap();
+            // Each picture in its order, and a whole one every second
+            let how = notes(2).unwrap();
+            how.SetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount, 0).unwrap();
+            how.SetUINT32(&CODECAPI_AVEncMPVGOPSize, FPS as u32).unwrap();
+            writer.SetInputMediaType(film, &put, &how).unwrap();
             let sounds: Vec<u32> = (0..tracks).map(|_| { let (put, out, ..) = sound_types(&kind(&MFMediaType_Audio, &MFAudioFormat_PCM).unwrap()).unwrap(); let n = writer.AddStream(&out).unwrap(); writer.SetInputMediaType(n, &put, None).unwrap(); n }).collect();
             writer.BeginWriting().unwrap();
             let one = SECOND as i64 / FPS;

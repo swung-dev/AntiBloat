@@ -2,7 +2,7 @@
 use crate::{sys::media::Pixels, ui::win};
 use std::{cell::{Cell, RefCell}, path::Path};
 use windows::{
-    Win32::{Foundation::*, Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC}, Imaging::{GUID_WICPixelFormat32bppBGRA, WICBitmapCacheOnLoad}}, Media::MediaFoundation::*, System::Com::{CLSCTX_ALL, CoCreateInstance}},
+    Win32::{Foundation::*, Graphics::{Direct3D::*, Direct3D11::*, Dxgi::{IDXGIAdapter, Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC}}, Imaging::{GUID_WICPixelFormat32bppBGRA, WICBitmapCacheOnLoad}}, Media::MediaFoundation::*, System::Com::{CLSCTX_ALL, CoCreateInstance}},
     core::{BSTR, HSTRING, IUnknown, Interface, implement},
 };
 
@@ -94,12 +94,14 @@ impl Player {
 impl Drop for Player { fn drop(&mut self) { unsafe { let _ = self.engine.Shutdown(); } } }
 
 pub fn ready() { static ONCE: std::sync::Once = std::sync::Once::new(); ONCE.call_once(|| unsafe { let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL); }); }
-pub fn card() -> windows::core::Result<(ID3D11Device, IMFDXGIDeviceManager)> {
+pub fn card() -> windows::core::Result<(ID3D11Device, IMFDXGIDeviceManager)> { card_of(None) }
+/// `None`: the first one
+pub fn card_of(a: Option<&IDXGIAdapter>) -> windows::core::Result<(ID3D11Device, IMFDXGIDeviceManager)> {
     #[cfg(test)]
     if std::env::var_os("AB_NOCARD").is_some() { return Err(E_FAIL.into()); }
     unsafe {
         let mut d = None;
-        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+        D3D11CreateDevice(a, if a.is_some() { D3D_DRIVER_TYPE_UNKNOWN } else { D3D_DRIVER_TYPE_HARDWARE }, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
         let d = d.ok_or(E_FAIL)?;
         let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true);
         let (mut token, mut m) = (0, None);

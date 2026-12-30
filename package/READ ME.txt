@@ -1,5 +1,5 @@
 AntiBloat {version}
-A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager, Notepad for text and code, and a viewer for pictures, videos and music, and a debloater that can undo everything it does.
+A desktop for Windows 11 with its own bar, dock, Start, search, file manager, Task Manager, Notepad for text and code, a viewer for pictures, videos and music, BloatClip for clips of games, and a debloater that can undo everything it does.
 
 START
 1. Unpack this folder anywhere and open AntiBloat.exe.
@@ -13,6 +13,11 @@ FASTER
 Settings, Optimize: choose Everyday, Games or Weak PC, look at the list, start. "Boost while you play" makes the programs behind a game step back until you leave it.
 Settings, Debloat, Browsers: takes offers, AI and background work out of Edge, Chrome, Brave and Firefox. Passwords, bookmarks and extensions are not touched.
 All of it can be undone under "History and undo".
+
+BLOATCLIP
+Type BloatClip in Start and turn on Replay. In a game, F8 saves the last 30 seconds. Alt + F9 starts and ends a recording.
+If you have OBS, its keys, quality, devices and folder are taken over on the first start. The rest is on its page Settings.
+The microphone is off until you turn it on. Nothing is recorded while no game is open, unless you choose "Always".
 
 KEYS
 Windows key ......... Start

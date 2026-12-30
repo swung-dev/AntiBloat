@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.34.0
+
+**BloatClip**
+- New app: press F8 in a game, and the last 30 seconds are saved as MP4. Any key and 15 seconds to 5 minutes are possible. Alt + F9 starts and ends a recording of any length.
+- On the first start it takes over what you have set up in OBS: keys, length, quality, size, devices and folder. The keys for streaming are never read.
+- The graphics card packs the pictures, so a replay needs about 1 % of one processor core on an i5-12400. The best quality is packed as finely as "Indistinguishable quality" in OBS. Without such a card the processor does it, in 720p. Tested with NVIDIA; AMD and Intel go through the same interface of Windows.
+- Nothing is put into the game. BloatClip takes the picture of the screen from Windows, as screen sharing does.
+- Replay runs only while a game is open, and ends with it. While you look at something else on the same screen, the picture stands still, so your chats are not in the clip. "Always" also keeps the desktop.
+- What the PC plays is on the clip, and the microphone if you want: mixed in, or on a track of its own
+- All clips are in one window with previews: play, copy into a chat, edit in the viewer, show in the folder, delete
+- Off until you turn it on. Find it in Start, in the menu of the bar, or as a tile in the panel.
+
+**Other**
+- `--view <file> edit` opens a clip in the editor
+
 ## 1.33.2
 
 - Fixed: the boost also slowed helpers of the game that lie in other folders, for example the launcher `VALORANT.exe` and the web pages inside of the game. What started a game and what the game starts is left alone now.

@@ -16,7 +16,7 @@ A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
 
 </div>
 
-AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer and a task manager. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+AntiBloat replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
 
 It's written in Rust and uses Direct2D. There is no Electron, no web view, no account and no telemetry.
 
@@ -59,7 +59,7 @@ To keep it, open Settings > AntiBloat > Install. This doesn't need admin rights.
 Get the zip from the [latest release](https://github.com/swung-dev/AntiBloat/releases/latest), unpack it and run `AntiBloat.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
 
 ```powershell
-Get-FileHash .\AntiBloat-1.33.2.zip
+Get-FileHash .\AntiBloat-1.34.0.zip
 ```
 
 Nothing is removed from Windows until you start the debloater yourself. If you quit AntiBloat, the normal taskbar comes back.
@@ -239,6 +239,20 @@ If you use Mullvad, you can connect and switch locations without opening its app
 
 <img src="docs/images/space.png" alt="Disk usage map" width="820">
 
+### BloatClip
+
+<img src="docs/images/bloatclip.png" alt="BloatClip with clips of today and yesterday" width="820">
+
+Instant replay and recording without OBS. Turn *Replay* on once. From then on the last 30 seconds of a game are kept in memory, and F8 writes them to the disk. Alt + F9 starts and ends a recording.
+
+- **Takes over your OBS setup** on the first start: keys, length, quality, devices and folder.
+- **The graphics card does the work.** On an i5-12400 with a GTX 1650 a replay in 1080p with 60 pictures a second takes about 1 % of one core. It needs memory for the last seconds, about 180 MB for 30 seconds in the best quality.
+- **Nothing is injected into the game.** The picture comes from Windows' own screen capture.
+- **Only games, unless you say otherwise.** It starts with the game and ends with it. If you switch to a chat on the same screen, the clip shows a still picture of the game.
+- The microphone is off by default. It can be mixed in, or go on its own track.
+
+Clips are plain MP4 files. A recording is lost if the PC crashes before it ends, as with MP4 in OBS.
+
 ### Blur a clip
 
 <img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
@@ -275,6 +289,8 @@ The option *Windows' own parts as well* loads a DLL into Explorer to theme it. I
 | Ctrl + T | Files, unless the active program uses it |
 | Ctrl + E | Search (Linux layout) |
 | Shift + Left / Right | Switch desktop (Linux layout) |
+| F8 | Save the last seconds of a game, with BloatClip turned on |
+| Alt + F9 | Start and end a recording, once BloatClip was opened |
 | Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
 | Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
 
@@ -292,6 +308,8 @@ All of them can be changed in Settings > Windows and keys > *Keys*.
 **Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
 
 **Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
+
+**BloatClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
 
 **Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
 

@@ -63,6 +63,8 @@ pub fn install() -> Result<(), String> {
             for n in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() { break; }
                 if n == 8 { win::post(h, windows::Win32::UI::WindowsAndMessaging::WM_CLOSE, 0, 0); } }
         } }
+        // A recording is finished first
+        if crate::bloatclip::renew() { open.push("--clip"); }
         stop();
         std::fs::create_dir_all(home()).map_err(|e| e.to_string())?;
         // A running exe can't be overwritten, but it can be renamed
@@ -83,6 +85,10 @@ pub fn install() -> Result<(), String> {
             l.SetDescription(&HSTRING::from("File manager of AntiBloat"))?;
             l.SetIconLocation(&HSTRING::from(to.as_os_str()), 1)?;
             l.cast::<IPersistFile>()?.Save(&HSTRING::from(link().with_file_name("Files.lnk").as_os_str()), true)?;
+            l.SetArguments(&HSTRING::from("--clip"))?;
+            l.SetDescription(&HSTRING::from("Replay and recording of AntiBloat"))?;
+            l.SetIconLocation(&HSTRING::from(to.as_os_str()), 5)?;
+            l.cast::<IPersistFile>()?.Save(&HSTRING::from(link().with_file_name("BloatClip.lnk").as_os_str()), true)?;
         }
         let exe = to.display();
         let size = std::fs::metadata(&to).map(|m| m.len() / 1024).unwrap_or(0) as u32;
@@ -120,11 +126,12 @@ pub fn uninstall() {
         if r != IDNO { return; }
     }
     close_windows();
+    crate::bloatclip::renew();
     stop();
     sys::taskbar::restore();
     sys::look::restore();
     let _ = std::fs::remove_file(link());
-    let _ = std::fs::remove_file(link().with_file_name("Files.lnk"));
+    for n in ["Files.lnk", "BloatClip.lnk"] { let _ = std::fs::remove_file(link().with_file_name(n)); }
     let _ = reg::remove(Root::User, r"Software\Microsoft\Windows\CurrentVersion\Run", "AntiBloat");
     for n in reg::values(Root::User, LISTED) { let _ = reg::remove(Root::User, LISTED, &n); }
     reg::remove_empty(Root::User, LISTED, LISTED);

@@ -251,6 +251,18 @@ pub struct Notepad { pub size: Option<(i32, i32, bool)>, pub letters: Option<u32
 #[serde(default)]
 pub struct Tasks { pub size: Option<(i32, i32, bool)>, pub page: usize, pub pace: Option<u32>, pub top: bool, pub pane: bool, pub cores: bool }
 
+/// How BloatClip records. Off until somebody turns it on.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Clip {
+    pub size: Option<(i32, i32, bool)>,
+    pub replay: bool, /** Also without a game */ pub always: bool, /** Length of a clip */ pub seconds: u32,
+    /** 0 best, 1 good, 2 small */ pub quality: u32, /** Lines, 0: as the screen */ pub tall: u32, pub fps: u32,
+    /** What the PC plays. Devices: empty for the one Windows uses */ pub sound: bool, pub speaker: String, /** 0 off, 1 mixed with the sound, 2 on its own track */ pub mic: u32, pub mic_id: String,
+    pub key_save: String, pub key_film: String, /** Empty: Videos, BloatClip */ pub folder: String, /** The settings of OBS were offered */ pub asked: bool,
+}
+impl Default for Clip { fn default() -> Clip { Clip { size: None, replay: false, always: false, seconds: 30, quality: 0, tall: 0, fps: 60, sound: true, speaker: String::new(), mic: 0, mic_id: String::new(), key_save: "F8".into(), key_film: "Alt + F9".into(), folder: String::new(), asked: false } } }
+
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -268,6 +280,7 @@ pub struct Config {
     pub viewer: Viewer,
     pub tasks: Tasks,
     pub notepad: Notepad,
+    pub clip: Clip,
     /// Port and key for the Spotify extension
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,

@@ -42,15 +42,22 @@ fn is_game(path: &str, fills: bool, alone: bool, seen: &[String], own: &str) -> 
     if matches!(kind, "web" | "chat" | "media" | "windows") || path.contains(r"\antibloat") { return false; }
     seen.iter().any(|s| s == path) || fills && (kind == "games" || alone)
 }
+/// The game in this window, as a path in lower case. `fills`: it covers its screen.
+pub fn game(h: HWND, fills: bool) -> Option<String> {
+    // Without opening the game, which its anti-cheat may refuse
+    let path = procs::path_of(open::process_of(h)).to_lowercase();
+    let alone = fills && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
+    (!path.is_empty() && is_game(&path, fills, alone, &facts::games(), cfg().get("boost_apps"))).then_some(path)
+}
 /// Called when another window is in front or it changes its size
 pub fn look(h: HWND, fills: bool) {
-    thread_local!(static SEEN: std::cell::Cell<(isize, bool, bool)> = const { std::cell::Cell::new((0, false, false)) });
-    let now = (h.0 as isize, fills, cfg().on("boost"));
+    thread_local!(static SEEN: std::cell::Cell<(isize, bool, bool, bool)> = const { std::cell::Cell::new((0, false, false, false)) });
+    let c = cfg();
+    let now = (h.0 as isize, fills, c.on("boost"), c.clip.replay);
     if crate::DRY || SEEN.replace(now) == now { return; }
-    // Without opening the game, which its anti-cheat may refuse
-    let path = if now.2 { procs::path_of(open::process_of(h)).to_lowercase() } else { String::new() };
-    let alone = fills && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
-    front((!path.is_empty() && is_game(&path, fills, alone, &facts::games(), cfg().get("boost_apps"))).then_some(path));
+    let game = if now.2 || now.3 { game(h, fills) } else { None };
+    if now.3 && game.is_some() { crate::bloatclip::wake(); }
+    front(game.filter(|_| now.2));
 }
 
 

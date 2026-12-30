@@ -5,6 +5,8 @@ mod paint;
 pub mod picture;
 pub mod play;
 mod save;
+#[cfg(test)]
+pub use save::tests as save_tests;
 mod trim;
 
 use crate::{
@@ -81,15 +83,17 @@ struct Viewer {
     shot: Option<Rc<Shot>>, /** Scaled exactly to the displayed size */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
     /** `None`: fit to window */ zoom: Option<f32>, /** Picture point at the centre */ mid: (f32, f32), frame: usize,
     play: Option<Player>, shape: Option<(u32, u32)>, /** Where to go on, once the player is ready */ from: Option<f64>, about: Vec<(&'static str, String)>,
-    trim: Option<trim::Trim>, clip: Option<clip::Clip>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>,
+    trim: Option<trim::Trim>, clip: Option<clip::Clip>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>, /** The editor opens as soon as the clip is there */ edits: bool,
 }
 
-pub fn run(path: &str) {
+/// `edit`: a clip opens in the editor
+pub fn run(path: &str, edit: bool) {
     unsafe { let _ = OleInitialize(None); }
     let p = PathBuf::from(path.trim_matches('"'));
     let Ok((h, _view)) = window(&p, 0.0).inspect_err(|e| crate::log(&format!("viewer: {e}"))) else { return };
     unsafe { let _ = ShowWindow(h, if cfg().viewer.size.is_some_and(|w| w.2) { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL }); }
     win::focus(h);
+    if edit { _view.borrow_mut().edits = true; }
     win::run(|_| false);
     shell::forget_all();
     win::forget();
@@ -108,7 +112,7 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         me: HWND::default(), stage: HWND::default(), lid: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), float: Surface::default(),
         hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, now: now.clone(), to, kept: vec![],
         shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, from: None, about: vec![],
-        trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None,
+        trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None, edits: false,
     };
     // WS_CLIPCHILDREN, don't paint over the video
     let style = win::Style { class: "AntiBloat.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -323,6 +327,7 @@ impl Viewer {
             MF_MEDIA_ENGINE_EVENT_PLAYING | MF_MEDIA_ENGINE_EVENT_PAUSE | MF_MEDIA_ENGINE_EVENT_ENDED | MF_MEDIA_ENGINE_EVENT_SEEKED | MF_MEDIA_ENGINE_EVENT_DURATIONCHANGE => {}
             _ => return,
         }
+        if self.edits && self.shape.is_some() && self.clip.is_none() { self.edits = false; return self.clip_begin(); }
         self.awake();
         self.paint();
     }
