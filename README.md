@@ -143,7 +143,7 @@ There are also pages for leftovers of uninstalled programs, app permissions, aut
 
 - Two templates, WinLix and Windows 11, and room for your own (see below)
 - 20 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, and an accent colour of your own. A theme reaches everything, or only the accents if you want black to stay black. Your own accent only changes marks, switches and buttons
-- Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, workspaces as dots or numbers, media, tray, weather, load, or the output of your own script
+- Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, media, tray, weather, load, or the output of your own script
 - Dock at the bottom or the sides, floating or from corner to corner, with previews, folders, unread counts and drag and drop
 - Dark and light mode by hand or by time, also for Windows and other apps
 - Live activities in the bar for timers, volume, file copies, and microphone or camera use
@@ -167,7 +167,7 @@ Windows, services, programs that run as administrator, guards of games, virus sc
 
 | | |
 |---|---|
-| **WinLix** | Linux on Windows: a clear bar with music and load, code letters, two desktops, no icons |
+| **WinLix** | Linux on Windows: a clear bar with music and load, code letters, no icons |
 | **Windows 11** | Icons in the middle of a frosted bar, Start above them, soft corners, and a wallpaper of its own |
 
 A template sets the bar, the dock, Start, colours, corners, material and font. Light or dark and your apps stay as they are. If it brings a wallpaper, yours is noted and comes back. You find them in Settings > Look > *Templates*, or type the name in Start.
@@ -204,7 +204,7 @@ Clock, song and lyrics, weather, calendar, load, photos, countdown, notes and an
 |---|---|
 | `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The answer, Enter copies it |
 | `10 min`, `pizza 12 min` | Timer |
-| `nord`, `desktop dots`, `theme light` | AntiBloat's own settings |
+| `nord`, `tray icons`, `theme light` | AntiBloat's own settings |
 | `lock`, `next song`, `mute`, `restart` | Runs the command |
 | `:heart`, `:rocket`, `:euro` | Emoji and symbols |
 | `yt cats`, `gh rust`, `w berlin` | Web search |

@@ -1,12 +1,12 @@
 //! Direct answers in Start: sums, switches, commands, windows, emoji, snippets, clipboard, web search. Nothing typed leaves the PC unless a web result is opened.
 use super::{clips, launcher::{Row, What}, media, menu, search::score, sh, sums, vpn};
-use crate::{config::{self, Kind, OPTIONS, cfg}, sys::{self, audio, desktops, media::Do, mullvad}, ui::{sign, win}};
+use crate::{config::{self, Kind, OPTIONS, cfg}, sys::{self, audio, media::Do, mullvad}, ui::{sign, win}};
 use windows::Win32::Foundation::HWND;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Deed {
     Copy(String), /** Into the previous window */ Paste(String), Clip(u64), Set(&'static str, String), Page(&'static str), Power(&'static str), Media(&'static str), Mute, Window(isize), Url(String),
-    Vpn(String), VpnOff, VpnOn, Desk(usize), Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons, Scene(String), SceneEnd,
+    Vpn(String), VpnOff, VpnOn, Bin, Desktop, Wall, Awake, Overview, Remember, PutBack, Goodbye, Capture(&'static str), Timer(u64, String), EndTimer, Snippets, Note(String), NoteSheet, Notes, Icons, Scene(String), SceneEnd,
 }
 /// Result with its score
 type Line = (u32, Row);
@@ -41,7 +41,6 @@ pub fn lines(raw: &str, q: &str) -> Vec<Line> {
         }
         if let Some(s) = raw.trim().get(..5).filter(|p| p.eq_ignore_ascii_case("note ")).map(|_| raw.trim()[5..].trim()) && !s.is_empty() { l.push(line(2800, "\u{E70B}", s, "Enter keeps it as a note", Deed::Note(s.into()))); }
         for (n, name, more, d) in super::scenes::deeds(q) { l.push(line(n, "\u{E81E}", name, more, d)); }
-        for n in 0..desktops::places() { if desktops::places() > 1 && (q == format!("desktop {}", n + 1) || q == format!("desk {}", n + 1)) { l.push(line(960, sign::SCREEN, format!("Desktop {}", n + 1), "Command", Deed::Desk(n))); } }
         for o in OPTIONS {
             let about = PAGE.iter().find(|p| p.0 == o.page).map_or("Settings", |p| p.1);
             let title = score(o.title, q);
@@ -139,7 +138,6 @@ pub fn run(d: Deed, me: HWND) -> bool {
         Deed::Note(s) => super::jot::keep(&s), Deed::NoteSheet => win::post(hub, super::NOTE, 0, 0), Deed::Notes => super::jot::all(),
         Deed::Icons => { let to = if cfg().on("desk_icons") { "off" } else { "on" }; config::change(|c| c.set("desk_icons", to)); win::post(hub, super::RELOAD, 0, 0); }
         Deed::Scene(n) => super::scenes::begin(&n), Deed::SceneEnd => super::scenes::end(),
-        Deed::Desk(n) => desktops::go(n),
         Deed::Bin => empty_bin(me),
         Deed::Desktop => show_desktop(),
         Deed::Wall if cfg().on("wall_auto") => win::post(hub, super::WALLS, 1, 0),
@@ -182,7 +180,7 @@ mod tests {
     fn finds_what_is_meant() {
         crate::monkey::furnish(true, "dark");
         for (q, d) in [("15% of 80", Deed::Copy("12".into())), ("lock", Deed::Power("lock")), ("reboot", Deed::Power("restart")), ("next song", Deed::Media("next")), ("nord", Deed::Set("colors", "nord".into())), ("tokyo", Deed::Set("colors", "tokyo".into())), ("windows 11", Deed::Set("design", "win11".into())), ("winlix", Deed::Set("design", "linux".into())), ("theme light", Deed::Set("theme", "light".into())), ("round corners of the screen", Deed::Page("look")), ("10 min", Deed::Timer(600, String::new())), ("trash", Deed::Bin), ("yt cats and dogs", Deed::Url("https://www.youtube.com/results?search_query=cats%20and%20dogs".into()))] { assert_eq!(best(q), Some(d), "{q}"); }
-        assert_eq!(best("desktop dots"), Some(Deed::Set("bar_desks", "off".into())), "it is on, so Enter switches it off");
+        assert_eq!(best("date next to the clock"), Some(Deed::Set("clock_date", "off".into())), "it is on, so Enter switches it off");
         assert_eq!(best("some long text nobody has"), Some(Deed::Url("https://www.google.com/search?q=some%20long%20text%20nobody%20has".into())));
         assert!(lines("", "").is_empty());
         for q in crate::monkey::ODD { for k in ["", ":", "clip ", "snip ", "vpn ", "yt "] { let q = format!("{k}{q}"); lines(&q, &q.to_lowercase()); aside(&q, false); aside(&q, true); } }
@@ -211,7 +209,6 @@ mod speed {
         for q in ["n", "no", "nord", "15% of 80", "desktop dots", "some words that fit nothing"] { time(q, &mut || { lines(q, q); }); }
         time(":heart", &mut || { aside(":heart", false); });
         time("sums", &mut || { sums::answer("5 ft in cm", today()); });
-        time("desktops", &mut || { desktops::places(); });
         time("found apps", &mut || { super::super::launcher::best_names(&sh(|s| s.apps.clone()), "note"); });
     }
 }

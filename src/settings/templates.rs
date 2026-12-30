@@ -61,7 +61,6 @@ pub fn mini(c: &Canvas, s: Rect, cf: &Config, dark: bool) {
             let mut x = if floats || pieces { 11.0 } else { 7.0 };
             let start = |x: f32| for (a, b) in [(0.0, 0.0), (4.2, 0.0), (0.0, 4.2), (4.2, 4.2)] { block(x + a, mid - 3.9 + b, 3.4, 3.4, k, ink); };
             if cf.on("bar_start") && apps == "off" { start(x); x += 14.0; }
-            if cf.on("bar_desks") { if cf.get("bar_desks_look") == "numbers" { for i in 0..4 { let z = (bh * 0.6).min(8.5); if i == 0 { block(x, mid - z / 2.0, z, z, 2.4 * k, mark); } else { block(x + i as f32 * 10.5 + z / 2.0 - 0.8, mid - 2.0, 1.6, 4.0, 0.6 * k, ash); } } x += 45.0; } else { block(x, mid - 1.7, 10.0, 3.4, 1.7, mark); block(x + 13.0, mid - 1.7, 3.4, 3.4, 1.7, h[5]); block(x + 19.0, mid - 1.7, 3.4, 3.4, 1.7, h[5]); x += 28.0; } }
             if apps != "off" {
                 let z = (bh * 0.56).min(10.0);
                 if apps == "names" {

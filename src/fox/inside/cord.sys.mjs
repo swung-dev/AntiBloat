@@ -10,9 +10,9 @@ const REPORTS = /^\/api\/(v\d+\/)?(science|metrics|track|typing-metrics)(\/|$)|^
 const discord = h => /(^|\.)(discord\.com|discordapp\.com|discord\.gg)$/.test(h);
 /** `id` is the folder of the profile, the entry in `look.json` and the name of the file for AntiBloat */
 const PAGES = {
-  cord: { id: "cord", name: "BloatCord", mark: "AntiBloat.Cord", icon: "cord.ico", css: "discord.css", mine: discord, reports: r => discord(r.host) && REPORTS.test(r.uri.filePath) || /(^|\.)sentry\.io$/.test(r.host),
+  cord: { id: "cord", name: "BloatCord", mark: "AntiBloat.Cord", icon: "cord.ico", css: "discord.css", more: ["stereo.js", "stereo"], mine: discord, reports: r => discord(r.host) && REPORTS.test(r.uri.filePath) || /(^|\.)sentry\.io$/.test(r.host),
     places: { stable: "https://discord.com/app", ptb: "https://ptb.discord.com/app", canary: "https://canary.discord.com/app" } },
-  gram: { id: "gram", name: "BloatGram", mark: "AntiBloat.Gram", icon: "gram.ico", css: "telegram.css", mine: h => h === "web.telegram.org", reports: () => false,
+  gram: { id: "gram", name: "BloatGram", mark: "AntiBloat.Gram", icon: "gram.ico", css: "telegram.css", more: ["gram.js", "ghost", "kept", "ads", "copy"], mine: h => h === "web.telegram.org", reports: () => false,
     places: { stable: "https://web.telegram.org/k/" } },
 };
 const PAGE = PAGES[Services.dirsvc.get("ProfD", Ci.nsIFile).leafName];
@@ -76,12 +76,11 @@ export const Cord = {
   },
   /** AntiBloat has changed what it wants */
   take(o) { const was = this.wish; this.wish = { ...this.wish, ...o }; if (this.win && was.place !== this.wish.place) this.browser().fixupAndLoadURIString(this.home(), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); this.wear(); this.more(); },
-  /** What BloatGram can do beyond Telegram, for the page that comes next */
+  /** What the app can do beyond its page, for the page that comes next: a file of ours, and which of its parts are on */
   more() {
-    if (PAGE.id !== "gram") return;
-    const { ghost = false, kept = false, ads = false, copy = false } = this.wish, on = { ghost, kept, ads, copy }, is = JSON.stringify(on), new_ = this.extra !== undefined && this.extra !== is;
+    const [file, ...parts] = PAGE.more, on = Object.fromEntries(parts.map(p => [p, !!this.wish[p]])), is = JSON.stringify(on), new_ = this.extra !== undefined && this.extra !== is;
     this.extra = is;
-    Services.ppmm.sharedData.set("bloat-gram", { on, code: Cu.readUTF8URI(Services.io.newURI("chrome://bloat/content/gram.js")) });
+    Services.ppmm.sharedData.set("bloat-more", { on, code: Cu.readUTF8URI(Services.io.newURI("chrome://bloat/content/" + file)) });
     Services.ppmm.sharedData.flush();
     // It belongs into the page from its first moment on. A call is not cut off for that.
     if (new_) this.late = true;

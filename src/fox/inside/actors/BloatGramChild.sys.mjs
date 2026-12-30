@@ -15,7 +15,7 @@ export class BloatGramChild extends JSWindowActorChild {
     // A press on a message makes the page ask for its window, which may be out of sight
     const was = P.focus;
     Cu.exportFunction(() => { this.sendAsyncMessage("cord-focus"); was.call(P); }, P, { defineAs: "focus" });
-    const g = Services.cpmm.sharedData.get("bloat-gram");
+    const g = Services.cpmm.sharedData.get("bloat-more");
     if (!g || !Object.values(g.on).some(Boolean)) return;
     this.on = g.on;
     P.eval(`(${START})(${JSON.stringify(g.code)}, ${JSON.stringify(g.on)})`);

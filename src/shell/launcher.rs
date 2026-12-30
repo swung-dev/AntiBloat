@@ -706,8 +706,8 @@ mod answers_tests {
             view(h, |l| l.run(0, false));
             assert_eq!(crate::ui::field::pasted(HWND::default()).as_deref(), Some("144"));
             win::close(h);
-            let h = open_with(s, 0, "desktop dots");
-            view(h, |l| { assert!(l.rows[0].name.ends_with(": on"), "{}", l.rows[0].name); l.run(0, false); assert!(l.open && l.rows[0].name.ends_with(": off")); l.run(0, false); assert!(cfg().on("bar_desks")); });
+            let h = open_with(s, 0, "date next to the clock");
+            view(h, |l| { assert!(l.rows[0].name.ends_with(": on"), "{}", l.rows[0].name); l.run(0, false); assert!(l.open && l.rows[0].name.ends_with(": off")); l.run(0, false); assert!(cfg().on("clock_date")); });
             win::close(h);
             let h = open_with(s, 0, "shut down");
             view(h, |l| { l.run(0, false); assert!(l.open && l.rows[0].more.contains("again")); l.run(0, false); assert!(!l.open); });

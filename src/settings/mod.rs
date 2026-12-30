@@ -92,11 +92,11 @@ pub const AREAS: &[(&str, &str, &[&str])] = {
 fn first(page: &str) -> Option<&'static [&'static str]> {
     Some(match page {
         "look" => &["theme", "light_from", "light_to", "accent", "color_all", "corners", "material", "font", "icon_style"],
-        "bar" => &["bar", "bar_edge", "bar_shape", "bar_windows", "bar_height", "bar_desks", "bar_media", "bar_stats", "bar_tray", "weather", "weather_place"],
+        "bar" => &["bar", "bar_edge", "bar_shape", "bar_windows", "bar_height", "bar_media", "bar_stats", "bar_tray", "weather", "weather_place"],
         "dock" => &["dock", "dock_edge", "dock_hide", "dock_size", "dock_start", "dock_zoom", "dock_bin"],
         "launcher" => &["win_key", "launcher_place", "find_files", "find_web", "web_search", "start_sort"],
         "files" => &["files_dock", "files_viewer", "notepad", "files_view", "files_ext", "files_hidden", "files_details"],
-        "keys" => &["key_panel", "key_find", "key_files", "key_run", "key_tasks", "key_snip", "key_desks", "desk_limit"],
+        "keys" => &["key_panel", "key_find", "key_files", "key_run", "key_tasks", "key_snip"],
         "windows" => &["key_overview", "alt_tab", "zones", "arrange_auto"],
         _ => return None,
     })

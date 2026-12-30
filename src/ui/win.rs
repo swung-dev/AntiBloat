@@ -34,8 +34,6 @@ thread_local! {
 pub const DONE: Option<LRESULT> = Some(LRESULT(0));
 /// Private messages
 pub const APP: u32 = WM_APP + 100;
-/// Asks one of our windows to move to the current virtual desktop. Only its own process may do that.
-pub const HERE: u32 = APP + 190;
 
 pub fn find(h: HWND) -> Option<Shared> { VIEWS.try_with(|v| v.borrow().get(&(h.0 as isize)).cloned()).ok().flatten() }
 
@@ -43,7 +41,6 @@ extern "system" fn procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let view = find(h);
     // Can arrive while the view is borrowed
     if m == WM_NCCALCSIZE && w.0 == 1 && BARE.with(|b| b.borrow().contains(&(h.0 as isize))) { return frame_of(h, w, l); }
-    if m == HERE { crate::sys::desktops::come(h); return LRESULT(0); }
     if m == END { close(h); return LRESULT(0); }
     if m == WM_NCDESTROY { VIEWS.with(|v| v.borrow_mut().remove(&(h.0 as isize))); }
     // Reentrant message, leave it to Windows
@@ -282,7 +279,7 @@ fn spans(h: HWND, s: &Screen, at: RECT) -> bool {
 }
 
 /// Brings a window of another of our processes here, also from another virtual desktop
-pub fn call_over(h: HWND) { unsafe { SendMessageTimeoutW(h, HERE, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 800, None); } focus(h); }
+pub fn call_over(h: HWND) { focus(h); }
 /// SetForegroundWindow only works for the process with the last input, so press an unused key first
 pub fn focus(h: HWND) {
     unsafe {

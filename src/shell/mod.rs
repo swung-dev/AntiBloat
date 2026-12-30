@@ -265,16 +265,9 @@ pub fn dressed(address: String) -> String {
     match cfg().get("icon_style") { "one" => format!("one:{:06x}:{:06x}|{address}", t.fold.0, if t.accent.0 == 0xFFFFFF || t.accent.0 == 0x111111 { t.strong.0 } else { t.accent.0 }), "tile" => format!("tile:{:06x}|{address}", t.raised.0), _ => address }
 }
 thread_local!(/** Last launched app, monitor, time */ static STARTED: RefCell<Option<(String, win::Screen, std::time::Instant)>> = const { RefCell::new(None) });
-/// Opens an app on the current desktop. If it only runs on another one: new window if it supports that, otherwise move its window here.
+/// Opens an app, on the screen with the pointer
 pub fn launch(id: &str) {
-    if cfg().on("apps_here") {
-        if win::screens().len() > 1 { STARTED.set(Some((id.into(), win::screen_at(win::pointer()), std::time::Instant::now()))); }
-        let list = sh(|s| s.apps.clone());
-        if !crate::DRY && desktops::count() > 1 && sh(|s| s.windows.iter().all(|w| app_id(w, &list) != id)) && let Some(w) = open::away().into_iter().find(|w| app_id(w, &list) == id) && !w.exe.ends_with(r"\antibloat.exe") {
-            // Chromium web app
-            return match open::one_more(&w.exe).filter(|_| !w.app.to_lowercase().contains("_crx_")) { Some(args) => crate::sys::start(&w.exe, args), None => open::fetch(w.h) };
-        }
-    }
+    if cfg().on("apps_here") && win::screens().len() > 1 { STARTED.set(Some((id.into(), win::screen_at(win::pointer()), std::time::Instant::now()))); }
     begin_app(id);
 }
 /// Starts an app without looking at open windows
@@ -432,7 +425,7 @@ impl Hub {
         trail::rest(covered || self.dark);
         { let h = unsafe { GetForegroundWindow() }; boost::look(h, boost::fills(h, &self.screens)); }
         own::rest(covered || self.dark);
-        desktops::claim(!covered);
+        desktops::rest(covered);
         let (c, song) = (cfg(), sh(|s| s.song.clone()));
         let hear = !covered && !self.dark && song.playing && c.on("bar") && c.on("bar_media") && c.on("bar_moves");
         audio::listen(hear, &song.player, sh(|s| s.bars.iter().map(|b| b.0 as isize).collect()), SOUND);
@@ -668,9 +661,9 @@ impl View for HubView {
                 FRESH => { win::stop(me.me, FRESH); me.look_for_news(); }
                 MINUTE => { crate::give_back(); if me.browser != crate::fox::engine().is_some() { me.keys(); } crate::sys::idle::minute(); crate::music::work::minute(); me.walls(0); me.weather(); me.keep(); { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; scenes::minute(t.wHour as u32 * 60 + t.wMinute as u32); } widgets::minute(me.me); if crate::ui::theme() != me.theme || me.picture() != me.painted { me.painted = me.picture(); me.build(false); }
                     if cfg().on("history") { crate::tasks::history::front(&me.front_program()); std::thread::spawn(crate::tasks::history::note); } }
-                id => { desktops::tick(id); }
+                id => desktops::tick(id),
             },
-            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::bloatclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), 17 => crate::fox::panic(), k if desktops::HOTKEYS.contains(&k) => desktops::hotkey(k as u16), _ => {} },
+            WM_HOTKEY => match w.0 as i32 { 13 => overview::tell(overview::TOGGLE), 15 => jot::toggle(), 16 => crate::bloatclip::tell("film"), 10 => panel::toggle(), 11 => launcher::toggle(true), 12 => win::post(sh(|s| s.launcher), LAUNCHER, 2, 0), 14 => me.files_pressed(), 17 => crate::fox::panic(), _ => {} },
             SONG => {
                 let song = sh(|s| s.media.as_ref().map(|m| m.song()).unwrap_or_default());
                 sh(|s| {
@@ -684,7 +677,7 @@ impl View for HubView {
                 hum::tell();
                 tell_all(REDRAW);
             }
-            DESKS => if desktops::heard(w.0) { win::timer(me.me, SCAN, 60); tell_all(REDRAW); },
+            DESKS => if desktops::heard() { win::timer(me.me, SCAN, 60); tell_all(REDRAW); },
             ICON => { icon_arrived(w); tell_all(REDRAW); }
             APPS => {
                 let mut list = *unsafe { Box::from_raw(w.0 as *mut Vec<apps::App>) };
@@ -959,8 +952,7 @@ pub fn run(tries: u32) {
         let new = config::first_time();
         view.borrow_mut().hub.build(true);
         // First start
-        // The desktops of a new user stay until they choose
-        if new { config::change(|c| { c.set("design", "linux"); c.set("desk_limit", "any"); }); crate::sys::ourselves("--settings hello"); }
+        if new { config::change(|c| { c.set("design", "linux"); }); crate::sys::ourselves("--settings hello"); }
         stats::hear_net(|| { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); win::post(win::hub(), NET, stats::net() as usize, 0); CoUninitialize(); });
         let v = env!("CARGO_PKG_VERSION");
         if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("AntiBloat {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }

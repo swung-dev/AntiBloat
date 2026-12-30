@@ -175,7 +175,7 @@ The taskbar is hidden and the bar registers itself as an app bar. In full screen
 
 Dropdowns (`hang.rs`) report their horizontal position to the bar, which interrupts its bottom line there. Both draw the same curve, so it looks like one outline.
 
-Launching an app checks for windows on other virtual desktops first. Programs known to support it get a new window, others are moved to the current desktop by hiding and showing their window (`sys/windows.rs`).
+There is one desktop. `sys/desktops.rs` closes extra ones with Windows' own shortcut, because there is no public API, and Windows moves their windows over. Nothing is sent while something is in full screen.
 
 Jump list tasks are read from `%APPDATA%\Microsoft\Windows\Recent\CustomDestinations` (`sys/jump.rs`).
 

@@ -1,6 +1,6 @@
 //! Top bar. Only repainted when its state changes.
 use super::{PANEL, REDRAW, RELOAD, SOUND, live, media, menu, sh, tray};
-use crate::{config::cfg, sys::{self, audio, desktops, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{config::cfg, sys::{self, audio, media::Do, mullvad, stats::Net, weather::{self, Sky}}, ui::{Glide, draw::*, ground, sign, theme, win::{self, DONE, Screen, View}}};
 use std::{rc::Rc, time::Instant};
 use windows::{
     Win32::{Foundation::*, Globalization::*, UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, Shell::*, WindowsAndMessaging::*}},
@@ -8,7 +8,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Start, Desk(usize), Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, Uses, Awake, Shelf, Weather, Own, /** App and window index */ App(usize, usize), /** Overflow menu */ More }
+enum Hit { Start, Track, Seek, Back, Play, Next, Stats, Arrow, Tray(usize), Net, Sound, Battery, Clock, Shield, Vpn, Live, Uses, Awake, Shelf, Weather, Own, /** App and window index */ App(usize, usize), /** Overflow menu */ More }
 const DOCKED: u32 = win::APP + 50;
 const HIDE: usize = 1;
 
@@ -31,7 +31,7 @@ impl Rides {
     fn moving(&self) -> bool { self.list.values().any(|r| r.x.moving() || r.fall.moving()) }
 }
 
-struct Bar { rides: Rides, me: HWND, screen: Screen, /** May be below other app bars */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, dot: Glide, unfolded: bool, seek: Option<f32>, covered: bool, wheel_at: Option<Instant>, level: [f32; 6], top: f32, bars: Rect, /** Heights currently on the screen */ steps: [i32; 6], /** Background below the bars, if it isn't a solid colour */ under: Surface, /** Pre-rendered bars and their colours */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Registered as an app bar */ kept: bool, /** Trigger window for auto-hide */ edge: HWND, /** Revealed by the pointer */ near: bool, slide: Glide, /** Apps in the bar */ apps: Option<Box<super::dock::Dock>> }
+struct Bar { rides: Rides, me: HWND, screen: Screen, /** May be below other app bars */ place: RECT, surface: Surface, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, pressed: Option<Hit>, shown: String, unfolded: bool, seek: Option<f32>, covered: bool, level: [f32; 6], top: f32, bars: Rect, /** Heights currently on the screen */ steps: [i32; 6], /** Background below the bars, if it isn't a solid colour */ under: Surface, /** Pre-rendered bars and their colours */ strip: Surface, look: (i32, u32, u32, u32, u32), /** Registered as an app bar */ kept: bool, /** Trigger window for auto-hide */ edge: HWND, /** Revealed by the pointer */ near: bool, slide: Glide, /** Apps in the bar */ apps: Option<Box<super::dock::Dock>> }
 
 pub fn time_text(seconds: bool) -> String {
     let c = cfg();
@@ -77,7 +77,7 @@ pub fn net_sign(n: Option<Net>) -> &'static str { match n { Some(Net::Wifi) => s
 
 /// Previews have made-up windows
 fn title(h: isize) -> String { if super::postcard::drawing() { sh(|s| s.windows.iter().find(|w| w.h == h).map(|w| w.title.clone())).unwrap_or_default() } else { win::title_of(HWND(h as _)) } }
-fn fresh(screen: Screen) -> Bar { Bar { rides: Rides::default(), me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), dot: Glide::at(desktops::now() as f32), unfolded: false, seek: None, covered: false, wheel_at: None, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
+fn fresh(screen: Screen) -> Bar { Bar { rides: Rides::default(), me: HWND::default(), screen, place: RECT::default(), surface: Surface::default(), hots: vec![], hover: None, pressed: None, shown: String::new(), unfolded: false, seek: None, covered: false, level: [0.0; 6], top: 0.02, bars: Rect::default(), steps: [-1; 6], under: Surface::default(), strip: Surface::default(), look: Default::default(), kept: false, edge: HWND::default(), near: false, slide: Glide::at(1.0), apps: None } }
 #[cfg(test)]
 pub fn open(screen: Screen) -> windows::core::Result<HWND> { begin(screen, false) }
 /// Slides in
@@ -181,7 +181,7 @@ impl Bar {
         let vpn = if c.on("mullvad") && c.on("mullvad_bar") { mullvad::now().map(|v| format!("{:?}{}", v.stand, v.city)) } else { None };
         let more = format!("{:?}{:?}{}", sung(), if c.on("weather") { super::weather_now().map(|w| (w.now as i32, w.sky, w.night)) } else { None }, super::own_now());
         let title = if c.on("bar_title") { win::title_of(HWND(sh(|s| s.front) as _)) } else { String::new() };
-        format!("{}{}|{}/{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), desktops::now(), desktops::places(), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded) + &format!("{:?}", super::hang::gaps(&self.screen))
+        format!("{}{}|{}{}{}{line}|{s}|{tray}|{vpn:?}|{apps:?}|{spot:?}{uses:?}{}|{title}|{more}|{:?}{}", time_text(false), date_text(w!("ddd d MMM")), song.title, song.artist, song.playing, super::timers::is_awake() as usize * 1000 + super::shelf::count(), self.hover, self.unfolded) + &format!("{:?}", super::hang::gaps(&self.screen))
     }
     fn paint(&mut self) {
         let (mut t, c, sc, h) = (theme(), cfg(), self.screen.scale, self.high());
@@ -192,7 +192,7 @@ impl Bar {
         let mid = h / 2.0;
         let mut hots: Vec<(Rect, Hit)> = vec![];
         let hover = self.hover;
-        let (dot, seek, unfolded, level) = (self.dot.now(), self.seek, self.unfolded, self.level);
+        let (seek, unfolded, level) = (self.seek, self.unfolded, self.level);
         let mut bars = Rect::default();
         self.surface.at.set(Some(POINT { x: self.place.left, y: self.place.top }));
         let flat = ground::material() == ground::Material::Solid;
@@ -226,9 +226,7 @@ impl Bar {
 
             let names = c.get("bar_windows") == "names";
             let cells: Vec<(usize, usize, Option<isize>)> = self.apps.as_ref().map_or(vec![], |d| d.list.iter().enumerate().flat_map(|(n, e)| if names && !e.windows.is_empty() { e.windows.iter().enumerate().map(|(i, w)| (n, i, Some(*w))).collect::<Vec<_>>() } else { vec![(n, 0, e.windows.first().copied())] }).collect());
-            let n = desktops::places();
-            let numbers = c.get("bar_desks_look") == "numbers";
-            let dots = if c.on("bar_desks") && n > 1 { n as f32 * if numbers { 24.0 } else { 17.0 } + 36.0 } else { 14.0 };
+            let before = 14.0;
             let starts = c.on("bar_start") && self.apps.is_none();
             let time = time_text(false);
             let date = if c.on("clock_date") { date_text(w!("ddd d MMM")) } else { String::new() };
@@ -236,7 +234,7 @@ impl Bar {
             // Apps in the middle leave it no place there
             let centred = self.apps.is_some() && c.get("bar_apps_at") == "middle";
             let clock = (c.get("bar_clock") == "middle" && !centred).then_some(tw + dw + 16.0);
-            let floor = inset + dots + if starts { 34.0 } else { 0.0 } + clock.map_or(0.0, |w| w + 24.0) + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
+            let floor = inset + before + if starts { 34.0 } else { 0.0 } + clock.map_or(0.0, |w| w + 24.0) + if cells.is_empty() { 0.0 } else { cells.len().min(8) as f32 * TIGHT + 44.0 };
 
             let mut x = wide - inset - if t.linux { 19.0 } else { 16.0 };
             for part in c.bar_order() { match part {
@@ -362,27 +360,6 @@ impl Bar {
                 if t.linux { super::dock::dots(g, r, t.mark()); } else { super::start_mark(g, r.inset(-1.0), t.strong, t.ring); }
                 rest();
                 x += 34.0;
-            }
-            if c.on("bar_desks") && n > 1 && numbers {
-                let (ink, k) = (if t.linux { t.mark() } else { t.accent }, t.corner.min(6.0));
-                for i in 0..n {
-                    let r = rect(x + i as f32 * 24.0, mid - 10.5, 21.0, 20.0);
-                    if hover == Some(Hit::Desk(i)) { g.round(r, k, t.over()); }
-                    hots.push((rect(r.x - 1.5, 0.0, 24.0, h), Hit::Desk(i)));
-                }
-                g.round(rect(x + dot * 24.0, mid - 10.5, 21.0, 20.0), k, ink);
-                for i in 0..n { let near = (1.0 - (i as f32 - dot).abs()).clamp(0.0, 1.0); g.text(&(i + 1).to_string(), rect(x + i as f32 * 24.0, mid - 10.5, 21.0, 19.0), m, t.ash.mix(crate::ui::themes::ink_on(ink), near), Align::Center); }
-                x += n as f32 * 24.0 + 10.0;
-            } else if c.on("bar_desks") && n > 1 {
-                for i in 0..n {
-                    let near = (1.0 - (i as f32 - dot).abs()).clamp(0.0, 1.0);
-                    let w = 8.0 + 16.0 * near;
-                    hots.push((rect(x - 4.0, 0.0, w + 8.0, h), Hit::Desk(i)));
-                    let rest = if hover == Some(Hit::Desk(i)) { t.ash } else { t.faint };
-                    g.round(rect(x, mid - 4.0, w, 8.0), 4.0, rest.mix(if t.linux { t.mark() } else { t.accent }, near));
-                    x += w + if t.linux { 9.0 } else { 8.0 };
-                }
-                x += 10.0;
             }
             let mut left_piece = 8.0;
             if let Some(d) = &self.apps {
@@ -597,8 +574,6 @@ impl Bar {
         if button == WM_RBUTTONUP && !matches!(h, Hit::Tray(_)) { return settings_menu(at, self.low()); }
         match h {
             Hit::Start => win::post(sh(|s| s.hub), super::LAUNCHER, 0, 0),
-            Hit::Desk(n) if button == WM_MBUTTONUP => { if n == desktops::now() { desktops::close(); } }
-            Hit::Desk(n) => if n == desktops::now() { desktops::overview() } else { desktops::go(n) },
             Hit::Back => media(Do::Back), Hit::Next => media(Do::Next),
             Hit::Play => { sh(|s| { s.song.at = s.song.position(); s.song.seen = Some(Instant::now()); s.song.playing ^= true; }); media(Do::Toggle); self.update(); }
             Hit::Arrow => { self.unfolded ^= true; self.update(); }
@@ -668,7 +643,6 @@ impl View for Bar {
         match m {
             REDRAW => {
                 self.cover(self.away());
-                if self.dot.to != desktops::now() as f32 { self.dot.slide(desktops::now() as f32, 440.0); win::animate(self.me); }
                 self.update();
             }
             SOUND => self.hum(),
@@ -719,11 +693,6 @@ impl View for Bar {
                 let by = win::wheel(w);
                 match self.hit(LPARAM((p.x as u16 as isize) | (p.y as u16 as isize) << 16)) {
                     Some(Hit::Sound) if cfg().on("wheel_volume") => { let v = audio::level().map_or(0.0, |v| v.0) + by * 0.04; audio::set(v); sh(|s| s.volume = audio::level()); self.update(); }
-                    Some(Hit::Desk(_)) if self.wheel_at.is_none_or(|t| t.elapsed().as_millis() > 250) => {
-                        self.wheel_at = Some(Instant::now());
-                        let to = desktops::now() as isize - by.signum() as isize;
-                        if to >= 0 && (to as usize) < desktops::places() { desktops::go(to as usize); }
-                    }
                     _ => {}
                 }
             }
@@ -736,9 +705,9 @@ impl View for Bar {
     fn touched(&mut self) { if !self.covered { self.paint(); } }
     fn frame(&mut self) -> bool {
         let rides = self.rides.moving();
-        if rides || self.dot.moving() { self.paint(); if rides && !self.rides.moving() { self.paint(); } } else { self.put(); }
+        if rides { self.paint(); if rides && !self.rides.moving() { self.paint(); } } else { self.put(); }
         if self.covered && !self.slide.moving() { win::hide(self.me); return false; }
-        self.dot.moving() || self.slide.moving() || self.rides.moving()
+        self.slide.moving() || self.rides.moving()
     }
 }
 
@@ -815,13 +784,13 @@ mod tests {
         assert!(most.is_some_and(|m| m < 60), "{material}: {most:?}");
         }
     }
-    /// Start, numbered desktops and a clock in the middle: there, pressed, and the song next to them on common screens
+    /// Start and a clock in the middle: there, pressed, and the song next to them on common screens
     #[test]
     fn new_parts_are_where_they_belong() {
         crate::monkey::apart("barparts");
         let first = crate::monkey::furnish(true, "dark");
         for font in ["", "Cascadia Code"] { for (wide, scale) in [(1920, 1.0f32), (1920, 1.25), (2560, 1.0)] { for (shape, edge) in [("whole", "top"), ("float", "top"), ("pieces", "top"), ("float", "bottom")] {
-            for (k, v) in [("font", font), ("bar_shape", shape), ("bar_edge", edge), ("bar_clock", "middle"), ("bar_desks_look", "numbers"), ("bar_start", "on"), ("desk_limit", "4"), ("live", "off"), ("bar_status", "on"), ("bar_moves", "on")] { crate::config::set_for_test(k, v); }
+            for (k, v) in [("font", font), ("bar_shape", shape), ("bar_edge", edge), ("bar_clock", "middle"), ("bar_start", "on"), ("live", "off"), ("bar_status", "on"), ("bar_moves", "on")] { crate::config::set_for_test(k, v); }
             sh(|s| { (s.song.title, s.song.artist, s.song.length) = ("Evening light".into(), "The Examples".into(), 200.0); });
             let screen = Screen { all: RECT { left: 0, top: 0, right: wide, bottom: 1080 }, scale, ..first };
             let mut b = fresh(screen);
@@ -831,8 +800,7 @@ mod tests {
             let of = |h: Hit| b.hots.iter().find(|x| x.1 == h).unwrap_or_else(|| panic!("{shape} {edge} {wide}@{scale}: no {h:?}")).0;
             let (w, clock, song) = (wide as f32 / scale, of(Hit::Clock), of(Hit::Track));
             assert!((clock.x + clock.w / 2.0 - w / 2.0).abs() < 1.0, "the clock is in the middle");
-            assert!(of(Hit::Start).right() <= of(Hit::Desk(0)).x + 1.0 && of(Hit::Desk(3)).right() < song.x && of(Hit::Next).right() <= clock.x && clock.right() < of(Hit::Stats).x, "{shape} {wide}@{scale}: in this order");
-            for n in 0..3 { assert!((of(Hit::Desk(n + 1)).x - of(Hit::Desk(n)).x - 24.0).abs() < 0.1); }
+            assert!(of(Hit::Start).right() <= song.x + 1.0 && of(Hit::Next).right() <= clock.x && clock.right() < of(Hit::Stats).x, "{shape} {wide}@{scale}: in this order");
             b.surface.save(&format!("barparts-{shape}-{edge}-{wide}-{scale}.bmp"));
         } } }
     }

@@ -109,8 +109,6 @@ pub const OPTIONS: &[Opt] = &[
     o("bar", "bar_windows", "Apps in the bar", "Start, pinned apps and open windows. Then you need no dock", Choice(&[("off", "Off"), ("icons", "Icons"), ("names", "With names")]), "off"),
     o("bar", "bar_apps_at", "Apps begin", "", Choice(&[("start", "At the left"), ("middle", "In the middle")]), "start"),
     o("bar", "bar_height", "Height", "", Range(28, 48, 2, " px"), "36"),
-    o("bar", "bar_desks", "Desktop dots", "Press one to go there, turn the wheel over them", Toggle, "on"),
-    o("bar", "bar_desks_look", "Desktop dots look like", "", Choice(&[("dots", "Dots"), ("numbers", "Numbers")]), "dots"),
     o("bar", "bar_title", "Title of the active window", "", Toggle, "off"),
     o("bar", "bar_media", "Now playing", "", Toggle, "on"),
     o("bar", "live", "Live spot", "The middle of the bar shows timers and what has just happened", Toggle, "on"),
@@ -159,7 +157,7 @@ pub const OPTIONS: &[Opt] = &[
     o("windows", "key_overview", "Overview", "All open windows at a glance, live. Type to filter", Choice(&[("off", "Off"), ("win_tab", "Win + Tab"), ("ctrl_alt_space", "Ctrl + Alt + Space")]), "off"),
     o("windows", "alt_tab", "Alt + Tab shows ours", "Large live pictures. W closes a window. Over programs that run as administrator the one of Windows comes", Toggle, "off"),
     o("windows", "zones", "Places for windows", "Hold Shift while you drag a window, and let go over one of them", Choice(&[("off", "Off"), ("two", "Halves"), ("three", "Thirds"), ("four", "Quarters"), ("wide", "Wide middle"), ("main", "One large")]), "off"),
-    o("windows", "apps_here", "Apps open where you are", "On Desktop 2 a browser gets a new window there, and an app with one window comes over. The same with several screens", Toggle, "on"),
+    o("windows", "apps_here", "Apps open where you are", "With several screens an app opens on the one with the pointer", Toggle, "on"),
     o("windows", "arrange_auto", "Windows find their place again", "When a screen comes back, each window goes where it stood with these screens", Toggle, "off"),
     o("windows", "corner_tl", "Upper left corner", "When the pointer rests there", Choice(CORNER), "off"),
     o("windows", "corner_tr", "Upper right corner", "", Choice(CORNER), "off"),
@@ -205,10 +203,7 @@ pub const OPTIONS: &[Opt] = &[
     o("keys", "key_run", "Win + R opens our run box", "Finishes names of programs and folders, and remembers what you ran. Ctrl + Shift + Enter runs it as administrator. Off: the one of Windows", Toggle, "on"),
     o("keys", "key_files", "Files", "", Choice(&[("smart", "Ctrl + T, except in browsers and editors"), ("always", "Ctrl + T everywhere"), ("off", "Off")]), "smart"),
     o("keys", "key_tasks", "Ctrl + Shift + Esc opens our Task Manager", "Off: the one of Windows", Toggle, "on"),
-    o("keys", "key_desks", "Shift + arrows switch desktops", "In a text field with text they still select", Toggle, "off"),
     o("keys", "wheel_volume", "Scroll over the sound icon to change the volume", "", Toggle, "on"),
-    o("keys", "desk_limit", "Desktops", "Extra desktops close, and their windows move over", Choice(&[("1", "One"), ("2", "Two"), ("4", "Four"), ("any", "Any")]), "any"),
-    o("keys", "desk_label", "Desktop name after switching", "The \"Desktop 2\" label Windows shows at the bottom", Toggle, "off"),
     o("link", "spice_updates", "Tell me about new versions of Spicetify", "Asks api.github.com once a day. You decide when, because Spotify restarts for it", Toggle, "off"),
     o("link", "music_show", "Visualizer", "Moves with the sound of your player on the page Music. A press on the cover gives it the whole page", Choice(&[("bars", "Bars"), ("wave", "Wave"), ("ring", "Ring"), ("off", "Off")]), "bars"),
     o("optimize", "boost", "Boost while you play", "Programs behind a game step back and Windows gives full power, until you leave it", Toggle, "off"),
@@ -282,9 +277,10 @@ impl Default for Music { fn default() -> Music { Music { size: None, rests: true
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Cord { /** stable, ptb or canary */ pub place: String, /** The page wears our design */ pub design: bool, /** Closed means beside the clock */ pub stay: bool, /** Black in shared screens */ pub unseen: bool,
+    /** The own voice in two channels, only for BloatCord, see `stereo.js` */ pub stereo: bool,
     // Only for BloatGram, see `gram.js`. Telegram does not allow them, so they are off until somebody wants them.
     /** Reading, typing and being online are not said */ pub ghost: bool, /** Deleted and changed messages stay */ pub kept: bool, /** No ads in channels */ pub ads: bool, /** Copying where a chat does not allow it */ pub copy: bool }
-impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false, ghost: false, kept: false, ads: false, copy: false } } }
+impl Default for Cord { fn default() -> Cord { Cord { place: "stable".into(), design: true, stay: true, unseen: false, stereo: false, ghost: false, kept: false, ads: false, copy: false } } }
 
 /// How BloatTerm looks and what it starts
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]

@@ -69,13 +69,6 @@ impl Watcher {
     }
 }
 
-/// On other virtual desktops, most recently used first
-pub fn away() -> Vec<Window> {
-    extern "system" fn each(h: HWND, l: LPARAM) -> windows::core::BOOL { unsafe { (*(l.0 as *mut Vec<HWND>)).push(h); } true.into() }
-    let mut all: Vec<HWND> = Vec::with_capacity(400);
-    unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)); }
-    all.into_iter().filter(|h| attribute::<u32>(*h, DWMWA_CLOAKED) != 0 && would_be(*h) && super::desktops::is_away(*h)).map(|h| { let id = process_of(h); Window { h: h.0 as isize, title: win::title_of(h), app: app_of(h, id), exe: path_of(id) } }).collect()
-}
 /// Arguments that make a running program open another window. `None`: unknown, or it only has one.
 pub fn one_more(exe: &str) -> Option<&'static str> {
     const NEW: &[(&str, &str)] = &[
@@ -88,25 +81,11 @@ pub fn one_more(exe: &str) -> Option<&'static str> {
     let name = exe.rsplit('\\').next()?.strip_suffix(".exe")?;
     NEW.iter().find(|n| n.0 == name).map(|n| n.1)
 }
-/// Hiding and showing a window moves it to the current virtual desktop
-pub fn fetch(h: isize) {
-    if crate::DRY { return; }
-    std::thread::spawn(move || unsafe {
-        let h = HWND(h as _);
-        let small = IsIconic(h).as_bool();
-        let _ = ShowWindowAsync(h, SW_HIDE);
-        for _ in 0..20 { if !IsWindowVisible(h).as_bool() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
-        let _ = ShowWindowAsync(h, if small { SW_RESTORE } else { SW_SHOWNA });
-        for _ in 0..40 { std::thread::sleep(std::time::Duration::from_millis(15)); if IsWindowVisible(h).as_bool() && attribute::<u32>(h, DWMWA_CLOAKED) == 0 { break; } }
-        // Didn't work: activate it, Windows switches to its desktop
-        win::focus(h);
-    });
-}
-/// Our window of this class on the current desktop, and whether one exists at all
+/// Our window of this class that still answers, and whether one exists at all
 pub fn own(class: &str) -> (Option<HWND>, bool) {
     let class = windows::core::HSTRING::from(class);
     let (mut at, mut any) = (None, false);
-    while let Ok(h) = unsafe { FindWindowExW(None, at, &class, None) } { any = true; if super::desktops::is_here(h) && !crate::ui::win::hangs(h) { return (Some(h), true); } at = Some(h); }
+    while let Ok(h) = unsafe { FindWindowExW(None, at, &class, None) } { any = true; if !crate::ui::win::hangs(h) { return (Some(h), true); } at = Some(h); }
     (None, any)
 }
 /// Same relative position on another monitor
@@ -219,9 +198,6 @@ mod tests {
         assert_eq!((one_more(r"c:\x\firefox.exe"), one_more(r"c:\x\discord.exe"), one_more("")), (Some(""), None, None));
     }
     /// Read only
-    #[test]
-    #[ignore = "looks at this PC"]
-    fn who_is_away() { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } let t = std::time::Instant::now(); let l = away(); println!("{} away in {:?}: {:?}", l.len(), t.elapsed(), l.iter().map(|w| w.exe.rsplit('\\').next().unwrap_or("").to_string()).collect::<Vec<_>>()); }
     #[test]
     fn titles_stay_below_the_bar() {
         let r = |left, top, right, bottom| RECT { left, top, right, bottom };

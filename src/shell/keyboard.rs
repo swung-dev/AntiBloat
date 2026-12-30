@@ -80,6 +80,8 @@ extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     }
                 } else if !up {
                     ALONE.store(false, Relaxed);
+                    // There is one desktop, so nothing makes a second one or switches
+                    if DOWN.load(Relaxed) && matches!(vk, VK_D | VK_LEFT | VK_RIGHT | VK_F4) && win::down(VK_CONTROL) && !win::down(VK_SHIFT) && !win::down(VK_MENU) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_A && WIN_A.load(Relaxed) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), PANEL, 0, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_TAB && WIN_TAB.load(Relaxed) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::OVERVIEW, super::overview::TOGGLE, 0); return LRESULT(1); }
                     if DOWN.load(Relaxed) && vk == VK_S && SNIP.load(Relaxed) && win::down(VK_SHIFT) && !win::down(VK_CONTROL) { win::keys(&[(VK_NONAME, false), (VK_NONAME, true)]); win::post(HWND(HUB.load(Relaxed) as _), super::CAPTURE, 0, 1); return LRESULT(1); }

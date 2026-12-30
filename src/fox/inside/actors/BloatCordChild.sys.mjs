@@ -7,6 +7,9 @@ export class BloatCordChild extends JSWindowActorChild {
     // A press on a message makes the page ask for its window, which may be out of sight
     const W = this.contentWindow.wrappedJSObject, was = W.focus;
     Cu.exportFunction(() => { this.sendAsyncMessage("cord-focus"); was.call(W); }, W, { defineAs: "focus" });
+    const g = Services.cpmm.sharedData.get("bloat-more");
+    // Discord does not allow its page to run text as code, so this is a room of its own beside it that shares its objects
+    if (g?.on.stereo) Cu.evalInSandbox(`(${g.code})()`, new Cu.Sandbox(this.contentWindow, { sandboxPrototype: this.contentWindow, sameZoneAs: this.contentWindow, wantXrays: false }));
   }
   /** Discord's class names are a name and a hash. The first two switches in the corner of the user are the microphone and the headphones, in every language. */
   corner() { return this.document?.querySelector('[class*="panels_"]'); }

@@ -1,6 +1,6 @@
 //! Window overview with live thumbnails, also used for Alt + Tab.
 use super::{dock, icon, menu, search, sh};
-use crate::{sys::{desktops, windows::{self as open, Window}}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
+use crate::{sys::windows::{self as open, Window}, ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, Screen, View}}};
 use std::cell::Cell;
 use windows::Win32::{Foundation::*, Graphics::Dwm::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
@@ -13,7 +13,7 @@ const HEAD: f32 = 34.0;
 struct Card { w: Window, id: String, picture: isize, /** Real position */ from: Rect, to: Rect, was: Rect, title: String }
 struct Overview { me: HWND, screen: Screen, surface: Surface, shown: Glide, all: Vec<Card>, /** Filtered indices */ seen: Vec<usize>, at: usize, hover: Option<Hit>, hots: Vec<(Rect, Hit)>, query: Field, /** Alt + Tab mode */ row: bool, going: bool, moved: std::time::Instant }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Card(usize), Close(usize), Desk(usize) }
+enum Hit { Card(usize), Close(usize) }
 
 thread_local!(static OPEN: Cell<isize> = const { Cell::new(0) });
 
@@ -118,12 +118,10 @@ impl Overview {
             } else {
                 t.ground(c, all, 0.0);
                 c.fill(all, Color(0, if t.dark { 0.12 } else { 0.0 }));
-                let n = desktops::places();
                 let f = rect(w / 2.0 - 160.0, 28.0, 320.0, 38.0);
                 c.round(f, t.corner.min(12.0), t.fold);
                 c.glyph(sign::SEARCH, rect(f.x + 6.0, f.y, 30.0, f.h), 13.0, t.ash);
                 self.query.draw(c, &t, rect(f.x + 38.0, f.y, f.w - 50.0, f.h), text(14.0), "Find a window", true);
-                if n > 1 { let mut x = w / 2.0 - (n as f32 * 96.0 - 8.0) / 2.0; for i in 0..n { let r = rect(x, 80.0, 88.0, 28.0); let on = i == desktops::now(); c.round(r, t.corner.min(9.0), if on { t.accent } else if self.hover == Some(Hit::Desk(i)) { t.over() } else { t.card }); c.text(&format!("Desktop {}", i + 1), r, medium(12.0), if on { t.on_accent } else { t.text }, Align::Center); hots.push((r, Hit::Desk(i))); x += 96.0; } }
                 if self.seen.is_empty() { c.text(if self.all.is_empty() { "No open windows" } else { "No window with this name" }, all, text(16.0), t.ash, Align::Center); }
             }
             for (i, n) in self.seen.iter().enumerate() {
@@ -210,7 +208,7 @@ impl View for Overview {
                 _ => return None,
             },
             WM_MOUSEMOVE => { let h = self.hit(l); if h != self.hover { self.hover = h; if let Some(Hit::Card(n) | Hit::Close(n)) = h { self.at = n; } self.paint(); } }
-            WM_LBUTTONUP => match self.hit(l) { Some(Hit::Card(n)) => self.choose(n), Some(Hit::Close(n)) => self.end(n), Some(Hit::Desk(n)) => { self.close(None); desktops::go(n); } None => self.close(None) },
+            WM_LBUTTONUP => match self.hit(l) { Some(Hit::Card(n)) => self.choose(n), Some(Hit::Close(n)) => self.end(n), None => self.close(None) },
             WM_MBUTTONUP => if let Some(Hit::Card(n) | Hit::Close(n)) = self.hit(l) { self.end(n) },
             WM_RBUTTONUP => if let Some(Hit::Card(n) | Hit::Close(n)) = self.hit(l) && let Some(h) = self.seen.get(n).map(|n| self.all[*n].w.h) {
                 let me = self.me.0 as isize;

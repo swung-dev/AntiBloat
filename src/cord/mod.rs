@@ -88,7 +88,7 @@ fn icon(app: App, h: HWND, s: Option<&State>, gone: bool) {
     }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Act { Show = 1, Mute, Deaf, Design, Stay, Unseen, Stable, Ptb, Canary, Reload, Forget, Quit, Ghost, Kept, Ads, Copy }
+enum Act { Show = 1, Mute, Deaf, Design, Stay, Unseen, Stable, Ptb, Canary, Reload, Forget, Quit, Stereo, Ghost, Kept, Ads, Copy }
 /// The menu of the icon: text, what it does, whether it has a mark. `None`: a line.
 fn lines(app: App, s: &State) -> Vec<Option<(&'static str, Act, bool)>> {
     let all = cfg();
@@ -97,7 +97,7 @@ fn lines(app: App, s: &State) -> Vec<Option<(&'static str, Act, bool)>> {
     if app == App::Gram { return vec![Some((if s.hidden { "Show" } else { "Bring to the front" }, Act::Show, false)), None, Some(("Our design", Act::Design, c.design)), Some(("Stay here when the window is closed", Act::Stay, c.stay)), Some(("Black in shared screens and screenshots", Act::Unseen, c.unseen)), None,
         Some(("Ghost: do not say that I read, type or am online", Act::Ghost, c.ghost)), Some(("Keep deleted and changed messages", Act::Kept, c.kept)), Some(("No ads in channels", Act::Ads, c.ads)), Some(("Copy where a chat does not allow it", Act::Copy, c.copy)), None,
         Some(("Load again", Act::Reload, false)), Some(("Sign out and forget everything here", Act::Forget, false)), Some(("Quit", Act::Quit, false))]; }
-    vec![Some((if s.hidden { "Show" } else { "Bring to the front" }, Act::Show, false)), Some(("Mute", Act::Mute, s.mute)), Some(("Deafen", Act::Deaf, s.deaf)), None,
+    vec![Some((if s.hidden { "Show" } else { "Bring to the front" }, Act::Show, false)), Some(("Mute", Act::Mute, s.mute)), Some(("Deafen", Act::Deaf, s.deaf)), Some(("My voice in stereo, unfiltered (use headphones)", Act::Stereo, c.stereo)), None,
         Some(("Our design", Act::Design, c.design)), Some(("Stay here when the window is closed", Act::Stay, c.stay)), Some(("Black in shared screens and screenshots", Act::Unseen, c.unseen)), None,
         Some(("Stable", Act::Stable, c.place == "stable")), Some(("Public test (PTB)", Act::Ptb, c.place == "ptb")), Some(("Canary", Act::Canary, c.place == "canary")), None,
         Some(("Load again", Act::Reload, false)), Some(("Sign out and forget everything here", Act::Forget, false)), Some(("Quit", Act::Quit, false))]
@@ -147,6 +147,7 @@ impl Beside {
         match a {
             Act::Show => self.say("show"), Act::Mute => self.say("mute"), Act::Deaf => self.say("deafen"), Act::Reload => self.say("reload"), Act::Quit => self.say("quit"),
             Act::Design => set(&|c| c.design ^= true), Act::Stay => set(&|c| c.stay ^= true), Act::Unseen => set(&|c| c.unseen ^= true),
+            Act::Stereo => set(&|c| c.stereo ^= true),
             Act::Ghost if self.sure(cfg().gram.ghost) => set(&|c| c.ghost ^= true), Act::Kept if self.sure(cfg().gram.kept) => set(&|c| c.kept ^= true),
             Act::Ads if self.sure(cfg().gram.ads) => set(&|c| c.ads ^= true), Act::Copy if self.sure(cfg().gram.copy) => set(&|c| c.copy ^= true),
             Act::Ghost | Act::Kept | Act::Ads | Act::Copy => {}
@@ -200,5 +201,5 @@ mod tests {
         assert!(of(r#"{"unread":"<b>"}"#).is_none() && of(r#"{"unread":-1}"#).is_none() && of("gone").is_none());
     }
     #[test]
-    fn every_line_of_the_menu_does_something_else() { for (app, many) in [(App::Cord, 12), (App::Gram, 11)] { let l: Vec<_> = lines(app, &State::default()).into_iter().flatten().map(|l| l.1 as i32).collect(); let mut u = l.clone(); u.sort_unstable(); u.dedup(); assert!(u.len() == many && l.len() == many && l.iter().all(|n| *n > 0)); } }
+    fn every_line_of_the_menu_does_something_else() { for (app, many) in [(App::Cord, 13), (App::Gram, 11)] { let l: Vec<_> = lines(app, &State::default()).into_iter().flatten().map(|l| l.1 as i32).collect(); let mut u = l.clone(); u.sort_unstable(); u.dedup(); assert!(u.len() == many && l.len() == many && l.iter().all(|n| *n > 0)); } }
 }

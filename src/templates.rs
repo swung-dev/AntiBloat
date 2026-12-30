@@ -12,14 +12,14 @@ impl Template {
 
 /// What a template decides about. The next one puts all of it back first, or parts of the last would stay.
 /// Never light or dark, anything that goes online, or what somebody typed. The wallpaper is separate.
-const DECIDES: &[&str] = &["style", "colors", "colors_from", "accent", "color_all", "corners", "material", "solid", "font", "icon_style", "screen_corners", "density", "motion", "desk_icons", "bar", "bar_edge", "bar_shape", "bar_hide", "bar_windows", "bar_apps_at", "bar_start", "bar_height", "bar_desks", "bar_desks_look", "bar_title", "bar_media", "bar_moves", "bar_stats", "bar_tray", "bar_status", "bar_clock", "clock_date", "dock", "dock_edge", "dock_align", "dock_long", "dock_hide", "dock_size", "dock_start", "dock_zoom", "dock_color", "dock_bin", "dock_labels", "dock_corner", "dock_float", "launcher_place", "key_overview", "zones", "corner_tl", "music_show"];
+const DECIDES: &[&str] = &["style", "colors", "colors_from", "accent", "color_all", "corners", "material", "solid", "font", "icon_style", "screen_corners", "density", "motion", "desk_icons", "bar", "bar_edge", "bar_shape", "bar_hide", "bar_windows", "bar_apps_at", "bar_start", "bar_height", "bar_title", "bar_media", "bar_moves", "bar_stats", "bar_tray", "bar_status", "bar_clock", "clock_date", "dock", "dock_edge", "dock_align", "dock_long", "dock_hide", "dock_size", "dock_start", "dock_zoom", "dock_color", "dock_bin", "dock_labels", "dock_corner", "dock_float", "launcher_place", "key_overview", "zones", "corner_tl", "music_show"];
 /// Only what differs from the defaults
 pub const TEMPLATES: &[Template] = &[
-    Template { id: "linux", name: "WinLix", linux: true, about: "Linux on Windows: a clear bar with music and load, code letters, two desktops, no icons. The dock and its corner stay away until you need them.", sets: &[
-        ("material", "clear"), ("font", "Cascadia Code"), ("desk_icons", "on"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("dock_size", "32"), ("music_show", "ring"), ("desk_limit", "2"), ("key_find", "ctrl_e"), ("key_desks", "on"), ("key_panel", "alt_space")
+    Template { id: "linux", name: "WinLix", linux: true, about: "Linux on Windows: a clear bar with music and load, code letters, no icons. The dock and its corner stay away until you need them.", sets: &[
+        ("material", "clear"), ("font", "Cascadia Code"), ("desk_icons", "on"), ("bar_tray", "off"), ("bar_status", "off"), ("bar_moves", "on"), ("dock_size", "32"), ("music_show", "ring"), ("key_find", "ctrl_e"), ("key_panel", "alt_space")
     ] },
     Template { id: "win11", name: "Windows 11", linux: false, about: "Icons in the middle of a frosted bar, Start above them, soft corners, nothing on the desktop.", sets: &[
-        ("colors", "win11"), ("material", "frost"), ("solid", "85"), ("corners", "soft"), ("density", "normal"), ("bar_edge", "bottom"), ("bar_height", "48"), ("bar_windows", "icons"), ("bar_apps_at", "middle"), ("bar_desks", "off"), ("bar_stats", "off"), ("dock", "off"), ("dock_corner", "off"), ("launcher_place", "dock"), ("desk_icons", "on"), ("key_overview", "win_tab")
+        ("colors", "win11"), ("material", "frost"), ("solid", "85"), ("corners", "soft"), ("density", "normal"), ("bar_edge", "bottom"), ("bar_height", "48"), ("bar_windows", "icons"), ("bar_apps_at", "middle"), ("bar_stats", "off"), ("dock", "off"), ("dock_corner", "off"), ("launcher_place", "dock"), ("desk_icons", "on"), ("key_overview", "win_tab")
     ] },
 ];
 pub fn find(id: &str) -> Option<&'static Template> { TEMPLATES.iter().find(|t| t.id == id) }
@@ -32,7 +32,7 @@ pub const MOST: usize = 24;
 /// Belongs to a saved look. Not what somebody typed, what goes into other programs, or what is not about the look.
 fn kept(o: &Opt) -> bool {
     use crate::config::Kind;
-    let page = matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock") || matches!(o.key, "launcher_place" | "start_sort" | "key_overview" | "zones" | "corner_tl" | "corner_tr" | "corner_bl" | "corner_br" | "power_page" | "music_show" | "desk_limit");
+    let page = matches!(o.page, "look" | "wall" | "desk" | "bar" | "dock") || matches!(o.key, "launcher_place" | "start_sort" | "key_overview" | "zones" | "corner_tl" | "corner_tr" | "corner_bl" | "corner_br" | "power_page" | "music_show");
     page && !matches!(o.kind, Kind::Words(..)) && !matches!(o.key, "look_apps" | "look_consoles" | "look_guest" | "wall_template" | "weather" | "weather_unit" | "own_every" | "clock24")
 }
 
@@ -121,7 +121,7 @@ mod tests {
                 assert!(t.sets[..i].iter().all(|s| s.0 != *k), "{} {k} twice", t.id);
                 assert!(option(k).unwrap().normal != *v || option(k).unwrap().page == "keys", "{} {k} is the default", t.id);
                 assert!(!k.starts_with("wall") && !matches!(*k, "theme" | "weather" | "updates" | "own_text"), "{} {k} is not for a template", t.id);
-                assert!(option(k).unwrap().page == "keys" || *k == "desk_limit" || DECIDES.contains(k), "{k} would stay in the next one");
+                assert!(option(k).unwrap().page == "keys" || DECIDES.contains(k), "{k} would stay in the next one");
             }
             // The bar never lies on the dock or on the taskbar of Windows
             let c = wears(t.id);
