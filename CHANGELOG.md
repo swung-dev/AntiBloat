@@ -23,6 +23,9 @@
 - Settings, page Hyper, says whether Hyper is allowed, and when Windows blocked it last.
 - hBrowser says when Windows Security may be the reason that a download was not saved
 
+**Fixed**
+- After the new name, every installation looked for things of AntiBloat again and put the log aside
+
 ## 2.0.1
 
 **Fixed**

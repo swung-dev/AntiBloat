@@ -74,9 +74,14 @@ fn renewed(v: &mut serde_json::Value) {
     }
 }
 
+/// Our own file in place of the old program, see `stand_in`
+fn stands(program: &Path) -> bool { std::fs::metadata(program.join("AntiBloat.exe")).is_ok_and(|m| m.len() < 2000) }
+/// Whether the old one is still on this PC
+fn there(program: &Path, data: [PathBuf; 2]) -> bool { program.exists() && !stands(program) || data.iter().any(|d| d.exists()) }
+
 /// Before the new version is installed. Gives back what was open.
 pub fn settle() -> Vec<&'static str> {
-    if crate::DRY || !program().exists() && !roaming().join(OLD).exists() && !local().join(OLD).exists() { return vec![]; }
+    if crate::DRY || !there(&program(), [roaming().join(OLD), local().join(OLD)]) { return vec![]; }
     let open = stop();
     let (home, data) = (roaming().join(NEW), local().join(NEW));
     // This program may have written a log already, which must not stand in the way
@@ -110,7 +115,7 @@ pub fn stand_in() {
     let _ = std::fs::write(program().join("AntiBloat.exe"), "This is not a program. AntiBloat is called Hyper now. The task \"AntiBloat Keep\" looks whether something lies here, and would take itself away otherwise.\r\nIt goes by itself the next time Hyper changes something in Windows, and when Hyper is removed.\r\n");
 }
 /// The task knows the new path now, or Hyper is removed
-pub fn no_stand_in() { let f = program().join("AntiBloat.exe"); if !crate::DRY && std::fs::metadata(&f).is_ok_and(|m| m.len() < 2000) { let _ = std::fs::remove_file(f); let _ = std::fs::remove_dir(program()); } }
+pub fn no_stand_in() { if !crate::DRY && stands(&program()) { let _ = std::fs::remove_file(program().join("AntiBloat.exe")); let _ = std::fs::remove_dir(program()); } }
 /// Windows remembers the way to the picture
 fn wallpaper() {
     const KEY: &str = r"Control Panel\Desktop";
@@ -154,6 +159,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(b.join("settings.json")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(a.join("settings.json")).unwrap(), "older", "and it is not thrown away");
         assert!(b.join(r"Browser\cord\cookies.sqlite").is_file() && !a.join("Browser").exists() && carry(&d.join("none"), &b));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    /// The file that stands in for the old program is not the old program: every installation would look for its things again
+    #[test]
+    fn knows_when_nothing_is_left() {
+        let d = std::env::temp_dir().join(format!("hyper-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (program, data) = (d.join("program"), [d.join("roaming"), d.join("local")]);
+        let put = |n: usize| std::fs::write(program.join("AntiBloat.exe"), vec![0; n]).unwrap();
+        assert!(!there(&program, data.clone()));
+        std::fs::create_dir_all(&program).unwrap();
+        put(250);
+        assert!(!there(&program, data.clone()));
+        std::fs::create_dir_all(&data[1]).unwrap();
+        assert!(there(&program, data.clone()));
+        std::fs::remove_dir(&data[1]).unwrap();
+        put(9000);
+        assert!(there(&program, data));
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
