@@ -128,6 +128,8 @@ pub fn cord() -> Result<()> {
 /// Whether a window of the engine is the one of hCord (`System.mark`)
 pub fn is_cord(h: HWND) -> bool { unsafe { !GetPropW(h, w!("Hyper.Cord")).is_invalid() } }
 pub fn cord_window() -> Option<HWND> { windows().into_iter().find(|h| is_cord(*h)) }
+/// The browser or hCord is open
+pub fn runs() -> bool { !windows().is_empty() }
 /// All windows of the engine, also hidden ones
 fn windows() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {

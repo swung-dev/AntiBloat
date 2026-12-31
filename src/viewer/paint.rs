@@ -65,7 +65,7 @@ impl Viewer {
                 self.paint_strip(&k);
                 self.paint_bar(&k, rect(0.0, self.h - self.bar(), self.w, self.bar()));
                 self.paint_top(&k);
-            } else if let Some(s) = self.toast.as_ref().filter(|_| self.shape.is_none()) { let w = width(s, medium(13.0)) + 32.0; let r = rect((self.w - w) / 2.0, 28.0, w, 32.0); c.round(r, 10.0, t.back.a(0.85)); c.text(s, r, medium(13.0), t.strong, Align::Center); }
+            } else if let Some(s) = self.toast.as_ref().filter(|_| self.shape.is_none()) { let w = width(s, medium(13.0)) + 32.0; let r = rect((self.w - w) / 2.0, 28.0, w, 32.0); c.round(r, 10.0, t.back.a(0.85)); c.text(s, r, medium(13.0), t.strong, Align::Center); if self.blocked { k.chip(waiting::ALLOW, r.right() + 8.0, r.y + 2.0, true, Hit::Allow); } }
             hots.replace(k.hots.into_inner());
         });
         self.hots = hots.into_inner();
@@ -108,10 +108,11 @@ impl Viewer {
         let name = self.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let after = self.toast.clone().unwrap_or_else(|| if self.list.len() > 1 { format!("{} of {}", self.at + 1, self.list.len()) } else { String::new() });
         let (f, room) = (medium(12.5), w - 42.0 * 3.0 - 40.0);
-        let more = width(&after, text(12.0));
+        let more = width(&after, text(12.0)) + if self.toast.is_some() && self.blocked { 100.0 } else { 0.0 };
         let n = width(&name, f).min((room - more - 14.0).max(40.0));
         c.text(&name, rect(14.0, 0.0, n + 2.0, TOP), f, ink, Align::Left);
         c.text(&after, rect(14.0 + n + 12.0, 0.0, more + 4.0, TOP), text(12.0), if self.toast.is_some() { t.strong } else { t.ash }, Align::Left);
+        if self.toast.is_some() && self.blocked { k.chip(waiting::ALLOW, 14.0 + n + 12.0 + width(&after, text(12.0)) + 12.0, (TOP - 28.0) / 2.0, true, Hit::Allow); }
     }
     fn paint_sides(&self, k: &Kit) {
         if self.list.len() < 2 || self.trim.is_some() || self.clip.is_some() { return; }

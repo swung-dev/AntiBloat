@@ -2,13 +2,13 @@
 mod engine;
 pub mod key;
 mod mux;
-mod notice;
+pub mod notice;
 mod obs;
 mod sound;
 mod store;
 mod window;
 
-use crate::{config::{self, Clip, cfg}, debloat::facts, files::{list, ops}, shell::{boost, timers}, sys::{self, apps, windows as open}, ui::win::{self, DONE, View}};
+use crate::{config::{self, Clip, cfg}, debloat::facts, files::{list, ops}, shell::{boost, timers}, sys::{self, apps, windows as open}, ui::win::{self, DONE, View}, waiting};
 use engine::{Engine, Shape, now};
 use key::Key;
 use mux::Tracks;
@@ -93,7 +93,7 @@ struct Film { n: u32, on: Arc<AtomicBool>, since: Instant, thread: Option<JoinHa
 #[derive(Clone, PartialEq)]
 struct How { screen: isize, /** Size, pictures a second and quality as they were chosen */ asked: [u32; 3], shape: Shape, seconds: u32, sound: [Option<String>; 2] }
 /// What became of a clip or a recording
-struct Told { /** Number of the recording, `None`: a clip */ film: Option<u32>, to: PathBuf, game: String, got: Result<i64, String> }
+struct Told { /** Number of the recording, `None`: a clip */ film: Option<u32>, to: PathBuf, /** Written, but Windows blocked the folder */ waits: bool, game: String, got: Result<i64, String> }
 
 #[derive(Default)]
 struct Hub { me: HWND, engine: Option<(Engine, How)>, game: Option<Game>, film: Option<Film>, /** What was in front the last time, and whether it filled the screen */ seen: (isize, bool), /** Clips that are being written */ saving: usize, /** Since when nothing needs it */ idle: Option<Instant>, /** Since when the game is not in front */ away: Option<Instant>, /** Recordings so far */ count: u32, /** Do not try again at once */ failed: Option<(Instant, String)>, keys: [Option<Key>; 2], taken: [bool; 2] }
@@ -106,6 +106,11 @@ fn named(d: &Path, game: &str, film: bool) -> PathBuf {
     let game: String = game.chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c)).take(60).collect();
     let game = game.trim().trim_end_matches('.');
     ops::free(&d.join(format!("{} {}{}.mp4", if game.is_empty() { "Screen" } else { game }, if film { "recording " } else { "" }, crate::stamp().replace(':', "."))))
+}
+/// Writes it to its place, or lets it wait. Its length, the place, and whether it waits.
+fn written(to: PathBuf, write: impl FnOnce(&Path) -> Result<i64, String>) -> (Result<i64, String>, PathBuf, bool) {
+    let mut long = 0;
+    match waiting::put(&to, |to| write(to).map(|n| long = n)) { Ok(Some(to)) => (Ok(long), to, false), Ok(None) => (Ok(long), to, true), Err(e) => (Err(e), to, false) }
 }
 /// An eighth of the memory, at most 1 GB, as OBS does it
 fn most() -> usize { ((facts::memory() / 8) as usize).clamp(192 << 20, 1 << 30) }
@@ -198,8 +203,8 @@ impl Hub {
         self.saving += 1;
         std::thread::spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-            let got = mux::clip(&tap, tracks, long, end, &to);
-            win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(Told { film: None, to, game, got })) as usize, 0);
+            let (got, to, waits) = written(to, |to| mux::clip(&tap, tracks, long, end, to));
+            win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(Told { film: None, to, waits, game, got })) as usize, 0);
         });
     }
     fn film(&mut self) {
@@ -217,8 +222,8 @@ impl Hub {
         self.count += 1;
         let thread = std::thread::spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-            let got = mux::record(&tap, tracks, &to, &o);
-            win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(Told { film: Some(n), to, game, got })) as usize, 0);
+            let (got, to, waits) = written(to, |to| mux::record(&tap, tracks, to, &o));
+            win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(Told { film: Some(n), to, waits, game, got })) as usize, 0);
         });
         self.film = Some(Film { n, on, since: Instant::now(), thread: Some(thread) });
         self.say(notice::Notice { sign: "\u{E7C8}", title: "Recording".into(), text: if c.key_film.is_empty() { "Stop it in hClip".into() } else { format!("{} stops it", c.key_film) }, good: true, open: None });
@@ -236,8 +241,9 @@ impl Hub {
         if t.film.is_some() && self.film.as_ref().map(|f| f.n) == t.film { self.film = None; } else { self.saving = self.saving.saturating_sub(1); }
         let there = t.to.is_file();
         match &t.got {
-            Ok(n) => self.say(notice::Notice { sign: "\u{E73E}", title: if t.film.is_some() { "Recording saved" } else { "Clip saved" }.into(), text: [t.game.clone(), long(((*n + SECOND / 2) / SECOND) as u32)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "), good: true, open: Some(t.to.clone()) }),
-            Err(e) => { crate::log(&format!("clip: not saved: {e}")); self.say(notice::Notice { sign: "\u{E7BA}", title: if there { "The recording ended early" } else { "Not saved" }.into(), text: e.clone(), good: false, open: there.then(|| t.to.clone()) }); }
+            Ok(_) if t.waits => self.say(waiting::kept()),
+            Ok(n) => self.say(notice::Notice { sign: "\u{E73E}", title: if t.film.is_some() { "Recording saved" } else { "Clip saved" }.into(), text: [t.game.clone(), long(((*n + SECOND / 2) / SECOND) as u32)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "), good: true, open: notice::view(&t.to) }),
+            Err(e) => { crate::log(&format!("clip: not saved: {e}")); self.say(notice::Notice { sign: "\u{E7BA}", title: if there { "The recording ended early" } else { "Not saved" }.into(), text: e.clone(), good: false, open: notice::view(&t.to).filter(|_| there) }); }
         }
         // Back to what the replay needs
         if t.film.is_some() && self.film.is_none() && let Some((e, how)) = &self.engine && let Ok(mut s) = e.tap.store.lock() { s.keep = (how.seconds as i64 * SECOND).max(store::LEAST); }

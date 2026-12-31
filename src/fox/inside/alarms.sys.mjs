@@ -3,7 +3,7 @@ import { get } from "resource://bloat/store.sys.mjs";
 import { siteOf } from "resource://bloat/net.sys.mjs";
 import { wrong } from "resource://bloat/problems.sys.mjs";
 const lazy = {};
-ChromeUtils.defineESModuleGetters(lazy, { PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs", Downloads: "resource://gre/modules/Downloads.sys.mjs" });
+ChromeUtils.defineESModuleGetters(lazy, { PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs", Downloads: "resource://gre/modules/Downloads.sys.mjs", Others: "resource://bloat/others.sys.mjs" });
 /** Those that are imitated most */
 const KNOWN = "paypal.com amazon.com amazon.de google.com microsoft.com live.com office.com apple.com icloud.com facebook.com instagram.com whatsapp.com netflix.com spotify.com steampowered.com steamcommunity.com discord.com discordapp.com epicgames.com riotgames.com roblox.com twitch.tv youtube.com twitter.com linkedin.com github.com dropbox.com adobe.com ebay.com ebay.de coinbase.com binance.com kraken.com blockchain.com metamask.io trezor.io ledger.com revolut.com wise.com n26.com klarna.com dhl.com dhl.de fedex.com ups.com usps.com sparkasse.de postbank.de commerzbank.de deutsche-bank.de ing.de comdirect.de volksbank.de chase.com bankofamerica.com wellsfargo.com telegram.org signal.org proton.me mullvad.net brave.com mozilla.org opera.com yahoo.com reddit.com tiktok.com booking.com airbnb.com".split(" ");
 /** Letters that look alike become one */
@@ -57,7 +57,15 @@ export const Alarms = {
   },
   async downloads() {
     const l = await lazy.Downloads.getList(lazy.Downloads.ALL);
-    await l.addView({ onDownloadAdded: d => this.file(d).catch(e => wrong("download", e)) });
+    await l.addView({ onDownloadAdded: d => this.file(d).catch(e => wrong("download", e)), onDownloadChanged: d => this.blocked(d).catch(e => wrong("download", e)) });
+  },
+  /** Windows may keep the browser from writing into Documents or Pictures, and only says that it did not work */
+  async blocked(d) {
+    if (!d.error?.becauseTargetFailed || d.bloatTold || !lazy.Others.guarded()) return;
+    d.bloatTold = true;
+    const w = Services.wm.getMostRecentWindow("navigator:browser"), box = w?.gBrowser.getNotificationBox();
+    if (!box || box.getNotificationWithValue("bloat-blocked")) return;
+    await box.appendNotification("bloat-blocked", { label: `${PathUtils.filename(d.target.path).replace(/[\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 80)} was not saved. Windows Security may be blocking this folder for hBrowser.`, priority: box.PRIORITY_WARNING_HIGH }, [{ label: "Allow it in Hyper", callback: () => { try { lazy.Others.hyper("system"); } catch (e) { wrong("hyper", e); } } }]);
   },
   async file(d) {
     if (!get("safe.downloads") || d.stopped && !d.startTime) return;

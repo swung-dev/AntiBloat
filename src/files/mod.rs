@@ -16,6 +16,7 @@ use crate::{
     shell::{self, icon, menu::{self, Item as Entry, item, line}, search, sh},
     sys::{self, reg::{self, Root}},
     ui::{Glide, draw::*, field::{BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, View}},
+    waiting,
 };
 use list::{By, Drive, Item, Place, See};
 use ops::{Done, Job, Undo};
@@ -48,7 +49,7 @@ const SCANS: usize = 32;
 
 type Answer = (u64, Result<Vec<Item>, String>);
 #[derive(Clone, PartialEq, Debug)]
-enum Hit { /** The row for choosing a file: name, type, yes, no, Windows' own window */ Pick(usize), Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize), /** Title of a group */ Fold(usize) }
+enum Hit { /** The row for choosing a file: name, type, yes, no, Windows' own window */ Pick(usize), Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, Back, Forward, Again, Address, Crumb(PathBuf), Find, FindClear, Side(usize), Head(By), Item(usize), Bar, Card(PathBuf), Sort, View, /** View buttons in the corner */ See(See), Details, More, Act(Act), Name, Over(usize), Beside(Option<usize>), /** Column border */ Edge(usize), /** Title of a group */ Fold(usize), /** Hyper may write into protected folders */ Allow }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { Open, Copy, Cut, Rename, Delete, Restore, Empty, Menu }
 
@@ -63,7 +64,7 @@ struct Files {
     /** Path, name, icon, group */ side: Vec<(PathBuf, String, &'static str, u8)>, drives: Vec<Drive>,
     view: See, by: By, down: bool, apart: bool, lay: lay::Lay, laid: Option<lay::Key>, /** Hidden extension while renaming */ tail: String, typing: &'static str, address: Field, find: Field, name: Field, naming: Option<PathBuf>,
     /** Position and item of the mouse down, and whether pulling from there selects */ press: Option<((f32, f32), Option<usize>, bool)>, /** Selection frame: its start in the list, and the mouse in the window */ frame: Option<((f32, f32), (f32, f32))>, /** Chosen before the frame */ before: HashSet<PathBuf>, /** Ctrl: the frame turns what it touches around */ flip: bool, bar: Option<f32>,
-    drop: Option<PathBuf>, /** Drop target and which files existed before */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Placement before full screen */ full: Option<WINDOWPLACEMENT>, over: Option<over::Over>, /** Second pane: tab index, on the left */ beside: Option<usize>, right: bool, /** Column being resized and its start */ edge: Option<(usize, f32, f32)>, peeks: Option<peek::Peek>, /** Entrance animation */ come: Glide,
+    drop: Option<PathBuf>, /** Drop target and which files existed before */ fell: Option<(PathBuf, Vec<bool>)>, cut: Vec<PathBuf>, undo: Vec<Undo>, toast: Option<(String, Instant)>, /** The line says that Windows blocked something */ blocked: bool, quick: (String, Instant), pill: Glide, weight: Option<(PathBuf, u64)>, body: Rect, busy: usize, active: bool, /** Placement before full screen */ full: Option<WINDOWPLACEMENT>, over: Option<over::Over>, /** Second pane: tab index, on the left */ beside: Option<usize>, right: bool, /** Column being resized and its start */ edge: Option<(usize, f32, f32)>, peeks: Option<peek::Peek>, /** Entrance animation */ come: Glide,
 }
 
 static TURN: AtomicU64 = AtomicU64::new(0);
@@ -194,7 +195,7 @@ impl Files {
         Files {
             me: HWND::default(), scale: 1.0, w: 0.0, h: 0.0, surface: Surface::default(), tabs: vec![], tab: 0, hots: vec![], hover: None, side: vec![], drives: vec![],
             pick: None, view: See::Details, by: By::Name, down: false, apart: false, lay: Default::default(), laid: None, tail: String::new(), typing: "", address: Field::default(), find: Field::default(), name: Field::only(|c| (!c.is_control() && !r#"\/:*?"<>|"#.contains(c)).then_some(c), 240), naming: None,
-            press: None, frame: None, before: HashSet::new(), flip: false, bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
+            press: None, frame: None, before: HashSet::new(), flip: false, bar: None, drop: None, fell: None, cut: vec![], undo: vec![], toast: None, blocked: false, quick: (String::new(), Instant::now()), pill: z, weight: None, body: Rect::default(), busy: 0, active: true, full: None, over: None, beside: None, right: false, edge: None, peeks: None, come: Glide::at(1.0),
         }
     }
     fn tab(&self) -> &Tab { &self.tabs[self.tab] }
@@ -446,7 +447,9 @@ impl Files {
         });
         self.paint();
     }
-    fn say(&mut self, s: impl Into<String>) { self.toast = Some((s.into(), Instant::now())); win::timer(self.me, TOAST, 3600); self.paint(); }
+    fn say(&mut self, s: impl Into<String>) { (self.toast, self.blocked) = (Some((s.into(), Instant::now())), false); win::timer(self.me, TOAST, 3600); self.paint(); }
+    /// With a button. The copying itself cannot wait, so it is done once more after that.
+    fn say_blocked(&mut self) { crate::debloat::allow::refused(); (self.toast, self.blocked) = (Some((waiting::BLOCKED.into(), Instant::now())), true); win::timer(self.me, TOAST, 15_000); self.paint(); }
     fn copy(&mut self, cut: bool) {
         let l = self.chosen();
         if l.is_empty() || self.tab().place == Place::Bin { return; }
@@ -551,6 +554,7 @@ Hit::AllTabs => menu::show(self.tabs.iter().enumerate().map(|(n, t)| self.entry(
             Hit::FindClear => { self.find.clear(); self.write_in(""); if let Place::Find(p, _) = &self.tab().place { let p = p.clone(); self.go(Place::Dir(p)); } else { self.arrange(); } self.paint(); }
             Hit::Side(n) => { let Some(p) = self.side_place(n) else { return }; if new_tab { self.open_tab(p); self.paint(); } else { self.go(p) } }
             Hit::Head(b) => self.sort_by(b),
+            Hit::Allow => { self.toast = None; self.paint(); waiting::ask(); }
             Hit::Fold(n) => if let Some(t) = self.lay.heads.get(n).map(|h| h.0.clone()) { self.fold(&t); },
             Hit::Sort => self.menu_sort(), Hit::More => self.menu_place(),
             Hit::View => self.menu_view(),
@@ -961,6 +965,8 @@ impl View for Files {
                 if !self.tabs.is_empty() { self.paint(); } return None; }
             WM_SETTINGCHANGE => { config::reload(); self.colors(); self.paint(); return None; }
             shell::RELOAD => { config::reload(); list::forget(); self.colors(); self.arrange(); self.paint(); }
+            // w 1: not while something is being copied
+            RENEW if w.0 == 1 && self.busy > 0 => {}
             RENEW => {
                 let l = self.tabs.iter().map(|t| match &t.place { Place::Dir(p) | Place::Find(p, _) => p.to_string_lossy().to_string(), Place::Bin => "recycle bin".into(), Place::Home => "home".into() }).collect();
                 config::change(|c| c.tabs = l);
@@ -983,7 +989,7 @@ impl View for Files {
                 self.busy = self.busy.saturating_sub(1);
                 if let Some(u) = d.undo { self.undo.push(u); }
                 if !d.new.is_empty() { self.tab_mut().then = Some((d.new, false)); }
-                if let Some(e) = d.error { let here = self.tab().place.dir().is_some_and(ops::guarded); self.say(if here { "Windows Security blocked this. Allow Hyper under Ransomware protection.".to_string() } else { e }); }
+                if let Some(e) = d.error { let here = self.tab().place.dir().is_some_and(ops::guarded); if here { self.say_blocked() } else { self.say(e) } }
                 self.reload();
                 self.load_beside();
             }
@@ -1194,6 +1200,8 @@ mod tests {
         { let mut f = v.borrow_mut(); f.choose(2, false, false); f.choose(4, false, true); f.pill.jump(1.0); f.hover = Some(Hit::Item(0)); }
         pump(700);
         { let mut f = v.borrow_mut(); f.paint(); f.surface.save("files-list.bmp"); }
+        // Windows blocked something: the line has a button, also above the bar with the actions
+        { let mut f = v.borrow_mut(); f.say_blocked(); let l = crate::monkey::smudges(|| f.paint()); assert!(l.is_empty() && f.hots.iter().filter(|h| h.1 == Hit::Allow).count() == 1, "{l:?}"); f.surface.save("files-blocked.bmp"); f.act(Hit::Allow, false); assert!(f.toast.is_none()); f.paint(); }
         { let mut f = v.borrow_mut(); f.write_in("find"); }
         for c in "song".chars() { send(WM_CHAR, c as usize, (0.0, 0.0)); }
         assert_eq!(v.borrow().tab().items.len(), 2);

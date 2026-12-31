@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+**Fixed**
+- Hyper could not save screenshots, clips and pictures when "Controlled folder access" of Windows Security is on, because Windows knows the new Hyper as little as any other new program. Now there is a button: *Allow Hyper*. Windows asks once, and then Hyper and hBrowser are on its list of allowed programs, also after updates. Nothing else is allowed, the protection stays on, and History takes it back.
+- What Windows did not let Hyper save is no longer lost. It waits and goes to its place as soon as Hyper is allowed.
+- Settings, page Hyper, says whether Hyper is allowed, and when Windows blocked it last.
+- hBrowser says when Windows Security may be the reason that a download was not saved
+
 ## 2.0.1
 
 **Fixed**

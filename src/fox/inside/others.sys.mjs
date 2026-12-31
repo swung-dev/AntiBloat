@@ -19,5 +19,13 @@ export const Others = {
     } catch {}
     return [...out.values()];
   },
+  /** Controlled folder access of Windows Security is on. What a company has set goes first */
+  guarded() { for (const p of ["Policies\\", ""]) try { return key(ROOTS[0][0], `Software\\${p}Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Controlled Folder Access`, 0x100).readIntValue("EnableControlledFolderAccess") === 1; } catch {} return false; },
+  /** A page of Hyper's own settings */
+  hyper(page) {
+    const exe = /^"([^"]+)"/.exec(key(ROOTS[2][0], "Software\\Clients\\StartMenuInternet\\hBrowser\\shell\\open\\command", 0x100).readStringValue(""))[1];
+    const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile), p = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
+    f.initWithPath(exe); p.init(f); p.runw(false, ["--settings", page], 2);
+  },
   open(b, url) { if (!/^https?:\/\/[^\s"]+$/i.test(url)) return false; const p = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess); p.init(b.file); p.runw(false, [url], 1); return true; },
 };

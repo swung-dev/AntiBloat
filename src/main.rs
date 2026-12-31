@@ -22,6 +22,7 @@ mod templates;
 mod term;
 mod ui;
 mod viewer;
+mod waiting;
 mod was;
 mod web;
 
@@ -114,6 +115,9 @@ fn main() {
         "--capture" => capture::run(arg(1)),
         "--engine" => debloat::engine::run(arg(1)),
         "--keep" => debloat::keep::run(arg(1)),
+        "--allow" => waiting::allow(),
+        "--allowed" => waiting::allowed(),
+        "--put" => { waiting::bring(); }
         "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); if config::cfg().on("desk_icons") { sys::explorer::icons_now(true); } }
         "--report" => ui::win::post(ui::win::hub(), shell::REPORT, 0, 0),
         "--quit" => ui::win::post(ui::win::hub(), shell::QUIT, 0, 0),

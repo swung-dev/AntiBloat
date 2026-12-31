@@ -332,7 +332,13 @@ impl Notepad {
             for (s, h) in l { let w = width(s, f) + 16.0; x -= w; k.button(s, rect(x, y, w, FOOT - 2.0), f, false, h); }
         }
         let room = x - 14.0;
-        if let Some(m) = &self.toast { return k.say(m, rect(10.0, y, room, FOOT - 2.0), f, t.strong); }
+        if let Some(m) = &self.toast {
+            let button = if self.blocked { width(waiting::ALLOW, medium(11.5)) + 22.0 } else { 0.0 };
+            let long = width(m, f).min(room - button);
+            k.say(m, rect(10.0, y, long + 2.0, FOOT - 2.0), f, t.strong);
+            if self.blocked { let a = rect(18.0 + long, y + 1.0, button, FOOT - 4.0); k.c.round(a, k.round(7.0), t.accent.a(if k.over(Hit::Allow) { 0.88 } else { 1.0 })); k.c.text(waiting::ALLOW, a, medium(11.5), t.on_accent, Align::Center); k.hot(a, Hit::Allow); }
+            return;
+        }
         if !self.can_write() { return; }
         let at = d.sel().at;
         let line = d.text.line_of(at);

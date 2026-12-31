@@ -51,9 +51,12 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
 
 /// Controlled folder access is on for this folder. Windows only reports "not found" in that case.
 pub fn guarded(p: &Path) -> bool {
-    crate::sys::reg::dword(crate::sys::reg::Root::Machine, r"SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access", "EnableControlledFolderAccess") == Some(1)
-        && [FOLDERID_Documents, FOLDERID_Pictures, FOLDERID_Videos, FOLDERID_Music, FOLDERID_Favorites].iter().any(|i| super::list::known(i).is_some_and(|k| p.starts_with(k)))
+    #[cfg(test)]
+    if let Some(d) = GUARDED.with_borrow(|g| g.clone()) { return p.starts_with(d); }
+    crate::debloat::allow::on() && [FOLDERID_Documents, FOLDERID_Pictures, FOLDERID_Videos, FOLDERID_Music, FOLDERID_Favorites].iter().any(|i| super::list::known(i).is_some_and(|k| p.starts_with(k)))
 }
+#[cfg(test)]
+thread_local!(/** A folder that stands for the protected ones */ pub static GUARDED: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) });
 /// Needs COM. Blocks. `owner`: parent of Windows' dialogs.
 pub fn run(j: &Job, owner: HWND) -> Done {
     // Tests may only touch their own files

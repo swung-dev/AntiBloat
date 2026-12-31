@@ -24,6 +24,8 @@ One Rust binary, no framework. Drawing is Direct2D in software mode into layered
 | `--capture [area, words, color, ruler, film]` | Screenshots, OCR, colour picker, ruler, recording | User |
 | `--wallpaper` | Animated wallpaper, only while it is on | User |
 | `--engine <job>` | Applies debloat changes | Elevated, with a prompt each time |
+| `--allow` | Asks Windows to allow Hyper in protected folders, ends when it has an answer | User, starts `--engine` |
+| `--allowed`, `--put` | Takes files that wait to their place. `--allowed` also opens Files, Notepad and the shell again | User |
 | `--restore` | Restores the Windows taskbar | User |
 
 Closing a window ends its process.
@@ -51,6 +53,16 @@ For each change the engine reads the current state, writes it to the journal, ap
 Undo walks the journal backwards. Values that were changed by someone else in the meantime are left alone and reported. Switching between exclusive options reverts the old one first, so the journal always holds the original value.
 
 Changes that aren't plain registry values (Start layout, ACLs, optional features) are in `special.rs`. `facts.rs` detects what the PC uses; an entry with `? keep printer` isn't part of a level if there's a printer. `watch.rs` compares the journal with the system after a Windows update.
+
+## Controlled folder access
+
+`debloat/allow.rs` puts Hyper's own programs on the list of allowed ones in Windows Security: the entry `system.allowed` of the catalogue, through WMI (`MSFT_MpPreference`, methods `Add` and `Remove`, the same as `Add-MpPreference`). Windows allows a program by its path and takes `*` for a folder, so the engine of hBrowser stays allowed after its updates. Only the user can turn off what stands in the way (Tamper Protection, rules of a company); then it is told and nothing stays behind.
+
+- The list can only be read with rights. Every elevated run says whether Hyper is on it (`News::Allowed`), and the settings keep that with the time. The log of Defender (event 1123) tells everybody what was blocked and when.
+- A permission counts for programs that start after it. `waiting::put` writes a file, or lets it wait in Hyper's folder when Windows blocks the place. A process that is started afterwards moves it. It never replaces a file that is there, so nobody can use Hyper to change what Windows protects.
+- Copying in Files cannot wait and is done once more. Files and Notepad are opened again with their tabs and texts.
+
+Check on a real PC, as administrator: `set HYPER_REAL=1`, then the test program with `--ignored --exact debloat::allow::tests::the_real_list --nocapture`. It adds two paths that do not exist and takes them away.
 
 ## Browsers
 

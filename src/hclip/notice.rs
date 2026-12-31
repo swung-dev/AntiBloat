@@ -1,16 +1,18 @@
 //! A small sign over the game that says what happened. It is in no clip, and takes nothing away from the game.
 use crate::ui::{Glide, draw::*, theme, win::{self, DONE, Screen, View}};
-use std::path::PathBuf;
+use std::path::Path;
 use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::w};
 
-pub struct Notice { pub sign: &'static str, pub title: String, pub text: String, pub good: bool, /** A press opens it */ pub open: Option<PathBuf> }
+pub struct Notice { pub sign: &'static str, pub title: String, pub text: String, pub good: bool, /** What a press starts: options of Hyper */ pub open: Option<String> }
+/// Shows a film
+pub fn view(p: &Path) -> Option<String> { Some(format!("--view \"{}\"", p.display())) }
 impl Notice { pub fn bad(title: &str, text: &str) -> Notice { Notice { sign: "\u{E7BA}", title: title.into(), text: text.into(), good: false, open: None } } }
 const ROOM: f32 = 16.0;
 struct Sign { me: HWND, n: Notice, scale: f32, x: i32, y: i32, surface: Surface, shown: Glide, goes: bool }
 
 pub fn show(n: Notice, s: Screen) {
     if let Ok(h) = unsafe { FindWindowW(w!("Hyper.ClipSign"), None) } { win::close(h); }
-    let long = if n.good { 2600 } else { 5200 };
+    let long = if n.good { 2600 } else { 5200 }.max(n.text.len() as u32 * 90);
     let Ok((h, v)) = win::open(made(n, s), win::floating("Hyper.ClipSign")) else { return };
     { let mut v = v.borrow_mut(); v.me = h; v.shown.go(1.0, 180.0); v.paint(); }
     unsafe { let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE); let _ = ShowWindow(h, SW_SHOWNA); }
@@ -49,7 +51,7 @@ impl View for Sign {
         match m {
             WM_MOUSEACTIVATE => return Some(LRESULT(MA_NOACTIVATE as isize)),
             WM_TIMER => { win::stop(self.me, 1); self.go(); }
-            WM_LBUTTONUP => { if let Some(p) = &self.n.open { crate::sys::ourselves(&format!("--view \"{}\"", p.display())); } self.go(); }
+            WM_LBUTTONUP => { if let Some(a) = &self.n.open { crate::sys::ourselves(a); } self.go(); }
             WM_RBUTTONUP => self.go(),
             WM_CLOSE => win::close(self.me),
             _ => return None,

@@ -12,7 +12,7 @@ mod templates;
 
 use crate::{
     config::{self, OPTIONS, cfg},
-    debloat::{catalog::{CATALOG, Entry, Level, Restart, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
+    debloat::{allow, catalog::{CATALOG, Entry, Level, Restart, Step}, cleanup, engine::{Job, News, Running}, facts::{self, Facts}, journal::{self, Record}, measure::{self, Numbers}, packages, special, startup, steps::{self, How, Whom}},
     sys::{self, reg::{self, Raw, Root}},
     ui::{Glide, draw::*, win::{self, DONE, View}},
 };
@@ -54,7 +54,7 @@ const NAV: f32 = 214.0;
 pub enum Act {
     /** A row of the pages about this PC, and which of its buttons */ Row(usize, usize), /** The screen stays like this (false) or goes back */ PcBack(bool), /** Windows' own page */ PcMore(&'static str),
     Page(&'static str), /** Shows what a level does */ Show(Level), /** All harmless places of a group */ CleanAll(usize), /** To the entries of the debloater with what is typed in the search */ ToDebloat, /** Mullvad */ Connect, OtherServer, Place(usize), Fold(usize), Level(Level), /** A goal of the page Optimize */ Aim(&'static str), /** The option of Hyper that goes with it */ Extra, /** How far the browsers are cleaned */ Browse(Level), BrowseOne(&'static str), /** Gives browsers their secure DNS back */ Mend, Pick(String), Lock(String), Unfold(String), Review, Cancel, Apply, Sure, /** Protection may be turned off */ Unsafe, /** Opens Windows Security */ Tamper, Point, UndoEntry(String), UndoAll, Again,
-    Start(usize), /** A program in the background: ends it, empty for all that nobody needs */ End(String), /** It stays closed, or no longer */ Keep(String), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, /** Windows' page for default apps */ Defaults, /** Opens one of our apps */ Own(&'static str), Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
+    Start(usize), /** A program in the background: ends it, empty for all that nobody needs */ End(String), /** It stays closed, or no longer */ Keep(String), Clean(usize), CleanGo, /** Look through files: 0 installers, 1 large ones, 2 duplicates */ See(usize), SeeTick(usize), SeeGo, SeeBack, /** Shows it in its folder */ SeeOpen(usize), Uninstall(usize), Opt(&'static str, String), Slide(&'static str), Reset(&'static str), Shell(bool), Type(&'static str), Clear, Explorer, Pc, Store(String), Close, Install, /** Repository */ Source, /** Puts our programs on the list of Windows Security */ Allow, /** The files that could not be saved until then */ Waiting, /** Windows' page for default apps */ Defaults, /** Opens one of our apps */ Own(&'static str), Follow(usize), /** Install or remove */ Spice(bool), /** Is there a newer one? */ SpiceLook, SaveLook, WearOwn(usize), KeepOwn(usize), DropOwn(usize), CopyOwn(usize), Undrop, LookBefore, NextWall, /** Chosen wallpaper: block, open its page, save a copy */ NeverWall, WallPage, KeepWall, /** Page of the wallpaper */ WallTab(usize), Shelf(&'static str), /** Makes one of the gallery the wallpaper */ Hang(usize), Like(usize), LikeThis, MoreWalls, /** Back to the picture of the user */ Mine, Workshop, CopyLook, PasteLook, TakeLook, LeaveLook, BackLook, Postcard, Wish(usize), /** Ready-made set of programs */ Set(usize), GetGo, Upgrade, Folder(u8), Report, Fresh, TakeFresh, CopyPick, PastePick, Proof, /** Part of the bar, for dragging */ Part(usize), /** First run */ Step(usize), Space, Leave(usize), /** Permission and app */ May(usize, usize), /** Setup file */ Along(usize), /** First run finished. 1: also quit. */ Done(u8), Scene(usize, usize), DropRule(usize), Nothing,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Open, Part, Ours, /** Set before Hyper */ Already, NotHere }
@@ -64,7 +64,7 @@ enum Remove { Package(String), Command(String) }
 struct Work { running: Option<Running>, total: usize, done: usize, now: String, said: Vec<(bool, String)>, freed: u64, /** Processes before and after */ count: Option<(usize, usize)>, end: Option<News>, stores: Vec<String> }
 
 pub struct Settings {
-    pc: pc::Pc,
+    pc: pc::Pc, /** Controlled folder access, how many files wait for it, and whether this copy is installed */ guard: (allow::Stand, usize, bool),
     /** Apps with their own theme, and the last result */ follow: Vec<sys::follow::App>, told: Option<(String, Result<(), String>)>, asking: bool,
     me: HWND, scale: f32, w: f32, h: f32, surface: Surface, page: &'static str, scroll: Glide, /** A new page slides in, 1: from below */ come: Glide, side_of: f32, gallery: gallery::Gallery, tall: f32, hots: Vec<(Rect, Act)>, hover: Option<Act>, focus: Option<usize>, pressed: Option<Act>, slide: Option<(&'static str, f32)>,
     facts: Facts, states: BTreeMap<&'static str, State>, pick: BTreeSet<&'static str>, open: BTreeSet<String>, review: bool, /** Danger confirmed */ sure: bool, unsafe_ok: bool, point: bool, /** When Windows started, see `crate::started` */ started: String, records: Vec<Record>, /** Number of entries that came back */ returned: usize, work: Option<Work>,
@@ -143,7 +143,7 @@ impl Settings {
         // Read once, it takes longer than all the numbers together
         let startup = startup::list();
         let mut v = Settings {
-            pc: Default::default(),
+            pc: Default::default(), guard: (allow::Stand::Off, 0, false),
             goal: "", suits: facts::goal(), extra: true, depth: Level::Recommended, running: vec![], behind: vec![], gone_by_itself: vec![], boosted: crate::shell::boost::last(), places: crate::shell::vpn::Places::new(1e6), shown: None, come: Glide::at(1.0), side_of: 1.0, gallery: Default::default(), side: Glide::at(0.0), side_most: Default::default(), follow: if page == "look" { sys::follow::all() } else { vec![] }, told: None, asking: false,
             me: HWND::default(), scale, w: 0.0, h: 0.0, surface: Surface::default(), page, scroll: Glide::at(0.0), tall: 0.0, hots: vec![], hover: None, focus: None, pressed: None, slide: None,
             facts: facts::look(), states: BTreeMap::new(), pick: BTreeSet::new(), open: BTreeSet::new(), review: false, sure: false, unsafe_ok: false, point: true, records: vec![], started: if crate::DRY { String::new() } else { crate::started() }, returned: 0, work: None,
@@ -151,6 +151,7 @@ impl Settings {
         };
         v.look();
         v.goal = v.suits;
+        if page == "system" { v.look_at_guard(); }
         if page == "idle" { v.behind = v.look_behind(); v.gone_by_itself = sys::idle::ended(); }
         if page == "optimize" { v.aim(v.goal); }
         if page == "browsers" { v.running = v.count_browsers(); v.browse_to(v.depth); }
@@ -185,6 +186,7 @@ impl Settings {
         self.pick = self.states.iter().filter(|s| *s.1 == State::Ours || *s.1 == State::Part).map(|s| *s.0).collect();
         self.bring_along();
     }
+    fn look_at_guard(&mut self) { self.guard = (allow::stand(), crate::waiting::many(), crate::install::installed()); }
     fn state(&self, id: &str) -> State { self.states.get(id).copied().unwrap_or(State::NotHere) }
     /// Reason why an entry is locked on this PC
     fn kept(&self, e: &Entry) -> Option<&'static str> { e.keep.iter().find(|k| self.facts.get(k.as_str()) == Some(&true)).map(|k| facts::reason(k)) }
@@ -237,6 +239,8 @@ impl Settings {
                 News::Store { family } => w.stores.push(family),
                 News::Freed { bytes } => w.freed += bytes,
                 News::Count { before, after } => w.count = Some((before, after)),
+                // `Running` has kept it already
+                News::Allowed { .. } => {}
                 News::End { .. } => w.end = Some(n),
             }
         }
@@ -253,6 +257,7 @@ impl Settings {
             self.clean.clear();
             self.now = measure::now();
             if self.page == "clean" { self.measure_places(); }
+            if self.page == "system" { self.look_at_guard(); }
         }
         self.paint();
     }
@@ -312,7 +317,7 @@ impl Settings {
         self.note = None;
         if self.work.as_ref().is_some_and(|w| w.end.is_some()) { self.work = None; }
         if page == "new" { config::change(|c| c.seen_news = env!("CARGO_PKG_VERSION").into()); }
-        match page { "wall" => { sys::walls::again(); self.look_at_wall(); self.open_gallery(); } "look" => self.follow = sys::follow::all(), "link" => self.look_for_spice(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "idle" => { self.behind = self.look_behind(); self.gone_by_itself = sys::idle::ended(); } "startup" => self.startup = startup::list(), "optimize" => { self.look(); self.startup = startup::list(); self.boosted = crate::shell::boost::last(); self.aim(self.goal); } "browsers" => { self.look(); self.running = self.count_browsers(); self.browse_to(self.depth); } "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !matches!(from, "optimize" | "browsers") && !p.is_empty() { self.pick = p; } } _ => {} }
+        match page { "system" => self.look_at_guard(), "wall" => { sys::walls::again(); self.look_at_wall(); self.open_gallery(); } "look" => self.follow = sys::follow::all(), "link" => self.look_for_spice(), "clean" => self.measure_places(), "get" => self.look_for_apps(), "rights" => self.rights = crate::debloat::rights::list(), "apps" => self.list_apps(), "idle" => { self.behind = self.look_behind(); self.gone_by_itself = sys::idle::ended(); } "startup" => self.startup = startup::list(), "optimize" => { self.look(); self.startup = startup::list(); self.boosted = crate::shell::boost::last(); self.aim(self.goal); } "browsers" => { self.look(); self.running = self.count_browsers(); self.browse_to(self.depth); } "debloat" | "history" | "home" => { let p = std::mem::take(&mut self.pick); self.look(); if page == "debloat" && !matches!(from, "optimize" | "browsers") && !p.is_empty() { self.pick = p; } } _ => {} }
     }
     fn look_for_spice(&mut self) { if cfg().on("spice_updates") && self.spice.is_none() && !matches!(sys::spicetify::state(), sys::spicetify::State::None | sys::spicetify::State::Missing) { self.act(Act::SpiceLook); } }
     fn set(&mut self, key: &'static str, v: &str) {
@@ -325,7 +330,7 @@ impl Settings {
     fn announce(&self) { if !crate::DRY { unsafe { win::post(win::hub(), RegisterWindowMessageW(&HSTRING::from("Hyper.Changed")), 0, 0); } } }
 
     fn act(&mut self, a: Act) {
-        if crate::DRY && matches!(a, Act::Apply | Act::Mend | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source | Act::Defaults) { return; }
+        if crate::DRY && matches!(a, Act::Apply | Act::Mend | Act::UndoEntry(_) | Act::UndoAll | Act::Again | Act::Start(_) | Act::CleanGo | Act::SeeGo | Act::SeeOpen(_) | Act::Uninstall(_) | Act::Shell(_) | Act::Spice(_) | Act::Explorer | Act::Pc | Act::Store(_) | Act::Install | Act::Source | Act::Defaults | Act::Allow) { return; }
         self.clash = None;
         match a {
             Act::Page(p) => self.go(p),
@@ -341,6 +346,8 @@ impl Settings {
             Act::Unfold(id) => if !self.open.remove(&id) { self.open.insert(id); },
             Act::Sure => self.sure ^= true,
             Act::Unsafe => self.unsafe_ok ^= true,
+            Act::Allow => self.begin(Job { make: vec![allow::ID.into()], ..Default::default() }),
+            Act::Waiting => sys::ourselves(&format!("--files \"{}\"", crate::waiting::folder().display())),
             Act::Tamper => sys::start("windowsdefender://threatsettings", ""),
             Act::Review => { self.turn(1.0); self.review = true; (self.sure, self.unsafe_ok) = (false, false); self.scroll.jump(0.0); }
             Act::Cancel => { self.turn(-1.0); self.review = false; }
@@ -462,7 +469,7 @@ impl View for Settings {
             WM_PAINT => unsafe { let mut p = PAINTSTRUCT::default(); let dc = BeginPaint(self.me, &mut p); self.surface.copy_to(dc); let _ = EndPaint(self.me, &p); },
             WM_ERASEBKGND => return Some(LRESULT(1)),
             // The shell may have changed the file
-            WM_ACTIVATE if w.0 & 0xFFFF != 0 => { if !crate::DRY { self.facts.insert("tamper", facts::tamper()); } config::reload(); self.frame_colors(); self.paint(); return None; }
+            WM_ACTIVATE if w.0 & 0xFFFF != 0 => { if !crate::DRY { self.facts.insert("tamper", facts::tamper()); } config::reload(); if self.page == "system" { self.look_at_guard(); } self.frame_colors(); self.paint(); return None; }
             WM_SIZE => { self.tiny = w.0 as u32 == SIZE_MINIMIZED; if !self.tiny { self.resize(); let most = (self.tall - self.h).max(0.0); if self.scroll.to > most { self.scroll.jump(most); } self.paint(); } }
             WM_DPICHANGED => { let r = unsafe { *(l.0 as *const RECT) }; win::place(self.me, r, HWND_TOP, SWP_NOZORDER); self.resize(); self.paint(); }
             WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (860.0 * self.scale) as i32, y: (520.0 * self.scale) as i32 }; },
@@ -1206,6 +1213,39 @@ mod monkey {
             let h: Vec<How> = e.steps.iter().map(|s| steps::how(s, &Whom(None), &apps)).collect();
             let gone: Vec<String> = e.steps.iter().zip(&h).filter(|x| *x.1 == How::Missing).map(|x| match x.0 { Step::Service { name, .. } => format!("service {name}"), Step::Task(t) => format!("task {t}"), Step::App(a) => format!("app {a}"), Step::Special(s) => format!("special {s}"), Step::Reg { path, name, .. } => format!("reg {path} {name}"), Step::Gone(p) => format!("key {p}") }).collect();
             if !gone.is_empty() { println!("{:?} | {} | {} of {} | {}", v.state(&e.id), e.id, gone.len(), e.steps.len(), gone.join("; ")); }
+        }
+    }
+    /// The card about controlled folder access: every state, and a button only where it helps
+    #[test]
+    fn says_whether_windows_lets_it_save() {
+        use allow::Stand::*;
+        crate::monkey::apart("guard");
+        const AT: u64 = 134_116_000_000_000_000;
+        for theme in ["dark", "light"] {
+            crate::monkey::furnish(theme == "dark", theme);
+            for (w, k) in [(1080, 1.0), (860, 1.0), (1620, 1.5)] {
+                let style = win::Style { class: "Hyper.SettingsTest", title: "", style: WS_POPUP, ex: WINDOW_EX_STYLE(0), rect: RECT { left: 0, top: 0, right: w, bottom: 1500 }, owner: None };
+                let (me, v) = win::open(Settings::new("system", 1.0), style).unwrap();
+                {
+                    let mut v = v.borrow_mut();
+                    v.me = me;
+                    v.resize();
+                    (v.scale, v.w, v.h) = (k, w as f32 / k, 1500.0 / k);
+                    for (n, (guard, asks)) in [((Off, 0, true), false), ((Yes(AT, None), 0, true), false), ((Yes(AT, Some(("hBrowser", AT + 9))), 0, true), true), ((No(None), 0, true), true), ((No(Some(("Hyper", AT))), 3, true), true), ((No(None), 1, false), false)].into_iter().enumerate() {
+                        v.guard = guard;
+                        v.paint();
+                        let most = (v.tall - v.h).max(0.0);
+                        v.scroll.jump(most);
+                        let l = crate::monkey::smudges(|| v.paint());
+                        assert!(l.is_empty(), "{guard:?} {w}: {l:?}");
+                        let has = |a: Act| v.hots.iter().any(|h| h.1 == a);
+                        assert_eq!((has(Act::Allow), has(Act::Waiting)), (asks, guard.1 > 0), "{guard:?}");
+                        for (r, _) in &v.hots { assert!(r.right() <= v.w + 0.1, "{r:?}"); }
+                        v.surface.save(&format!("guard-{n}-{w}-{theme}.bmp"));
+                    }
+                }
+                win::close(me);
+            }
         }
     }
     #[test]

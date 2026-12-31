@@ -1,11 +1,11 @@
 //! What comes after a picture was taken: a card in the corner, and the seconds before one is taken later.
 use super::{edit, save, straight};
-use crate::{config::cfg, files::ops, shell::{self, postcard}, sys::media::Pixels, ui::{Glide, draw::*, sign, theme, win::{self, DONE, View}}};
+use crate::{config::cfg, files::ops, shell::{self, postcard}, sys::media::Pixels, ui::{Glide, draw::*, sign, theme, win::{self, DONE, View}}, waiting};
 use std::path::PathBuf;
 use windows::{Win32::{Foundation::*, UI::WindowsAndMessaging::*}, core::w};
 
 /// A picture of the screen, and what became of it
-pub struct Shot { pub p: Pixels, pub kept: Option<PathBuf>, pub says: &'static str, pub good: bool, pub screen: win::Screen }
+pub struct Shot { pub p: Pixels, pub kept: Option<PathBuf>, pub says: &'static str, pub good: bool, /** Windows blocked the folder. It is kept until Hyper is allowed */ pub waits: bool, pub screen: win::Screen }
 /// Copies and saves
 pub fn keep(me: HWND, p: Pixels, screen: win::Screen) -> Shot {
     let out = straight(Pixels { w: p.w, h: p.h, data: p.data.clone() });
@@ -15,15 +15,16 @@ pub fn keep(me: HWND, p: Pixels, screen: win::Screen) -> Shot {
         (Some(Ok(_)), true) => ("Copied and saved", true),
         (Some(Ok(_)), false) => ("Saved, not copied", true),
         (None, true) => ("Copied", true),
-        (Some(Err(true)), true) => ("Copied. Windows guards Pictures", false),
+        (Some(Err(true)), true) => ("Copied, not saved yet", false),
+        (Some(Err(true)), false) => ("Not saved yet", false),
         (Some(Err(false)), true) => ("Copied, not saved", false),
         _ => ("Neither copied nor saved", false),
     };
-    Shot { p, kept: saved.and_then(|s| s.ok()), says, good, screen }
+    Shot { p, waits: saved == Some(Err(true)), kept: saved.and_then(|s| s.ok()), says, good, screen }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Edit, Folder, Bin, Close }
+enum Hit { Edit, Folder, Bin, Close, Allow }
 /// For the shadow, the card, and its line with text and buttons
 const ROOM: f32 = 18.0;
 const WIDE: f32 = 300.0;
@@ -79,7 +80,15 @@ impl Card {
             c.image(&self.own, rect(place.x + (place.w - w) / 2.0, place.y + (place.h - h) / 2.0, w, h), 6.0, 1.0);
             hots.push((place, Hit::Edit));
             let y = place.bottom() + 5.0;
-            c.text(self.shot.says, rect(all.x + 14.0, y, WIDE - 130.0, 36.0), medium(12.5), if self.shot.good { t.strong } else { t.warn }, Align::Left);
+            let ink = if self.shot.good { t.strong } else { t.warn };
+            if self.shot.waits {
+                c.text(self.shot.says, rect(all.x + 14.0, y, WIDE - 156.0, 19.0), medium(12.5), ink, Align::Left);
+                c.text("Windows blocks Pictures", rect(all.x + 14.0, y + 18.0, WIDE - 156.0, 17.0), text(11.5), t.ash, Align::Left);
+                let r = rect(all.right() - 140.0, y + 3.0, 96.0, 30.0);
+                c.round(r, t.corner.min(9.0), t.accent.a(if self.hover == Some(Hit::Allow) { 0.88 } else { 1.0 }));
+                c.text(waiting::ALLOW, r, medium(12.5), t.on_accent, Align::Center);
+                hots.push((r, Hit::Allow));
+            } else { c.text(self.shot.says, rect(all.x + 14.0, y, WIDE - 130.0, 36.0), medium(12.5), ink, Align::Left); }
             let mut x = all.right() - 8.0;
             for (id, s) in [(Hit::Bin, sign::BIN), (Hit::Folder, sign::FOLDER), (Hit::Edit, "\u{E70F}")] {
                 if id != Hit::Edit && self.shot.kept.is_none() { continue; }
@@ -107,6 +116,7 @@ impl Card {
             Hit::Edit => { let s = &self.shot; edit::open(Pixels { w: s.p.w, h: s.p.h, data: s.p.data.clone() }, s.kept.clone(), s.screen); return win::post(self.me, WM_CLOSE, 1, 0); }
             Hit::Folder => if let Some(f) = &self.shot.kept { shell::show_in_folder(&f.display().to_string()); },
             Hit::Bin => if let Some(f) = self.shot.kept.take() && ops::run(&ops::Job::Delete(vec![f.clone()], false), self.me).error.is_some() { (self.shot.kept, self.shot.says, self.shot.good) = (Some(f), "Not deleted", false); return self.paint(); },
+            Hit::Allow => waiting::ask(),
             Hit::Close => {}
         }
         self.go();
@@ -183,15 +193,20 @@ mod tests {
             crate::monkey::furnish(true, theme);
             for (name, w, h) in [("wide", 1600, 240), ("tall", 200, 1400), ("tiny", 6, 5), ("normal", 960, 600)] {
                 let screen = win::Screen { scale: 1.5, ..win::screen_at(POINT::default()) };
-                let s = Shot { p: crate::ui::wall::paint("silk", w, h, 3, crate::ui::wall::BLACK), kept: Some(PathBuf::from("x.png")), says: "Copied and saved", good: true, screen };
+                let s = Shot { p: crate::ui::wall::paint("silk", w, h, 3, crate::ui::wall::BLACK), kept: Some(PathBuf::from("x.png")), says: "Copied and saved", good: true, waits: false, screen };
                 let mut c = made(s);
                 (c.shown, c.over) = (Glide::at(1.0), true);
                 c.paint();
-                assert!(c.hots.len() == 5 && c.x + c.surface.w <= screen.work.right && c.y + c.surface.h <= screen.work.bottom, "{name}");
+                assert!(c.hots.iter().all(|h| h.1 != Hit::Allow) && c.hots.len() == 5 && c.x + c.surface.w <= screen.work.right && c.y + c.surface.h <= screen.work.bottom, "{name}");
                 for (r, _) in &c.hots { assert!(r.x >= ROOM && r.right() <= ROOM + WIDE && r.bottom() <= 12.0 + c.tall + FOOT + ROOM, "{name} {r:?}"); }
                 let l = crate::monkey::smudges(|| c.paint());
                 assert!(l.iter().all(|s| !s.contains("Copied")), "{l:?}");
                 c.surface.save(&format!("card-{name}-{theme}.bmp"));
+                // Windows did not let it be saved: a button, and nothing of the others over it
+                (c.shot.waits, c.shot.kept, c.shot.says, c.shot.good) = (true, None, "Copied, not saved yet", false);
+                let l = crate::monkey::smudges(|| c.paint());
+                assert!(l.is_empty() && c.hots.iter().filter(|h| h.1 == Hit::Allow).count() == 1, "{l:?}");
+                c.surface.save(&format!("card-{name}-{theme}-waits.bmp"));
             }
         }
     }

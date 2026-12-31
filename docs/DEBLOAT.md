@@ -2,7 +2,7 @@
 
 <!-- Made from catalog/catalog.txt. To make it anew: set AB_WRITE=1 and run: cargo test the_page_is_current -->
 
-298 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
+299 entries. A level selects its own entries and those of the levels before it. Entries "by hand" are only changed when you pick them yourself.
 
 | Level | Entries | What it covers |
 |---|---|---|
@@ -11,7 +11,7 @@
 | Strong | 35 | Also background services and features that some people use |
 | Maximum | 33 | Also apps and comforts you may miss. Nothing breaks |
 | X-Lite | 27 | As few processes as Windows allows, and it stays that way: also Edge, the built-in apps, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates |
-| By hand | 97 | Your choice, never part of a level |
+| By hand | 98 | Your choice, never part of a level |
 
 🔴 marks what can break something for people who do not expect it. Only the X-Lite level contains such entries, and Hyper asks once more before it touches one. There are 24 of them.
 
@@ -393,6 +393,7 @@ Only what can be measured. No "network boosters" or magic numbers.
 | Quieter scans of Microsoft Defender | Recommended | Scheduled scans aim for a fifth of the processor instead of half of it, at low priority, and wait until you are away. The protection itself stays exactly as it is. | A full scan takes longer. |
 | Icon of Windows Security | X-Lite | The shield next to the clock is a program of its own. Windows Security itself stays as it is, and you find it in Start. | The icon, and the warning sign on it when something is wrong. |
 | Keep it switched off | X-Lite | Windows and its updates switch services and tasks on again. A minute after you sign in, Hyper looks once, switches them off again, ends the helpers that came with them, and closes. Nothing stays in the background. | What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in Hyper instead. Your own settings, apps and protection are not part of this. |
+| Hyper may save in protected folders | By hand | With "Controlled folder access", Windows Security keeps programs it does not know from changing Documents, Pictures, Videos and Music. Hyper is one of them. This puts Hyper and hBrowser on its list of allowed programs. The protection stays on, and nothing else is allowed. | Windows goes by the place of a program there. Another program that takes the place of Hyper's own file would be allowed as well. |
 | Automatic maintenance | By hand | Windows does nothing by itself at night. | 🔴 Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late. |
 | System Restore | By hand | Frees the space that restore points take. | 🔴 If a driver or an update breaks Windows, you have no earlier state to go back to. Hyper's own undo keeps working. |
 

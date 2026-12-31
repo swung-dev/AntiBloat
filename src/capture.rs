@@ -5,6 +5,7 @@ use crate::{
     files::ops,
     sys::{self, media::Pixels, windows as open},
     ui::{draw::*, sign, theme, win::{self, DONE, View}},
+    waiting,
 };
 use std::path::PathBuf;
 use windows::{Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{Ole::OleInitialize, Threading::CreateMutexW}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::w};
@@ -281,12 +282,11 @@ impl Capture {
     }
     fn hit(&self, at: At) -> Option<Hit> { self.hots.iter().find(|h| h.0.has(at)).map(|h| h.1) }
 }
-/// Saves to Pictures\Screenshots, or again to `over`. The error says if controlled folder access blocked it.
+/// Saves to Pictures\Screenshots, or again to `over`. The error says if controlled folder access blocked it: then it waits, see `waiting`.
 fn save(p: &Pixels, over: Option<PathBuf>) -> Result<PathBuf, bool> {
     let d = if crate::DRY { std::env::temp_dir().join(format!("hyper-shots-{}-{:?}", std::process::id(), std::thread::current().id())) } else { crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Pictures).ok_or(false)?.join("Screenshots") };
     let to = over.unwrap_or_else(|| ops::free(&d.join(format!("Screenshot {}.png", crate::stamp().replace(':', "-")))));
-    let done = std::fs::create_dir_all(&d).is_ok() && crate::viewer::picture::save((p.w, p.h, &p.data), &to).is_ok();
-    if done { Ok(to) } else { Err(ops::guarded(&d)) }
+    waiting::put(&to, |to| crate::viewer::picture::save((p.w, p.h, &p.data), to)).map_err(|_| false)?.ok_or(true)
 }
 /// For files and the clipboard: colours not multiplied with their opacity, and white where nothing is, because many programs ignore the opacity
 fn straight(mut p: Pixels) -> Pixels {
@@ -410,6 +410,24 @@ mod tests {
         key(&mut c, VK_1);
         pull(&mut c, &[(10, 10), (60, 60)]);
         assert!(shot().is_some_and(|s| s.kept.is_none() && s.says == "Copied"));
+        clean();
+    }
+    /// Controlled folder access: the picture waits, and lies where it belongs as soon as Windows lets it
+    #[test]
+    fn a_blocked_picture_waits() {
+        crate::monkey::apart("blockedshot");
+        crate::monkey::furnish(true, "dark");
+        clean();
+        let d = std::env::temp_dir().join(format!("hyper-shots-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::write(&d, "").unwrap();
+        crate::debloat::allow::tests::ON.set(true);
+        ops::GUARDED.set(Some(d.clone()));
+        let mut c = desk(Kind::Box, 1.0);
+        pull(&mut c, &[(700, 500), (300, 200)]);
+        let s = shot().expect("no picture");
+        assert!(s.waits && s.kept.is_none() && !s.good && s.says == "Copied, not saved yet" && waiting::many() == 1);
+        std::fs::remove_file(&d).unwrap();
+        assert!(waiting::bring() == 1 && std::fs::read_dir(&d).unwrap().count() == 1);
         clean();
     }
     #[test]

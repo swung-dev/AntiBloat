@@ -1,5 +1,5 @@
 //! Applies changes with administrator rights. It only accepts ids from the catalogue, never commands.
-use super::{browsers, catalog::{self, CATALOG, Entry, Restart}, cleanup, facts, journal, keep, packages, quiet, startup, steps::{self, Back, How, Whom}};
+use super::{allow, browsers, catalog::{self, CATALOG, Entry, Restart}, cleanup, facts, journal, keep, packages, quiet, startup, steps::{self, Back, How, Whom}};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf};
 use windows::{
@@ -11,7 +11,7 @@ use windows::{
 #[serde(default)]
 pub struct Job { pub sign: String, pub sid: String, pub make: Vec<String>, pub undo: Vec<String>, pub restore_point: bool, /** The user confirmed that protection may be turned off */ pub unprotect: bool, pub clean: Vec<String>, pub startup: Vec<startup::Change> }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, /** Running processes before and after */ Count { before: usize, after: usize }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
+pub enum News { Begin { sign: String, steps: usize }, Entry { id: String }, Said { good: bool, text: String }, Step, Store { family: String }, Freed { bytes: u64 }, /** Running processes before and after */ Count { before: usize, after: usize }, /** Whether Windows Security has our programs on its list. Only an elevated run can see that */ Allowed { yes: bool }, End { made: usize, undone: usize, failed: usize, explorer: bool, pc: bool } }
 
 fn progress() -> PathBuf { journal::folder().join("progress.jsonl") }
 
@@ -33,7 +33,7 @@ pub fn sid() -> String {
     }
 }
 
-pub struct Running { process: HANDLE, sign: String, job: PathBuf, read: usize }
+pub struct Running { process: HANDLE, sign: String, job: PathBuf, read: usize, /** It asks for our programs to be allowed */ allows: bool }
 impl Running {
     /// Elevates. `Err`: declined, or failed.
     pub fn start(mut job: Job) -> Result<Running, String> {
@@ -45,7 +45,7 @@ impl Running {
         let args = HSTRING::from(format!("--engine \"{}\"", path.display()));
         let mut i = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC, lpVerb: w!("runas"), lpFile: windows::core::PCWSTR(me.as_ptr()), lpParameters: windows::core::PCWSTR(args.as_ptr()), ..Default::default() };
         if let Err(e) = unsafe { ShellExecuteExW(&mut i) } { let _ = std::fs::remove_file(&path); return Err(if e.code() == ERROR_CANCELLED.to_hresult() { "Permission was declined in the Windows prompt. Nothing was changed.".into() } else { e.message() }); }
-        Ok(Running { process: i.hProcess, sign: job.sign, job: path, read: 0 })
+        Ok(Running { process: i.hProcess, allows: job.make.iter().any(|e| e == allow::ID), sign: job.sign, job: path, read: 0 })
     }
     /// New progress lines. `true`: finished.
     pub fn news(&mut self) -> (Vec<News>, bool) {
@@ -56,6 +56,11 @@ impl Running {
         if !matches!(l.first(), Some(News::Begin { sign, .. }) if *sign == self.sign) { return (vec![], over); }
         let new = l[self.read.min(l.len())..].to_vec();
         self.read = l.len();
+        for n in &new { if let News::Allowed { yes } = n {
+            allow::remember(*yes);
+            // Windows lets only programs write that were started after this
+            if *yes && self.allows && let Ok(me) = std::env::current_exe() { crate::sys::start_now(&me.to_string_lossy(), "--allowed", None, false); }
+        } }
         (new, over)
     }
 }
@@ -171,6 +176,7 @@ pub fn work(job: &Job) {
     for c in &job.clean { let b = cleanup::clean(c); say(News::Freed { bytes: b }); say(News::Step); }
     for c in &job.startup { match startup::set(c, &whom) { Ok(()) => made += 1, Err(x) => { failed += 1; told(false, format!("{}: {x}", c.name)); } } say(News::Step); }
     say(News::Count { before, after: quiet::count() });
+    if let Some(yes) = allow::listed(&whom) { say(News::Allowed { yes }); }
     say(News::End { made, undone, failed, explorer: restart == Restart::Explorer, pc: restart == Restart::Pc });
 }
 

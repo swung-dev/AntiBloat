@@ -94,12 +94,13 @@ impl Viewer {
                 let png = s.clear || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
                 let to = ops::free(&p.with_file_name(format!("{} cut.{}", p.file_stem().unwrap_or_default().to_string_lossy(), if png { "png" } else { "jpg" })));
                 let i = &s.film[0].0;
-                let r = cut((i.w, i.h, &i.data), a, most).ok_or(()).and_then(|c| picture::save((c.w, c.h, &c.data), &to).map_err(|e| crate::log(&format!("cut: {}", e.message()))));
+                let r = cut((i.w, i.h, &i.data), a, most).ok_or(()).and_then(|c| waiting::put(&to, |to| picture::save((c.w, c.h, &c.data), to)).map_err(|e| crate::log(&format!("cut: {}", e.message()))));
                 self.trim = None;
                 match r {
                     // Insert the copy next to the original and show it
-                    Ok(()) => { let n = self.at + 1; self.list.insert(n.min(self.list.len()), to); self.show(n); self.say("Saved as a copy, without place and camera"); }
-                    Err(()) => self.say(if p.parent().is_some_and(ops::guarded) { "Windows Security blocked this. Allow Hyper under Ransomware protection." } else { "The copy could not be saved" }),
+                    Ok(Some(to)) => { let n = self.at + 1; self.list.insert(n.min(self.list.len()), to); self.show(n); self.say("Saved as a copy, without place and camera"); }
+                    Ok(None) => self.say_blocked(),
+                    Err(()) => self.say("The copy could not be saved"),
                 }
             }
             _ => {}

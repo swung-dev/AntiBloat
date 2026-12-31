@@ -34,7 +34,7 @@ fn before(w: &Was) -> String {
         Was::Service { start, .. } => format!("was {}", match start { 2 => "automatic", 3 => "manual", 4 => "off", _ => "at start" }),
         Was::Task { on } | Was::Special { on } => if *on { "was on" } else { "was off" }.into(),
         Was::App { .. } => "was installed".into(),
-        Was::Values { .. } | Was::Files { .. } | Was::Rights { .. } | Was::Key { .. } => "noted".into(),
+        Was::Values { .. } | Was::Files { .. } | Was::Rights { .. } | Was::Key { .. } | Was::Allowed { .. } => "noted".into(),
     }
 }
 
@@ -806,6 +806,7 @@ impl Settings {
                 k.button("Install", x + w - 18.0, y + 17.0, true, Act::Install);
                 y += 90.0;
             }
+            y = self.guard(k, x, y, w);
             k.card(rect(x, y, w, 66.0));
             c.text(concat!("Hyper ", env!("CARGO_PKG_VERSION")), rect(x + 18.0, y + 13.0, w - 160.0, 20.0), medium(14.0), t.strong, Align::Left);
             c.text("Made by swung-dev. Open source under the MIT licence.", rect(x + 18.0, y + 34.0, w - 140.0, 18.0), text(12.5), t.ash, Align::Left);
@@ -814,6 +815,30 @@ impl Settings {
             y += c.lines("No telemetry and no account. Every connection it can open stands under What it touches. Its entries were compared with ten open debloaters and with Microsoft's documentation.", rect(x, y, w.min(620.0), 80.0), text(12.5), t.ash);
         }
         y + 40.0
+    }
+    /// Whether Hyper may save in the folders that Windows Security guards
+    fn guard(&self, k: &Kit, x: f32, y: f32, w: f32) -> f32 {
+        use crate::debloat::allow::Stand;
+        let (c, t, (stand, waits, here)) = (k.c, k.t, self.guard);
+        let (state, about) = stand.says();
+        let asks = here && !matches!(stand, Stand::Off | Stand::Yes(_, None));
+        let mut l = vec![(about, t.text)];
+        if waits > 0 { l.push((format!("{} and could not be saved yet.", if waits == 1 { "1 file waits".into() } else { format!("{waits} files wait") }), t.warn)); }
+        if asks { l.push(("Windows asks you once. Then Hyper and hBrowser are on its list of allowed programs. Nothing else is allowed, the protection stays on, and History takes it back.".into(), t.ash)); }
+        else if !here && stand != Stand::Off { l.push(("This copy is not installed, so only you can allow it: Windows Security, Ransomware protection.".into(), t.ash)); }
+        let f = text(12.5);
+        let tall: Vec<f32> = l.iter().map(|l| height(&l.0, f, w - 36.0)).collect();
+        let h = 44.0 + tall.iter().map(|h| h + 6.0).sum::<f32>() + if asks || waits > 0 { 44.0 } else { 8.0 };
+        k.card(rect(x, y, w, h));
+        const NAME: &str = "Controlled folder access of Windows";
+        c.text(NAME, rect(x + 18.0, y + 13.0, w - 140.0, 20.0), medium(14.0), t.strong, Align::Left);
+        c.text(state, rect(x + w - 138.0, y + 13.0, 120.0, 20.0), medium(12.5), match stand { Stand::Yes(_, None) => t.good, Stand::Off => t.ash, _ => t.warn }, Align::Right);
+        let mut ty = y + 40.0;
+        for ((s, ink), tall) in l.iter().zip(tall) { ty += c.lines(s, rect(x + 18.0, ty, w - 36.0, tall + 2.0), f, *ink).max(tall) + 6.0; }
+        let mut right = x + w - 18.0;
+        if asks { right = k.button(if matches!(stand, Stand::Yes(..)) { "Allow it once more" } else { "Allow Hyper" }, right, y + h - 44.0, true, Act::Allow) - 8.0; }
+        if waits > 0 { k.button("Show the files", right, y + h - 44.0, false, Act::Waiting); }
+        y + h + 16.0
     }
     /// Returns the bottom edge
     pub(super) fn table(&self, k: &Kit, x: f32, mut y: f32, w: f32, page: &'static str) -> f32 {

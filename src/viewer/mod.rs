@@ -14,6 +14,7 @@ use crate::{
     shell::{self, menu::{self, item, line}, sh},
     sys::{self, media::Pixels},
     ui::{Glide, draw::*, sign, win::{self, DONE, View}},
+    waiting,
 };
 use play::Player;
 use std::{path::{Path, PathBuf}, rc::Rc, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, Sender, channel}}, time::Instant};
@@ -54,7 +55,7 @@ struct Loaded { path: PathBuf, turn: usize, got: Result<(picture::Read, Option<P
 enum Want { /** Current picture */ See(PathBuf, usize, (u32, u32)), /** Preload */ Ahead(PathBuf, (u32, u32)), About(PathBuf, usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Min, Max, Close, Back, Next, Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Crop: ratio, size, result */ Ratio(usize), Size(usize), Cancel, Save, Line,
+enum Hit { Min, Max, Close, /** Hyper may write into this folder */ Allow, Back, Next, Left, Right, Play, Seek, Mute, Loud, Again, Out, In, Fit, Turn, Flip, Strip, Info, Full, More, Bin, Thumb(usize), Other, /** Crop: ratio, size, result */ Ratio(usize), Size(usize), Cancel, Save, Line,
     /** Editing a clip: everything, the look of an area, its line, and the ends of the clip and of an area */ Edit, All, Undo, How(usize), Strong, Round, Follow, Gone, Lane(usize), Start, End, From, To }
 #[derive(Clone, Copy, PartialEq)]
 enum Drag { Pan((f32, f32)), Seek, Loud, Line, Strong, Start, End, From, To }
@@ -83,7 +84,7 @@ struct Viewer {
     shot: Option<Rc<Shot>>, /** Scaled exactly to the displayed size */ sharp: Option<Image>, wrong: Option<String>, since: Instant,
     /** `None`: fit to window */ zoom: Option<f32>, /** Picture point at the centre */ mid: (f32, f32), frame: usize,
     play: Option<Player>, shape: Option<(u32, u32)>, /** Where to go on, once the player is ready */ from: Option<f64>, about: Vec<(&'static str, String)>,
-    trim: Option<trim::Trim>, clip: Option<clip::Clip>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>, /** The editor opens as soon as the clip is there */ edits: bool,
+    trim: Option<trim::Trim>, clip: Option<clip::Clip>, pair: Option<trim::Pair>, drag: Option<Drag>, slides: bool, strip: Glide, loud: (f32, bool), again: bool, toast: Option<String>, /** The line says that Windows blocked something */ blocked: bool, /** The editor opens as soon as the clip is there */ edits: bool,
 }
 
 /// `edit`: a clip opens in the editor
@@ -112,7 +113,7 @@ fn window(p: &Path, scale: f32) -> windows::core::Result<(HWND, Rc<std::cell::Re
         me: HWND::default(), stage: HWND::default(), lid: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), float: Surface::default(),
         hots: vec![], lids: vec![], hover: None, active: true, full: None, lit: true, was: (0.0, 0.0), list: vec![], at: 0, turn: 0, now: now.clone(), to, kept: vec![],
         shot: None, sharp: None, wrong: None, since: Instant::now(), zoom: None, mid: (0.0, 0.0), frame: 0, play: None, shape: None, from: None, about: vec![],
-        trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None, edits: false,
+        trim: None, clip: None, pair: None, drag: None, slides: false, strip: Glide::at(0.0), loud: (c.viewer.loud.unwrap_or(80) as f32 / 100.0, c.viewer.mute), again: false, toast: None, blocked: false, edits: false,
     };
     // WS_CLIPCHILDREN, don't paint over the video
     let style = win::Style { class: "Hyper.View", title: "Viewer", style: WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, ex: WINDOW_EX_STYLE(0), rect: RECT { left: x, top: y, right: x + w, bottom: y + h }, owner: None };
@@ -250,7 +251,9 @@ impl Viewer {
         self.say("Moved to the Recycle Bin");
         self.show(self.at);
     }
-    fn say(&mut self, s: &str) { self.toast = Some(s.into()); win::timer(self.me, TOAST, (s.len() as u32 * 60).max(2200)); self.paint(); }
+    fn say(&mut self, s: &str) { (self.toast, self.blocked) = (Some(s.into()), false); win::timer(self.me, TOAST, (s.len() as u32 * 60).max(2200)); self.paint(); }
+    /// What was made waits, and there is a button
+    fn say_blocked(&mut self) { (self.toast, self.blocked) = (Some(waiting::WAITS.into()), true); win::timer(self.me, TOAST, 15_000); self.paint(); }
 
     /// Scale that fits the window, never above 100 %
     fn whole(&self) -> f32 { let (Some(s), (w, h)) = (&self.shot, self.space()) else { return 1.0 }; (w as f32 / s.real.0 as f32).min(h as f32 / s.real.1 as f32).min(1.0) }
@@ -372,6 +375,7 @@ impl Viewer {
     }
     fn act(&mut self, h: Hit) {
         match h {
+            Hit::Allow => { self.toast = None; self.paint(); waiting::ask(); }
             Hit::Play if self.clip.is_some() => self.clip_play(),
             Hit::Edit => self.clip_begin(),
             Hit::Cancel | Hit::Save | Hit::Mute | Hit::All | Hit::Undo | Hit::How(_) | Hit::Round | Hit::Follow | Hit::Gone if self.clip.is_some() => self.clip_act(h),
@@ -626,6 +630,7 @@ mod tests {
         until("the picture", || v.borrow().shot.is_some());
         { let mut v = v.borrow_mut(); v.pair_begin(); }
         until("the second one", || v.borrow().pair.as_ref().is_some_and(|p| p.shot.is_some()));
+        { let mut v = v.borrow_mut(); v.say_blocked(); let l = crate::monkey::smudges(|| v.paint()); assert!(l.is_empty() && v.hots.iter().filter(|h| h.1 == Hit::Allow).count() == 1, "{l:?}"); v.surface.save("view-blocked.bmp"); v.act(Hit::Allow); assert!(v.toast.is_none()); }
         { let mut v = v.borrow_mut(); v.toast = None; v.paint(); v.surface.save("view-line.bmp"); let r = v.hots.iter().find(|h| h.1 == Hit::Line).unwrap().0; let y = r.y + 100.0; v.point(WM_LBUTTONDOWN, (r.x + 14.0, y), false); v.point(WM_MOUSEMOVE, (r.x - 150.0, y), false); v.point(WM_LBUTTONUP, (r.x - 150.0, y), false); assert!(v.pair.as_ref().unwrap().line < 0.4); assert!(v.key(VK_B)); v.surface.save("view-beside.bmp"); assert!(v.key(VK_ESCAPE)); assert!(v.pair.is_none()); }
         { let mut v = v.borrow_mut(); v.trim_begin(); v.act(Hit::Ratio(1)); let l = v.lies(); v.point(WM_LBUTTONDOWN, (l.x + l.w * 0.5, l.y + l.h * 0.5), false); v.point(WM_MOUSEMOVE, (l.x + l.w * 0.4, l.y + l.h * 0.5), false); v.point(WM_LBUTTONUP, (l.x + l.w * 0.4, l.y + l.h * 0.5), false); v.act(Hit::Size(3)); v.paint(); v.surface.save("view-cut.bmp"); v.act(Hit::Save); }
         until("the copy", || v.borrow().path().file_name().is_some_and(|n| n == "a cut.jpg") && v.borrow().shot.is_some());

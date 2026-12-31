@@ -2003,6 +2003,11 @@ end SecurityHealthSystray.exe
 ! What you switch on again elsewhere, for example in the list of services, is off after the next sign-in. Take the entry back in Hyper instead. Your own settings, apps and protection are not part of this.
 special keep
 
+# system.allowed | Hyper may save in protected folders | hand
+> With "Controlled folder access", Windows Security keeps programs it does not know from changing Documents, Pictures, Videos and Music. Hyper is one of them. This puts Hyper and hBrowser on its list of allowed programs. The protection stays on, and nothing else is allowed.
+! Windows goes by the place of a program there. Another program that takes the place of Hyper's own file would be allowed as well.
+special allowed
+
 # system.care | Automatic maintenance | hand
 > Windows does nothing by itself at night.
 !! Windows no longer trims your SSD, checks the drive for errors or cleans up. Over months the PC gets slower, and you hear of a failing drive too late.

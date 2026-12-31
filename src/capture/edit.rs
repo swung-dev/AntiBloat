@@ -4,6 +4,7 @@ use crate::{
     shell::{self, postcard},
     sys::media::Pixels,
     ui::{draw::*, field::{BLINK, Did, Field}, sign, theme, wall, win::{self, DONE, View}},
+    waiting,
 };
 use std::path::PathBuf;
 use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
@@ -16,18 +17,18 @@ const INKS: [u32; 6] = [0xFF3B30, 0xFF9F0A, 0xFFD60A, 0x30D158, 0x0A84FF, 0xFFFF
 #[derive(Clone, Debug)]
 struct Mark { tool: Tool, ink: usize, k: f32, p: Vec<At>, text: String }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tool(usize), Ink(usize), Undo, Words, Frame, Pin, Folder, Copy, Save, /** Answers to the question at the end */ Keep, Drop }
+enum Hit { Tool(usize), Ink(usize), Undo, Words, Frame, Pin, Folder, Copy, Save, Allow, /** Answers to the question at the end */ Keep, Drop }
 /// Height of the tools
 const TOP: f32 = 60.0;
 
 struct Editor {
     me: HWND, scale: f32, surface: Surface, own: Image, /** Not a rectangle */ holes: bool, marks: Vec<Mark>, /** Before each cut */ past: Vec<(Image, Vec<Mark>)>,
-    tool: Tool, ink: usize, draws: bool, crop: Option<(At, At)>, text: Field, writing: Option<At>, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, held: Option<Hit>, busy: Option<&'static str>,
+    tool: Tool, ink: usize, draws: bool, crop: Option<(At, At)>, text: Field, writing: Option<At>, hots: Vec<(Rect, Hit)>, hover: Option<Hit>, held: Option<Hit>, busy: Option<&'static str>, /** The picture waits until Hyper is allowed */ waits: bool,
     kept: Option<PathBuf>, /** Something is not in the file yet */ fresh: bool, /** The file has marks */ wrote: bool, asks: bool, /** A pinned picture outlives the window */ stays: bool,
 }
 fn made(p: Pixels, kept: Option<PathBuf>, scale: f32) -> Editor {
     let holes = p.data.chunks_exact(4).any(|d| d[3] != 255);
-    Editor { me: HWND::default(), scale, surface: Surface::default(), own: Image::new(p.w, p.h, p.data), holes, marks: vec![], past: vec![], tool: Tool::Pen, ink: 0, draws: false, crop: None, text: Field::default(), writing: None, hots: vec![], hover: None, held: None, busy: None, kept, fresh: false, wrote: false, asks: false, stays: false }
+    Editor { me: HWND::default(), scale, surface: Surface::default(), own: Image::new(p.w, p.h, p.data), holes, marks: vec![], past: vec![], tool: Tool::Pen, ink: 0, draws: false, crop: None, text: Field::default(), writing: None, hots: vec![], hover: None, held: None, busy: None, waits: false, kept, fresh: false, wrote: false, asks: false, stays: false }
 }
 /// Its own window, in the size of the picture if the screen has room for that
 pub fn open(p: Pixels, kept: Option<PathBuf>, s: win::Screen) {
@@ -128,6 +129,12 @@ impl Editor {
         self.surface.touch(k, rect(0.0, 0.0, w, h), |c| {
             let pill = |s: &str, mid: f32, y: f32| { let f = medium(12.0); let wide = width(s, f) + 20.0; let r = rect((mid - wide / 2.0).clamp(6.0, (w - wide - 6.0).max(6.0)), y, wide, 26.0); c.round(r, 8.0, t.back.a(1.0 / t.back.1.max(0.01))); c.edge(r, 8.0, t.line, 1.0); c.text(s, r, f, t.text, Align::Center); };
             if let Some((mid, s)) = &says { pill(s, *mid, TOP - 8.0); } else if let Some(s) = self.busy { pill(s, w / 2.0, h - 40.0); }
+            if self.waits && self.busy.is_some() && !self.asks {
+                let b = rect(w / 2.0 - 52.0, h - 76.0, 104.0, 30.0);
+                c.round(b, 9.0, t.accent.a(if self.hover == Some(Hit::Allow) { 0.88 } else { 1.0 }));
+                c.text(waiting::ALLOW, b, medium(12.5), t.on_accent, Align::Center);
+                hots.insert(0, (b, Hit::Allow));
+            }
             if self.asks {
                 let r = rect((w - 380.0) / 2.0, h - 66.0, 380.0, 50.0);
                 c.shadow(r, 12.0, 12.0, t.shade(0.5));
@@ -202,7 +209,9 @@ impl Editor {
     fn store(&mut self) -> bool {
         match save(&straight(self.picture()), self.kept.clone()) {
             Ok(f) => { (self.kept, self.fresh, self.wrote, self.busy) = (Some(f), false, true, Some("Saved")); true }
-            Err(guarded) => { self.busy = Some(if guarded { "Windows guards the folder Pictures. Allow Hyper under Ransomware protection" } else { "It could not be saved" }); false }
+            // It is not lost: nothing asks about it again
+            Err(true) => { (self.fresh, self.wrote, self.waits, self.busy) = (false, true, true, Some(waiting::WAITS)); false }
+            Err(false) => { self.busy = Some("It could not be saved"); false }
         }
     }
     fn close(&mut self) {
@@ -214,8 +223,9 @@ impl Editor {
     fn gone(&self) { win::post(self.me, WM_CLOSE, 1, 0); }
     fn act(&mut self, h: Hit) {
         self.done_writing();
-        self.busy = None;
+        (self.busy, self.waits) = (None, false);
         match h {
+            Hit::Allow => waiting::ask(),
             Hit::Tool(n) => self.tool = TOOLS[n].0,
             Hit::Ink(n) => self.ink = n,
             Hit::Undo => if self.marks.pop().is_some() { self.fresh = true; } else if let Some((p, m)) = self.past.pop() { (self.own, self.marks, self.fresh) = (p, m, true); },

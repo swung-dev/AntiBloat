@@ -329,6 +329,8 @@ pub struct Config {
     pub spotify: Option<(u16, String)>,
     pub folders: BTreeMap<String, String>,
     pub places: Vec<String>,
+    /// Controlled folder access: when Hyper's programs were seen on the list of allowed ones, and which. `None`: not known
+    pub allowed: Option<crate::debloat::allow::Seen>,
     /// Locked catalogue entries. No level or button changes them.
     pub locked: Vec<String>,
     pub recent: Vec<String>,

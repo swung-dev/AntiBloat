@@ -17,6 +17,7 @@ use crate::{
     shell::{self, menu::{self, Item, item, line}, sh},
     sys,
     ui::{Glide, draw::*, field::{self, BLINK, Did, EDIT, Field}, sign, theme, win::{self, DONE, View}},
+    waiting,
 };
 use doc::{Doc, Indent, Sel};
 use file::{Enc, Eol, Loaded, Stamp};
@@ -58,7 +59,7 @@ type Saved = (u64, u64, Result<Stamp, String>);
 type Inked = (u64, u64, usize, Vec<code::State>);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** Command palette: field, row, click outside, click inside */ Palette, Pick(usize), PaletteShut, PaletteStay, Tree, Node(usize), TreeAgain, TreeOther, PageLine(usize), Take(usize), CompareShut, Map }
+enum Hit { Tab(usize), TabClose(usize), NewTab, AllTabs, Min, Max, Close, File, Edit, View, What, With, Line, Case, Whole, Pattern, Before, Next, One, All, Shut, Spot, Lang, Enc, Eol, Indent, Zoom, Bar, Flat, Reload, Mine, Save, Drop, Stay, /** Command palette: field, row, click outside, click inside */ Palette, Pick(usize), PaletteShut, PaletteStay, Tree, Node(usize), TreeAgain, TreeOther, PageLine(usize), Take(usize), CompareShut, Map, /** Hyper may write into this folder */ Allow }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Strip { Find, Replace, Go }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -75,7 +76,7 @@ struct Notepad {
     hits: Vec<Range<usize>>, /** File, version and query of the results */ hits_of: Option<(u64, u64, Query)>, waits: bool, want: Option<Want>, begun: usize, wrong: Option<String>,
     grip: Option<Grip>, pointer: (f32, f32), clicks: (Option<Instant>, usize), slide: Glide, slid: f32, carets: Vec<RECT>, lit: bool, high: u16,
     palette: Option<palette::Palette>, tree: Option<tree::Tree>, page: Option<page::Page>, compare: Option<compare::Compare>, /** Target position while loading */ goes: Option<(u64, usize, usize)>, /** Extra window without a session */ alone: bool,
-    toast: Option<String>, /** Open question, and whether to close afterwards */ ask: Option<(u64, bool)>, leaving: bool, /** Session save is scheduled */ keeps: bool, seek: Arc<AtomicU64>, shut: Vec<PathBuf>, born: u64,
+    toast: Option<String>, /** The line says that Windows blocked something */ blocked: bool, /** Open question, and whether to close afterwards */ ask: Option<(u64, bool)>, leaving: bool, /** Session save is scheduled */ keeps: bool, seek: Arc<AtomicU64>, shut: Vec<PathBuf>, born: u64,
 }
 
 static TURN: AtomicU64 = AtomicU64::new(1);
@@ -131,7 +132,7 @@ fn window(paths: &[String], scale: f32, alone: bool) -> windows::core::Result<(H
     let n = Notepad {
         me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), sheets: vec![], at: 0, count: 0, hots: vec![], hover: None, active: true, full: None,
         strip: None, what: write(), with: write(), line: Field::only(|c| (c.is_ascii_digit() || c == ':').then_some(c), 20), typing: None, hits: vec![], hits_of: None, waits: false, want: None, begun: 0, wrong: None,
-        grip: None, pointer: (0.0, 0.0), clicks: (None, 0), slide: Glide::at(0.0), slid: 0.0, carets: vec![], lit: true, high: 0, toast: None, ask: None, leaving: false, keeps: false, seek: Arc::default(), shut: vec![],
+        grip: None, pointer: (0.0, 0.0), clicks: (None, 0), slide: Glide::at(0.0), slid: 0.0, carets: vec![], lit: true, high: 0, toast: None, blocked: false, ask: None, leaving: false, keeps: false, seek: Arc::default(), shut: vec![],
         palette: None, tree: None, page: None, compare: None, goes: None, alone: false,
         born: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
     };
@@ -253,7 +254,9 @@ impl Notepad {
         (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
         self.surface.size(r.right, r.bottom);
     }
-    fn say(&mut self, s: impl Into<String>) { self.toast = Some(s.into()); win::timer(self.me, TOAST, 4000); self.paint(); }
+    fn say(&mut self, s: impl Into<String>) { (self.toast, self.blocked) = (Some(s.into()), false); win::timer(self.me, TOAST, 4000); self.paint(); }
+    /// With a button. The text stays here, also when the window is opened again after that.
+    fn say_blocked(&mut self) { crate::debloat::allow::refused(); (self.toast, self.blocked) = (Some(format!("{}. The text is still here", waiting::BLOCKED)), true); win::timer(self.me, TOAST, 15_000); self.paint(); }
     fn keep(&self, f: impl FnOnce(&mut config::Notepad)) { config::change(|c| f(&mut c.notepad)); }
 
     fn blank(&mut self) {
@@ -374,7 +377,7 @@ impl Notepad {
                 if s.closes && !s.doc.dirty() { self.drop_tab(n); }
                 self.keep_soon();
             }
-            Err(e) => { s.closes = false; self.leaving = false; let guarded = s.path.as_deref().and_then(Path::parent).is_some_and(ops::guarded); self.say(if guarded { "Windows Security blocked this. Allow Hyper under Ransomware protection.".into() } else { e }); }
+            Err(e) => { s.closes = false; self.leaving = false; let guarded = s.path.as_deref().and_then(Path::parent).is_some_and(ops::guarded); if guarded { self.say_blocked() } else { self.say(e) } }
         }
         if self.leaving { win::post(self.me, WM_CLOSE, 0, 0); }
         self.paint();
@@ -726,6 +729,7 @@ impl Notepad {
             Hit::Max if self.full.is_some() => self.whole_screen(),
             Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
             Hit::Close => win::post(self.me, WM_CLOSE, 0, 0),
+            Hit::Allow => { self.toast = None; self.paint(); waiting::ask(); }
             Hit::Tab(n) => self.show(n), Hit::TabClose(n) => self.close_tab(n), Hit::NewTab => { self.blank(); self.paint(); }
             Hit::AllTabs => { let l = self.sheets.iter().enumerate().map(|(k, s)| { let id = s.id; self.entry(if k == self.at { sign::CHECK } else { "" }, s.title.clone(), "", move |n| if let Some(k) = n.find_id(id) { n.show(k) }) }).collect(); menu::show(l, win::pointer(), false); }
             Hit::File => self.menu_file(), Hit::Edit => self.menu_edit(self.below(Hit::Edit, false), true), Hit::View => self.menu_view(),

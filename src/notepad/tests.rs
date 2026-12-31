@@ -31,6 +31,8 @@ fn writes_saves_and_goes_on_later() {
     press(h, CTRL, VK_1);
     until("the first file", || v.borrow().can_write());
     press(h, CTRL, VK_END);
+    // Windows blocked saving: the line has a button
+    { let mut x = v.borrow_mut(); x.say_blocked(); let l = crate::monkey::smudges(|| x.paint()); assert!(l.is_empty() && x.hots.iter().filter(|h| h.1 == Hit::Allow).count() == 1, "{l:?}"); x.act(Hit::Allow); assert!(x.toast.is_none()); }
     write(h, "drei ü👍");
     press(h, &[], VK_RETURN);
     assert!(v.borrow().sheet().doc.dirty() && fs::read_to_string(&a).unwrap() == "one\r\ntwo\r\n");
@@ -347,6 +349,7 @@ fn look() {
     press(h, CTRL, VK_2); until("text", || v.borrow().can_write()); write(h, "x"); save("text");
     { let mut x = v.borrow_mut(); let id = x.sheet().id; x.ask = Some((id, false)); } save("ask"); v.borrow_mut().ask = None;
     v.borrow_mut().sheet_mut().news = Some(News::Changed); save("news");
+    { let mut x = v.borrow_mut(); x.say_blocked(); let l = crate::monkey::smudges(|| x.paint()); assert!(l.is_empty() && x.hots.iter().filter(|h| h.1 == Hit::Allow).count() == 1, "{l:?}"); } save("blocked"); { let mut x = v.borrow_mut(); x.act(Hit::Allow); assert!(x.toast.is_none()); }
     let e = |n: &str| crate::monkey::menu(&format!("notepad-{n}"));
     v.borrow().menu_file(); e("file"); v.borrow().menu_edit(POINT { x: 300, y: 100 }, true); e("edit"); v.borrow().menu_view(); e("view"); v.borrow().menu_foot(Hit::Lang); e("lang"); v.borrow().menu_foot(Hit::Enc); e("enc");
     win::close(h);

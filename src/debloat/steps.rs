@@ -12,7 +12,7 @@ pub enum How { Done, Open, Missing }
 
 /// Previous state, enough to restore it
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Was { Reg { value: Option<Raw>, made: Option<String> }, Service { start: u32, delayed: bool, ran: bool }, Task { on: bool }, App { list: Vec<Found> }, Special { on: bool }, Values { list: Vec<Option<Raw>> }, /** User folder and file content */ Files { list: Vec<(String, Option<String>)> }, /** SDDL. `None`: not set. */ Rights { sddl: Option<String> }, Key { values: Vec<(String, Raw)> } }
+pub enum Was { Reg { value: Option<Raw>, made: Option<String> }, Service { start: u32, delayed: bool, ran: bool }, Task { on: bool }, App { list: Vec<Found> }, Special { on: bool }, Values { list: Vec<Option<Raw>> }, /** User folder and file content */ Files { list: Vec<(String, Option<String>)> }, /** SDDL. `None`: not set. */ Rights { sddl: Option<String> }, Key { values: Vec<(String, Raw)> }, /** Paths of programs, see `allow` */ Allowed { added: Vec<String>, gone: Vec<String> } }
 
 /// Target user. The engine may run under another account.
 #[derive(Clone)]

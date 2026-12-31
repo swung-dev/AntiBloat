@@ -16,7 +16,7 @@ pub(super) struct Clip {
     /** Moment of the picture */ pub at: f64, /** Still on its way there */ jump: Option<f64>, /** A new picture is about to come */ waits: Option<Instant>, pub saving: Option<Saving>, /** Was told that the changes will be gone */ warned: bool,
 }
 /// What the thread that writes the copy says
-pub(super) enum Told { Part(f32), Done(Result<bool, String>, PathBuf) }
+pub(super) enum Told { Part(f32), /** `false`: stopped */ Done(Result<bool, String>, PathBuf), /** It is written, but Windows blocked the folder */ Waits }
 
 impl Clip {
     /// Before each change
@@ -292,23 +292,23 @@ impl Viewer {
         let on = std::thread::spawn(move || {
             let tell = |t: Told| win::post(HWND(me as _), SAVED, Box::into_raw(Box::new(t)) as usize, id as isize);
             let last = std::cell::Cell::new(-1);
-            let r = save::save(&p, &to, &plan, &|part| { let n = (part * 200.0) as i32; if n != last.replace(n) { tell(Told::Part(part)); } !ends.load(SeqCst) });
-            tell(Told::Done(r, to));
+            let mut whole = true;
+            let r = waiting::put(&to, |to| save::save(&p, to, &plan, &|part| { let n = (part * 200.0) as i32; if n != last.replace(n) { tell(Told::Part(part)); } !ends.load(SeqCst) }).and_then(|w| { whole = w; if w { Ok(()) } else { Err(String::new()) } }));
+            tell(match r { Ok(Some(to)) => Told::Done(Ok(true), to), Ok(None) => Told::Waits, Err(_) if !whole => Told::Done(Ok(false), to), Err(e) => Told::Done(Err(e), to) });
         });
         c.saving = Some(Saving { id, stop, part: 0.0, on });
         self.awake();
         self.paint();
     }
     pub(super) fn clip_told(&mut self, t: Told, id: usize) {
-        let guarded = self.path().parent().is_some_and(ops::guarded);
         let Some(s) = self.clip.as_mut().and_then(|c| c.saving.as_mut()).filter(|s| s.id == id) else { return };
         match t {
             Told::Part(p) => { s.part = p; self.paint(); }
             Told::Done(Ok(true), to) => { let n = self.at + 1; self.list.insert(n.min(self.list.len()), to); self.show(n); self.say("Saved as a copy. The original is as it was"); }
-            Told::Done(r, _) => {
+            t => {
                 if let Some(c) = &mut self.clip { c.saving = None; }
                 self.awake();
-                match r { Err(_) if guarded => self.say("Windows Security blocked this. Allow Hyper under Ransomware protection."), Err(e) => self.say(&format!("Not saved: {e}")), _ => self.paint() }
+                match t { Told::Waits => self.say_blocked(), Told::Done(Err(e), _) => self.say(&format!("Not saved: {e}")), _ => self.paint() }
             }
         }
     }

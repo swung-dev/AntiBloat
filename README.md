@@ -70,7 +70,7 @@ Nothing is removed from Windows until you start the debloater yourself. If you q
 
 <img src="docs/images/debloat.png" alt="Debloater" width="820">
 
-There are [298 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+There are [299 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
 
 | Level | |
 |---|---|
@@ -447,13 +447,21 @@ If you want your Windows changes reverted, do that first in Settings > Debloat >
 |---|---|
 | `%APPDATA%\Hyper Desktop` | Settings, log, notes, snippets, wallpapers, app usage, unsaved Notepad tabs |
 | `C:\ProgramData\Hyper Desktop` | Journal of the debloater, writable by administrators only |
+| `%LOCALAPPDATA%\Hyper Desktop\Waiting` | Files that Windows Security did not let Hyper save yet |
 | `%LOCALAPPDATA%\Programs\Hyper Desktop` | The program, if installed |
 </details>
 
 <details>
 <summary>Files can't change anything in Documents or Pictures</summary>
 
-Controlled folder access is on. Allow Hyper in Windows Security > *Ransomware protection*.
+"Controlled folder access" of Windows Security is on. It keeps programs that Windows does not know from changing Documents, Pictures, Videos and Music, and Hyper is one of them.
+
+Press *Allow Hyper* where the message says so, or in Settings > *Hyper*. Windows asks once. Then these programs are on its list of allowed ones, and nothing else:
+
+- `%LOCALAPPDATA%\Programs\Hyper Desktop\HyperDesktop.exe`
+- `hBrowser.exe` and `firefox.exe` in `%LOCALAPPDATA%\Hyper Desktop\Browser\engine\*`
+
+The protection stays on, and *History and undo* takes it back. Screenshots, clips and pictures that could not be saved wait in `%LOCALAPPDATA%\Hyper Desktop\Waiting` and go to their place afterwards. Windows counts the permission for programs that start after it, so close hBrowser once and open it again.
 </details>
 
 ## Known limits

@@ -957,6 +957,7 @@ pub fn run(tries: u32) {
         let v = env!("CARGO_PKG_VERSION");
         if cfg().told_news != v { config::change(|c| c.told_news = v.into()); if !new && cfg().on("live") && cfg().on("bar") { live::say(live::News { rank: 5, sign: "\u{E789}", text: format!("Hyper {v}: see what is new"), ms: 25_000, part: None, ink: live::Ink::Good, act: Some(Rc::new(|| { live::dismiss("\u{E789}"); crate::sys::ourselves("--settings new"); })) }); } }
         crate::debloat::watch::after_update(h);
+        crate::waiting::look();
         crate::sys::discord::mend();
         std::thread::spawn(boost::mend);
         win::timer(h, MINUTE, 60_000);

@@ -126,7 +126,7 @@ impl Settings {
             Act::WallPage => if let Some(p) = self.chosen().filter(|p| p.page.starts_with("https://wallhaven.cc/w/")) { sys::start(&p.page, ""); },
             Act::KeepWall => if let Some(f) = walls::files(crate::ui::dark()).into_iter().next() && let Some(d) = pictures() {
                 let to = crate::files::ops::free(&d.join(f.file_name().map(|n| n.to_string_lossy().replace("picked-", "wallpaper ")).unwrap_or_default()));
-                self.note = Some(match std::fs::create_dir_all(&d).and_then(|_| std::fs::copy(&f, &to)) { Ok(_) => "A copy is in Pictures, Hyper".into(), Err(e) => format!("It could not be copied: {e}") });
+                self.note = Some(match crate::waiting::put(&to, |to| std::fs::copy(&f, to).map(|_| ())) { Ok(Some(_)) => "A copy is in Pictures, Hyper".into(), Ok(None) => format!("{}. Allow Hyper on the page Hyper", crate::waiting::WAITS), Err(e) => format!("It could not be copied: {e}") });
             },
             _ => {}
         }

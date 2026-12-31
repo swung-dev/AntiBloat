@@ -1,10 +1,10 @@
 //! Changes that need code. Each one reports its state, records the old one and restores it.
-use super::{browsers, keep, steps::{Back, How, Was, Whom, text}};
+use super::{allow, browsers, keep, steps::{Back, How, Was, Whom, text}};
 use crate::sys::reg::{self, Raw, Root};
 use std::path::{Path, PathBuf};
 use windows::{Win32::{Foundation::*, Security::{Authorization::*, *}}, core::{HSTRING, PWSTR}};
 
-pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep", "windowed", "dns.edge", "dns.chrome", "dns.firefox"];
+pub const NAMES: &[&str] = &["hibernate", "numlock.on", "numlock.off", "pins", "pins.all", "storesearch", "edge", "onedrive", "keep", "windowed", "dns.edge", "dns.chrome", "dns.firefox", "allowed"];
 pub fn known(name: &str) -> bool { NAMES.contains(&name) || name.strip_prefix("feature:").or_else(|| name.strip_prefix("off:")).is_some_and(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) }
 pub fn words(name: &str) -> String {
     match name {
@@ -12,6 +12,7 @@ pub fn words(name: &str) -> String {
         "pins" => "Pinned apps of the Windows Start menu: none".into(), "pins.all" => "Pinned apps of the Windows Start menu: none, for everybody and new accounts".into(),
         "storesearch" => "The file with the Store's suggestions: closed for everybody".into(), "edge" => "Edge: uninstalled".into(), "onedrive" => "OneDrive: uninstalled".into(), "keep" => "Task Hyper Keep: a check after signing in".into(), "windowed" => "Optimizations for windowed games: on, the other settings beside it stay".into(),
         "dns.edge" | "dns.chrome" | "dns.firefox" => "Policy for secure DNS: the mode and the server you have now".into(),
+        "allowed" => "List of allowed programs of Windows Security: Hyper and hBrowser on it".into(),
         f => match f.strip_prefix("off:") { Some(f) => format!("Part of Windows {f}: off"), None => format!("Part of Windows {}: on", f.trim_start_matches("feature:")) },
     }
 }
@@ -173,6 +174,7 @@ pub fn how(name: &str, whom: &Whom) -> How {
         "dns.edge" | "dns.chrome" | "dns.firefox" => browsers::dns_how(&name[4..], whom),
         "edge" => there(reg::exists(Root::Machine, EDGE)),
         "keep" => done(keep::there()),
+        "allowed" => allow::how(whom),
         "windowed" => done(part_of(&as_words(&graphics(whom).2), NEWER) == Some("1")),
         "onedrive" => { let (r, p) = whom.place(true, ONEDRIVE); there(reg::exists(r, &p)) }
         f => match part(f).and_then(|(f, on)| Some((reg::dword(Root::Machine, &format!("{PARTS}\\{f}"), "Selection")?, on))) { None => How::Missing, Some((n, on)) => done((n != 0) == on) },
@@ -183,6 +185,7 @@ pub fn was(name: &str, whom: &Whom) -> Option<Was> {
     Some(match name {
         "hibernate" => Was::Special { on: how(name, whom) == How::Open },
         "keep" => Was::Special { on: false },
+        "allowed" => allow::was(whom)?,
         "dns.edge" | "dns.chrome" | "dns.firefox" => browsers::dns_was(&name[4..])?,
         "windowed" => Was::Values { list: vec![graphics(whom).2] },
         "numlock.on" | "numlock.off" => Was::Values { list: keyboards(whom).iter().map(|(r, p)| reg::read(*r, p, NUM)).collect() },
@@ -197,6 +200,7 @@ pub fn make(name: &str, whom: &Whom, was: &Was) -> Result<(), String> {
     match (name, was) {
         ("hibernate", _) => hibernate(false)?,
         ("keep", _) => keep::on(whom)?,
+        ("allowed", _) => return allow::make(whom, was),
         ("dns.edge" | "dns.chrome" | "dns.firefox", _) => browsers::dns_make(&name[4..], whom)?,
         ("windowed", _) => { let (r, p, v) = graphics(whom); reg::write(r, &p, GRAPHICS.1, &Raw::text(&with_part(&as_words(&v), NEWER, Some("1")))).map_err(text)?; }
         ("numlock.on" | "numlock.off", Was::Values { list }) => for ((r, p), v) in keyboards(whom).iter().zip(list) { reg::write(*r, p, NUM, &with_num(v, name == "numlock.on")).map_err(text)?; },
@@ -220,6 +224,8 @@ pub fn undo(name: &str, whom: &Whom, was: &Was) -> Result<Back, String> {
         if name == "onedrive" && whom.0.is_none() && onedrive("/silent").is_ok_and(|c| c == 0) { return Ok(Back::Done); }
         return Ok(Back::Store(if name == "edge" { EDGE_STORE } else { "Microsoft.OneDriveSync_8wekyb3d8bbwe" }.into()));
     }
+    // A part of it may still be there
+    if name == "allowed" { return allow::undo(was); }
     if how(name, whom) == How::Open && !waits(name) { return Ok(Back::Changed); }
     match (name, was) {
         ("hibernate", Was::Special { on }) => if *on { hibernate(true)? },

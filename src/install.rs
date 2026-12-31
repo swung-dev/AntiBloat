@@ -165,8 +165,8 @@ pub fn uninstall() {
     for k in [r"\shell\open\command", r"\shell\open", r"\shell", r"\DefaultIcon", r"\SupportedTypes", ""] { let k = format!("{APP}{k}"); for n in reg::values(Root::User, &k) { let _ = reg::remove(Root::User, &k, &n); } reg::remove_empty(Root::User, &k, &k); }
     no_viewer();
     let _ = std::fs::remove_dir_all(config::home());
-    // Bookmarks, passwords and sign-ins of the browser belong to the user
-    for e in std::fs::read_dir(local().join("Hyper Desktop")).into_iter().flatten().flatten().filter(|e| e.file_name() != "Browser") { let p = e.path(); let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }; }
+    // Bookmarks, passwords and sign-ins of the browser belong to the user, and so do files that are not saved yet
+    for e in std::fs::read_dir(local().join("Hyper Desktop")).into_iter().flatten().flatten().filter(|e| e.file_name() != "Browser" && (e.path() != crate::waiting::folder() || crate::waiting::many() == 0)) { let p = e.path(); let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }; }
     // Explorer may still have the look DLL loaded. It is deleted at the next sign-in.
     let look = local().join(r"Hyper Desktop\look");
     if look.exists() { let _ = reg::write(Root::User, r"Software\Microsoft\Windows\CurrentVersion\RunOnce", "Hyper Desktop", &reg::Raw::text(&format!("cmd.exe /c rmdir /s /q \"{}\"", look.display()))); }

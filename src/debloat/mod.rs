@@ -1,4 +1,5 @@
 //! Debloater: catalogue, engine and undo.
+pub mod allow;
 pub mod browsers;
 pub mod catalog;
 pub mod cleanup;

@@ -40,7 +40,7 @@ fn file(me: isize, save: Option<String>) {
             Ok(s.into())
         };
         let Ok(p) = pick() else { return };
-        let n = match save { Some(t) => News::Saved(std::fs::write(&p, t).map_err(|e| e.to_string())), None => News::Opened(std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| Setup::read(&t))) };
+        let n = match save { Some(t) => News::Saved(match crate::waiting::put(&p, |p| std::fs::write(p, &t)) { Ok(Some(_)) => Ok(()), Ok(None) => Err(format!("{}. Allow Hyper on the page Hyper", crate::waiting::WAITS)), Err(e) => Err(e.to_string()) }), None => News::Opened(std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| Setup::read(&t))) };
         win::post(HWND(me as _), super::CARE, Box::into_raw(Box::new(n)) as usize, 0);
     });
 }

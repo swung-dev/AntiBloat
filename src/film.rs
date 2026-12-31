@@ -1,5 +1,5 @@
 //! Screen recording of an area to MP4 (Media Foundation, H.264/AAC), with a small timer window that stops it.
-use crate::{config::cfg, ui::{draw::*, win::{self, DONE, View}}};
+use crate::{config::cfg, ui::{draw::*, win::{self, DONE, View}}, waiting};
 use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Media::{Audio::*, MediaFoundation::*}, System::Com::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}, core::{HSTRING, Interface}};
 
@@ -164,7 +164,6 @@ impl View for Sign {
 fn place() -> PathBuf {
     let d = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Videos");
     let d = crate::files::list::known(&windows::Win32::UI::Shell::FOLDERID_Videos).unwrap_or(d).join("Screen films");
-    let _ = std::fs::create_dir_all(&d);
     crate::files::ops::free(&d.join(format!("Film {}.mp4", crate::stamp().replace(':', "."))))
 }
 /// Blocks until the recording is finished and the file is complete
@@ -189,14 +188,16 @@ pub fn run(area: RECT, scale: f32) {
     { let mut v = v.borrow_mut(); v.me = me; v.paint(); }
     win::timer(me, 1, 500);
     let (o, p, sound, thread) = (on.clone(), to.clone(), cfg().on("film_sound"), unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
+    let blocked = Arc::new(AtomicBool::new(false));
+    let b = blocked.clone();
     std::thread::spawn(move || {
-        let r = record(area, &p, sound, &o);
+        let r = waiting::put(&p, |p| record(area, p, sound, &o).inspect_err(|e| { crate::log(&format!("film: {}", e.message())); let _ = std::fs::remove_file(p); }));
         o.store(false, SeqCst);
-        if let Err(e) = &r { crate::log(&format!("film: {}", e.message())); let _ = std::fs::remove_file(&p); }
-        crate::shell::filmed(r.is_ok().then_some(p));
+        if let Ok(None) = r { b.store(true, SeqCst); } else { crate::shell::filmed(r.ok().flatten()); }
         unsafe { let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)); }
     });
     win::run(|_| false);
+    if blocked.load(SeqCst) { for h in [me, edge] { win::close(h); } waiting::tell(waiting::kept()); }
     let _ = IMFSinkWriter::IID;
 }
 
