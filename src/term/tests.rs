@@ -428,7 +428,7 @@ fn programs_begin_and_end() {
     run("cmd /d /k set");
     until("the variables", || text(h).contains("windir="));
     let s = text(h);
-    assert!(s.contains("TERM_PROGRAM=hTerm") && s.contains("COLORTERM=truecolor") && s.contains("COLORFGBG=15;0") && !s.contains("CLAUDECODE") && !s.contains("WT_SESSION"), "{s}");
+    assert!(s.contains("TERM=xterm-256color") && s.contains("TERM_PROGRAM=hTerm") && s.contains("COLORTERM=truecolor") && s.contains("COLORFGBG=15;0") && !s.contains("CLAUDECODE") && !s.contains("WT_SESSION"), "{s}");
     // Everything in the PATH of the user, also what came there after we began
     let path = s.replace("\r\n", "").to_lowercase();
     for p in sys::reg::string(sys::reg::Root::User, "Environment", "Path").unwrap_or_default().split(';').filter(|p| !p.is_empty()) { assert!(path.contains(&crate::tasks::expand(p).to_lowercase()), "{p}"); }

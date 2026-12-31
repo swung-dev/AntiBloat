@@ -27,6 +27,8 @@ pub(super) fn small(me: HWND, kind: usize, seed: u32, i: wall::Inks) -> Option<R
 
 /// Icon, name, text, and the option or page behind the button
 const NEWS: &[(&str, &str, &str, &str)] = &[
+    ("\u{E756}", "hTerm and Claude Code", "Frames stay whole, Shift + Enter is a new line, and the menu beside + starts the assistants you have installed.", "open:term"),
+    ("\u{E72E}", "Allow Hyper", "When Windows Security does not let Hyper save, one button asks Windows to allow it. What could not be saved waits until then.", "page:system"),
     ("\u{E734}", "AntiBloat is Hyper now", "A new name, a new sign, and one style of icons in black and white. Your settings, tabs and sign-ins came along.", "page:look"),
     ("\u{E72E}", "How private", "hBrowser has one choice for it: Everyday, Strict or Maximum. It can forget a site a minute after you have closed it, and keeps the ones you sign in to.", "open:web"),
     ("\u{E720}", "Your voice in stereo", "In the menu of the icon of hCord: two channels, unfiltered. Use headphones with it.", "open:cord"),

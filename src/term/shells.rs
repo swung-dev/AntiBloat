@@ -47,7 +47,8 @@ impl Shell {
     /// Command line, folder and what stands in its surroundings
     pub fn begins(&self, folder: Option<&str>) -> (String, String, Vec<(&'static str, &'static str)>) {
         let home = env("USERPROFILE").display().to_string();
-        let mut more = vec![("COLORTERM", "truecolor"), ("TERM_PROGRAM", "hTerm"), ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))];
+        // Programs made with Node show plain signs without a TERM they know, and those of Git take us for the old console
+        let mut more = vec![("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "hTerm"), ("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"))];
         let at = folder.filter(|f| std::path::Path::new(f).is_dir()).map(String::from);
         let command = match self.kind {
             Kind::Power => format!("{} -NoExit -Command \"{TELLS}\"", self.command),

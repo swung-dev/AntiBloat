@@ -339,7 +339,7 @@ Clips are plain MP4 files. A recording is lost if the PC crashes before it ends,
 
 <img src="docs/images/term.png" alt="hTerm with two tabs and three splits" width="820">
 
-A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of Hyper, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. Every window is its own process and ends when you close it.
+A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of Hyper, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. The menu beside + also starts Claude Code, Codex, Gemini and OpenCode when they are installed, and Shift + Enter is a new line in them. Every window is its own process and ends when you close it.
 
 Windows itself still opens its own console when another program starts one. Hyper doesn't register as the default terminal.
 

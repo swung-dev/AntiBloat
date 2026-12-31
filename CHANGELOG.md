@@ -1,8 +1,23 @@
 # Changelog
 
-## Next
+## 2.1.0
 
-**Fixed**
+**hTerm**
+- Programs like Claude Code look right. Windows gives every sign a cell of its own, ⚠️ takes two, and hTerm counted one. Each line with such a sign pushed the lines below it to the left until frames fell apart.
+- ✳, ✔, ⚠ and other signs are letters in the colour of the text now and no longer coloured pictures, also in the tabs. Real emoji stay in colour.
+- Frames and tables have no gaps at any size, and round corners are round. Slanted text is slanted, dim text can still be read.
+- Calmer colours for "As Hyper", more room around the text, tabs as wide as their titles need
+- Shift + Enter is a new line in Claude Code and in other programs that take several lines. All other combinations of keys reach programs as they are.
+- The menu beside + starts Claude Code, Codex, Gemini and OpenCode when they are installed. They run inside your usual shell, which is still there when they end.
+- Ctrl + V with only a picture in the clipboard hands the picture to the program
+- Programs made with Node, such as Claude Code, show their real signs instead of plain ones: ❯ and ✔, not > and √
+- Programs that npm has installed start with `-e` as well. A program that is not found says so, and Enter tries it again.
+- Making the window narrower no longer cuts lines off for good
+- Ctrl + C could be without effect in every program, depending on who had started hTerm
+- Touchpads scroll as far as the finger moves
+- The dot on a tab also shows messages of programs (OSC 9, 777 and 99), and programs know whether you are looking at them
+
+**Controlled folder access**
 - Hyper could not save screenshots, clips and pictures when "Controlled folder access" of Windows Security is on, because Windows knows the new Hyper as little as any other new program. Now there is a button: *Allow Hyper*. Windows asks once, and then Hyper and hBrowser are on its list of allowed programs, also after updates. Nothing else is allowed, the protection stays on, and History takes it back.
 - What Windows did not let Hyper save is no longer lost. It waits and goes to its place as soon as Hyper is allowed.
 - Settings, page Hyper, says whether Hyper is allowed, and when Windows blocked it last.
