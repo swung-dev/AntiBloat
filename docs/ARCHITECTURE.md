@@ -98,6 +98,9 @@ Measure on the real screen: `AB_TO=<file.mp4> AB_SECONDS=20 cargo test --release
 - `draw.rs`: letters of one weight are drawn in one go, wide and unusual ones each in their own cell. Lines, blocks, braille and arrows are drawn by hand, because fonts leave gaps between them.
 - `shells.rs`: PowerShell and Command Prompt are started with a prompt that reports the folder (OSC 9;9). Other shells are asked through their memory.
 - Only `http` and `https` links open. The clipboard can be written by programs, never read.
+- `keys.rs`: Windows asks for whole keys (win32-input-mode) and makes bytes or key records of them, as the program wants it. Programs that ask for the keyboard protocol of kitty get its first flag. Shift + Enter carries a line feed for programs that take pastes, so it is a new line in them without any protocol.
+- The console of Windows answers some questions itself and never passes them on: DA1, DECRQM and the colours (OSC 10 and 11). `COLORFGBG` tells programs whether the ground is dark. Marks such as synchronized output arrive before the text they enclose.
+- A program without a path is looked up in the PATH of a new sign-in, also when it is a script. Claude Code, Codex, Gemini and OpenCode are typed into a shell, which is still there when they end.
 
 ## hBoard
 

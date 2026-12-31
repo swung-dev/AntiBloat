@@ -1,6 +1,6 @@
 //! A program that believes it has a console window. Windows turns what it does there into text with marks, see `vt`.
 use crate::ui::win;
-use std::{sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{Sender, channel}}, time::Duration};
+use std::{path::{Path, PathBuf}, sync::{Arc, Condvar, Mutex, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{Sender, channel}}, time::Duration};
 use windows::{
     Win32::{Foundation::*, Security::TOKEN_QUERY, Storage::FileSystem::{ReadFile, WriteFile}, System::{Console::*, Environment::*, Pipes::CreatePipe, Threading::*}},
     core::{HSTRING, PCWSTR, PWSTR, Result},
@@ -17,8 +17,8 @@ unsafe impl Send for Handle {}
 impl Drop for Handle { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 pub struct Pty { console: HPCON, to: Option<Sender<Vec<u8>>>, pub inbox: Arc<Inbox>, pub id: u32, ended: Arc<AtomicBool> }
 
-/// As a new program from Start would get it, with what was installed since we started, and `more`
-fn surroundings(more: &[(&str, &str)]) -> Vec<u16> {
+/// As a new program from Start would get it, with what was installed since we started
+fn fresh() -> Vec<(String, String)> {
     let mut l: Vec<(String, String)> = vec![];
     unsafe {
         let (mut t, mut p) = (HANDLE::default(), std::ptr::null_mut());
@@ -32,11 +32,37 @@ fn surroundings(more: &[(&str, &str)]) -> Vec<u16> {
         }
     }
     if l.is_empty() { l = std::env::vars().collect(); }
-    for (k, v) in more { l.retain(|x| !x.0.eq_ignore_ascii_case(k)); l.push((k.to_string(), v.to_string())); }
+    l
+}
+fn surroundings(more: &[(&str, &str)]) -> Vec<u16> {
+    let mut l = fresh();
+    // The names that go into WSL are a list, and somebody may have their own there
+    for (k, v) in more { let was = l.iter().position(|x| x.0.eq_ignore_ascii_case(k)).map(|n| l.remove(n).1).filter(|w| *k == "WSLENV" && !w.is_empty()); l.push((k.to_string(), was.map_or(v.to_string(), |w| format!("{w}:{v}")))); }
     l.sort_by_key(|x| x.0.to_uppercase());
     let mut b: Vec<u16> = l.iter().flat_map(|(k, v)| format!("{k}={v}\0").encode_utf16().collect::<Vec<_>>()).collect();
     b.push(0);
     b
+}
+
+/// The program of a command line, and the rest of it
+pub fn parts(command: &str) -> (&str, &str) { let c = command.trim_start(); c.strip_prefix('"').and_then(|r| r.split_once('"')).unwrap_or_else(|| c.split_at(c.find(' ').unwrap_or(c.len()))) }
+/// Where programs without a path are. npm puts three files with one name there: one is for Linux, and the one for PowerShell may not run on most PCs. `folder` comes last, so that nothing in it can take the place of a program.
+pub fn find(names: &[&str], folder: &str) -> Vec<Option<PathBuf>> {
+    let path = fresh().into_iter().find(|x| x.0.eq_ignore_ascii_case("Path")).map_or(String::new(), |x| x.1);
+    let dirs: Vec<&str> = path.split(';').map(|d| d.trim_matches('"')).chain([folder]).filter(|d| !d.is_empty()).collect();
+    const ENDS: [&str; 5] = ["com", "exe", "bat", "cmd", "ps1"];
+    let at = |name: &str| {
+        let l = if Path::new(name).extension().is_some_and(|e| ENDS.iter().any(|x| e.eq_ignore_ascii_case(x))) { vec![name.to_string()] } else { ENDS.iter().map(|e| format!("{name}.{e}")).collect() };
+        // Programs of the Store are links that cannot be followed
+        dirs.iter().flat_map(|d| l.iter().map(move |n| Path::new(d).join(n))).find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir()))
+    };
+    names.iter().map(|n| at(n)).collect()
+}
+/// What Windows can start: it looks only for programs that end in .exe, and only where they were when we started. `None`: there is none.
+pub fn whole(command: &str, folder: &str) -> Option<String> {
+    let (name, args) = parts(command);
+    let p = if name.contains(['\\', '/']) { if !name.to_lowercase().ends_with(".ps1") { return Some(command.into()); } PathBuf::from(name) } else { find(&[name], folder).remove(0)? };
+    Some(format!("{}\"{}\"{args}", if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")) { "powershell.exe -NoLogo -File " } else { "" }, p.display()))
 }
 
 impl Pty {
@@ -61,6 +87,8 @@ impl Pty {
             start.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
             // Or it would write into the console we may have been started from
             start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            // Who was started by something without a console may have been told not to hear Ctrl + C, and what we start would get that from us
+            let _ = SetConsoleCtrlHandler(None, false);
             let (mut line, around, at, mut p) = (command.encode_utf16().chain([0]).collect::<Vec<u16>>(), surroundings(more), HSTRING::from(folder), PROCESS_INFORMATION::default());
             let r = CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, Some(around.as_ptr() as _), if folder.is_empty() { PCWSTR::null() } else { PCWSTR(at.as_ptr()) }, &start.StartupInfo, &mut p);
             DeleteProcThreadAttributeList(list);
@@ -72,7 +100,8 @@ impl Pty {
             let small = |name: &str| std::thread::Builder::new().name(name.into()).stack_size(256 << 10);
             let _ = small("term out").spawn(move || {
                 let from = out_read;
-                let mut b = vec![0u8; 64 << 10];
+                // Windows writes a picture at once. One with a colour for each cell has 120 KB, and in two parts it would be painted by halves.
+                let mut b = vec![0u8; 256 << 10];
                 loop {
                     let mut n = 0;
                     if ReadFile(from.0, Some(&mut b), Some(&mut n), None).is_err() || n == 0 { break; }

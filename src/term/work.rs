@@ -160,7 +160,7 @@ impl Window {
         true
     }
 
-    fn act(&mut self, h: Hit) {
+    pub(super) fn act(&mut self, h: Hit) {
         match h {
             Hit::Min => unsafe { let _ = ShowWindow(self.me, SW_MINIMIZE); },
             Hit::Max => unsafe { let _ = ShowWindow(self.me, if IsZoomed(self.me).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); },
@@ -191,6 +191,9 @@ impl Window {
         l.push(line());
         l.push(self.entry("\u{E8A9}", "Split", "Ctrl + Shift + D", |v| v.split(None, None)));
         if !self.admin { let (name, f) = (self.shell(None).name, self.folder()); l.push(item(sign::SHIELD, "New window as administrator", move || if let Ok(me) = std::env::current_exe() { crate::tasks::as_admin(&me.to_string_lossy(), &format!("--term -p \"{name}\"{}", f.map_or(String::new(), |f| format!(" -d \"{}\"", if f.ends_with('\\') { format!("{f}.") } else { f }))), true); })); }
+        let found = shells::assistants();
+        if !found.is_empty() { l.insert(self.shells.len(), line()); }
+        for (n, (name, what)) in found.into_iter().enumerate() { l.insert(self.shells.len() + 1 + n, self.entry("\u{E99A}", name, "", move |v| { let (s, f) = (v.shell(None), v.folder()); v.assist(&what, s, f.as_deref(), win::down(VK_MENU)); })); }
         menu::show(l, self.below(Hit::More), false);
     }
     fn menu_set(&mut self) {
@@ -240,8 +243,18 @@ impl Window {
     }
     fn clear(&mut self) { let id = self.at(); if let Some(p) = self.pane(id) { p.term.forget(); p.up = 0; p.marked = None; } self.send(vec![0x0C]); }
 
+    /// Something else than text lies in the clipboard. Programs that take pictures look there themselves when they get the key, and Claude Code wants it with Alt on Windows.
+    fn show_picture(&mut self) {
+        let id = self.at();
+        let runs = self.busy(&[id]);
+        let Some(p) = self.seen(id) else { return };
+        if runs.is_empty() && p.command.is_none() && !p.term.pastes { return; }
+        let claude = runs.iter().chain([&p.name()]).any(|n| n.eq_ignore_ascii_case("claude"));
+        let d = if claude { b"\x1bv".to_vec() } else { keys::key(VK_V, With { ctrl: true, ..Default::default() }, &p.term).unwrap_or_default() };
+        self.send(d);
+    }
     /// `true`: it was one of ours, or the program has it
-    fn key(&mut self, k: VIRTUAL_KEY) -> bool {
+    pub(super) fn key(&mut self, k: VIRTUAL_KEY) -> bool {
         let w = Self::held();
         if self.ask.is_some() { match k { VK_RETURN => self.act(Hit::Yes), VK_ESCAPE => self.act(Hit::No), _ => {} } return true; }
         if self.finds.is_some() {
@@ -262,14 +275,16 @@ impl Window {
             VK_TAB if c && n > 1 => self.show((self.now + if s { n - 1 } else { 1 }) % n), VK_TAB if c => {}
             VK_F if c && s => self.find_begin(), VK_K if c && s => self.clear(), VK_A if c && s => { if let Some(p) = self.pane(id) { p.marked = Some(Marked { a: (p.term.first(), 0), b: (p.term.screen() + p.term.h - 1, p.term.w), block: false }); } self.paint(); }
             VK_C if c && s => { self.take_copy(); } VK_C if c && !a && self.seen(id).is_some_and(|p| p.marked.is_some()) => { self.take_copy(); } VK_INSERT if c => { self.take_copy(); }
-            VK_V if c && !a => if let Some(s) = pasted(self.me) { self.paste(s); }, VK_INSERT if s => if let Some(s) = pasted(self.me) { self.paste(s); },
-            VK_OEM_PLUS | VK_ADD if c && !a => self.zoom(self.letters + 1.0), VK_OEM_MINUS | VK_SUBTRACT if c && !a => self.zoom(self.letters - 1.0), VK_0 | VK_NUMPAD0 if c && !a && !s => self.zoom(12.0),
+            VK_V if c && !a => match pasted(self.me).filter(|s| !s.is_empty()) { Some(s) => self.paste(s), None => self.show_picture() }, VK_INSERT if s => if let Some(s) = pasted(self.me) { self.paste(s); },
+            VK_OEM_PLUS | VK_ADD if c && !a => self.zoom(self.letters + 1.0), VK_OEM_MINUS | VK_SUBTRACT if c && !a && !s => self.zoom(self.letters - 1.0), VK_0 | VK_NUMPAD0 if c && !a && !s => self.zoom(12.0),
             VK_OEM_COMMA if c => self.menu_set(), VK_F11 => self.whole(),
             VK_PRIOR if s && !c => self.scroll(id, page), VK_NEXT if s && !c => self.scroll(id, -page), VK_UP if c && s => self.scroll(id, 1), VK_DOWN if c && s => self.scroll(id, -1), VK_HOME if c && s => self.scroll(id, isize::MAX / 2), VK_END if c && s => self.scroll(id, isize::MIN / 2),
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if a && !c && self.lay().0.len() > 1 => if s { self.pull(k) } else { self.move_to(k) },
-            VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 | VK_8 | VK_9 if c && a && (k.0 - VK_1.0) as usize <= n => { let t = (k.0 - VK_1.0) as usize; if t < n { self.show(t); } }
+            VK_1 | VK_2 | VK_3 | VK_4 | VK_5 | VK_6 | VK_7 | VK_8 | VK_9 if c && a && !win::held(VK_RMENU) && (k.0 - VK_1.0) as usize <= n => { let t = (k.0 - VK_1.0) as usize; if t < n { self.show(t); } }
             // Windows' own
             VK_F4 | VK_SPACE if a => return false,
+            // AltGr, or Ctrl + Alt in its place
+            _ if c && a && (win::held(VK_RMENU) || writes(self.me)) => return false,
             _ => { let Some(d) = self.seen(id).and_then(|p| keys::key(k, w, &p.term)) else { return false }; self.send(d); }
         }
         true
@@ -391,14 +406,22 @@ impl Window {
         self.paint();
     }
     fn wheel(&mut self, w: WPARAM, l: LPARAM) {
-        let by = win::wheel(w);
+        // Good wheels and touchpads tell of a small part of a step at a time
+        let by = win::wheel(w) * 3.0;
+        self.rolled = if self.rolled * by < 0.0 { by } else { self.rolled + by };
         let mut p = POINT { x: l.0 as u16 as i16 as i32, y: (l.0 >> 16) as u16 as i16 as i32 };
         unsafe { let _ = ScreenToClient(self.me, &mut p); }
         let at = (p.x as f32 / self.scale, p.y as f32 / self.scale);
-        if win::held(VK_CONTROL) { return self.zoom(self.letters + by.signum()); }
-        let id = match self.hit(at) { Some(Hit::Body(n) | Hit::Bar(n)) => n, Some(Hit::Tab(_) | Hit::Shut(_)) if self.tabs.len() > 1 => { let n = self.tabs.len(); return self.show((self.now + if by > 0.0 { n - 1 } else { 1 }) % n); } _ => self.at() };
-        if self.told(id, if by > 0.0 { Press::Up } else { Press::Down }, Does::Goes, at) { return; }
-        let lines = (by.abs() * 3.0).round().max(1.0) as isize;
+        let h = self.hit(at);
+        let id = match h { Some(Hit::Body(n) | Hit::Bar(n)) => n, _ => self.at() };
+        let steps = win::held(VK_CONTROL) || matches!(h, Some(Hit::Tab(_) | Hit::Shut(_))) || !win::held(VK_SHIFT) && self.seen(id).is_some_and(|p| p.up == 0 && p.term.mouse != vt::Mouse::Off);
+        let lines = (self.rolled / if steps { 3.0 } else { 1.0 }).trunc();
+        self.rolled -= lines * if steps { 3.0 } else { 1.0 };
+        if lines == 0.0 { return; }
+        if win::held(VK_CONTROL) { return self.zoom(self.letters + lines); }
+        if self.tabs.len() > 1 && matches!(h, Some(Hit::Tab(_) | Hit::Shut(_))) { let n = self.tabs.len(); return self.show((self.now + if by > 0.0 { n - 1 } else { 1 }) % n); }
+        if steps { for _ in 0..lines.abs() as usize { self.told(id, if by > 0.0 { Press::Up } else { Press::Down }, Does::Goes, at); } return; }
+        let lines = lines.abs() as isize;
         // A program with a screen of its own has nothing above it, but it knows arrows
         if self.seen(id).is_some_and(|p| p.term.full()) { let Some(p) = self.seen(id) else { return }; if let Some(d) = keys::key(if by > 0.0 { VK_UP } else { VK_DOWN }, With::default(), &p.term) && let Some(t) = &p.pty { t.send(d.repeat(lines.min(30) as usize)); } return; }
         self.scroll(id, if by > 0.0 { lines } else { -lines });
@@ -421,8 +444,7 @@ impl Window {
             WM_GETMINMAXINFO => unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: (420.0 * self.scale) as i32, y: (240.0 * self.scale) as i32 }; },
             WM_ACTIVATE => {
                 self.active = w.0 & 0xFFFF != 0;
-                let id = self.at();
-                if let Some(p) = self.seen(id) && p.term.focus && let Some(t) = &p.pty { t.send(if self.active { "\x1b[I" } else { "\x1b[O" }); }
+                self.look_at();
                 if self.active { if let Some(t) = self.tabs.get_mut(self.now) { t.rings = false; } self.wake(); } else { win::stop(self.me, BLINK); }
                 self.paint();
                 return None;
@@ -432,7 +454,7 @@ impl Window {
             shell::ICON => { shell::icon_arrived(w); self.paint(); }
             WM_TIMER => match w.0 {
                 TOAST => { win::stop(self.me, TOAST); self.toast = None; self.paint(); }
-                PAINT => { win::stop(self.me, PAINT); self.waits = false; self.paint(); }
+                PAINT => { win::stop(self.me, PAINT); self.waits = false; for p in &mut self.panes { p.term.holds = false; } self.paint(); }
                 FIT => { win::stop(self.me, FIT); self.fit(); self.paint(); }
                 BLINK if self.finds.is_some() => self.paint(),
                 BLINK => { self.lit ^= true; if self.typed.elapsed().as_secs() > 12 || !self.active { win::stop(self.me, BLINK); self.lit = true; } self.paint(); }
@@ -472,6 +494,8 @@ impl Window {
                 self.paste(l.join(" "));
                 win::focus(self.me);
             },
+            // Alt alone would open the menu of the window, which takes the next key
+            WM_SYSCOMMAND if w.0 as u32 & 0xFFF0 == SC_KEYMENU && l.0 == 0 => {}
             // w 1: it was asked before
             WM_CLOSE => {
                 if w.0 != 1 && !self.panes.is_empty() { let l: Vec<isize> = self.panes.iter().map(|p| p.id).collect(); if !self.busy(&l).is_empty() { self.shut(Ask::All); return DONE; } }
@@ -493,6 +517,8 @@ fn grey(address: &str, i: &Rc<Image>) -> Rc<Image> {
         Rc::new(Image::new(i.w, i.h, data))
     }).clone())
 }
+/// The key that was just pressed writes something. That already waits when the key arrives.
+fn writes(me: HWND) -> bool { unsafe { PeekMessageW(&mut MSG::default(), Some(me), WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) }.as_bool() }
 fn choose_picture(me: HWND) {
     if crate::DRY { return; }
     let me = me.0 as isize;

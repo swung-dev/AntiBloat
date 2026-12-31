@@ -39,6 +39,7 @@ pub struct Term {
     pub shown: bool, pub shape: Option<(Shape, bool)>, pub arrows: bool, pub keypad: bool, wraps: bool, origin: bool, insert: bool, pub pastes: bool, pub focus: bool, pub mouse: Mouse, pub sgr: bool, /** The program paints: show it when it is done */ pub holds: bool,
     pub title: String, titles: Vec<String>, pub folder: Option<String>, links: Vec<String>, many: Vec<String>, pub colours: Vec<Option<u32>>, /** Ink, ground and cursor that a program wants */ pub own: [Option<u32>; 3],
     /** To be sent back */ pub answer: Vec<u8>, pub rings: bool, pub copied: Option<String>, /** Part of the work that is done, 0 to 100. 200: unknown, 300: failed */ pub progress: Option<u32>, /** What the colours are now, for programs that ask */ pub real: [u32; 2],
+    /** Windows takes each key with all that belongs to it (win32-input-mode) */ pub exact: bool, /** Flags of the keyboard protocol of kitty, for the usual screen and the other one. The last ones count. */ kitty: [Vec<u32>; 2], /** Wants to know when the colours change */ pub looks: bool, /** Pixels of a cell */ pub px: (u32, u32),
 }
 
 /// The letters with two cells, from and to: as conhost 10.0.26100 counts them, measured one by one (see the test `as_conhost_counts`)
@@ -61,7 +62,7 @@ impl Term {
             w, h, rows: vec![Line::default(); h], past: VecDeque::new(), gone: 0, most, other: None, at: Spot::default(), saved: Spot::default(), top: 0, low: h - 1, tabs: vec![], last: None,
             state: State::Ground, params: vec![], some: false, private: 0, between: 0, text: vec![], bytes: vec![],
             shown: true, shape: None, arrows: false, keypad: false, wraps: true, origin: false, insert: false, pastes: false, focus: false, mouse: Mouse::Off, sgr: false, holds: false,
-            title: String::new(), titles: vec![], folder: None, links: vec![], many: vec![], colours: vec![None; 256], own: [None; 3], answer: vec![], rings: false, copied: None, progress: None, real: [0xFFFFFF, 0],
+            title: String::new(), titles: vec![], folder: None, links: vec![], many: vec![], colours: vec![None; 256], own: [None; 3], answer: vec![], rings: false, copied: None, progress: None, real: [0xFFFFFF, 0], exact: false, kitty: Default::default(), looks: false, px: (0, 0),
         }
     }
     /// Cursor on the screen
@@ -235,7 +236,8 @@ impl Term {
             'D' => self.down(), 'E' => { self.at.x = 0; self.down(); }
             'M' => { self.at.late = false; if self.at.y == self.top { self.back(1); } else { self.at.y = self.at.y.saturating_sub(1); } }
             'H' => { let (x, w) = (self.at.x, self.w); self.set_tabs(w); self.tabs[x] = true; }
-            'c' => { let (w, h, most, real) = (self.w, self.h, self.most, self.real); let (past, gone, many, links) = (std::mem::take(&mut self.past), self.gone, /* the lines above still name them */ std::mem::take(&mut self.many), std::mem::take(&mut self.links)); *self = Term { past, gone, real, many, links, ..Term::new(w, h, most) }; }
+            // Exact keys and focus are between Windows and us, the program did not ask for them
+            'c' => { let (w, h, most, real, px, exact, focus) = (self.w, self.h, self.most, self.real, self.px, self.exact, self.focus); let (past, gone, many, links) = (std::mem::take(&mut self.past), self.gone, /* the lines above still name them */ std::mem::take(&mut self.many), std::mem::take(&mut self.links)); *self = Term { past, gone, real, px, exact, focus, many, links, ..Term::new(w, h, most) }; }
             '=' => self.keypad = true, '>' => self.keypad = false,
             _ => {}
         }
@@ -245,10 +247,14 @@ impl Term {
     fn num(&self, n: usize, usual: usize) -> usize { self.params.get(n).map_or(usual, |p| if p.0 == 0 { usual } else { p.0 as usize }) }
     fn say(&mut self, s: &str) { if self.answer.len() < 4096 { self.answer.extend(s.bytes()); } }
 
+    /// The program can tell keys apart that are the same byte otherwise, such as Tab and Ctrl + I
+    pub fn kitty(&self) -> bool { self.kitty[self.other.is_some() as usize].last().is_some_and(|f| f & 1 != 0) }
+    /// Dark or light, as a program is told of it
+    pub fn look(&self) -> &'static str { if crate::ui::draw::Color(self.real[1], 1.0).light() < 0.5 { "\x1b[?997;1n" } else { "\x1b[?997;2n" } }
     fn csi(&mut self, c: char) {
         let n = self.num(0, 1);
         let (w, h) = (self.w, self.h);
-        if !matches!(c, 'm' | 'h' | 'l' | 'n' | 'c' | 'q' | 'p' | 't' | 'b') { self.at.late = false; }
+        if !matches!(c, 'm' | 'h' | 'l' | 'n' | 'c' | 'q' | 'p' | 't' | 'b' | 'u') { self.at.late = false; }
         let blank = Cell::blank(self.at.pen);
         match (self.private, self.between, c) {
             (0, 0, 'A') => { let top = if self.at.y >= self.top { self.top } else { 0 }; self.at.y = self.at.y.saturating_sub(n).max(top); }
@@ -284,10 +290,21 @@ impl Term {
             (0, 0, 'm') => self.pen(),
             (0, 0, 'n') => match self.params[0].0 { 5 => self.say("\x1b[0n"), 6 => { let s = format!("\x1b[{};{}R", self.at.y + 1 - if self.origin { self.top } else { 0 }, self.at.x + 1); self.say(&s); } _ => {} },
             (0, 0, 'c') => self.say("\x1b[?62;22;52c"), (b'>', 0, 'c') => self.say("\x1b[>41;340;0c"), (b'>', 0, 'q') => self.say(concat!("\x1bP>|hTerm ", env!("CARGO_PKG_VERSION"), "\x1b\\")),
-            (0, 0, 't') => match self.params[0].0 { 18 => { let s = format!("\x1b[8;{h};{w}t"); self.say(&s); } 22 => if self.titles.len() < 20 { self.titles.push(self.title.clone()); }, 23 => if let Some(t) = self.titles.pop() { self.title = t; }, _ => {} },
+            (b'?', 0, 'n') => if self.params[0].0 == 996 { let s = self.look(); self.say(s); },
+            (b'?' | b'>' | b'<' | b'=', 0, 'u') => {
+                let (f, how, l) = (self.params[0].0 & 1, self.num(1, 1), &mut self.kitty[self.other.is_some() as usize]);
+                match self.private {
+                    // Only the first flag is there. A program sees that in the answer.
+                    b'?' => { let s = format!("\x1b[?{}u", l.last().unwrap_or(&0)); self.say(&s); }
+                    b'>' => { if l.len() > 15 { l.remove(0); } l.push(f); }
+                    b'<' => l.truncate(l.len().saturating_sub(n)),
+                    _ => { let was = l.pop().unwrap_or(0); l.push(match how { 2 => was | f, 3 => was & !f, _ => f }); }
+                }
+            }
+            (0, 0, 't') => match self.params[0].0 { k @ (14 | 16) if self.px.0 > 0 => { let (x, y) = if k == 14 { (w as u32, h as u32) } else { (1, 1) }; let s = format!("\x1b[{};{};{}t", k - 10, y * self.px.1, x * self.px.0); self.say(&s); } 18 => { let s = format!("\x1b[8;{h};{w}t"); self.say(&s); } 22 => if self.titles.len() < 20 { self.titles.push(self.title.clone()); }, 23 => if let Some(t) = self.titles.pop() { self.title = t; }, _ => {} },
             (0, b' ', 'q') => self.shape = match self.params[0].0 { 0 => None, 1 | 2 => Some((Shape::Block, self.params[0].0 == 1)), 3 | 4 => Some((Shape::Line, self.params[0].0 == 3)), 5 | 6 => Some((Shape::Bar, self.params[0].0 == 5)), _ => self.shape },
-            (0, b'!', 'p') => { (self.shown, self.arrows, self.origin, self.insert, self.wraps, self.keypad) = (true, false, false, false, true, false); (self.top, self.low, self.at.pen, self.saved) = (0, h - 1, Pen::default(), Spot::default()); }
-            (b'?', b'$', 'p') => { let m = self.params[0].0; let on = match m { 1 => self.arrows, 6 => self.origin, 7 => self.wraps, 25 => self.shown, 1000 => self.mouse != Mouse::Off, 1002 => self.mouse == Mouse::Drags, 1003 => self.mouse == Mouse::All, 1004 => self.focus, 1006 => self.sgr, 1049 | 47 | 1047 => self.other.is_some(), 2004 => self.pastes, 2026 => self.holds, _ => { let s = format!("\x1b[?{m};0$y"); return self.say(&s); } }; let s = format!("\x1b[?{m};{}$y", if on { 1 } else { 2 }); self.say(&s); }
+            (0, b'!', 'p') => { (self.shown, self.arrows, self.origin, self.insert, self.wraps, self.keypad) = (true, false, false, false, true, false); (self.top, self.low, self.at.pen, self.saved) = (0, h - 1, Pen::default(), Spot::default()); self.kitty = Default::default(); }
+            (b'?', b'$', 'p') => { let m = self.params[0].0; let on = match m { 1 => self.arrows, 6 => self.origin, 7 => self.wraps, 25 => self.shown, 1000 => self.mouse != Mouse::Off, 1002 => self.mouse == Mouse::Drags, 1003 => self.mouse == Mouse::All, 1004 => self.focus, 1006 => self.sgr, 1049 | 47 | 1047 => self.other.is_some(), 2004 => self.pastes, 2026 => self.holds, 2031 => self.looks, 9001 => self.exact, _ => { let s = format!("\x1b[?{m};0$y"); return self.say(&s); } }; let s = format!("\x1b[?{m};{}$y", if on { 1 } else { 2 }); self.say(&s); }
             (0, 0, 'h' | 'l') => for p in self.params.clone() { if p.0 == 4 { self.insert = c == 'h'; } },
             (b'?', 0, 'h' | 'l') => for p in self.params.clone() { self.mode(p.0, c == 'h'); },
             _ => {}
@@ -310,7 +327,7 @@ impl Term {
         match n {
             1 => self.arrows = on, 6 => { self.origin = on; self.go(0, 0); } 7 => self.wraps = on, 25 => self.shown = on,
             1000 => self.mouse = if on { Mouse::Clicks } else { Mouse::Off }, 1002 => self.mouse = if on { Mouse::Drags } else { Mouse::Off }, 1003 => self.mouse = if on { Mouse::All } else { Mouse::Off },
-            1004 => self.focus = on, 1006 => self.sgr = on, 2004 => self.pastes = on, 2026 => self.holds = on,
+            1004 => self.focus = on, 1006 => self.sgr = on, 2004 => self.pastes = on, 2026 => self.holds = on, 2031 => self.looks = on, 9001 => self.exact = on,
             1048 => if on { self.saved = self.at; } else { self.at = self.saved; },
             47 | 1047 | 1049 if on != self.other.is_some() => {
                 if on { let empty = vec![Line::default(); self.h]; self.other = Some((std::mem::replace(&mut self.rows, empty), self.at)); if n == 1049 { (self.at.x, self.at.y) = (0, 0); } } else if let Some((rows, at)) = self.other.take() { self.rows = rows; self.rows.resize(self.h, Line::default()); if n == 1049 { self.at = at; self.at.y = at.y.min(self.h - 1); self.at.x = at.x.min(self.w - 1); } }
@@ -350,8 +367,18 @@ impl Term {
         let (n, rest) = t.split_once(';').unwrap_or((&t, ""));
         match n {
             "0" | "2" => self.title = rest.chars().filter(|c| !c.is_control()).take(300).collect(),
-            "7" => self.folder = rest.strip_prefix("file://").and_then(|p| p.split_once('/')).map(|p| p.1.replace("%20", " ").replace('/', "\\")).or(self.folder.take()),
-            "9" => match rest.split(';').collect::<Vec<_>>()[..] { ["9", p] => self.folder = Some(p.trim_matches('"').into()), ["4", state, ref more @ ..] => { let part = more.first().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0).min(100); self.progress = match state { "1" | "4" => Some(part), "2" => Some(300), "3" => Some(200), _ => None }; } _ => {} },
+            "7" => self.folder = rest.strip_prefix("file://").and_then(|p| p.split_once('/')).and_then(|p| place(p.1)).or(self.folder.take()),
+            "9" => match rest.split(';').collect::<Vec<_>>()[..] {
+                // Only a shell says that, with its prompt. What a program has left behind when it was stopped ends here.
+                ["9", p] => { self.folder = Some(p.trim_matches('"').into()); (self.mouse, self.holds, self.kitty) = (Mouse::Off, false, Default::default()); }
+                ["4", state, ref more @ ..] => { let part = more.first().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0).min(100); self.progress = match state { "1" | "4" => Some(part), "2" => Some(300), "3" => Some(200), _ => None }; }
+                // With a number in front it is a command, otherwise something to tell the user
+                [first, ..] if !rest.is_empty() && first.parse::<u32>().is_err() => self.rings = true,
+                _ => {}
+            },
+            "777" => if rest.starts_with("notify;") { self.rings = true; },
+            // Of kitty: "a=b:c=d;text". A question and one that is taken back do not ring.
+            "99" => { let (how, said) = rest.split_once(';').unwrap_or((rest, "")); if !said.is_empty() && !how.split(':').any(|h| matches!(h, "p=?" | "p=close" | "p=alive" | "d=0")) { self.rings = true; } }
             // "id=..;address", an empty address ends it
             "8" => { let to = rest.split_once(';').map_or("", |p| p.1); self.at.pen.link = if to.is_empty() || to.len() > 2000 || self.links.len() >= 60_000 { 0 } else if self.links.last().is_some_and(|l| l == to) { self.links.len() as u16 } else { self.links.push(to.into()); self.links.len() as u16 }; }
             "52" => if let Some((_, d)) = rest.split_once(';') && d != "?" { self.copied = crate::sys::web::from_base64(d.trim_end_matches('=')).and_then(|b| String::from_utf8(b).ok()); },
@@ -444,6 +471,13 @@ impl Term {
 }
 /// Only pages. Anything else that a program calls a link could start something.
 fn web(s: &str) -> bool { (s.starts_with("https://") || s.starts_with("http://")) && !s.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"') }
+/// A folder in the way of an address: "C:/a%20b", or "/c/a b" in Git Bash. `None`: it is not one of this PC, as in WSL.
+fn place(s: &str) -> Option<String> {
+    let mut b = vec![];
+    for (n, p) in s.split('%').enumerate() { match p.get(..2).filter(|_| n > 0).and_then(|h| u8::from_str_radix(h, 16).ok()) { Some(c) => { b.push(c); b.extend(p[2..].bytes()); } None => { if n > 0 { b.push(b'%'); } b.extend(p.bytes()); } } }
+    let s = String::from_utf8(b).ok()?.replace('/', "\\");
+    match s.as_bytes() { [d, b':', ..] if d.is_ascii_alphabetic() => Some(s), [d, b'\\', ..] if d.is_ascii_alphabetic() => Some(format!("{}:{}", *d as char, &s[1..])), _ => None }
+}
 /// "#rrggbb" or "rgb:rr/gg/bb", also with four digits each
 fn colour(s: &str) -> Option<u32> {
     if let Some(h) = s.strip_prefix('#').filter(|h| h.len() == 6) { return u32::from_str_radix(h, 16).ok(); }

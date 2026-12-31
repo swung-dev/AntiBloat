@@ -22,12 +22,27 @@ pub fn all(own: &[(String, String)]) -> Vec<Shell> {
     add("Nushell", env("LOCALAPPDATA").join(r"Programs\nu\bin\nu.exe"), "", Kind::Other);
     const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
     for k in reg::keys(Root::User, LXSS) { if let Some(n) = reg::string(Root::User, &format!(r"{LXSS}\{k}"), "DistributionName").filter(|n| !n.starts_with("docker-desktop") && !n.contains('"')) { l.push(Shell { command: format!("{} -d \"{n}\"", quoted(&system.join("wsl.exe"))), icon: system.join("wsl.exe").display().to_string(), name: n, home: "~".into(), kind: Kind::Linux }); } }
-    l.extend(own.iter().filter(|o| !o.1.trim().is_empty()).map(|(n, c)| Shell { name: if n.is_empty() { c.clone() } else { n.clone() }, command: c.clone(), icon: crate::settings::split(c).0, home: String::new(), kind: Kind::Other }));
+    l.extend(own.iter().filter(|o| !o.1.trim().is_empty()).map(|(n, c)| { let c = crate::tasks::expand(c); Shell { name: if n.is_empty() { c.clone() } else { n.clone() }, icon: crate::settings::split(&c).0, command: c, home: String::new(), kind: Kind::Other } }));
     l
+}
+/// Assistants for the command line that hTerm offers when they are installed
+const ASSISTANTS: [(&str, &str); 4] = [("Claude Code", "claude"), ("Codex", "codex"), ("Gemini", "gemini"), ("OpenCode", "opencode")];
+/// Name, and what is typed into a shell to start it. A script is named with its ending, because PowerShell would take the one beside it, which it may not run.
+pub fn assistants() -> Vec<(&'static str, String)> {
+    super::pty::find(&ASSISTANTS.map(|a| a.1), "").into_iter().zip(ASSISTANTS).filter_map(|(p, a)| { let p = p?; Some((a.0, if p.extension()?.eq_ignore_ascii_case("exe") { a.1.into() } else { p.file_name()?.to_string_lossy().into_owned() })) }).collect()
+}
+/// The same for a whole command line. `None`: something else, or a shell could take a part of it for its own.
+pub fn assistant(command: &str) -> Option<String> {
+    let (name, args) = super::pty::parts(command);
+    let n = ASSISTANTS.iter().position(|a| a.1.eq_ignore_ascii_case(name))?;
+    if !args.chars().all(|c| c.is_alphanumeric() || " -_./:=".contains(c)) { return None; }
+    assistants().into_iter().find(|a| a.0 == ASSISTANTS[n].0).map(|a| a.1 + args)
 }
 /// So that a new tab knows the folder: the shell says it with each prompt, and otherwise looks as its owner made it
 const TELLS: &str = "$global:__p=$function:prompt;function global:prompt{$l=$executionContext.SessionState.Path.CurrentLocation;if($l.Provider.Name -eq 'FileSystem'){[Console]::Write([char]27+']9;9;'+$l.ProviderPath+[char]27+'\\')};& $global:__p}";
 impl Shell {
+    /// Programs of Windows are at home in it
+    pub fn local(&self) -> bool { self.kind != Kind::Linux }
     pub fn plain(command: &str) -> Shell { Shell { name: command.into(), command: command.into(), icon: String::new(), home: String::new(), kind: Kind::Other } }
     /// Command line, folder and what stands in its surroundings
     pub fn begins(&self, folder: Option<&str>) -> (String, String, Vec<(&'static str, &'static str)>) {
@@ -37,7 +52,7 @@ impl Shell {
         let command = match self.kind {
             Kind::Power => format!("{} -NoExit -Command \"{TELLS}\"", self.command),
             Kind::Cmd => { if std::env::var_os("PROMPT").is_none_or(|p| p == "$P$G") { more.push(("PROMPT", "$E]9;9;$P$E\\$P$G")); } self.command.clone() }
-            Kind::Linux => { more.push(("WSLENV", "COLORTERM:TERM_PROGRAM")); if folder.is_none() { format!("{} --cd ~", self.command) } else { self.command.clone() } }
+            Kind::Linux => { more.push(("WSLENV", "COLORTERM:COLORFGBG:TERM_PROGRAM:TERM_PROGRAM_VERSION")); if folder.is_none() { format!("{} --cd ~", self.command) } else { self.command.clone() } }
             Kind::Other => self.command.clone(),
         };
         (command, at.unwrap_or(home), more)

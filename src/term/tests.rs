@@ -223,8 +223,25 @@ fn asks_answers_and_modes() {
     assert_eq!((t.full(), screen(&t)[1].as_str(), t.cursor(), t.screen()), (false, "  usual", (7, 1), 0));
     t.feed("\x1b]0;My title\x07\x1b]9;9;\"C:\\Some where\"\x1b\\\x1b]9;4;1;40\x07\x07\x1b]52;c;aGFsbG8=\x07\x1b]4;1;rgb:ff/80/00\x07".as_bytes());
     assert_eq!((t.title.as_str(), t.folder.as_deref(), t.progress, t.rings, t.copied.as_deref(), t.colours[1]), ("My title", Some("C:\\Some where"), Some(40), true, Some("hallo"), Some(0xFF8000)));
+    // Questions about keys, colours and pixels. Windows leaves these to us.
+    t.answer.clear();
+    (t.real, t.px) = ([0, 0xFFFFFF], (9, 20));
+    t.feed(b"\x1b[?u\x1b[>5u\x1b[?u\x1b[?1049h\x1b[?u\x1b[?1049l\x1b[=1;3u\x1b[?u\x1b[<9u\x1b[?996n\x1b[16t\x1b[14t\x1b[?2031h\x1b[?9001h\x1b[?2031$p");
+    assert_eq!(String::from_utf8(std::mem::take(&mut t.answer)).unwrap(), "\x1b[?0u\x1b[?1u\x1b[?0u\x1b[?0u\x1b[?997;2n\x1b[6;20;9t\x1b[4;80;90t\x1b[?2031;1$y");
+    t.feed(b"\x1b[>1u\x1bc");
+    assert!(!t.kitty() && !t.looks && t.exact, "a reset by the program is not one by Windows");
+    // The prompt of a shell ends what a program has left behind
+    t.feed(b"\x1b[>1u\x1b[?1003h\x1b[?2026h\x1b]9;9;C:\\\x07");
+    assert!(!t.kitty() && !t.holds && t.mouse == Mouse::Off);
     // What it does not know is read over whole
     assert_eq!(screen(&term(10, 1, "\x1bPq#0;2;0;0;0~~\x1b\\a\x1b_Gx=1;\x1b\\b\x1b[>4;2mc\x1b[?9001hd\x1b]777;x\x07e"))[0], "abcde");
+}
+/// Claude Code and others say in one of these ways that they wait for somebody
+#[test]
+fn calls_for_somebody() {
+    for (s, rings) in [("\x07", true), ("\x1b]9;Claude needs you\x07", true), ("\x1b]9;3 files; done\x07", true), ("\x1b]777;notify;Claude;waits\x07", true), ("\x1b]99;i=1:p=body;waits\x1b\\", true), ("\x1b]99;;waits\x1b\\", true),
+        ("\x1b]9;4;1;50\x07", false), ("\x1b]9;9;C:\\\x07", false), ("\x1b]9;\x07", false), ("\x1b]99;i=1:p=?;\x1b\\", false), ("\x1b]99;i=1:d=0;half\x1b\\", false), ("\x1b]99;i=1:p=close;\x1b\\", false), ("\x1b]0;title\x07", false)] { assert_eq!(term(9, 1, s).rings, rings, "{s:?}"); }
+    for (s, want) in [("file:///C:/a%20b/%C3%A4", Some(r"C:\a b\ä")), ("file://PC/c/Users/x", Some(r"c:\Users\x")), ("file://PC/home/me", None), ("file:///C:/100%", Some(r"C:\100%"))] { assert_eq!(term(9, 1, &format!("\x1b]7;{s}\x07")).folder.as_deref(), want, "{s}"); }
 }
 #[test]
 fn addresses_words_and_finding() {
@@ -271,6 +288,86 @@ fn the_command_line() {
     assert_eq!(w(&[]), Wish::default());
     assert_eq!(w(&["-d", "C:\\\"", "-p", "Git Bash"]), Wish { folder: Some(r"C:\".into()), shell: Some("Git Bash".into()), command: None });
     assert_eq!((w(&["-e", "ping", "-n", "3"]).command.as_deref(), w(&[r"C:\Windows"]).folder.as_deref()), (Some("ping -n 3"), Some(r"C:\Windows")));
+    // Each word arrives as it was, and a whole line may be one word
+    assert_eq!(w(&["-e", "claude", "-p", "two words", r#"a "b" c:\"#, "", r"d:\e f\"]).command.as_deref(), Some(r#"claude -p "two words" "a \"b\" c:\\" "" "d:\e f\\""#));
+    assert_eq!(w(&["-e", "cmd /c dir"]).command.as_deref(), Some("cmd /c dir"));
+    assert_eq!((pty::parts(r#""C:\a b\c.exe" -x"#), pty::parts("claude"), pty::parts(" git log -1")), ((r"C:\a b\c.exe", " -x"), ("claude", ""), ("git", " log -1")));
+    // A shell must not read anything else out of it
+    for s in ["vim x", "claude $(whoami)", "claude a;b", "claude \"a b\"", "claude a\rb"] { assert_eq!(shells::assistant(s), None, "{s}"); }
+}
+/// A folder of its own that goes with the test
+struct Here(std::path::PathBuf);
+impl Here { fn new(name: &str) -> Here { let d = std::env::temp_dir().join(format!("hTerm {name} {}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); Here(d) } fn put(&self, name: &str, s: &str) { std::fs::write(self.0.join(name), s).unwrap(); } }
+impl Drop for Here { fn drop(&mut self) { /* The shells in it need a moment to end */ for _ in 0..100 { if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() { return; } std::thread::sleep(Duration::from_millis(30)); } } }
+#[test]
+fn finds_programs_as_a_shell_does() {
+    let d = Here::new("find");
+    let at = d.0.display().to_string();
+    // As npm does it
+    for n in ["tool", "tool.cmd", "tool.ps1", "only.ps1", "none"] { d.put(n, ""); }
+    let l = pty::find(&["tool", "tool.ps1", "only", "none", "cmd", "CMD.EXE"], &at);
+    assert_eq!((l[0].clone(), l[1].clone(), l[2].clone(), l[3].clone()), (Some(d.0.join("tool.cmd")), Some(d.0.join("tool.ps1")), Some(d.0.join("only.ps1")), None));
+    assert!(l[4..].iter().all(|p| p.as_ref().is_some_and(|p| p.is_absolute() && p.display().to_string().to_lowercase().ends_with(r"system32\cmd.exe"))), "{l:?}");
+    assert_eq!((pty::whole("tool -a \"b c\"", &at), pty::whole("none", &at)), (Some(format!("\"{at}\\tool.cmd\" -a \"b c\"")), None));
+    assert_eq!((pty::whole("only", &at), pty::whole(r"C:\x\y.exe -z", &at)), (Some(format!("powershell.exe -NoLogo -File \"{at}\\only.ps1\"")), Some(r"C:\x\y.exe -z".into())));
+}
+/// The program at the other end of the tests below: says in hex what comes out of its console. "k" asks for the keys of kitty, "q" ends it.
+fn echo(set: u32, mut read: impl FnMut(HANDLE) -> String) {
+    use windows::Win32::System::Console::*;
+    if std::env::var("TERM_PROGRAM").as_deref() != Ok("hTerm") { return; }
+    std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(20)); std::process::exit(9); });
+    // This program has windows, so it does not get the console by itself
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.unwrap();
+    let open = |n: &str| std::fs::OpenOptions::new().read(true).write(true).open(n).unwrap();
+    let (i, o) = (open("CONIN$"), open("CONOUT$"));
+    let i = HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&i));
+    unsafe { SetConsoleMode(i, CONSOLE_MODE(set)) }.unwrap();
+    let say = |s: &str| std::io::Write::write_all(&mut &o, s.as_bytes()).unwrap();
+    say("\x1b[?2004h\x1b[?1004hready ");
+    loop { let s = read(i); match s.as_str() { "6b" => say("\x1b[>1u(kitty)"), "71" => std::process::exit(0), s => say(&format!("<{s}>")) } }
+}
+#[test]
+#[ignore = "started by keys_arrive"]
+fn echo_bytes() { echo(0x200, |i| { let (mut b, mut n) = ([0u8; 256], 0); unsafe { windows::Win32::Storage::FileSystem::ReadFile(i, Some(&mut b), Some(&mut n), None) }.unwrap(); b[..n as usize].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ") }); }
+#[test]
+#[ignore = "started by keys_arrive"]
+fn echo_keys() {
+    use windows::Win32::System::Console::*;
+    echo(8, |i| loop {
+        let (mut r, mut n) = ([INPUT_RECORD::default()], 0);
+        unsafe { ReadConsoleInputW(i, &mut r, &mut n) }.unwrap();
+        let k = unsafe { r[0].Event.KeyEvent };
+        // Ctrl and the others come by themselves as well
+        if r[0].EventType as u32 == KEY_EVENT && k.bKeyDown.as_bool() && !(0x10..=0x12).contains(&k.wVirtualKeyCode) { let c = unsafe { k.uChar.UnicodeChar }; if k.dwControlKeyState == 0 && c > 0x60 { return format!("{c:02x}"); } return format!("{:02x} {c:02x} {:x}", k.wVirtualKeyCode, k.dwControlKeyState); }
+    });
+}
+fn other_end(name: &str) -> String { format!("cmd.exe /d /c \"\"{}\" term::tests::{name} --ignored --exact\"", std::env::current_exe().unwrap().display()) }
+/// The way of each key through the console of Windows, to programs that read bytes (Claude Code, vim, everything in WSL) and to those that read keys (Codex, PowerShell)
+#[test]
+fn keys_arrive() {
+    let w = |s: &str| With { shift: s.contains('s'), alt: s.contains('a'), ctrl: s.contains('c') };
+    let table = [(VK_RETURN, "", "0d", "0d 0d 0"), (VK_RETURN, "s", "0a", "0d 0a 10"), (VK_RETURN, "c", "0a", "0d 0a 8"), (VK_RETURN, "a", "1b 0d", "0d 0d 2"), (VK_BACK, "", "7f", "08 08 0"), (VK_BACK, "c", "08", "08 7f 8"), (VK_BACK, "a", "1b 7f", "08 08 2"), (VK_ESCAPE, "", "1b", "1b 1b 0"),
+        (VK_TAB, "s", "1b 5b 5a", "09 09 10"), (VK_C, "c", "03", "43 03 8"), (VK_P, "cs", "10", "50 10 18"), (VK_V, "ca", "1b 16", "56 00 a"), (VK_UP, "", "1b 5b 41", "26 00 100"), (VK_LEFT, "c", "1b 5b 31 3b 35 44", "25 00 108"), (VK_DELETE, "", "1b 5b 33 7e", "2e 00 100"), (VK_F1, "", "1b 4f 50", "70 00 0"), (VK_OEM_MINUS, "cs", "1f", "bd 1f 18")];
+    for (name, n) in [("echo_bytes", 0), ("echo_keys", 1)] {
+        let p = Pty::new(&pty::whole(&other_end(name), "").unwrap(), "", &[("TERM_PROGRAM", "hTerm")], (200, 50), HWND::default(), SAID, ENDS, 1).unwrap();
+        let t = std::cell::RefCell::new(Term::new(200, 50, 100));
+        let b = std::cell::Cell::new(Instant::now());
+        let says = |what: &str| { b.set(Instant::now()); until(what, || { let mut t = t.borrow_mut(); t.feed(&p.inbox.take()); let s = t.text((t.first(), 0), (t.screen() + 50, 0), false).replace("\r\n", ""); assert!(b.get().elapsed().as_secs() < 8, "{name}: {what} is not in {s}"); s.contains(what) }) };
+        says("ready");
+        if !t.borrow().exact { return println!("this Windows does not ask for whole keys"); }
+        for (k, with, bytes, keys) in table { t.borrow_mut().feed(b"\x1b[2J\x1b[3J\x1b[H"); p.send(keys::key(k, w(with), &t.borrow()).unwrap()); says(&format!("<{}>", [bytes, keys][n])); }
+        // Alt and a letter, as `char` sends it
+        p.send("\x1bv");
+        says(["<1b 76>", "<56 76 2>"][n]);
+        if n == 1 { continue; }
+        // Whole, in one piece and without Enter
+        p.send(keys::paste("a\nb", &t.borrow()));
+        says("<61 0d 62 1b 5b 32 30 31 7e>");
+        p.send("k");
+        says("(kitty)");
+        until("kitty", || { t.borrow_mut().feed(&p.inbox.take()); t.borrow().kitty() });
+        for (k, with, want) in [(VK_RETURN, "s", "1b 5b 31 33 3b 32 75"), (VK_RETURN, "", "0d"), (VK_ESCAPE, "", "1b 5b 32 37 75"), (VK_V, "a", "1b 5b 31 31 38 3b 33 75")] { p.send(keys::key(k, w(with), &t.borrow()).unwrap()); says(&format!("<{want}>")); }
+    }
 }
 
 fn until(what: &str, mut f: impl FnMut() -> bool) { let t = Instant::now(); while !f() { monkey::pump(10); assert!(t.elapsed().as_secs() < 15, "{what} does not come"); } }
@@ -305,6 +402,96 @@ fn a_shell_lives_in_it() {
     with(h, |v| { v.send(b"\x1b".to_vec()); assert_eq!((v.tabs.len(), v.now), (1, 0)); });
     with(h, |v| v.send(b"exit\r".to_vec()));
     until("one of the two gone", || { let mut n = 0; with(h, |v| n = v.panes.len()); n == 1 });
+    win::close(h);
+}
+/// What somebody meets who starts programs in it
+#[test]
+fn programs_begin_and_end() {
+    monkey::apart("termruns");
+    monkey::furnish(true, "dark");
+    let d = Here::new("runs");
+    d.put("say it.cmd", "@echo first %1 second %2\r\n@exit /b 7\r\n");
+    // Of the session that has started us. Ctrl + C may be off there as well.
+    unsafe { std::env::set_var("CLAUDECODE", "1"); let _ = windows::Win32::System::Console::SetConsoleCtrlHandler(None, true); }
+    let h = made(1.0).unwrap();
+    let run = |s: &str| { let s = s.to_string(); let at = d.0.display().to_string(); with(h, move |v| { let c = cmd(v); v.open(c, Some(&at), Some(s)); }); };
+    let ended = || { let mut e = None; with(h, |v| e = v.seen(v.at()).and_then(|p| p.ended)); e };
+    run("no-such-program-at-all --x");
+    assert!(text(h).contains("no-such-program-at-all was not found") && text(h).contains("Enter tries it again") && ended().is_some(), "{}", text(h));
+    with(h, |v| { assert_eq!(v.seen(v.at()).unwrap().title(), "no-such-program-at-all"); v.key(VK_RETURN); });
+    assert_eq!(text(h).matches("was not found").count(), 2);
+    run(&wish(&["-e", "say it.cmd", "a b", "c"].map(String::from)).command.unwrap());
+    until("the script", || text(h).contains("first \"a b\" second c") && text(h).contains("[say it has ended with 7. Enter starts it again"));
+    // Without a trace of what it had switched on, and Enter is Enter again
+    with(h, |v| { assert!(!v.seen(v.at()).unwrap().term.exact); v.key(VK_RETURN); });
+    until("the second run", || text(h).matches("has ended with 7").count() == 2);
+    run("cmd /d /k set");
+    until("the variables", || text(h).contains("windir="));
+    let s = text(h);
+    assert!(s.contains("TERM_PROGRAM=hTerm") && s.contains("COLORTERM=truecolor") && s.contains("COLORFGBG=15;0") && !s.contains("CLAUDECODE") && !s.contains("WT_SESSION"), "{s}");
+    // Everything in the PATH of the user, also what came there after we began
+    let path = s.replace("\r\n", "").to_lowercase();
+    for p in sys::reg::string(sys::reg::Root::User, "Environment", "Path").unwrap_or_default().split(';').filter(|p| !p.is_empty()) { assert!(path.contains(&crate::tasks::expand(p).to_lowercase()), "{p}"); }
+    run("ping -n 60 127.0.0.1");
+    until("the first answer", || text(h).matches("127.0.0.1").count() > 1);
+    let mut n = 0;
+    with(h, |v| { n = v.panes.len(); let d = keys::key(VK_C, With { ctrl: true, ..Default::default() }, &v.seen(v.at()).unwrap().term).unwrap(); v.send(d); });
+    until("the end by Ctrl + C", || { let mut now = n; with(h, |v| now = v.panes.len()); now < n || ended().is_some() });
+    // An assistant leaves its shell behind
+    with(h, |v| { let c = cmd(v); v.assist("echo it^ runs", c, Some(r"C:\Windows"), false); });
+    until("the assistant", || text(h).contains("\r\nit runs"));
+    assert_eq!(ended(), None);
+    // Another tab in front is as good as another window
+    with(h, |v| { let c = cmd(v); v.open(c, None, Some(other_end("echo_bytes"))); });
+    until("the program", || text(h).contains("ready"));
+    with(h, |v| { let n = v.now; v.show(0); v.show(n); });
+    until("both", || text(h).contains("<1b 5b 4f>") && text(h).contains("<1b 5b 49>"));
+    with(h, |v| v.panes.clear());
+    win::close(h);
+}
+/// Windows breaks long lines again at another width and tells us only of those that are still on the screen
+#[test]
+fn narrow_keeps_every_line() {
+    let run = pty::whole("cmd.exe /d /q /c \"(for /l %i in (1,1,40) do @echo line-%i- with some words that go on for quite a while so that it takes more than half of the width) & pause\"", "").unwrap();
+    let p = Pty::new(&run, "", &[], (130, 20), HWND::default(), SAID, ENDS, 1).unwrap();
+    let mut t = Term::new(130, 20, 1000);
+    // Until nothing more comes
+    let settle = |t: &mut Term| { let (mut some, mut quiet) = (false, 0); until("the picture", || { let d = p.inbox.take(); (some, quiet) = if d.is_empty() { (some, quiet + 1) } else { (true, 0) }; t.feed(&d); some && quiet > 25 }); };
+    settle(&mut t);
+    for (w, h) in [(130, 20), (60, 20), (130, 20), (70, 9), (100, 30)] {
+        if (w, h) != (t.w, t.h) { resize(&mut t, w, h); p.resize(w, h); settle(&mut t); }
+        let s = t.text((t.first(), 0), (t.screen() + h, 0), false);
+        for n in 1..=40 { assert!(s.contains(&format!("line-{n}- with some words")), "{w} x {h}: line {n} is lost\n{s}"); }
+    }
+}
+#[test]
+fn little_steps_and_late_pictures() {
+    monkey::apart("termsteps");
+    monkey::furnish(true, "dark");
+    let h = made(1.0).unwrap();
+    with(h, |v| {
+        let id = still(v, "x");
+        v.tabs.push(Tab { tree: Tree::One(id), at: id, name: String::new(), rings: false });
+        v.paint();
+        // A quarter of a step four times is one step
+        for _ in 0..4 { v.hear(WM_MOUSEWHEEL, WPARAM(30 << 16), LPARAM(5000 << 16 | 5000)); }
+        assert_eq!(v.panes[0].up, 3);
+        v.panes[0].term.feed(b"\x1b[?2026h");
+        v.painted = Instant::now() - Duration::from_millis(50);
+        v.soon(120);
+        assert!(v.waits, "for the end of the picture");
+        v.soon(0);
+        assert!(!v.waits, "it has come");
+        // One that never ends holds nobody up
+        v.hear(WM_TIMER, WPARAM(PAINT), LPARAM(0));
+        assert!(!v.panes[0].term.holds);
+        assert!(v.hear(WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(0)).is_some() && v.hear(WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(32)).is_none());
+        // What is installed stands below the shells
+        v.act(Hit::More);
+    });
+    let l = menu::lines();
+    for (name, _) in shells::assistants() { assert!(l.contains(&name.to_string()), "{name}: {l:?}"); }
+    win::close(unsafe { FindWindowW(windows::core::w!("Hyper.Menu"), None) }.unwrap());
     win::close(h);
 }
 /// Every key and the mouse in a window without shells, and nothing lies on something else
@@ -343,7 +530,7 @@ fn still(v: &mut Window, title: &str) -> isize {
     for n in 0..60 { term.feed(format!("\x1b[3{}msome text {n} \x1b[7mturned\x1b[0m ┌─┬─┐ █▓▒░ 漢字 👍\r\n", n % 8).as_bytes()); }
     term.title = title.into();
     let shell = v.shell(None);
-    v.panes.push(Pane { id, shell, command: None, term, pty: None, up: 0, marked: None, ended: None });
+    v.panes.push(Pane { id, shell, command: None, began: None, term, pty: None, up: 0, marked: None, ended: None, seen: true });
     id
 }
 #[test]

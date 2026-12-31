@@ -450,7 +450,7 @@ fn levels(me: isize, who: Who, now: usize) {
     menu::show(l, win::pointer(), false);
 }
 fn search(what: &str) { let q: String = what.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect(); sys::start(&format!("https://www.google.com/search?q={q}"), ""); }
-fn expand(s: &str) -> String { let mut b = [0u16; 2048]; let n = unsafe { windows::Win32::System::Environment::ExpandEnvironmentStringsW(&HSTRING::from(s), Some(&mut b)) }; if n == 0 || n > 2048 { s.into() } else { String::from_utf16_lossy(&b[..n as usize - 1]) } }
+pub fn expand(s: &str) -> String { let mut b = [0u16; 2048]; let n = unsafe { windows::Win32::System::Environment::ExpandEnvironmentStringsW(&HSTRING::from(s), Some(&mut b)) }; if n == 0 || n > 2048 { s.into() } else { String::from_utf16_lossy(&b[..n as usize - 1]) } }
 fn with(h: HWND, f: impl FnOnce(&mut Tasks)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Tasks) }) } }
 
 impl View for Tasks {
