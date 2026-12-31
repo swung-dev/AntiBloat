@@ -363,26 +363,26 @@ fn window_holds() {
     }
 }
 /// Cells of a text without marks, as programs count them: a sign with U+FE0F behind it is a picture, two cells wide
-fn cells(s: &str) -> usize { let (mut last, mut n) = (0, 0); for c in s.chars() { if c == '\u{FE0F}' { n += 2 - last; last = 2; } else if vt::wide(c) > 0 { last = vt::wide(c); n += last; } } n }
+fn counted(s: &str) -> usize { let (mut last, mut n) = (0, 0); for c in s.chars() { if c == '\u{FE0F}' { n += 2 - last; last = 2; } else if vt::wide(c) > 0 { last = vt::wide(c); n += last; } } n }
 /// A screen as a coding agent draws it, for a width in cells. Made up from the first to the last word.
 fn agent(w: usize, dark: bool) -> String {
     let [asks, old, new, name, rule] = if dark { ["55;55;55", "122;41;54", "34;92;43", "177;185;249", "136;136;136"] } else { ["240;240;240", "255;215;213", "214;240;219", "87;105;247", "153;153;153"] };
     let mut o = String::from("\x1b[?25l\x1b[H");
     let edge = "\x1b[38;2;215;119;87m";
     let title = " Orbit Agent v3.2 ";
-    o += &format!("{edge}╭───{title}{}╮\x1b[0m\r\n", "─".repeat(w - 5 - cells(title)));
-    for (ink, l) in [("1", "Good evening, Mira"), ("2", "~/planets/orbit · main · 3 files changed"), ("", "⚠️ Two packages are older than a year"), ("", "🔥 The tests ran 3x faster than last week"), ("2", "Tip: press ? to see every shortcut")] { o += &format!("{edge}│\x1b[0m  \x1b[{ink}m{l}\x1b[0m{}{edge}│\x1b[0m\r\n", " ".repeat(w - 4 - cells(l))); }
+    o += &format!("{edge}╭───{title}{}╮\x1b[0m\r\n", "─".repeat(w - 5 - counted(title)));
+    for (ink, l) in [("1", "Good evening, Mira"), ("2", "~/planets/orbit · main · 3 files changed"), ("", "⚠️ Two packages are older than a year"), ("", "🔥 The tests ran 3x faster than last week"), ("2", "Tip: press ? to see every shortcut")] { o += &format!("{edge}│\x1b[0m  \x1b[{ink}m{l}\x1b[0m{}{edge}│\x1b[0m\r\n", " ".repeat(w - 4 - counted(l))); }
     o += &format!("{edge}╰{}╯\x1b[0m\r\n\r\n", "─".repeat(w - 2));
     let asked = "❯ Let the moon keep its distance, and tell me what changed";
-    o += &format!("\x1b[48;2;{asks}m{asked}{}\x1b[0m\r\n\r\n", " ".repeat(w - cells(asked)));
+    o += &format!("\x1b[48;2;{asks}m{asked}{}\x1b[0m\r\n\r\n", " ".repeat(w - counted(asked)));
     o += &format!("● The angle grew by a fixed step, so the moon drifted. It now follows \x1b[3mthe real speed\x1b[23m of \x1b[38;2;{name}morbit.rs\x1b[0m.\r\n\r\n");
     o += "\x1b[38;2;78;186;101m●\x1b[0m \x1b[1mUpdate\x1b[0m(src/moon.rs)\r\n  \x1b[2m⎿  Added \x1b[22;1m2\x1b[22;2m lines, removed \x1b[22;1m1\x1b[22;2m line\x1b[0m\r\n";
     for (n, mark, back, l) in [(41, ' ', "", "fn rises(&mut self, dt: f32) {"), (42, '-', old, "    self.angle += 1.0;"), (42, '+', new, "    self.angle += self.speed * dt;"), (43, '+', new, "    self.angle %= TAU;"), (44, ' ', "", "}")] {
         let l = format!("{n} {mark} {l}");
         let back = if back.is_empty() { String::new() } else { format!("48;2;{back}") };
-        o += &format!("     \x1b[{back}m{l}{}\x1b[0m\r\n", " ".repeat(w - 7 - cells(&l)));
+        o += &format!("     \x1b[{back}m{l}{}\x1b[0m\r\n", " ".repeat(w - 7 - counted(&l)));
     }
-    o += "\r\n┌────────────┬────────┬─────────┐   \x1b[32m✔\x1b[0m built  \x1b[31m✗\x1b[0m failed  \x1b[33m⚠\x1b[0m old  ⚙ busy  ☐ open  ☑ done  ◆ ◇ ★ ☀ ♥ → ⏺ ⏸\r\n│ Body       │   Mass │ Period  │   月は地球の周りを回る · 달은 지구를 돈다 · 🌍🚀👩‍🚀 ❤️ ✅\r\n├────────────┼────────┼─────────┤   \x1b[4munderlined\x1b[0m \x1b[9mstruck\x1b[0m \x1b[3mslanted\x1b[0m \x1b[1;3mboth\x1b[0m \x1b[7m turned \x1b[0m \x1b[2;7m and dim \x1b[0m \x1b[4;36mhttps://orbit.example\x1b[0m\r\n│ Moon       │ 7.3e22 │ 27.3 d  │   \x1b[32m████████████▌\x1b[90m░░░░░░░\x1b[0m 62 %  \x1b[36m▁▂▃▄▅▆▇█▇▆▅▄▃▂▁\x1b[0m  \x1b[7m \u{E0A0} main \x1b[0m\u{E0B0}\u{E0B1} \u{F07C} \u{E7A8}\r\n└────────────┴────────┴─────────┘   ";
+    o += "\r\n┌────────────┬────────┬─────────┐   \x1b[32m✔\x1b[0m built  \x1b[31m✗\x1b[0m failed  \x1b[33m⚠\x1b[0m old  ⚙ busy  ☐ open  ☑ done  ◆ ◇ ★ ☀ ♥ → ⏺ ⏸\r\n│ Body       │   Mass │ Period  │   月は地球の周りを回る · 달은 지구를 돈다 · 🌍🚀👩‍🚀 ❤️ ✅ 1️⃣\r\n├────────────┼────────┼─────────┤   \x1b[4munderlined\x1b[0m \x1b[9mstruck\x1b[0m \x1b[3mslanted\x1b[0m \x1b[1;3mboth\x1b[0m \x1b[7m turned \x1b[0m \x1b[2;7m and dim \x1b[0m \x1b[4;36mhttps://orbit.example\x1b[0m\r\n│ Moon       │ 7.3e22 │ 27.3 d  │   \x1b[32m████████████▌\x1b[90m░░░░░░░\x1b[0m 62 %  \x1b[36m▁▂▃▄▅▆▇█▇▆▅▄▃▂▁\x1b[0m  \x1b[7m \u{E0A0} main \x1b[0m\u{E0B0}\u{E0B1} \u{F07C} \u{E7A8}\r\n└────────────┴────────┴─────────┘   ";
     for n in 0..16 { o += &format!("\x1b[{}m██", if n < 8 { 30 + n } else { 82 + n }); }
     o += "\x1b[0m\r\n\r\n\x1b[38;2;215;119;87m✻ Thinking…\x1b[0m \x1b[2m(12s · ↑ 1.2k tokens · esc to interrupt)\x1b[0m\r\n\r\n";
     let line = format!("\x1b[38;2;{rule}m{}\x1b[0m\r\n", "─".repeat(w));
@@ -464,7 +464,7 @@ fn look() {
             v.finds = None;
             // Somebody reads further up, has marked something, and points at a tab
             let id = v.tabs[1].at;
-            v.panes.iter_mut().find(|p| p.id == id).map(|p| { p.up = 9; p.term.progress = Some(60); p.marked = Some(Marked { a: (30, 5), b: (33, 20), block: false }); });
+            if let Some(p) = v.pane(id) { p.up = 9; p.term.progress = Some(60); p.marked = Some(Marked { a: (30, 5), b: (33, 20), block: false }); }
             (v.toast, v.hover) = (Some("A program has copied something".into()), Some(Hit::Shut(2)));
             v.paint();
             v.surface.save(&format!("term-marked-{theme}{colours}.bmp"));

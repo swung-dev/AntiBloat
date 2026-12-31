@@ -190,7 +190,8 @@ pub fn draw(c: &Canvas, t: &Term, r: Rect, first: usize, s: &Show) {
             let mut e = x + if cell.pen.marks & WIDE != 0 { 2 } else { 1 };
             if joins(run.chars().next().unwrap_or(' ') as u32) && hit.is_none_or(|f| f.0 != n) { while e < t.w && l.cells.get(e) == Some(&cell) { e += 1; } }
             // Between two spaces a sign may be a little wider than its cell
-            let free = cell.pen.marks & WIDE == 0 && l.cells.get(e).is_none_or(Cell::empty) && (x == 0 || l.cells[x - 1].empty());
+            let blank = |c: &Cell, own: bool| if c.pen.marks & REST != 0 { own } else { c.empty() };
+            let free = cell.pen.marks & WIDE == 0 && l.cells.get(e).is_none_or(|c| blank(c, true)) && (x == 0 || blank(&l.cells[x - 1], false));
             let at = place(x, y, e - x);
             single(&run, cell.pen.marks, at, at.w + if free { w * 0.35 } else { -s.px }, ink);
             x = e;
@@ -212,7 +213,7 @@ pub fn draw(c: &Canvas, t: &Term, r: Rect, first: usize, s: &Show) {
     match shape {
         Shape::Bar => c.fill(rect(at.x, y, thin(0.13), h), ink), Shape::Line => c.fill(rect(at.x, y + h - thin(0.13), at.w, thin(0.13)), ink),
         Shape::Block if !full => c.edge(at, 0.0, ink, thin(0.07)),
-        Shape::Block => { c.fill(at, ink); if let Some(cell) = cell.filter(|c| !c.empty()) { run.clear(); t.letter(&cell, &mut run); single(&run, cell.pen.marks, at, at.w - s.px, ink_on(ink)); } }
+        Shape::Block => { c.fill(at, ink); if let Some(cell) = cell.filter(|c| !c.empty() && c.pen.marks & REST == 0) { run.clear(); t.letter(&cell, &mut run); single(&run, cell.pen.marks, at, at.w - s.px, ink_on(ink)); } }
     }
 }
 
@@ -256,7 +257,7 @@ mod tests {
             while let Some(i) = go.pop() {
                 if wet[i] || d[i] & 255 > 70 { continue; }
                 wet[i] = true;
-                if i % wide > 0 { go.push(i - 1); } if i % wide + 1 < wide { go.push(i + 1); } if i >= wide { go.push(i - wide); } if i + wide < d.len() { go.push(i + wide); }
+                go.extend([(i % wide > 0, i.wrapping_sub(1)), (i % wide + 1 < wide, i + 1), (i >= wide, i.wrapping_sub(wide)), (i + wide < d.len(), i + wide)].iter().filter(|g| g.0).map(|g| g.1));
             }
             for (x, y) in [(2, 1), (6, 1), (2, 3), (6, 3)] { assert!(!wet[(y * h + h / 2) * wide + x * w + w / 2], "{name}: a gap"); }
             // The last dots of a corner and the first of its neighbour
@@ -276,13 +277,15 @@ mod tests {
     fn signs_and_pictures() {
         let grey = |d: u32| (d >> 16 & 255).abs_diff(d & 255) < 3 && (d >> 8 & 255).abs_diff(d & 255) < 3;
         for (letters, scale) in [(12.0, 1.0), (13.0, 1.25), (20.0, 1.5)] {
-            for s in ["✳", "✻", "✔", "✓", "●", "◆", "◇", "⏺", "⏵", "☐", "☑", "⚙", "⚠", "→", "★", "☀", "♥", "ℹ", "⏸", "▶", "🔥\u{FE0E}", "⚡\u{FE0E}"] {
+            for s in ["✳", "✻", "✔", "✓", "●", "◆", "◇", "⏺", "⏵", "☐", "☑", "⚙", "⚠", "→", "★", "☀", "♥", "ℹ", "⏸", "▶", "🔥\u{FE0E}", "⚡\u{FE0E}", "⚠\u{FE0E}", "1\u{20E3}"] {
                 let (d, ..) = dots(s, letters, scale, 0.0);
                 assert!(d.iter().all(|d| grey(*d)) && d.iter().any(|d| d & 255 > 90), "{s} {letters}");
             }
-            for s in ["🔥", "⚠\u{FE0F}", "❤\u{FE0F}", "✅", "👍🏽"] { assert!(dots(s, letters, scale, 0.0).0.iter().any(|d| !grey(*d)), "{s} {letters}"); }
-            for s in ["✳", "⚠", "⚙", "☀", "⏺", "漢", "🔥", "✅", "W", "ﷺ"] {
-                let wide = super::super::wide(s.chars().next().unwrap());
+            for s in ["🔥", "⚠\u{FE0F}", "❤\u{FE0F}", "♥\u{FE0F}", "✅", "👍🏽", "1\u{FE0F}\u{20E3}", "👩\u{200D}🚀", "🏃\u{200D}♀\u{FE0F}"] { assert!(dots(s, letters, scale, 0.0).0.iter().any(|d| !grey(*d)), "{s} {letters}"); }
+            for s in ["✳", "⚠", "⚙", "☀", "⏺", "漢", "🔥", "✅", "W", "ﷺ", "⚠\u{FE0F}", "⚠\u{FE0E}", "1\u{FE0F}\u{20E3}", "👍🏽", "e\u{301}"] {
+                let mut t = Term::new(12, 1, 1);
+                t.feed(s.as_bytes());
+                let wide = t.cursor().0;
                 let ((a, row, w, _), (b, ..)) = (dots(&format!("x{s}x"), letters, scale, 0.0), dots(&format!("x{}x", " ".repeat(wide)), letters, scale, 0.0));
                 assert!((0..a.len()).filter(|i| { let x = i % row; x + 1 < w || x > w * (1 + wide) }).all(|i| (a[i] & 255).abs_diff(b[i] & 255) < 40), "{s} {letters}: over its edge");
             }
@@ -326,7 +329,7 @@ mod tests {
             crate::config::set_for_test("theme", theme); crate::config::set_for_test("design", design); crate::config::set_for_test("colors", "plain");
             let c = colours("", &crate::ui::theme());
             let back = Color(c.back, 1.0);
-            for n in 1..15 { let r = Color(c.all[n], 1.0).against(back); assert!(r >= 4.5, "{theme} {design} {n}: {r:.2}"); }
+            for (n, x) in c.all.iter().enumerate().take(15).skip(1) { let r = Color(*x, 1.0).against(back); assert!(r >= 4.5, "{theme} {design} {n}: {r:.2}"); }
             for a in [c.ink, c.all[1], c.all[4], c.all[8], 0x999999] { let r = Color(dimmed(a, c.back), 1.0).against(back); assert!(r >= 4.0 || dimmed(a, c.back) == a, "{theme} {a:06X}: {r:.2}"); }
         } }
     }

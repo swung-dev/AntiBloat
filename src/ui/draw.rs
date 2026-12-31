@@ -138,8 +138,14 @@ impl Tools {
         while let Some(c) = left.next() {
             let (n, after) = (c.len_utf16() as u32, left.peek().copied().unwrap_or(' '));
             // Outside of code the small pictures from U+1F000 on stay in colour without U+FE0F, too: the list in Start has them that way
-            let sign = match c as u32 { 0x203C..=0x2BFF | 0x3030 | 0x303D | 0x3297 | 0x3299 => true, 0x1F000..=0x1FAFF => f.0 == Face::Mono || after == '\u{FE0E}', _ => false };
-            if sign && !painted(before, c, after) {
+            let sign = match c as u32 { 0x20E3 => false, 0x203C..=0x2BFF | 0x3030 | 0x303D | 0x3297 | 0x3299 => true, 0x1F000..=0x1FAFF => f.0 == Face::Mono || after == '\u{FE0E}', _ => false };
+            // A digit in a box, and signs the font of the text has as letters. A picture made of several is left whole.
+            let next = left.clone().nth(1).unwrap_or(' ');
+            let own = if after == '\u{20E3}' && c != '\u{FE0F}' { Some((w!("Segoe UI Symbol"), 1)) } else if after == '\u{FE0F}' && before != '\u{200D}' && next != '\u{200D}' { Some((w!("Segoe UI Emoji"), 1 + (next == '\u{20E3}') as u32)) } else { None };
+            if let Some((name, more)) = own {
+                let _ = unsafe { l.SetFontFamilyName(name, DWRITE_TEXT_RANGE { startPosition: at, length: n + more }) };
+                any |= after == '\u{FE0F}';
+            } else if sign && !painted(before, c, after) {
                 if let Some(name) = self.other(f, c) { let _ = unsafe { l.SetFontFamilyName(name, DWRITE_TEXT_RANGE { startPosition: at, length: n + (after == '\u{FE0E}') as u32 }) }; }
             } else { any |= matches!(c as u32, 0x231A..=0x2B55 | 0xFE0F | 0x1F000..=0x1FAFF); }
             (at, before) = (at + n, c);
