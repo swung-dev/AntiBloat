@@ -40,66 +40,75 @@ impl Window {
             let found = self.finds.as_ref().filter(|_| chosen);
             let show = Show {
                 font: self.letters, cell: self.cell, px: 1.0 / self.scale, colours: &self.colours, marked: p.marked, found: found.map_or(&[], |f| &f.l), at: found.map(|f| f.at), link: self.link.filter(|l| l.0 == *id).map(|l| (l.1, l.2, l.3)),
-                cursor: (p.term.shown && p.up == 0 && p.pty.is_some() && (!on || self.lit || !blinks)).then_some((shape, on)), accent: if t.accent.vivid() { t.accent } else { Color(0x5B9DF5, 1.0) },
+                cursor: (p.term.shown && p.up == 0 && p.pty.is_some() && (!on || self.lit || !blinks)).then_some((shape, on)), accent: if t.accent.vivid() { t.accent } else { Color(self.colours.ink, 1.0) },
             };
             c.clipped(*r, || draw::draw(c, &p.term, area, p.first(), &show));
             // The others step back a little, so that one sees where one writes
-            if panes.len() > 1 && !chosen { c.fill(*r, ground.a(0.32)); }
+            if panes.len() > 1 && !chosen { c.fill(*r, ground.a(0.24)); }
             let (all, h) = (p.term.screen() - p.term.first() + p.term.h, p.term.h);
             if all > h {
                 let (long, over) = ((r.h * h as f32 / all as f32).max(26.0), k.over(Hit::Bar(*id)) || matches!(self.drag, Some(Drag::Bar(n, _)) if n == *id));
                 let y = r.y + (r.h - long) * (1.0 - p.up as f32 / (all - h) as f32);
-                if p.up > 0 || over { c.round(rect(r.right() - if over { 8.0 } else { 6.0 }, y, if over { 5.0 } else { 3.0 }, long), 2.5, Color(self.colours.ink, if over { 0.5 } else { 0.28 })); }
+                if p.up > 0 || over { c.round(rect(r.right() - if over { 8.0 } else { 6.0 }, y + 3.0, if over { 5.0 } else { 3.0 }, long - 6.0), k.round(2.5), Color(self.colours.ink, if over { 0.5 } else { 0.28 })); }
                 k.hot(rect(r.right() - 11.0, y, 11.0, long), Hit::Bar(*id));
             }
         }
+        let thick = self.scale.round().max(1.0) / self.scale;
         for (n, (r, beside)) in edges.iter().enumerate() {
             let on = k.over(Hit::Edge(n)) || self.drag == Some(Drag::Edge(n));
-            let line = if *beside { rect(r.x + 3.0, r.y, 1.0, r.h) } else { rect(r.x, r.y + 3.0, r.w, 1.0) };
-            c.fill(if on { line.inset(-0.5) } else { line }, if on { t.ash } else { Color(self.colours.ink, 0.16) });
+            let (at, far) = (|v: f32| ((v + (GAP - thick) / 2.0) * self.scale).round() / self.scale, (GAP - thick) / 2.0);
+            // Up to the line it ends at
+            let ends = |from: f32, to: f32, least: f32, most: f32| { let a = if from > least + 0.5 { from - far } else { from }; (a, if to < most - 0.5 { to + far } else { to } - a) };
+            let line = if *beside { let (y, h) = ends(r.y, r.bottom(), body.y, body.bottom()); rect(at(r.x), y, thick, h) } else { let (x, w) = ends(r.x, r.right(), body.x, body.right()); rect(x, at(r.y), w, thick) };
+            c.fill(line, if on { t.ash } else { Color(self.colours.ink, 0.13) });
             k.hot(*r, Hit::Edge(n));
         }
     }
     /// Left edge of the first tab, and the room for all of them
     fn row(&self) -> (f32, f32) { let x = 8.0 + if self.admin { 26.0 } else { 0.0 }; (x, self.w - x - 126.0 - 34.0 * 3.0 - 14.0) }
-    pub(super) fn strip(&self) -> (usize, usize, f32) { strip(self.tabs.len(), self.now, self.row().1.max(60.0), 90.0, 210.0) }
+    fn title(&self, t: &Tab) -> String { if t.name.is_empty() { self.seen(t.at).map_or(String::new(), Pane::title) } else { t.name.clone() } }
+    /// All tabs are as wide as the longest title wants. The signs before it do not count: programs turn them like a wheel.
+    pub(super) fn strip(&self) -> (usize, usize, f32) {
+        let long = self.tabs.iter().map(|t| width(self.title(t).trim_start_matches(|c: char| !c.is_alphanumeric()), medium(12.0))).fold(0.0, f32::max);
+        let (first, n, w) = strip(self.tabs.len(), self.now, self.row().1.max(60.0), 90.0, (long + 88.0).clamp(150.0, 320.0));
+        (first, n, w.floor())
+    }
     fn paint_tabs(&self, k: &Kit<Hit>) {
         let (c, t) = (k.c, k.t);
         c.fill(rect(0.0, 0.0, self.w, TOP), t.back.a(1.0));
-        if self.admin { c.glyph(sign::SHIELD, rect(8.0, 5.0, 24.0, 32.0), 13.0, t.warn); }
+        if self.admin { c.glyph(sign::SHIELD, rect(8.0, 4.0, 24.0, 26.0), 13.0, t.warn); }
         let ((x0, _), (first, n, w)) = (self.row(), self.strip());
         for (i, tab) in self.tabs.iter().enumerate().skip(first).take(n) {
-            let mut r = rect(x0 + (i - first) as f32 * w, 6.0, w - 3.0, TOP - 6.0);
+            let mut r = rect(x0 + (i - first) as f32 * w, 4.0, w - 3.0, 26.0);
             if let (Some(Drag::Tab(off)), true) = (self.drag, i == self.now) { r.x = (self.pointer.0 - off).clamp(x0, (x0 + (n as f32 - 1.0) * w).max(x0)); }
             let (on, over) = (i == self.now, matches!(self.hover, Some(Hit::Tab(n) | Hit::Shut(n)) if n == i));
             // The chosen tab and the letters below it are one piece, if one can see it
-            let pill = rect(r.x, r.y, r.w, r.h - 4.0);
-            if on && self.colours.back != t.back.0 { c.clipped(r, || c.round(Rect { h: r.h + 12.0, ..r }, k.round(9.0), Color(self.colours.back, 1.0))); } else if on { c.round(pill, k.round(8.0), t.raised); } else if over { c.round(pill, k.round(8.0), t.fold); }
-            let p = self.seen(tab.at);
-            let name = if tab.name.is_empty() { p.map_or(String::new(), Pane::title) } else { tab.name.clone() };
-            let ink = if on { Color(self.colours.ink, 1.0) } else { t.ash };
+            let one = on && self.colours.back != t.back.0;
+            if one { c.clipped(rect(r.x, r.y, r.w, TOP - r.y), || c.round(Rect { h: TOP, ..r }, k.round(8.0), Color(self.colours.back, 1.0))); } else if on { c.round(r, k.round(8.0), t.raised); } else if over { c.round(r, k.round(8.0), t.fold); }
+            let (p, name) = (self.seen(tab.at), self.title(tab));
+            let ink = if one { Color(self.colours.ink, 1.0) } else if on { t.strong } else { t.ash };
             let mut left = r.x + 10.0;
-            if let Some(p) = p { let px = (15.0 * self.scale).round() as i32; if let Some(i) = shell::icon(&p.shell.icon, px) { c.image(&i, rect(left, r.y + 9.0, 15.0, 15.0), 0.0, if on { 1.0 } else { 0.7 }); left += 22.0; } }
+            if let Some(p) = p { let at = rect((left * self.scale).round() / self.scale, r.y + 5.0, 16.0, 16.0); if let Some(i) = shell::icon(&p.shell.icon, (16.0 * self.scale).round() as i32) { c.image(&grey(&p.shell.icon, &i), at, 0.0, if on { 1.0 } else { 0.7 }); } else if p.shell.icon.is_empty() { c.glyph("\u{E756}", at, 12.0, ink); } left += 23.0; }
             let shut = over || on && w > 110.0;
-            let right = r.right() - if shut { 28.0 } else { 8.0 };
-            k.say(&name, rect(left, r.y, right - left, r.h), if on { medium(12.0) } else { text(12.0) }, ink);
-            if tab.rings { c.round(rect(right - 7.0, r.y + 14.0, 6.0, 6.0), 3.0, t.warn); }
-            if let Some(v) = p.and_then(|p| p.term.progress) { let (part, ink) = if v >= 300 { (1.0, t.bad) } else if v >= 200 { (1.0, t.ring) } else { (v as f32 / 100.0, t.good) }; c.round(rect(r.x + 8.0, r.bottom() - 4.0, (r.w - 16.0) * part, 2.0), 1.0, ink); }
+            let right = r.right() - if shut { 26.0 } else { 10.0 };
+            k.say(&name, rect(left, r.y, right - left, r.h), medium(12.0), ink);
+            if tab.rings { c.round(rect(right - 7.0, r.y + 10.0, 6.0, 6.0), 3.0, t.accent); }
+            if let Some(v) = p.and_then(|p| p.term.progress) { let (part, ink) = if v >= 300 { (1.0, t.bad) } else if v >= 200 { (1.0, t.ash) } else { (v as f32 / 100.0, if on { t.accent } else { t.ash }) }; c.round(rect(r.x + 10.0, r.bottom() - 2.0, (r.w - 20.0) * part, 2.0), k.round(1.0), ink); }
             k.hot(r, Hit::Tab(i));
-            if shut { let q = rect(r.right() - 25.0, r.y + 6.0, 20.0, 20.0); if k.over(Hit::Shut(i)) { c.round(q, k.round(6.0), ink.a(0.16)); } c.glyph(sign::CLOSE, q, 8.0, ink); k.hot(q, Hit::Shut(i)); }
+            if shut { let q = rect(r.right() - 22.0, r.y + 4.0, 18.0, 18.0); if k.over(Hit::Shut(i)) { c.round(q, k.round(6.0), ink.a(0.16)); } c.glyph(sign::CLOSE, q, 7.5, ink); k.hot(q, Hit::Shut(i)); }
         }
         let mut x = x0 + n as f32 * w + 2.0;
-        for (s, size, h) in [("\u{E710}", 11.5, Hit::New), (sign::DOWN, 9.0, Hit::More)] { k.sign(s, rect(x, 7.0, 29.0, 28.0), size, false, h); x += 30.0; }
-        k.sign(sign::GEAR, rect(self.w - 126.0 - 34.0, 2.0, 29.0, 27.0), 12.5, false, Hit::Gear);
+        for (s, size, h) in [("\u{E710}", 10.5, Hit::New), (sign::DOWN, 9.0, Hit::More)] { k.sign(s, rect(x, 4.0, 28.0, 26.0), size, false, h); x += 29.0; }
+        k.sign(sign::GEAR, rect(self.w - 126.0 - 34.0, 4.0, 28.0, 26.0), 12.0, false, Hit::Gear);
         k.frame(self.me, self.w, self.active, [Hit::Min, Hit::Max, Hit::Close]);
     }
     fn paint_find(&self, k: &Kit<Hit>) {
         let (Some(f), Some(r)) = (&self.finds, self.lay().0.iter().find(|p| p.0 == self.at()).map(|p| p.1)) else { return };
         let (c, t) = (k.c, k.t);
         let w = 330.0f32.min(r.w - 24.0);
-        let b = rect(r.right() - w - 14.0, r.y + 10.0, w, 38.0);
+        let b = rect(r.right() - w - 12.0, r.y + 8.0, w, 36.0);
         c.shadow(b, k.round(10.0), 10.0, t.shade(0.45));
-        c.round(b, k.round(10.0), t.back.a(1.0));
+        c.round(b, k.round(10.0), t.card);
         t.edge(c, b, k.round(10.0));
         k.hot(b, Hit::Other);
         let says = if f.what.is_empty() { String::new() } else if f.l.is_empty() { "None".into() } else { format!("{} of {}", f.at + 1, if f.l.len() > 5000 { "5000+".into() } else { f.l.len().to_string() }) };
@@ -108,13 +117,13 @@ impl Window {
         k.hot(field, Hit::Find);
         c.text(&says, rect(field.right(), b.y, 72.0, b.h), text(11.5), t.ash, Align::Right);
         let mut x = b.right() - 94.0;
-        for (s, h) in [(sign::UP, Hit::Back), (sign::DOWN, Hit::Next), (sign::CLOSE, Hit::Done)] { k.sign(s, rect(x, b.y + 5.0, 28.0, 28.0), 9.5, false, h); x += 29.0; }
+        for (s, h) in [(sign::UP, Hit::Back), (sign::DOWN, Hit::Next), (sign::CLOSE, Hit::Done)] { k.sign(s, rect(x, b.y + 5.0, 28.0, 26.0), 9.5, false, h); x += 29.0; }
     }
     fn paint_ask(&self, k: &Kit<Hit>) {
         let Some((what, title, says, yes)) = &self.ask else { return };
         let (c, t) = (k.c, k.t);
         k.hots.borrow_mut().retain(|h| matches!(h.1, Hit::Min | Hit::Max | Hit::Close));
-        c.fill(self.body(), Color(0, 0.4));
+        c.fill(self.body(), Color(0, t.shade(0.4)));
         let w = 400.0f32.min(self.w - 24.0);
         let shown: Vec<String> = if let Ask::Paste(_, s) = what { s.lines().take(4).map(|l| l.chars().take(200).collect()).collect() } else { vec![] };
         let h = 116.0 + shown.len() as f32 * 17.0 + if shown.is_empty() { 0.0 } else { 12.0 };
@@ -475,6 +484,14 @@ impl Window {
         }
         DONE
     }
+}
+/// The icon of a shell without its colours, like all signs of ours
+fn grey(address: &str, i: &Rc<Image>) -> Rc<Image> {
+    thread_local!(static MADE: std::cell::RefCell<std::collections::HashMap<(String, u32), Rc<Image>>> = std::cell::RefCell::default());
+    MADE.with_borrow_mut(|m| m.entry((address.into(), i.w)).or_insert_with(|| {
+        let data = i.data.chunks_exact(4).flat_map(|p| { let v = ((p[0] as u32 * 29 + p[1] as u32 * 150 + p[2] as u32 * 77) >> 8) as u8; [v, v, v, p[3]] }).collect();
+        Rc::new(Image::new(i.w, i.h, data))
+    }).clone())
 }
 fn choose_picture(me: HWND) {
     if crate::DRY { return; }

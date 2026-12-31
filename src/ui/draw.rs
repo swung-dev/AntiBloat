@@ -59,7 +59,7 @@ pub const fn icon(size: f32) -> Font { Font(Face::Icon, size, 400) }
 pub struct Image { pub w: u32, pub h: u32, pub data: Vec<u8>, made: RefCell<Option<ID2D1Bitmap>> }
 impl Image { pub fn new(w: u32, h: u32, data: Vec<u8>) -> Image { assert_eq!(data.len(), (w * h * 4) as usize); Image { w, h, data, made: RefCell::new(None) } } }
 
-struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Text layouts, reused between frames */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** Editor rows and brushes */ rows: RefCell<HashMap<u64, Rc<Row>>>, brushes: RefCell<HashMap<u32, ID2D1SolidColorBrush>>, /** Bound DC, rebinding is expensive */ bound: Cell<(isize, i32, i32)> }
+struct Tools { d2d: ID2D1Factory, write: IDWriteFactory, dc: ID2D1DCRenderTarget, round: ID2D1StrokeStyle, fonts: RefCell<HashMap<(Face, u32, i32), IDWriteTextFormat>>, /** Text layouts, reused between frames */ texts: RefCell<HashMap<u64, IDWriteTextLayout>>, widths: RefCell<HashMap<u64, f32>>, /** Fonts for signs, see `signs` */ others: RefCell<HashMap<(Face, char), Option<windows::core::PCWSTR>>>, /** Editor rows and brushes */ rows: RefCell<HashMap<u64, Rc<Row>>>, brushes: RefCell<HashMap<u32, ID2D1SolidColorBrush>>, /** Bound DC, rebinding is expensive */ bound: Cell<(isize, i32, i32)> }
 thread_local! {
     // Leaked on purpose: Direct2D may already be unloaded when the thread ends
     static TOOLS: std::mem::ManuallyDrop<Tools> = std::mem::ManuallyDrop::new(Tools::new().expect("Direct2D"));
@@ -77,7 +77,7 @@ impl Tools {
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, ..Default::default() }, None)?;
             let dc = d2d.CreateDCRenderTarget(&props())?;
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), rows: RefCell::default(), brushes: RefCell::default(), bound: Cell::default() })
+            Ok(Tools { write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, dc, d2d, round, fonts: RefCell::default(), texts: RefCell::default(), widths: RefCell::default(), others: RefCell::default(), rows: RefCell::default(), brushes: RefCell::default(), bound: Cell::default() })
         }
     }
     fn bind(&self, dc: HDC, w: i32, h: i32) -> bool {
@@ -94,7 +94,7 @@ impl Tools {
         let want = letters();
         if NOW.with_borrow(|n| *n == want) { return; }
         NOW.set(want);
-        self.fonts.borrow_mut().clear(); self.texts.borrow_mut().clear(); self.widths.borrow_mut().clear(); self.rows.borrow_mut().clear();
+        self.fonts.borrow_mut().clear(); self.others.borrow_mut().clear(); self.texts.borrow_mut().clear(); self.widths.borrow_mut().clear(); self.rows.borrow_mut().clear();
     }
     fn format(&self, f: Font) -> IDWriteTextFormat {
         self.fresh();
@@ -114,11 +114,44 @@ impl Tools {
             t
         }
     }
+    /// Font for a sign that the font of the text does not have. Windows would take its emoji.
+    fn other(&self, f: Font, c: char) -> Option<windows::core::PCWSTR> {
+        if let Some(o) = self.others.borrow().get(&(f.0, c)) { return *o; }
+        let knows = |family: windows::core::PCWSTR| unsafe {
+            let (mut l, mut n, mut there) = (None, 0, windows::core::BOOL(0));
+            let _ = self.write.GetSystemFontCollection(&mut l, false);
+            l.filter(|l| l.FindFamilyName(family, &mut n, &mut there).is_ok() && there.as_bool()).and_then(|l| l.GetFontFamily(n).ok()?.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?.HasCharacter(c as u32).ok()).is_some_and(|b| b.as_bool())
+        };
+        let t = self.format(f);
+        let mut own = vec![0u16; unsafe { t.GetFontFamilyNameLength() } as usize + 1];
+        unsafe { let _ = t.GetFontFamilyName(&mut own); }
+        let code = f.0 == Face::Mono;
+        let o = if knows(windows::core::PCWSTR(own.as_ptr())) || !code && !knows(w!("Segoe UI Emoji")) { None } else { [w!("Cascadia Mono"), w!("Segoe UI Symbol")].into_iter().skip(!code as usize).find(|n| knows(*n)) };
+        self.others.borrow_mut().insert((f.0, c), o);
+        o
+    }
+    /// Signs that are letters take the ink of the text and not a picture. `true`: there are pictures in it.
+    fn signs(&self, l: &IDWriteTextLayout, s: &str, f: Font) -> bool {
+        if f.0 == Face::Icon || s.is_ascii() { return false; }
+        let (mut at, mut before, mut any) = (0, ' ', false);
+        let mut left = s.chars().peekable();
+        while let Some(c) = left.next() {
+            let (n, after) = (c.len_utf16() as u32, left.peek().copied().unwrap_or(' '));
+            // Outside of code the small pictures from U+1F000 on stay in colour without U+FE0F, too: the list in Start has them that way
+            let sign = match c as u32 { 0x203C..=0x2BFF | 0x3030 | 0x303D | 0x3297 | 0x3299 => true, 0x1F000..=0x1FAFF => f.0 == Face::Mono || after == '\u{FE0E}', _ => false };
+            if sign && !painted(before, c, after) {
+                if let Some(name) = self.other(f, c) { let _ = unsafe { l.SetFontFamilyName(name, DWRITE_TEXT_RANGE { startPosition: at, length: n + (after == '\u{FE0E}') as u32 }) }; }
+            } else { any |= matches!(c as u32, 0x231A..=0x2B55 | 0xFE0F | 0x1F000..=0x1FAFF); }
+            (at, before) = (at + n, c);
+        }
+        any
+    }
     fn layout(&self, s: &str, f: Font, w: f32, h: f32, wraps: bool) -> IDWriteTextLayout {
         let key = same(s, f, (w.to_bits(), h.to_bits(), wraps));
         if let Some(l) = self.texts.borrow().get(&key) { return l.clone(); }
         let u: Vec<u16> = s.encode_utf16().collect();
         let l = unsafe { self.write.CreateTextLayout(&u, &self.format(f), w.max(0.0), h.max(0.0)).expect("text") };
+        self.signs(&l, s, f);
         let mut t = self.texts.borrow_mut();
         // Enough for two full windows, then the cache is cleared
         if t.len() > 700 { t.clear(); }
@@ -127,6 +160,11 @@ impl Tools {
     }
 }
 
+/// Whether a sign is a picture in colour: by itself, or because of its neighbours. The others are letters.
+fn painted(before: char, c: char, after: char) -> bool {
+    match after as u32 { 0xFE0E => return false, 0xFE0F | 0x200D | 0x20E3 | 0x1F3FB..=0x1F3FF => return true, _ => {} }
+    before == '\u{200D}' || crate::term::wide(c) == 2 || matches!(c as u32, 0x1F1E6..=0x1F1FF)
+}
 fn same(s: &str, f: Font, more: impl std::hash::Hash) -> u64 { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); (s, f.0 as u8, f.1.to_bits(), f.2).hash(&mut h); more.hash(&mut h); h.finish() }
 /// Called when a window closes
 pub fn forget_texts() { TOOLS.with(|t| { t.texts.borrow_mut().clear(); t.texts.borrow_mut().shrink_to_fit(); t.widths.borrow_mut().clear(); t.rows.borrow_mut().clear(); }); }
@@ -178,7 +216,7 @@ pub fn width(s: &str, f: Font) -> f32 {
         if let Some(w) = t.widths.borrow().get(&key) { return *w; }
         let u: Vec<u16> = s.encode_utf16().collect();
         let mut m = DWRITE_TEXT_METRICS::default();
-        unsafe { if let Ok(l) = t.write.CreateTextLayout(&u, &t.format(f), 9999.0, 99.0) { let _ = l.GetMetrics(&mut m); } }
+        unsafe { if let Ok(l) = t.write.CreateTextLayout(&u, &t.format(f), 9999.0, 99.0) { t.signs(&l, s, f); let _ = l.GetMetrics(&mut m); } }
         let mut l = t.widths.borrow_mut();
         if l.len() > 4000 { l.clear(); }
         l.insert(key, m.widthIncludingTrailingWhitespace);
@@ -218,6 +256,7 @@ impl Rich {
                     if let Some(b) = b.get(&link.0) { let _ = l.SetDrawingEffect(b, r); }
                 }
             }
+            t.signs(&l, s, f);
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut m);
             Rich { l, h: m.height }
@@ -234,19 +273,21 @@ pub fn code_font(name: &str, plain: bool) {
     let new = (name.to_string(), plain);
     if CODE_FONT.with_borrow(|c| *c == new) { return; }
     CODE_FONT.set(new);
-    TOOLS.with(|t| { t.fonts.borrow_mut().clear(); t.texts.borrow_mut().clear(); t.widths.borrow_mut().clear(); t.rows.borrow_mut().clear(); });
+    TOOLS.with(|t| { t.fonts.borrow_mut().clear(); t.others.borrow_mut().clear(); t.texts.borrow_mut().clear(); t.widths.borrow_mut().clear(); t.rows.borrow_mut().clear(); });
 }
 thread_local!(static CODE_FONT: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) });
 
 /// One laid-out editor row, positions in UTF-16 units
-pub struct Row { l: IDWriteTextLayout, n: u32, pub wide: f32, /** Fixed pitch: width of a character */ even: Option<f32>, /** Cached picture of rows with emoji, which are slow to draw */ keeps: Option<f32>, pic: RefCell<Option<(f32, Color, ID2D1Bitmap)>> }
+pub struct Row { l: IDWriteTextLayout, n: u32, pub wide: f32, /** Fixed pitch: width of a character */ even: Option<f32>, /** Left and right end of what can be seen */ ink: Cell<Option<(f32, f32)>>, /** Cached picture of rows with emoji, which are slow to draw */ keeps: Option<f32>, pic: RefCell<Option<(f32, Color, ID2D1Bitmap)>> }
 /// Character width and row height of the editor font
 pub fn cell(f: Font) -> (f32, f32) { (width("0000000000", f) / 10.0, (f.1 * 1.42).round()) }
 /// `inks`: end of each colour. `tab`: tab width in characters.
-pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
+pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> { spaced(s, f, tab, inks, 0.0, false) }
+/// `more`: room after each letter. `slant`: italic.
+pub fn spaced(s: &str, f: Font, tab: usize, inks: &[(u32, Color)], more: f32, slant: bool) -> Rc<Row> {
     let (w, high) = cell(f);
     TOOLS.with(|t| {
-        let key = { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); for (n, c) in inks { (n, c.0).hash(&mut h); } same(s, f, (tab, h.finish())) };
+        let key = { use std::hash::{DefaultHasher, Hash, Hasher}; let mut h = DefaultHasher::new(); for (n, c) in inks { (n, c.0).hash(&mut h); } same(s, f, (tab, more.to_bits(), slant, h.finish())) };
         if let Some(r) = t.rows.borrow().get(&key) { return r.clone(); }
         let u: Vec<u16> = s.encode_utf16().collect();
         let r = unsafe {
@@ -254,9 +295,13 @@ pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
             // Fallback fonts must not shift the baseline
             let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, high, high / 2.0 + f.1 * 0.35);
             let _ = l.SetIncrementalTabStop(w * tab.max(1) as f32);
+            let all = DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 };
+            if slant { let _ = l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, all); }
+            if more != 0.0 && let Ok(l) = l.cast::<IDWriteTextLayout1>() { let _ = l.SetCharacterSpacing(0.0, more, 0.0, all); }
+            let painted = t.signs(&l, s, f);
             if CODE_FONT.with_borrow(|c| c.1) && let Ok(y) = t.write.CreateTypography() {
                 for tag in [DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES, DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES] { let _ = y.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: tag, parameter: 0 }); }
-                let _ = l.SetTypography(&y, DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 });
+                let _ = l.SetTypography(&y, all);
             }
             let mut at = 0;
             for (to, c) in inks {
@@ -267,9 +312,9 @@ pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
             }
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut m);
-            let even = s.bytes().all(|b| (32..127).contains(&b)).then_some(w);
-            let keeps = (m.width < 4000.0 && s.chars().any(|c| matches!(c as u32, 0x2600..=0x27BF | 0xFE0F | 0x1F000..=0x1FAFF))).then_some(high);
-            Rc::new(Row { l, keeps, pic: RefCell::new(None), n: u.len() as u32, wide: even.map_or(m.widthIncludingTrailingWhitespace, |w| w * u.len() as f32), even })
+            let even = s.bytes().all(|b| (32..127).contains(&b)).then_some(w + more);
+            let keeps = (m.width < 4000.0 && painted).then_some(high);
+            Rc::new(Row { l, keeps, ink: Cell::new(None), pic: RefCell::new(None), n: u.len() as u32, wide: even.map_or(m.widthIncludingTrailingWhitespace, |w| w * u.len() as f32), even })
         };
         let mut l = t.rows.borrow_mut();
         if l.len() > 600 { l.clear(); }
@@ -278,6 +323,14 @@ pub fn row(s: &str, f: Font, tab: usize, inks: &[(u32, Color)]) -> Rc<Row> {
     })
 }
 impl Row {
+    /// Only for a few letters: left and right end of what can be seen of them
+    pub fn ink(&self) -> (f32, f32) {
+        if let Some(i) = self.ink.get() { return i; }
+        const ROOM: f32 = 1024.0;
+        let i = unsafe { let _ = self.l.SetMaxWidth(ROOM); self.l.GetOverhangMetrics().map_or((0.0, self.wide), |o| (-o.left, ROOM + o.right)) };
+        self.ink.set(Some(i));
+        i
+    }
     pub fn x(&self, n: u32) -> f32 {
         if let Some(w) = self.even { return n as f32 * w; }
         let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
@@ -379,6 +432,17 @@ impl Canvas<'_> {
         if let Ok(g) = shape() { unsafe { match thick { Some(t) => self.on.DrawGeometry(&g, self.paint(c), t, &self.t.round), None => self.on.FillGeometry(&g, self.paint(c), None) } } }
     }
     pub fn path(&self, p: &[(f32, f32)], c: Color, thick: f32) { for q in p.windows(2) { self.line(q[0], q[1], c, thick); } }
+    /// From `a` around the corner `at` to `b`, with ends that are cut off straight
+    pub fn bend(&self, a: (f32, f32), at: (f32, f32), b: (f32, f32), c: Color, thick: f32) {
+        let v = |p: (f32, f32)| Vector2 { x: p.0, y: p.1 };
+        let (da, db) = ((a.0 - at.0, a.1 - at.1), (b.0 - at.0, b.1 - at.1));
+        let k = da.0.hypot(da.1).min(db.0.hypot(db.1));
+        // The same way from the corner towards an end
+        let from = |d: (f32, f32)| (at.0 + d.0.signum() * k * (d.0 != 0.0) as u8 as f32, at.1 + d.1.signum() * k * (d.1 != 0.0) as u8 as f32);
+        let turn = if da.0 * db.1 - da.1 * db.0 < 0.0 { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE };
+        let shape = || -> windows::core::Result<ID2D1PathGeometry> { unsafe { let g = self.t.d2d.CreatePathGeometry()?; let s = g.Open()?; s.BeginFigure(v(a), D2D1_FIGURE_BEGIN_HOLLOW); s.AddLine(v(from(da))); s.AddArc(&D2D1_ARC_SEGMENT { point: v(from(db)), size: D2D_SIZE_F { width: k, height: k }, rotationAngle: 0.0, sweepDirection: turn, arcSize: D2D1_ARC_SIZE_SMALL }); s.AddLine(v(b)); s.EndFigure(D2D1_FIGURE_END_OPEN); s.Close()?; Ok(g) } };
+        if let Ok(g) = shape() { unsafe { self.on.DrawGeometry(&g, self.paint(c), thick, None); } }
+    }
     pub fn ring(&self, x: f32, y: f32, radius: f32, part: f32, thick: f32, rest: Color, c: Color) {
         unsafe {
             if rest.1 > 0.0 { self.on.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { x, y }, radiusX: radius, radiusY: radius }, self.paint(rest), thick, None); }

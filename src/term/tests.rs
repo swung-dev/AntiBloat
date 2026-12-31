@@ -362,6 +362,32 @@ fn window_holds() {
         if unsafe { IsWindow(Some(h)) }.as_bool() { win::close(h); }
     }
 }
+/// Cells of a text without marks, as programs count them: a sign with U+FE0F behind it is a picture, two cells wide
+fn cells(s: &str) -> usize { let (mut last, mut n) = (0, 0); for c in s.chars() { if c == '\u{FE0F}' { n += 2 - last; last = 2; } else if vt::wide(c) > 0 { last = vt::wide(c); n += last; } } n }
+/// A screen as a coding agent draws it, for a width in cells. Made up from the first to the last word.
+fn agent(w: usize, dark: bool) -> String {
+    let [asks, old, new, name, rule] = if dark { ["55;55;55", "122;41;54", "34;92;43", "177;185;249", "136;136;136"] } else { ["240;240;240", "255;215;213", "214;240;219", "87;105;247", "153;153;153"] };
+    let mut o = String::from("\x1b[?25l\x1b[H");
+    let edge = "\x1b[38;2;215;119;87m";
+    let title = " Orbit Agent v3.2 ";
+    o += &format!("{edge}╭───{title}{}╮\x1b[0m\r\n", "─".repeat(w - 5 - cells(title)));
+    for (ink, l) in [("1", "Good evening, Mira"), ("2", "~/planets/orbit · main · 3 files changed"), ("", "⚠️ Two packages are older than a year"), ("", "🔥 The tests ran 3x faster than last week"), ("2", "Tip: press ? to see every shortcut")] { o += &format!("{edge}│\x1b[0m  \x1b[{ink}m{l}\x1b[0m{}{edge}│\x1b[0m\r\n", " ".repeat(w - 4 - cells(l))); }
+    o += &format!("{edge}╰{}╯\x1b[0m\r\n\r\n", "─".repeat(w - 2));
+    let asked = "❯ Let the moon keep its distance, and tell me what changed";
+    o += &format!("\x1b[48;2;{asks}m{asked}{}\x1b[0m\r\n\r\n", " ".repeat(w - cells(asked)));
+    o += &format!("● The angle grew by a fixed step, so the moon drifted. It now follows \x1b[3mthe real speed\x1b[23m of \x1b[38;2;{name}morbit.rs\x1b[0m.\r\n\r\n");
+    o += "\x1b[38;2;78;186;101m●\x1b[0m \x1b[1mUpdate\x1b[0m(src/moon.rs)\r\n  \x1b[2m⎿  Added \x1b[22;1m2\x1b[22;2m lines, removed \x1b[22;1m1\x1b[22;2m line\x1b[0m\r\n";
+    for (n, mark, back, l) in [(41, ' ', "", "fn rises(&mut self, dt: f32) {"), (42, '-', old, "    self.angle += 1.0;"), (42, '+', new, "    self.angle += self.speed * dt;"), (43, '+', new, "    self.angle %= TAU;"), (44, ' ', "", "}")] {
+        let l = format!("{n} {mark} {l}");
+        let back = if back.is_empty() { String::new() } else { format!("48;2;{back}") };
+        o += &format!("     \x1b[{back}m{l}{}\x1b[0m\r\n", " ".repeat(w - 7 - cells(&l)));
+    }
+    o += "\r\n┌────────────┬────────┬─────────┐   \x1b[32m✔\x1b[0m built  \x1b[31m✗\x1b[0m failed  \x1b[33m⚠\x1b[0m old  ⚙ busy  ☐ open  ☑ done  ◆ ◇ ★ ☀ ♥ → ⏺ ⏸\r\n│ Body       │   Mass │ Period  │   月は地球の周りを回る · 달은 지구를 돈다 · 🌍🚀👩‍🚀 ❤️ ✅\r\n├────────────┼────────┼─────────┤   \x1b[4munderlined\x1b[0m \x1b[9mstruck\x1b[0m \x1b[3mslanted\x1b[0m \x1b[1;3mboth\x1b[0m \x1b[7m turned \x1b[0m \x1b[2;7m and dim \x1b[0m \x1b[4;36mhttps://orbit.example\x1b[0m\r\n│ Moon       │ 7.3e22 │ 27.3 d  │   \x1b[32m████████████▌\x1b[90m░░░░░░░\x1b[0m 62 %  \x1b[36m▁▂▃▄▅▆▇█▇▆▅▄▃▂▁\x1b[0m  \x1b[7m \u{E0A0} main \x1b[0m\u{E0B0}\u{E0B1} \u{F07C} \u{E7A8}\r\n└────────────┴────────┴─────────┘   ";
+    for n in 0..16 { o += &format!("\x1b[{}m██", if n < 8 { 30 + n } else { 82 + n }); }
+    o += "\x1b[0m\r\n\r\n\x1b[38;2;215;119;87m✻ Thinking…\x1b[0m \x1b[2m(12s · ↑ 1.2k tokens · esc to interrupt)\x1b[0m\r\n\r\n";
+    let line = format!("\x1b[38;2;{rule}m{}\x1b[0m\r\n", "─".repeat(w));
+    o + &line + "❯ \x1b[7mT\x1b[0m\x1b[2mry \"why does the tide rise twice a day\"\x1b[0m\r\n" + &line + "  \x1b[38;2;255;193;7m⏵⏵ auto mode on\x1b[0m \x1b[2m(shift+tab to cycle)\x1b[0m"
+}
 /// How long much text takes, and one picture
 #[test]
 #[ignore = "measures"]
@@ -388,6 +414,18 @@ fn how_fast() {
         let b = Instant::now();
         for n in 0..50 { let mut s = String::from("\x1b[H"); for y in 0..40 { for x in 0..60 { s.push_str(&format!("\x1b[38;5;{}m{}", (x * y + n) % 256, ["█", "│", "a", "⣿"][(x + y + n) % 4])); } s.push_str("\r\n"); } v.panes[0].term.feed(s.as_bytes()); v.paint(); }
         println!("everything new and in colour: {:.2} ms", b.elapsed().as_secs_f64() * 20.0);
+        let (w, h) = (v.panes[0].term.w, v.panes[0].term.h);
+        v.panes[0].term.feed(format!("\x1b[m\x1b[2J{}", agent(w, true)).as_bytes());
+        v.paint();
+        let b = Instant::now();
+        for _ in 0..50 { v.paint(); }
+        println!("a coding agent, the same again: {:.2} ms", b.elapsed().as_secs_f64() * 20.0);
+        let b = Instant::now();
+        for n in 0..50 { v.panes[0].term.feed(format!("\x1b[{h};1H\r\n\x1b[2m{n}\x1b[0m \x1b[32m✔\x1b[0m one more line · of the agent {}", n * 7).as_bytes()); v.paint(); }
+        println!("a coding agent, that scrolls: {:.2} ms", b.elapsed().as_secs_f64() * 20.0);
+        let b = Instant::now();
+        for n in 0..50 { let mut s = String::from("\x1b[H"); for y in 0..h { for x in 0..w / 8 { s.push_str(&format!("\x1b[38;5;{}mword{:03} ", 17 + (x * 7 + y * 5 + n) % 200, (x * y + n) % 1000)); } if y + 1 < h { s.push_str("\r\n"); } } v.panes[0].term.feed(s.as_bytes()); v.paint(); }
+        println!("a full screen of coloured words, all new: {:.2} ms", b.elapsed().as_secs_f64() * 20.0);
     });
     win::close(h);
 }
@@ -402,7 +440,7 @@ fn look() {
         let h = made(1.0).unwrap();
         unsafe { let _ = SetWindowPos(h, None, 0, 0, 980, 560, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE); }
         with(h, |v| {
-            for s in &v.shells { shell::icon_now(&s.icon, 15); }
+            for s in &v.shells { for px in [16, 20, 24] { shell::icon_now(&s.icon, px); } }
             let (a, b, c) = (still(v, "PowerShell"), still(v, "monitor"), still(v, "npm run dev"));
             for p in &mut v.panes { p.term.feed(b"\x1b[3J\x1b[2J\x1b[3J\x1b[H"); }
             let git = "\x1b[34mD:\\Projects\\planet\x1b[0m \x1b[90mmain\x1b[0m\r\n\x1b[32m>\x1b[0m git status\r\nOn branch main\r\nChanges not staged for commit:\r\n  \x1b[31mmodified:   src/orbit.rs\x1b[0m\r\n  \x1b[31mmodified:   README.md\x1b[0m\r\n\r\n\x1b[34mD:\\Projects\\planet\x1b[0m \x1b[90mmain\x1b[0m\r\n\x1b[32m>\x1b[0m cargo test\r\n\x1b[1;32m   Compiling\x1b[0m planet v0.4.0\r\n\x1b[1;32m    Finished\x1b[0m test profile in 3.41s\r\n\x1b[1;32m     Running\x1b[0m unittests src/lib.rs\r\n\r\ntest orbit::closes_after_a_year ... \x1b[32mok\x1b[0m\r\ntest orbit::keeps_its_distance ... \x1b[32mok\x1b[0m\r\ntest moon::rises ... \x1b[32mok\x1b[0m\r\n\r\ntest result: \x1b[32mok\x1b[0m. 3 passed; 0 failed\r\n\r\n\x1b[34mD:\\Projects\\planet\x1b[0m \x1b[90mmain\x1b[0m\r\n\x1b[32m>\x1b[0m ";
@@ -423,6 +461,32 @@ fn look() {
             v.look(true);
             v.paint();
             v.surface.save(&format!("term-find-{theme}{colours}.bmp"));
+            v.finds = None;
+            // Somebody reads further up, has marked something, and points at a tab
+            let id = v.tabs[1].at;
+            v.panes.iter_mut().find(|p| p.id == id).map(|p| { p.up = 9; p.term.progress = Some(60); p.marked = Some(Marked { a: (30, 5), b: (33, 20), block: false }); });
+            (v.toast, v.hover) = (Some("A program has copied something".into()), Some(Hit::Shut(2)));
+            v.paint();
+            v.surface.save(&format!("term-marked-{theme}{colours}.bmp"));
+            (v.toast, v.hover, v.now) = (None, Some(Hit::Edge(1)), 0);
+            v.ask = Some((Ask::Paste(1, "git add src/moon.rs\ngit commit".into()), "Paste 2 lines?".into(), "This program runs each of them at once".into(), "Paste"));
+            v.paint();
+            v.surface.save(&format!("term-ask-{theme}{colours}.bmp"));
+            (v.ask, v.hover) = (None, None);
+            // As a coding agent, on screens of several kinds
+            v.tabs.truncate(1);
+            let id = still(v, "✳ Let the moon keep its distance");
+            v.tabs.insert(0, Tab { tree: Tree::One(id), at: id, name: String::new(), rings: false });
+            v.now = 0;
+            for scale in [1.0, 1.25, 1.5] {
+                v.surface.size((980.0 * scale) as i32, (680.0 * scale) as i32);
+                (v.scale, v.w, v.h, v.cell) = (scale, 980.0, 680.0, grid(v.letters, scale));
+                v.fit();
+                let w = v.pane(id).unwrap().term.w;
+                v.pane(id).unwrap().term.feed(format!("\x1b[m\x1b[2J{}", agent(w, theme == "dark")).as_bytes());
+                v.paint();
+                v.surface.save(&format!("term-agent-{theme}{colours}-{}.bmp", scale * 100.0));
+            }
         });
         win::close(h);
     }

@@ -19,6 +19,7 @@ use keys::{Does, Press, With};
 use pty::Pty;
 use shells::Shell;
 use std::{path::Path, rc::Rc, time::Instant};
+pub use vt::wide;
 use vt::{Shape, Term};
 use windows::{
     Win32::{Foundation::*, Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*}, System::{Ole::OleInitialize, Threading::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ}}, UI::{Controls::{MARGINS, WM_MOUSELEAVE}, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}},
@@ -31,8 +32,9 @@ const PICTURE: u32 = win::APP + 152;
 const TOAST: usize = 2;
 const PAINT: usize = 3;
 const FIT: usize = 4;
-const TOP: f32 = 40.0;
-const PAD: f32 = 10.0;
+const TOP: f32 = 34.0;
+/// Room around the letters
+const PAD: f32 = 14.0;
 /// Between two splits
 const GAP: f32 = 7.0;
 
@@ -52,6 +54,8 @@ struct Window {
     finds: Option<Finds>, ask: Option<(Ask, String, String, &'static str)>, drag: Option<Drag>, link: Option<(isize, usize, usize, usize)>, /** The cursor can be seen */ lit: bool, typed: Instant, painted: Instant, waits: bool, /** The letter of this key was dealt with */ eaten: bool, high: u16, last: ((f32, f32), Instant, u8), pointer: (f32, f32),
 }
 
+/// Cells are whole dots of the screen. So a letter looks the same in every column, and lines meet.
+fn grid(letters: f32, scale: f32) -> (f32, f32) { let (w, h) = cell(Font(Face::Mono, letters, 400)); let s = |v: f32| (v * scale).round().max(1.0) / scale; (s(w), s(h)) }
 fn keep(f: impl FnOnce(&mut Terminal)) { config::change(|c| f(&mut c.term)); }
 fn with(h: HWND, f: impl FnOnce(&mut Window)) { if let Some(v) = win::find(h) && let Ok(mut v) = v.try_borrow_mut() { f(unsafe { &mut *(&mut *v as *mut dyn View as *mut Window) }) } }
 
@@ -95,7 +99,7 @@ fn made(scale: f32) -> windows::core::Result<HWND> {
     let letters = c.term.letters.clamp(6, 40) as f32;
     let v = Window {
         me: HWND::default(), scale: s.scale, w: 0.0, h: 0.0, surface: Surface::default(), hots: vec![], hover: None, active: true, full: None, toast: None, admin: crate::tasks::elevated(),
-        tabs: vec![], now: 0, panes: vec![], next: 1, shells: shells::all(&c.term.shells), letters, cell: cell(Font(Face::Mono, letters, 400)), colours: draw::colours(&c.term.colours, &theme()), picture: picture(&c.term.picture),
+        tabs: vec![], now: 0, panes: vec![], next: 1, shells: shells::all(&c.term.shells), letters, cell: grid(letters, s.scale), colours: draw::colours(&c.term.colours, &theme()), picture: picture(&c.term.picture),
         finds: None, ask: None, drag: None, link: None, lit: true, typed: Instant::now(), painted: Instant::now(), waits: false, eaten: false, high: 0, last: ((0.0, 0.0), Instant::now(), 0), pointer: (0.0, 0.0),
     };
     let (h, v) = win::open(v, win::Style { class: "Hyper.Term", title: "hTerm", style: WS_OVERLAPPEDWINDOW, ex: WINDOW_EX_STYLE(0), rect: place, owner: None })?;
@@ -150,13 +154,14 @@ impl Window {
         unsafe { let _ = GetClientRect(self.me, &mut r); }
         self.scale = win::scale(self.me);
         (self.w, self.h) = (r.right as f32 / self.scale, r.bottom as f32 / self.scale);
+        self.cell = grid(self.letters, self.scale);
         self.surface.size(r.right, r.bottom);
     }
     fn top(&self) -> f32 { if self.full.is_some() { 0.0 } else { TOP } }
     fn body(&self) -> Rect { let y = self.top(); rect(0.0, y, self.w, (self.h - y).max(10.0)) }
     fn lay(&self) -> (Vec<(isize, Rect)>, Vec<(Rect, bool)>) { let (mut p, mut e) = (vec![], vec![]); if let Some(t) = self.tabs.get(self.now) { t.tree.lay(self.body(), &mut p, &mut e); } (p, e) }
     /// The part of a pane with letters
-    fn inner(&self, r: Rect) -> Rect { rect(r.x + PAD, r.y + 6.0, r.w - 2.0 * PAD, r.h - 10.0) }
+    fn inner(&self, r: Rect) -> Rect { rect(r.x + PAD, r.y + 10.0, r.w - 2.0 * PAD, r.h - 16.0) }
     fn area(&self, id: isize) -> Option<Rect> { self.lay().0.iter().find(|p| p.0 == id).map(|p| self.inner(p.1)) }
     fn cells(&self, r: Rect) -> (usize, usize) { let r = self.inner(r); (((r.w / self.cell.0) as usize).clamp(2, 1000), ((r.h / self.cell.1) as usize).clamp(1, 500)) }
     fn at(&self) -> isize { self.tabs.get(self.now).map_or(0, |t| t.at) }
@@ -356,7 +361,7 @@ impl Window {
     fn zoom(&mut self, to: f32) {
         let to = to.clamp(6.0, 40.0);
         if to == self.letters { return; }
-        (self.letters, self.cell) = (to, cell(Font(Face::Mono, to, 400)));
+        (self.letters, self.cell) = (to, grid(to, self.scale));
         keep(|t| t.letters = to as u32);
         self.fit();
         self.paint();
@@ -367,7 +372,7 @@ impl Window {
         let c = cfg();
         code_font(&c.term.font, true);
         self.letters = c.term.letters.clamp(6, 40) as f32;
-        self.cell = cell(Font(Face::Mono, self.letters, 400));
+        self.cell = grid(self.letters, self.scale);
         self.colours = draw::colours(&c.term.colours, &theme());
         self.shells = shells::all(&c.term.shells);
         let real = [self.colours.ink, self.colours.back];
