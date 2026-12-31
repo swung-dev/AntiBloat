@@ -53,10 +53,10 @@ fn colours_and_kinds() {
 }
 #[test]
 fn wide_and_joined_letters() {
-    let mut t = term(6, 2, "a漢e\u{301}👍🏽");
-    assert_eq!((screen(&t)[0].as_str(), t.cursor()), ("a漢e\u{301}👍🏽", (5, 0)));
+    let mut t = term(10, 2, "a漢e\u{301}👍🏽");
+    assert_eq!((screen(&t)[0].as_str(), t.cursor()), ("a漢e\u{301}👍🏽", (9, 0)));
     let l = &t.line(0).unwrap().cells;
-    assert!(l[1].pen.marks & WIDE != 0 && l[2].pen.marks & REST != 0 && l[4].pen.marks & WIDE != 0);
+    assert!(l[1].pen.marks & WIDE != 0 && l[2].pen.marks & REST != 0 && l[5].pen.marks & WIDE != 0);
     // Half of one is not left alone
     t.feed("\x1b[1;3Hx".as_bytes());
     assert_eq!(screen(&t)[0], "a xe\u{301}👍🏽");
@@ -68,6 +68,149 @@ fn wide_and_joined_letters() {
     t.feed(b"\xFFz");
     assert_eq!(screen(&t)[0], "ä漢👍\u{FFFD}z");
     assert_eq!(screen(&term(5, 1, "\x1b(0lqk\x1b(Bq"))[0], "┌─┐q");
+}
+/// What each cell of a line has: its letter, and whether it is wide or belongs to the one before
+fn cells(t: &Term, n: usize) -> Vec<(String, u16)> { let mut l: Vec<_> = t.line(n).unwrap().cells.iter().map(|c| { let mut s = String::new(); t.letter(c, &mut s); (s, c.pen.marks & (WIDE | REST)) }).collect(); while l.last().is_some_and(|c| c.0 == " " && c.1 == 0) { l.pop(); } l }
+/// A letter has exactly the signs that stand behind it, and no half of a wide one is alone
+fn whole(t: &Term, n: usize) {
+    let l = cells(t, n);
+    let mut at: Option<usize> = None;
+    let mut s = String::new();
+    for (x, (c, m)) in l.iter().enumerate() {
+        if m & REST == 0 { if let Some(a) = at { assert_eq!(l[a].0, s, "{l:?}"); } at = Some(x); s = c.chars().take(1).collect(); }
+        else if c == " " { assert!(x > 0 && wide(l[x - 1].0.chars().next().unwrap()) == 2, "half a letter at {x}: {l:?}"); }
+        else if at.is_some() && s.chars().count() <= 12 { s += c; }
+    }
+    if let Some(a) = at { assert_eq!(l[a].0, s, "{l:?}"); }
+}
+/// Text and the cells it took in conhost 10.0.26100: each letter by itself, whatever it is joined with
+const COUNTED: [(&str, usize); 44] = [
+    // As a picture, as text, as a key
+    ("⚠", 1), ("⚠\u{FE0F}", 2), ("⚖\u{FE0F}", 2), ("⚠\u{FE0E}", 2), ("⌚\u{FE0E}", 3), ("😀\u{FE0E}", 3), ("a\u{FE0F}", 2), ("1\u{FE0F}\u{20E3}", 3), ("#\u{FE0F}\u{20E3}", 3), ("1\u{20E3}", 2), ("✅", 2), ("✔\u{FE0F}", 2),
+    // Flags, skins and families
+    ("🇩🇪", 4), ("🇩", 2), ("🇩🇪🇫", 6), ("👍🏽", 4), ("👨\u{200D}👩\u{200D}👧", 8), ("🏳\u{FE0F}\u{200D}🌈", 5), ("❤\u{FE0F}\u{200D}🔥", 5), ("👩\u{200D}⚕\u{FE0F}", 5), ("🏴\u{E0067}\u{E0062}\u{E007F}", 5),
+    // Signs on letters, and scripts that join them
+    ("e\u{301}", 2), ("é", 1), ("a\u{301}\u{323}", 3), ("\u{1100}\u{1161}\u{11A8}", 4), ("각", 2), ("क\u{94D}ष\u{93F}", 4), ("ก\u{E33}", 2), ("ก\u{E34}\u{E48}", 3), ("か\u{3099}", 4), ("ب\u{64B}", 2),
+    // Not to be seen, of the font itself, or as wide as one likes
+    ("a\u{200B}b", 3), ("a\u{200D}b", 3), ("a\u{AD}b", 3), ("a\u{2060}b", 3), ("a\u{FEFF}b", 3), ("\u{E0B0}\u{F013}", 2), ("\u{F0001}", 1), ("±§°", 3), ("─█●→", 4), ("漢ｶ　", 5), ("䷀", 1),
+    // Without a letter before them
+    ("\u{301}", 1), ("\u{FE0F}x", 2),
+];
+#[test]
+fn counts_like_conhost() {
+    for (s, n) in COUNTED {
+        let t = term(40, 1, s);
+        assert_eq!(t.cursor(), (n, 0), "{s:?}");
+        whole(&t, 0);
+        if cells(&t, 0)[0].1 & REST == 0 { assert_eq!(t.plain(0).0, s); }
+        // Wherever the pipe cuts it
+        for cut in 0..=s.len() { let mut u = Term::new(40, 1, 1); u.feed(&s.as_bytes()[..cut]); u.feed(&s.as_bytes()[cut..]); assert_eq!((cells(&u, 0), u.cursor()), (cells(&t, 0), t.cursor()), "{s:?} cut at {cut}"); }
+        let mut u = Term::new(40, 1, 1);
+        for b in s.as_bytes() { u.feed(&[*b]); }
+        assert_eq!(cells(&u, 0), cells(&t, 0), "{s:?} byte by byte");
+    }
+}
+/// A frame whose lines fill the width, as Claude Code draws it: each ⚠️ pulled the lines below it one cell to the left
+#[test]
+fn a_frame_stays_whole() {
+    let line = |s: &str, n: usize| format!("│{s}{}│", " ".repeat(18 - n));
+    let all = [format!("╭{}╮", "─".repeat(18)), line(" ⚠\u{FE0F} Careful", 11), line(" ⚖\u{FE0F} Weigh it", 12), line(" 1\u{FE0F}\u{20E3} e\u{301} 👍🏽", 12), line(" plain", 6), format!("╰{}╯", "─".repeat(18))];
+    for between in ["", "\r\n"] {
+        let t = term(20, 6, &all.join(between));
+        assert_eq!((screen(&t), t.cursor(), t.screen()), (all.to_vec(), (19, 5), 0));
+        for y in 0..6 { let l = cells(&t, y); assert!(l.len() == 20 && "╭│╰".contains(&l[0].0) && "╮│╯".contains(&l[19].0), "{y}: {l:?}"); }
+    }
+}
+#[test]
+fn signs_are_written_over() {
+    let row = |w: usize, s: &str| { let t = term(w, 2, s); whole(&t, 0); whole(&t, 1); t.plain(0).0.trim_end().to_string() };
+    // The sign goes, then the letter below it, which comes back
+    assert_eq!((row(9, "a⚠\u{FE0F}b\x1b[1;3HY").as_str(), row(9, "a⚠\u{FE0F}b\x1b[1;2HX").as_str(), row(9, "a⚠\u{FE0F}b\x1b[1;2HX\x1b[1;2H⚠").as_str()), ("a⚠Yb", "aX\u{FE0F}b", "a⚠\u{FE0F}b"));
+    assert_eq!((pen(&term(9, 1, "⚠\u{FE0F}"), 0, 0).marks, pen(&term(9, 1, "⚠\u{FE0F}\x1b[1;2HY"), 0, 0).marks), (WIDE, 0));
+    // conhost writes only what is new, so a sign may come alone and much later
+    assert_eq!(row(9, "a⚠ b\x1b[2;1Hx\x1b[1;3H\u{FE0F}"), "a⚠\u{FE0F}b");
+    assert_eq!((row(9, "a⚠\u{FE0F}b\x1b[1;3H\x1b[X").as_str(), row(9, "a⚠\u{FE0F}b\x1b[1;3H\x1b[K").as_str(), row(9, "a⚠\u{FE0F}b\x1b[1;2H\x1b[1K").as_str()), ("a⚠ b", "a⚠", "  \u{FE0F}b"));
+    // Moved apart and together, and out at the edge
+    assert_eq!((row(9, "a⚠\u{FE0F}b\x1b[1;3H\x1b[@").as_str(), row(9, "a⚠\u{FE0F}b\x1b[1;3H\x1b[P").as_str(), row(4, "ab⚠\u{FE0F}\x1b[1;1H\x1b[@").as_str()), ("a⚠ \u{FE0F}b", "a⚠b", " ab⚠"));
+    assert_eq!((row(9, "a⚠\u{FE0F}b\x1b[1;2H\x1b[4h⚖\u{FE0F}").as_str(), row(4, "ab漢\x1b[1;1H\x1b[4hx").as_str()), ("a⚖\u{FE0F}⚠\u{FE0F}b", "xab"));
+    // Half of a picture in a family takes that one along
+    assert_eq!(row(9, "👨\u{200D}👩\u{200D}x\x1b[1;5Hy"), "👨\u{200D} y\u{200D}x");
+    // At the edge the sign goes to the next line, and a wide letter leaves a gap
+    let t = term(3, 2, "ab⚠\u{FE0F}");
+    assert_eq!((screen(&t)[0].as_str(), t.cursor()), ("ab⚠", (1, 1)));
+    assert_eq!(screen(&term(3, 2, "abc\x1b[1;3H漢")), ["ab", "漢"]);
+    // Again: the last one, which is the sign
+    assert_eq!((term(9, 1, "⚠\u{FE0F}\x1b[2b").cursor(), term(9, 1, "漢\x1b[2b").cursor()), ((4, 0), (6, 0)));
+    // What went up keeps its signs after a new start
+    assert_eq!(term(9, 1, "⚠\u{FE0F}\r\nb\x1bc").plain(0).0, "⚠\u{FE0F}");
+    // Too many on one: the cells are counted, the signs left out
+    let t = term(40, 1, &format!("a{}b", "\u{301}".repeat(30)));
+    assert_eq!((t.cursor(), cells(&t, 0)[0].0.chars().count()), ((32, 0), 13));
+}
+/// Random text at random places, always the same for a number
+fn scribbles(round: u64, w: usize) -> Vec<String> {
+    let mut d = monkey::Dice(round * 77 + 5);
+    (0..100).map(|_| {
+        let mut s = format!("\x1b[{};{}H", 1 + d.roll(6), 1 + d.roll(w));
+        for _ in 0..1 + d.roll(6) { match d.roll(9) { 0 => s += &format!("\x1b[{}X", 1 + d.roll(4)), 1 => s += d.one(&["\x1b[K", "\x1b[1K", "\x1b[31m", "\x1b[m", "\x08", " "]), n if n < 5 => s += d.one(&COUNTED).0, _ => s += d.one(&["\u{FE0F}", "\u{200D}", "\u{301}", "⚠", "👩", "🏽", "漢", "ab", " "]) } }
+        s
+    }).collect()
+}
+/// The letters that are counted one by one: where there are any, and a few of the others
+fn letters() -> impl Iterator<Item = char> { (0xA0..0x33500).chain((0x33500..0xE0000).step_by(977)).chain(0xE0000..0xE0200).chain((0xE0200..0x110000).step_by(977)).filter_map(char::from_u32) }
+/// Asks the conhost of this Windows: where its cursor stands after each letter of Unicode and after each text above, and whether what it writes for us becomes the screen that it has itself.
+/// To be run on a new version of Windows. `TWO` in vt.rs is what the first part finds.
+#[test]
+#[ignore = "takes a minute, only when Windows is new"]
+fn as_conhost_counts() {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::Console::*;
+    const AGAIN: &str = "HYPER_COUNTS";
+    const SIZES: [usize; 7] = [80, 9, 14, 40, 7, 23, 11];
+    if let Ok(v) = std::env::var(AGAIN) {
+        // The program in the console: writes, and notes where the cursor is. A window program like this one has to ask for the console.
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS).unwrap(); }
+        let (round, to) = v.split_once('|').unwrap();
+        let round: usize = round.parse().unwrap();
+        let file = std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$").unwrap();
+        let o = HANDLE(file.as_raw_handle());
+        let write = |s: &str| unsafe { WriteConsoleW(o, &s.encode_utf16().collect::<Vec<_>>(), None, None).unwrap() };
+        let at = || unsafe { let mut i = CONSOLE_SCREEN_BUFFER_INFO::default(); GetConsoleScreenBufferInfo(o, &mut i).unwrap(); format!("{} {}\n", i.dwCursorPosition.X, i.dwCursorPosition.Y) };
+        unsafe { SetConsoleMode(o, ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING).unwrap(); }
+        let mut said = String::new();
+        if round == 0 {
+            for s in letters().map(|c| c.to_string()).chain(COUNTED.iter().map(|c| c.0.to_string())) { unsafe { SetConsoleCursorPosition(o, COORD::default()).unwrap(); } write("a"); write(&s); said += &at(); }
+        } else {
+            write("\x1b[2J");
+            // With time between them, so that it paints many small pieces
+            for s in scribbles(round as u64, SIZES[round]) { write(&s); std::thread::sleep(Duration::from_millis(18)); said += &at(); }
+        }
+        std::fs::write(format!("{to}.part"), said).unwrap();
+        std::fs::rename(format!("{to}.part"), to).unwrap();
+        // Or the test would report its end on the screen that is compared
+        std::process::exit(0);
+    }
+    let mut wrong = vec![];
+    for (round, w) in SIZES.into_iter().enumerate() {
+        let to = std::env::temp_dir().join(format!("hyper-counts-{}-{round}", std::process::id()));
+        let me = format!("cmd.exe /d /c start \"\" /b /wait \"{}\" --exact term::tests::as_conhost_counts --ignored --nocapture", std::env::current_exe().unwrap().display());
+        let p = Pty::new(&me, "", &[(AGAIN, &format!("{round}|{}", to.display()))], (w, 20), HWND::default(), 0, 0, 0).unwrap();
+        let (mut theirs, mut ours) = (Term::new(w, 20, 100), Term::new(w, 20, 100));
+        let (begun, mut quiet) = (Instant::now(), Instant::now());
+        while !to.exists() || quiet.elapsed().as_millis() < 400 { let d = p.inbox.take(); if !d.is_empty() { quiet = Instant::now(); theirs.feed(&d); } assert!(begun.elapsed().as_secs() < 180, "conhost does not come to an end: {:?}", screen(&theirs)); std::thread::sleep(Duration::from_millis(5)); }
+        let said = std::fs::read_to_string(&to).unwrap();
+        let _ = std::fs::remove_file(&to);
+        if round == 0 {
+            let mut n = said.lines().map(|l| l.strip_suffix(" 0").and_then(|x| x.parse::<usize>().ok()).unwrap() - 1);
+            for c in letters() { let k = n.next().unwrap(); if k != wide(c) { wrong.push(format!("U+{:04X}: {k}, not {}", c as u32, wide(c))); } }
+            for (s, want) in COUNTED { let k = n.next().unwrap(); if k != want { wrong.push(format!("{s:?}: {k}, not {want}")); } }
+            assert!(n.next().is_none());
+            continue;
+        }
+        for (s, at) in scribbles(round as u64, w).iter().zip(said.lines()) { ours.feed(s.as_bytes()); let (x, y) = ours.cursor(); if format!("{x} {y}") != at { wrong.push(format!("{w} wide, cursor after {s:?}: {at}, not {x} {y}")); } }
+        for y in 0..20 { whole(&theirs, theirs.screen() + y); let (a, b) = (cells(&theirs, theirs.screen() + y), cells(&ours, ours.screen() + y)); if a != b { wrong.push(format!("{w} wide, line {y}:\n  {a:?}, not\n  {b:?}")); } }
+    }
+    assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }
 #[test]
 fn asks_answers_and_modes() {
@@ -108,7 +251,7 @@ fn another_size() {
 #[test]
 fn nonsense_does_no_harm() {
     let mut d = monkey::Dice(4711);
-    let parts = ["\x1b[", "\x1b]", "\x1bP", "\x1b\\", ";", ":", "?", ">", "999999999999", "0", "1", "2", "7", "38", "48", "m", "H", "J", "K", "r", "L", "M", "P", "@", "X", "S", "T", "h", "l", "b", "1049", "漢", "e\u{301}", "👍", "\r\n", "\t", "\x08", "abc", "\x1bM", "\x1bD", "\x1b7", "\x1b8", "\x1bc", "\x07", "8;;https://x.y", "4;1;#112233", "g", "\x1b(0", "\u{200D}"];
+    let parts = ["\x1b[", "\x1b]", "\x1bP", "\x1b\\", ";", ":", "?", ">", "999999999999", "0", "1", "2", "7", "38", "48", "m", "H", "J", "K", "r", "L", "M", "P", "@", "X", "S", "T", "h", "l", "b", "1049", "漢", "e\u{301}", "👍", "\r\n", "\t", "\x08", "abc", "\x1bM", "\x1bD", "\x1b7", "\x1b8", "\x1bc", "\x07", "8;;https://x.y", "4;1;#112233", "g", "\x1b(0", "\u{200D}", "⚠\u{FE0F}", "\u{FE0F}", "👩", "\x1b[4h", "\x1b[4l"];
     for round in 0..60 {
         let mut t = Term::new(1 + d.roll(30), 1 + d.roll(12), 50);
         for _ in 0..1500 {
@@ -119,7 +262,7 @@ fn nonsense_does_no_harm() {
         }
         let (x, y) = t.cursor();
         assert!(x < t.w && y < t.h && t.long() <= 50 + t.h && t.answer.len() < 5000, "{round}");
-        for n in t.first()..t.first() + t.long() { let l = t.line(n).unwrap(); for (i, c) in l.cells.iter().enumerate() { assert!(c.pen.marks & REST == 0 || i > 0 && l.cells[i - 1].pen.marks & WIDE != 0, "{round}: half a letter"); } t.plain(n); t.word(n, 0); t.address(n, 0); }
+        for n in t.first()..t.first() + t.long() { whole(&t, n); t.plain(n); t.word(n, 0); t.address(n, 0); }
     }
 }
 #[test]

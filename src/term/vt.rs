@@ -6,17 +6,18 @@ pub const OWN: u32 = 0;
 pub const fn nth(n: u8) -> u32 { 1 << 24 | n as u32 }
 pub const fn rgb(c: u32) -> u32 { 2 << 24 | c & 0xFFFFFF }
 pub const BOLD: u16 = 1; pub const DIM: u16 = 2; pub const ITALIC: u16 = 4; pub const UNDER: u16 = 8; pub const TURNED: u16 = 16; pub const HIDDEN: u16 = 32; pub const STRIKE: u16 = 64;
-/// Two cells wide, and the second cell of it
+/// To be drawn two cells wide, and a cell that belongs to the letter before it
 pub const WIDE: u16 = 128; pub const REST: u16 = 256;
 
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
 pub struct Pen { pub ink: u32, pub back: u32, pub marks: u16, /** Number in `links`, 0: none */ pub link: u16 }
-/// `c`: a letter, or from `MANY` on the number of a letter with signs on it
+/// `c`: a letter, or from `MANY` on the number of a letter with signs on it. A sign also stays in the cell it takes (`REST`), because each of them can be written over alone.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Cell { c: u32, pub pen: Pen }
 const MANY: u32 = 0x110000;
+const JOINER: char = '\u{200D}';
 const EMPTY: Cell = Cell { c: ' ' as u32, pen: Pen { ink: OWN, back: OWN, marks: 0, link: 0 } };
-impl Cell { fn blank(pen: Pen) -> Cell { Cell { c: ' ' as u32, pen: Pen { back: pen.back, ..EMPTY.pen } } } pub fn empty(&self) -> bool { self.c == ' ' as u32 } }
+impl Cell { fn blank(pen: Pen) -> Cell { Cell { c: ' ' as u32, pen: Pen { back: pen.back, ..EMPTY.pen } } } pub fn empty(&self) -> bool { self.c == ' ' as u32 || self.pen.marks & REST != 0 } }
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Line { pub cells: Vec<Cell>, /** Goes on in the next one, because the window was too narrow */ pub wraps: bool }
 
@@ -40,14 +41,16 @@ pub struct Term {
     /** To be sent back */ pub answer: Vec<u8>, pub rings: bool, pub copied: Option<String>, /** Part of the work that is done, 0 to 100. 200: unknown, 300: failed */ pub progress: Option<u32>, /** What the colours are now, for programs that ask */ pub real: [u32; 2],
 }
 
-/// Cells a letter takes: 0 for signs that sit on another, 2 for Asian letters and emoji
-pub fn wide(c: char) -> usize {
-    let n = c as u32;
-    if n < 0x300 { return if n == 0xAD { 0 } else { 1 }; }
-    if crate::ui::field::joined(c) || matches!(n, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0xE0100..=0xE01EF | 0x1160..=0x11FF) { return 0; }
-    if matches!(n, 0x1100..=0x115F | 0x231A..=0x231B | 0x2329..=0x232A | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615 | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
-        | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xA960..=0xA97F | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F004 | 0x1F0CF | 0x1F18E | 0x1F191..=0x1F19A | 0x1F200..=0x1F320 | 0x1F32D..=0x1F335 | 0x1F337..=0x1F37C | 0x1F37E..=0x1F393 | 0x1F3A0..=0x1F3CA | 0x1F3CF..=0x1F3D3 | 0x1F3E0..=0x1F3F0 | 0x1F3F4 | 0x1F3F8..=0x1F43E | 0x1F440 | 0x1F442..=0x1F4FC | 0x1F4FF..=0x1F53D | 0x1F54B..=0x1F54E | 0x1F550..=0x1F567 | 0x1F57A | 0x1F595..=0x1F596 | 0x1F5A4 | 0x1F5FB..=0x1F64F | 0x1F680..=0x1F6C5 | 0x1F6CC | 0x1F6D0..=0x1F6D2 | 0x1F6D5..=0x1F6D7 | 0x1F6DC..=0x1F6DF | 0x1F6EB..=0x1F6EC | 0x1F6F4..=0x1F6FC | 0x1F7E0..=0x1F7EB | 0x1F7F0 | 0x1F90C..=0x1F93A | 0x1F93C..=0x1F945 | 0x1F947..=0x1F9FF | 0x1FA70..=0x1FAFF | 0x20000..=0x3FFFD) { 2 } else { 1 }
-}
+/// The letters with two cells, from and to: as conhost 10.0.26100 counts them, measured one by one (see the test `as_conhost_counts`)
+const TWO: [(u32, u32); 121] = [
+    (0x1100, 0x115F), (0x231A, 0x231B), (0x2329, 0x232A), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3), (0x25FD, 0x25FE), (0x2614, 0x2615), (0x2648, 0x2653), (0x267F, 0x267F), (0x2693, 0x2693), (0x26A1, 0x26A1), (0x26AA, 0x26AB), (0x26BD, 0x26BE), (0x26C4, 0x26C5), (0x26CE, 0x26CE), (0x26D4, 0x26D4), (0x26EA, 0x26EA), (0x26F2, 0x26F3), (0x26F5, 0x26F5), (0x26FA, 0x26FA), (0x26FD, 0x26FD), (0x2705, 0x2705), (0x270A, 0x270B), (0x2728, 0x2728), (0x274C, 0x274C), (0x274E, 0x274E), (0x2753, 0x2755), (0x2757, 0x2757), (0x2795, 0x2797), (0x27B0, 0x27B0), (0x27BF, 0x27BF), (0x2B1B, 0x2B1C), (0x2B50, 0x2B50), (0x2B55, 0x2B55),
+    (0x2E80, 0x2E99), (0x2E9B, 0x2EF3), (0x2F00, 0x2FD5), (0x2FF0, 0x2FFB), (0x3000, 0x303E), (0x3041, 0x3096), (0x3099, 0x30FF), (0x3105, 0x312F), (0x3131, 0x318E), (0x3190, 0x31E3), (0x31F0, 0x321E), (0x3220, 0x3247), (0x3250, 0x4DBF), (0x4E00, 0xA48C), (0xA490, 0xA4C6), (0xA960, 0xA97C), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE10, 0xFE19), (0xFE30, 0xFE52), (0xFE54, 0xFE66), (0xFE68, 0xFE6B), (0xFF01, 0xFF60), (0xFFE0, 0xFFE6), (0x16FE0, 0x16FE4), (0x16FF0, 0x16FF1), (0x17000, 0x187F7), (0x18800, 0x18CD5), (0x18D00, 0x18D08), (0x1AFF0, 0x1AFF3), (0x1AFF5, 0x1AFFB), (0x1AFFD, 0x1AFFE), (0x1B000, 0x1B122), (0x1B132, 0x1B132), (0x1B150, 0x1B152), (0x1B155, 0x1B155), (0x1B164, 0x1B167), (0x1B170, 0x1B2FB),
+    (0x1F004, 0x1F004), (0x1F0CF, 0x1F0CF), (0x1F18E, 0x1F18E), (0x1F191, 0x1F19A), (0x1F1E6, 0x1F202), (0x1F210, 0x1F23B), (0x1F240, 0x1F248), (0x1F250, 0x1F251), (0x1F260, 0x1F265), (0x1F300, 0x1F320), (0x1F32D, 0x1F335), (0x1F337, 0x1F37C), (0x1F37E, 0x1F393), (0x1F3A0, 0x1F3CA), (0x1F3CF, 0x1F3D3), (0x1F3E0, 0x1F3F0), (0x1F3F4, 0x1F3F4), (0x1F3F8, 0x1F43E), (0x1F440, 0x1F440), (0x1F442, 0x1F4FC), (0x1F4FF, 0x1F53D), (0x1F54B, 0x1F54E), (0x1F550, 0x1F567), (0x1F57A, 0x1F57A), (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4), (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5), (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D7), (0x1F6DC, 0x1F6DF), (0x1F6EB, 0x1F6EC), (0x1F6F4, 0x1F6FC), (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F93A), (0x1F93C, 0x1F945), (0x1F947, 0x1F9FF), (0x1FA70, 0x1FA7C), (0x1FA80, 0x1FA88), (0x1FA90, 0x1FABD), (0x1FABF, 0x1FAC5), (0x1FACE, 0x1FADB), (0x1FAE0, 0x1FAE8), (0x1FAF0, 0x1FAF8), (0x20000, 0x2FFFD), (0x30000, 0x3FFFD),
+];
+/// Cells a letter takes. conhost writes the screen of a program anew for us and counts every letter by itself, so signs that sit on another one take a cell as well: ⚠ with U+FE0F are two, a family of three is eight.
+pub fn wide(c: char) -> usize { let n = c as u32; if n >= TWO[0].0 && TWO.get(TWO.partition_point(|r| r.1 < n)).is_some_and(|r| r.0 <= n) { 2 } else { 1 } }
+/// Signs that change the letter before them
+fn sits(c: char) -> bool { let n = c as u32; n == 0xAD || n >= 0x300 && (crate::ui::field::joined(c) || matches!(n, 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0xE0100..=0xE01EF | 0x1160..=0x11FF)) }
 /// The line letters of old terminals
 fn drawn(c: char) -> char { match c { '`' => '◆', 'a' => '▒', 'f' => '°', 'g' => '±', 'j' => '┘', 'k' => '┐', 'l' => '┌', 'm' => '└', 'n' => '┼', 'o' => '⎺', 'p' => '⎻', 'q' => '─', 'r' => '⎼', 's' => '⎽', 't' => '├', 'u' => '┤', 'v' => '┴', 'w' => '┬', 'x' => '│', 'y' => '≤', 'z' => '≥', '{' => 'π', '|' => '≠', '}' => '£', '~' => '·', c => c } }
 
@@ -77,8 +80,8 @@ impl Term {
     fn row(&mut self) -> &mut Line { let y = self.at.y; &mut self.rows[y] }
     /// At least `n` cells
     fn reach(l: &mut Line, n: usize) { if l.cells.len() < n { l.cells.resize(n, EMPTY); } }
-    /// Half of a wide letter is nothing: it goes as a whole
-    fn tear(l: &mut Line, x: usize) { if l.cells.get(x).is_some_and(|c| c.pen.marks & REST != 0) { let b = Cell::blank(l.cells[x].pen); if x > 0 { l.cells[x - 1] = b; } l.cells[x] = b; } }
+    /// Half of a wide letter is nothing: it goes as a whole. Signs are no half, `knit` looks after them.
+    fn tear(l: &mut Line, x: usize) { if l.cells.get(x).is_some_and(|c| c.pen.marks & REST != 0 && c.c == ' ' as u32) { let b = Cell::blank(l.cells[x].pen); if x > 0 { l.cells[x - 1] = b; } l.cells[x] = b; } }
 
     pub fn feed(&mut self, data: &[u8]) {
         let mut l = data;
@@ -159,14 +162,16 @@ impl Term {
     fn put(&mut self, c: char) {
         let c = if self.at.lines[self.at.shift] { drawn(c) } else { c };
         let n = wide(c);
-        if n == 0 { return self.sit(c); }
         if self.at.late && self.wraps { self.row().wraps = true; self.at.x = 0; self.down(); }
-        if self.at.x + n > self.w { if !self.wraps { self.at.x = self.w - n; } else { self.row().wraps = true; self.at.x = 0; self.down(); } }
+        if self.at.x + n > self.w { if !self.wraps { self.at.x = self.w - n; } else { self.wipe(self.at.y, self.at.x, self.w); self.row().wraps = true; self.at.x = 0; self.down(); } }
         self.last = Some(c);
         let (x, w, insert, mut pen) = (self.at.x, self.w, self.insert, self.at.pen);
         let l = self.row();
         Term::reach(l, x + n);
-        if insert { for _ in 0..n { l.cells.insert(x, EMPTY); } l.cells.truncate(w); }
+        // Few letters have signs, and only they need a look at the cells around
+        let rest = |x: usize| l.cells.get(x).is_some_and(|c| c.pen.marks & REST != 0);
+        let near = insert || sits(c) || rest(x) || rest(x + n) || x > 0 && l.cells[x - 1].c == JOINER as u32;
+        if insert { Term::tear(l, x); for _ in 0..n { l.cells.insert(x, EMPTY); } Term::tear(l, w); l.cells.truncate(w); }
         Term::tear(l, x);
         Term::tear(l, x + n);
         if n == 2 { pen.marks |= WIDE; }
@@ -175,19 +180,48 @@ impl Term {
         l.wraps = false;
         self.at.late = x + n >= w;
         self.at.x = (x + n).min(w - 1);
+        if near { self.knit(self.at.y, x, if insert { w } else { x + n }); }
     }
-    /// A sign on the letter before
-    fn sit(&mut self, c: char) {
-        let (y, late) = (self.at.y, self.at.late);
-        let mut x = if late { self.at.x } else if self.at.x > 0 { self.at.x - 1 } else { return };
-        if self.rows[y].cells.get(x).is_some_and(|c| c.pen.marks & REST != 0) { x = x.saturating_sub(1); }
-        let Some(cell) = self.rows[y].cells.get(x).copied() else { return };
-        let mut s = String::new();
-        self.letter(&cell, &mut s);
-        if s.chars().count() > 12 { return; }
-        s.push(c);
-        let n = self.many.iter().position(|m| *m == s).unwrap_or_else(|| { if self.many.len() < 60_000 { self.many.push(s); } self.many.len() - 1 });
-        self.rows[y].cells[x].c = MANY + n as u32;
+    /// The letter that a cell takes by itself
+    fn own(&self, c: &Cell) -> char { if c.c >= MANY { self.many.get((c.c - MANY) as usize).and_then(|s| s.chars().next()).unwrap_or('?') } else { char::from_u32(c.c).unwrap_or('?') } }
+    /// Puts letters and their signs together again, around cells that were changed: the first cell gets the whole of it, the others only keep their places
+    fn knit(&mut self, y: usize, from: usize, to: usize) {
+        // Between the letter and `from` there may be the two cells of one that was torn
+        let mut at = from.saturating_sub(2);
+        while at > 0 && self.rows[y].cells.get(at).is_some_and(|c| c.pen.marks & REST != 0) { at -= 1; }
+        let (mut s, mut x) = (String::new(), at);
+        loop {
+            let cell = self.rows[y].cells.get(x).copied();
+            let (c, rest) = cell.map_or((' ', false), |c| (self.own(&c), c.pen.marks & REST != 0));
+            let half = rest && c == ' ';
+            // Pictures with a joiner between them are one
+            let on = half || sits(c) || c >= '\u{2190}' && s.ends_with(JOINER) && s.starts_with(|c| c >= '\u{2190}');
+            if !on {
+                self.name(y, at, &s);
+                if cell.is_none() || x > to && !rest { return; }
+                s.clear();
+                at = x;
+            }
+            if !on || !half && !s.is_empty() && s.chars().count() <= 12 { s.push(c); }
+            let cell = &mut self.rows[y].cells[x];
+            cell.c = c as u32;
+            cell.pen.marks = cell.pen.marks & !(WIDE | REST) | if on { REST } else if wide(c) == 2 { WIDE } else { 0 };
+            x += 1;
+        }
+    }
+    /// Gives a cell a letter with all its signs
+    fn name(&mut self, y: usize, x: usize, s: &str) {
+        let Some(c) = s.chars().next() else { return };
+        let mut n = c as u32;
+        if s.len() > c.len_utf8() {
+            // The last ones are the likely ones. When there are too many, the signs are left out.
+            let k = self.many.iter().rposition(|m| m == s).or_else(|| (self.many.len() < 60_000).then(|| { self.many.push(s.into()); self.many.len() - 1 }));
+            if let Some(k) = k { n = MANY + k as u32; }
+        }
+        let cell = &mut self.rows[y].cells[x];
+        cell.c = n;
+        // Signs that make a picture of it, which needs the room
+        if c != ' ' && s.contains(['\u{FE0F}', '\u{20E3}']) { cell.pen.marks |= WIDE; }
     }
 
     fn escape(&mut self, c: char) {
@@ -201,7 +235,7 @@ impl Term {
             'D' => self.down(), 'E' => { self.at.x = 0; self.down(); }
             'M' => { self.at.late = false; if self.at.y == self.top { self.back(1); } else { self.at.y = self.at.y.saturating_sub(1); } }
             'H' => { let (x, w) = (self.at.x, self.w); self.set_tabs(w); self.tabs[x] = true; }
-            'c' => { let (w, h, most, real) = (self.w, self.h, self.most, self.real); let (past, gone) = (std::mem::take(&mut self.past), self.gone); *self = Term { past, gone, real, ..Term::new(w, h, most) }; }
+            'c' => { let (w, h, most, real) = (self.w, self.h, self.most, self.real); let (past, gone, many, links) = (std::mem::take(&mut self.past), self.gone, /* the lines above still name them */ std::mem::take(&mut self.many), std::mem::take(&mut self.links)); *self = Term { past, gone, real, many, links, ..Term::new(w, h, most) }; }
             '=' => self.keypad = true, '>' => self.keypad = false,
             _ => {}
         }
@@ -237,9 +271,10 @@ impl Term {
             },
             (0 | b'?', 0, 'K') => match self.params[0].0 { 0 => self.wipe(self.at.y, self.at.x, w), 1 => self.wipe(self.at.y, 0, self.at.x + 1), 2 => self.wipe(self.at.y, 0, w), _ => {} },
             (0, 0, 'X') => self.wipe(self.at.y, self.at.x, self.at.x + n),
-            (0, 0, '@') => { let x = self.at.x; let l = self.row(); if l.cells.len() > x { Term::tear(l, x); for _ in 0..n.min(w - x) { l.cells.insert(x, blank); } l.cells.truncate(w); } }
+            (0, 0, '@') => { let x = self.at.x; let l = self.row(); if l.cells.len() > x { Term::tear(l, x); for _ in 0..n.min(w - x) { l.cells.insert(x, blank); } Term::tear(l, w); l.cells.truncate(w); self.knit(self.at.y, x, w); } }
             (0, 0, 'P') => { let x = self.at.x; let l = self.row(); if l.cells.len() > x { Term::tear(l, x); let to = (x + n).min(l.cells.len()); Term::tear(l, to); l.cells.drain(x..to); }
-                if blank != EMPTY { Term::reach(l, w - n.min(w - x)); l.cells.resize(w, blank); } }
+                if blank != EMPTY { Term::reach(l, w - n.min(w - x)); l.cells.resize(w, blank); }
+                self.knit(self.at.y, x, x); }
             (0, 0, 'L' | 'M') if (self.top..=self.low).contains(&self.at.y) => { let y = self.at.y; self.at.x = 0; for _ in 0..n.min(self.low + 1 - y) { if c == 'L' { self.rows.remove(self.low); self.rows.insert(y, Line::default()); } else { self.rows.remove(y); self.rows.insert(self.low, Line::default()); } } }
             (0, 0, 'S') => self.up(n), (0, 0, 'T') => self.back(n),
             (0, 0, 'b') => if let Some(c) = self.last { for _ in 0..n.min(w * h) { self.put(c); } },
@@ -265,10 +300,11 @@ impl Term {
         if to >= w { l.wraps = false; }
         Term::tear(l, from);
         Term::tear(l, to);
-        if b == EMPTY && to >= l.cells.len() { return l.cells.truncate(from); }
+        if b == EMPTY && to >= l.cells.len() { l.cells.truncate(from); return self.knit(y, from, from); }
         let to = to.min(w);
         Term::reach(l, to);
         if from < to { l.cells[from..to].fill(b); }
+        self.knit(y, from, to);
     }
     fn mode(&mut self, n: u32, on: bool) {
         match n {
@@ -340,7 +376,7 @@ impl Term {
         }
         self.rows.resize(h, Line::default());
         (self.w, self.h, self.top, self.low) = (w, h, 0, h - 1);
-        for l in &mut self.rows { l.cells.truncate(w); }
+        for y in 0..h { let l = &mut self.rows[y]; Term::tear(l, w); l.cells.truncate(w); self.knit(y, w, w); }
         self.at.x = self.at.x.min(w - 1);
         self.at.y = self.at.y.min(h - 1);
         self.at.late = false;
