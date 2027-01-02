@@ -12,8 +12,8 @@
 11 ICON "cord.ico"
 1 24 "hyper.manifest"
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,1,0,0
-PRODUCTVERSION 2,1,0,0
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,11 +22,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "swung-dev"
-      VALUE "FileDescription", "Hyper"
-      VALUE "FileVersion", "2.1.0"
+      VALUE "FileDescription", "Hyper-Suite"
+      VALUE "FileVersion", "1.0.0"
       VALUE "LegalCopyright", "Copyright (c) 2026 swung-dev, MIT licence"
-      VALUE "ProductName", "Hyper"
-      VALUE "ProductVersion", "2.1.0"
+      VALUE "ProductName", "Hyper-Suite"
+      VALUE "ProductVersion", "1.0.0"
       VALUE "OriginalFilename", "HyperDesktop.exe"
     END
   END

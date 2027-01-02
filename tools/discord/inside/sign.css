@@ -1,0 +1,3 @@
+/* hCord's own name where Discord's would stand. Also there when our design is off. "@signin.logoWithText" is a part of Discord, see `page.js`. */
+@signin.logoWithText { display: none !important; }
+@signin.characterBackground::after { content: "hCord"; position: fixed; left: 48px; top: 44px; font: 650 24px "Segoe UI Variable Display", "Segoe UI", sans-serif; color: #fff; opacity: .7; }

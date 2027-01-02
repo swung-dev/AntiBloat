@@ -1,37 +1,65 @@
 #![windows_subsystem = "windows"]
+#[path = "../tools/wallpaper/mod.rs"]
 mod alive;
+#[path = "../tools/clip/mod.rs"]
 mod hclip;
+#[path = "../tools/soundboard/mod.rs"]
 mod board;
+#[path = "../tools/capture/mod.rs"]
 mod capture;
+#[path = "../shared/config.rs"]
 mod config;
+#[path = "../tools/discord/mod.rs"]
 mod cord;
+#[path = "../tools/debloat/mod.rs"]
 mod debloat;
+#[path = "../tools/files/mod.rs"]
 mod files;
+#[path = "../tools/music/mod.rs"]
 mod music;
+#[path = "../tools/capture/film.rs"]
 mod film;
+#[path = "../tools/browser/mod.rs"]
 mod fox;
 #[cfg(test)]
+#[path = "../shared/monkey.rs"]
 mod monkey;
+#[path = "../shared/install.rs"]
 mod install;
+#[path = "../tools/notepad/mod.rs"]
 mod notepad;
+#[path = "../tools/settings/mod.rs"]
 mod settings;
+#[path = "../tools/desktop/mod.rs"]
 mod shell;
+#[path = "../shared/sys/mod.rs"]
 mod sys;
+#[path = "../tools/task-manager/mod.rs"]
 mod tasks;
+#[path = "../shared/templates.rs"]
 mod templates;
+#[path = "../tools/terminal/mod.rs"]
 mod term;
+#[path = "../shared/ui/mod.rs"]
 mod ui;
+#[path = "../tools/viewer/mod.rs"]
 mod viewer;
+#[path = "../shared/waiting.rs"]
 mod waiting;
+#[path = "../shared/was.rs"]
 mod was;
+#[path = "../tools/browser/web.rs"]
 mod web;
 
 pub fn log(line: &str) {
     use std::io::Write;
     // Tests must not write to the user's log
     if DRY { return println!("{line}"); }
-    let p = config::home().join("log.txt");
-    let _ = std::fs::create_dir_all(config::home());
+    // With more rights than the user nothing is written where the user could have put a link to somewhere else
+    let (dir, above) = if sys::rights().above { (debloat::journal::folder(), true) } else { (config::home(), false) };
+    if above && !sys::of_admins(&dir) { return; }
+    let p = dir.join("log.txt");
+    if !above { let _ = std::fs::create_dir_all(&dir); }
     if p.metadata().is_ok_and(|m| m.len() > 256 << 10) { let _ = std::fs::rename(&p, p.with_extension("old.txt")); }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{} {line}", stamp()); }
 }
@@ -86,16 +114,35 @@ fn first(name: &str) -> bool {
     unsafe { CreateMutexW(None, true, &::windows::core::HSTRING::from(name)).is_ok_and(|_| GetLastError() != ERROR_ALREADY_EXISTS) }
 }
 
+/// There is one desktop at a time. Whoever switches it off and on again has the next one waiting here until the last one has put everything back, up to `ms`. The guard waits in the same line.
+pub fn turn(name: &str, ms: u32) -> Option<Turn> {
+    use ::windows::Win32::{Foundation::*, System::Threading::*};
+    unsafe {
+        let m = CreateMutexW(None, false, &::windows::core::HSTRING::from(name)).ok()?;
+        if matches!(WaitForSingleObject(m, ms), WAIT_OBJECT_0 | WAIT_ABANDONED) { Some(Turn(m)) } else { let _ = CloseHandle(m); None }
+    }
+}
+pub struct Turn(::windows::Win32::Foundation::HANDLE);
+impl Drop for Turn { fn drop(&mut self) { unsafe { let _ = ::windows::Win32::System::Threading::ReleaseMutex(self.0); let _ = ::windows::Win32::Foundation::CloseHandle(self.0); } } }
+/// Name of the turn of the desktop
+pub const SHELL: &str = "Hyper.Shell";
+
 fn main() {
     use ::windows::Win32::UI::HiDpi::*;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |n: usize| args.get(n).map(String::as_str).unwrap_or("");
+    // Before anything else: with more rights than the user, libraries only come from Windows' own folder. Not for the usual windows, because extensions of other programs in the menus of Files look in their own folders.
+    if sys::rights().above || matches!(arg(0), "--engine" | "--keep" | sys::composer::WORD) || sys::care::WORDS.contains(&arg(0)) || sys::driver::WORDS.contains(&arg(0)) { unsafe { use ::windows::Win32::System::LibraryLoader::*; if SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32).is_err() { std::process::exit(1); } } }
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
     unsafe { ::windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(crashed)); }
-    std::panic::set_hook(Box::new(|i| log(&format!("stopped: {i}"))));
+    // Where, and only the words that are written in the program: others can hold a text or a name of the user
+    std::panic::set_hook(Box::new(|i| log(&format!("stopped at {}: {}", i.location().map_or(String::new(), |l| format!("{}:{}", l.file(), l.line())), i.payload().downcast_ref::<&str>().unwrap_or(&"")))));
     match arg(0) {
         "--guard" => sys::taskbar::guard(arg(1).parse().unwrap_or(0), arg(2).parse().unwrap_or(0)),
-        "--install" => if let Err(e) = install::install() { log(&format!("install: {e}")) },
+        "--install" => install::run(),
+        // The installed one takes over, when the window that has installed it is gone
+        // A new version can draw the pointers in another way
+        "--installed" => { install::settled(); if sys::pointers::worn() { sys::look::pointers(); } open(""); }
         "--uninstall" => install::uninstall(),
         "--settings" => settings::run(arg(1)),
         "--follow" => for a in sys::follow::all().iter().filter(|a| a.name.eq_ignore_ascii_case(arg(1)) || arg(1) == "all" && !matches!(a.how, sys::follow::How::Discord(_))) { let r = if a.on == Some(true) { Ok(()) } else { sys::follow::set(a, true) }; log(&format!("follow {}: {}", a.name, r.err().unwrap_or("yes".into()))); },
@@ -113,30 +160,68 @@ fn main() {
         "--consoles" => sys::consoles::run(arg(1), arg(2)),
         "--wallpaper" => alive::run(),
         "--capture" => capture::run(arg(1)),
-        "--engine" => debloat::engine::run(arg(1)),
+        "--engine" => { let _me = sys::care::hold(); debloat::engine::run(arg(1)); sys::care::renew(); }
         "--keep" => debloat::keep::run(arg(1)),
         "--allow" => waiting::allow(),
         "--allowed" => waiting::allowed(),
         "--put" => { waiting::bring(); }
+        sys::composer::WORD => std::process::exit(sys::composer::end()),
+        sys::care::LOOK => sys::care::run(arg(1)),
+        w if sys::care::WORDS.contains(&w) => std::process::exit(sys::care::set(w)),
+        w if sys::driver::WORDS.contains(&w) => std::process::exit(sys::driver::elevated(w, arg(1))),
         "--restore" => { sys::explorer::ensure(); sys::taskbar::restore(); sys::look::restore(); if config::cfg().on("desk_icons") { sys::explorer::icons_now(true); } }
         "--report" => ui::win::post(ui::win::hub(), shell::REPORT, 0, 0),
         "--quit" => ui::win::post(ui::win::hub(), shell::QUIT, 0, 0),
-        "" | "--again" => {
-            // Not `ourselves`: this process would be gone before its thread has started anything
-            if !first("Hyper.Shell") { if let Ok(me) = std::env::current_exe() { sys::start_now(&me.to_string_lossy(), "--settings", None, false); } return; }
-            shell::run(arg(1).parse().unwrap_or(0));
-            std::process::exit(0);
-        }
+        "" | "--desktop" | "--again" => open(&args.join(" ")),
         other => log(&format!("unknown: {other}")),
     }
+    sys::begun();
+}
+
+/// Without a word: the desktop if it is switched on, otherwise the first page of the settings. `--desktop` is what starts with Windows, and `--again n` the way back after a crash: both do nothing if it is switched off.
+fn open(how: &str) {
+    install::tidy();
+    if !config::cfg().on("desktop") { if how.is_empty() { settings::run(""); } return; }
+    // It runs already, so somebody is looking for the settings. They get a process of their own: this one would hold on to the name of the desktop.
+    let Some(_mine) = turn(SHELL, if how.is_empty() { 0 } else { 20_000 }) else { if how.is_empty() && let Ok(me) = std::env::current_exe() { sys::start_now(&me.to_string_lossy(), "--settings", None, false); } return; };
+    shell::run(how.strip_prefix("--again ").and_then(|n| n.parse().ok()).unwrap_or(0));
+    sys::begun();
+    std::process::exit(0);
 }
 
 #[cfg(test)]
 mod tests {
+    /// Off and on again in one go: the second one waits for the end of the first, also when that one just breaks
+    #[test]
+    fn one_desktop_after_the_other() {
+        use std::{sync::mpsc::channel, thread, time::{Duration, Instant}};
+        let name = format!("Hyper.Test.Turn.{}", std::process::id());
+        for breaks in [false, true] {
+            let ((told, there), own) = (channel(), name.clone());
+            let first = thread::spawn(move || { let t = super::turn(&own, 0).unwrap(); told.send(()).unwrap(); thread::sleep(Duration::from_millis(300)); if breaks { std::mem::forget(t); } });
+            there.recv().unwrap();
+            assert!(super::turn(&name, 0).is_none(), "the desktop is there");
+            let since = Instant::now();
+            assert!(super::turn(&name, 5000).is_some() && since.elapsed().as_millis() >= 200);
+            first.join().unwrap();
+        }
+    }
+    /// Every library the program names has to come from Windows' own folder, see build.rs
+    #[test]
+    fn libraries_come_from_windows() {
+        use ::windows::Win32::System::{LibraryLoader::GetModuleHandleW, SystemServices::IMAGE_DOS_HEADER, Diagnostics::Debug::*};
+        unsafe {
+            let base = GetModuleHandleW(None).unwrap().0 as *const u8;
+            let nt = &*(base.add((*(base as *const IMAGE_DOS_HEADER)).e_lfanew as usize) as *const IMAGE_NT_HEADERS64);
+            let at = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG.0 as usize].VirtualAddress as usize;
+            assert!(at > 0);
+            assert_eq!((*(base.add(at) as *const IMAGE_LOAD_CONFIG_DIRECTORY64)).DependentLoadFlags, 0x800);
+        }
+    }
     /// Windows takes some questions as questions about where the PC is, and shows a prompt: the location itself, and the Wi-Fi networks nearby.
     #[test]
     fn nothing_asks_where_the_pc_is() {
-        let mut todo = vec![std::path::PathBuf::from("src")];
+        let mut todo: Vec<std::path::PathBuf> = ["src", "shared", "tools"].iter().map(Into::into).collect();
         let mut files = 0;
         while let Some(d) = todo.pop() { for f in std::fs::read_dir(d).unwrap().flatten() {
             let p = f.path();

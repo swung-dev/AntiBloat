@@ -61,7 +61,6 @@
       const m = JSON.parse(e.data);
       if (m.do === "like") { Player.toggleHeart(); setTimeout(song, 500); setTimeout(song, 1500); }
       else if (m.do === "jump") jump(m);
-      else if (m.do === "play") Player.play();
       else if (m.do === "volume") Player.setVolume(Math.min(1, Math.max(0, m.at)));
       else if (m.do === "mute") { Player.setMute(!!m.on); setTimeout(volume, 150); }
       else if (m.do === "words") { words = m.on; lyrics(); }

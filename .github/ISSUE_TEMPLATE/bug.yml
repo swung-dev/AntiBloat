@@ -19,9 +19,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Hyper version
+      label: Version of Hyper-Suite
       description: Bottom left in the settings
-      placeholder: 1.41.0
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input
@@ -41,5 +41,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: Last lines of %APPDATA%\Hyper Desktop\log.txt. Remove anything private.
+      description: Last lines of %APPDATA%\Hyper Desktop\log.txt. It holds no names of files, but have a look before you send it.
       render: text

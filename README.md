@@ -1,479 +1,385 @@
-<div align="center">
+# Hyper-Suite
 
-<img src="assets/hyper.png" width="96" alt="">
+Hyper-Suite takes ads, tracking and unwanted apps out of Windows, can undo it, and brings a set of small, light tools along.
 
-# Hyper
+![The first page of Hyper-Suite: choose a level, see what will change](docs/images/home.png)
 
-*Until 1.45 this was AntiBloat.*
+**Contents:** [What it does](#what-it-does-and-what-it-never-touches) · [Tools](#the-tools) · [Quick start](#quick-start) · [How to use each tool](#how-to-use-each-tool) · [Undo](#how-to-undo-everything) · [Requirements](#what-you-need) · [Privacy](#privacy) · [Measured](#how-much-it-uses) · [Problems](#problems-and-what-helps) · [Build](#build-it-yourself) · [Licence](#licence-and-credits)
 
-A lightweight desktop shell and debloater for Windows 11. One exe, about 6 MB.
+## What it does, and what it never touches
 
-[![Release](https://img.shields.io/github/v/release/swung-dev/Hyper?color=111111&label=release)](https://github.com/swung-dev/Hyper/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/swung-dev/Hyper/total?label=downloads)](https://github.com/swung-dev/Hyper/releases)
-[![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+New Windows PCs come with a lot that nobody asked for: ads in Start, apps that install themselves, reports to Microsoft, AI buttons, and programs that run in the background all day. The main part of Hyper-Suite, the **debloater**, turns that off.
 
-[Install](#install) · [Debloat entries](docs/DEBLOAT.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
+- You see every change before it is made. You can leave out any line.
+- The value from before is written down first. Undo brings back exactly that value.
+- Every line says what it does and what you lose.
 
-<img src="docs/images/desktop.jpg" alt="Desktop with the Music page open">
+It never touches the firewall, signing in, your internet connection, audio or Bluetooth. No level turns off Microsoft Defender, Windows Update or the Microsoft Store. If you want to do that against our advice, you have to pick it by hand, and what lowers your protection has to be confirmed twice.
 
-</div>
+It also promises no wonders. There is no "RAM cleaner" and no "registry cleaner" in it, because they do not help.
 
-Hyper replaces the taskbar and Start menu with its own bar, dock and launcher, and comes with a file manager, a text editor, an image viewer, a task manager, a terminal, a soundboard, a browser, a window for Discord, looks for Spotify and a clip recorder for games. The debloater removes ads, telemetry, AI features and preinstalled apps, and can undo every change.
+Beside the debloater it can look for a newer driver for your graphics card, and keep the drawing of Windows smooth. The rest are light tools for every day, such as a file manager and a notepad.
 
-It's written in Rust and uses Direct2D. There is no Electron, no account, and Hyper itself sends no telemetry. Only hBrowser and hCord use a web engine. It is loaded when you open one of them for the first time, and runs only while they are open.
+## The tools
 
-## Install
+Each tool opens on its own and is gone when you close its window. Hyper-Suite is one program file, and the part of hCord lies beside it in the download.
 
-### Build from source
+| Tool | What it is for | Administrator rights | Risk |
+|---|---|---|---|
+| **Debloater** | Takes ads, tracking, AI and unwanted apps out of Windows | Yes. Windows asks each time | Low with *Light* and *Recommended*. Higher levels take away things some people use |
+| **Clean up** | Deletes temporary files and caches | Only for files of Windows | Low. Deleted caches do not come back, your own files are not part of it |
+| **Graphics driver** | Finds a newer driver for the card in your PC and installs it | Yes. Windows asks | Medium. The screen goes black for some seconds. It makes a restore point first if that is turned on |
+| **Smooth screen** | Starts the drawing of Windows afresh when it has become slow. Off until you turn it on | Yes. Windows asks once | Low. In rare cases Windows signs you out |
+| **Files** | File manager with tabs and two sides | No | Low. Deleted files go to the Recycle Bin |
+| **Notepad** | Text and code, keeps unsaved tabs | No | None |
+| **Viewer** | Pictures, videos and music. Cuts and blurs clips | No | None. Your original stays as it is |
+| **Task Manager** | What runs, what it uses, why the PC is slow | Only if you want to end programs of the system | Medium. Ending a program loses what is not saved in it |
+| **Screenshot** | An area, a window or the whole screen, to draw on or to copy text from | No | None |
+| **hTerm** | A terminal with tabs | No, or yes if you ask for it | What you type decides |
+| **hClip** | Saves the last seconds of a game as a video | No | None |
+| **hBoard** | Plays sounds with keys, also into calls | No | None |
+| **hBrowser** | A private browser on Mozilla's engine | No | Low. Its engine is downloaded from Mozilla first, about 90 MB |
+| **[hCord](https://github.com/swung-dev/hCord)** | Discord as a client of its own, with your voice in stereo and 280 plugins. Comes along, ready in the Start menu | No | Medium. Discord's terms do not allow changed clients, and it may close an account for it |
+| **hMusic** | Gives your Spotify another look | No | Medium. Spotify does not support changed versions |
+| **Desktop** | A bar, a dock and a Start menu instead of the taskbar. Off until you turn it on | No | Low. The taskbar comes back when you turn it off |
 
-This is what I recommend, since the debloater changes system settings and you can read what it does first. SmartScreen also doesn't complain about something you built yourself.
+## Quick start
 
-```powershell
-winget install --exact --id Git.Git      # if you don't have Git
-git clone https://github.com/swung-dev/Hyper
-cd Hyper
-.\build.cmd -Install
-.\dist\HyperDesktop.exe
-```
+1. Open the [newest release](https://github.com/swung-dev/Hyper-Suite/releases/latest) and download `Hyper-Suite-1.0.0.zip`.
+2. Check that the download is the right one. Press Start, type `PowerShell`, open it, and enter these two lines:
 
-`build.cmd -Install` gets Rust and the C++ build tools through winget if they're missing. That is a download of several GB, so the first build takes a while. After that it's one to three minutes.
+   ```powershell
+   cd $HOME\Downloads
+   Get-FileHash .\Hyper-Suite-1.0.0.zip
+   ```
 
-To keep it, open Settings > Hyper > Install. This doesn't need admin rights. To update, run `git pull` and `.\build.cmd`, then install again.
+   The long line of letters and numbers has to be the same as the SHA-256 on the release page. Capital or small letters make no difference. If it is not the same, delete the file.
+3. Right-click the ZIP, choose **Extract All**, and open `HyperDesktop.exe` in the new folder.
+4. Windows may say "Windows protected your PC". [Here is why](#problems-and-what-helps). Click **More info**, then **Run anyway**.
+5. The page **Home** opens. Nothing has changed yet. Leave the level on **Light**. It only takes away ads, suggestions and reports, and nothing you use stops working.
+6. Click **See what will change**. Read the list. Take the tick off every line you want to keep as it is.
+7. Leave the tick at **Make a Windows restore point first**. It is a second way back that Windows itself keeps. If System Protection is off on your PC, the page says so and has a button to turn it on.
+8. Click **Start**. Windows asks for permission. Click **Yes**.
+9. Wait for the page **Done**. It lists what was changed and what was not possible, each read back from Windows. If it offers a restart, save your work first.
 
-`.\build.cmd -Test` runs the test suite before building. The tests run on a hidden desktop and don't change your system.
+That was the first safe cleanup. Use your PC for a few days. If you miss something, [undo it](#how-to-undo-everything). If all is well, you can try *Recommended* the same way.
 
-<details>
-<summary>Build problems</summary>
+To keep the program, click **Hyper-Suite** at the left and then **Install** at *Install on this PC*. It needs no administrator rights and starts nothing with Windows. All tools are in the Start menu after that, in the folder *Hyper-Suite*, and hCord is one of them.
 
-| Error | Fix |
-|---|---|
-| `winget` is not recognized | Install *App Installer* from the Microsoft Store, or install [Rust](https://rustup.rs) and the [Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (*Desktop development with C++*) manually |
-| Tools are still missing after `-Install` | Open a new terminal and run `.\build.cmd` again |
-| `linker link.exe not found` | The C++ workload is missing, run `.\build.cmd -Install` |
-| `rustc 1.x is not supported` | `rustup update` |
-| Access denied to `dist\HyperDesktop.exe` | It's still running. Right click the bar and quit |
+Only here for hCord? Skip steps 5 to 9. Install Hyper-Suite, open **hCord** from the Start menu, and go on with [its setup](#hcord).
 
-`cargo build --release` works too.
-</details>
+## How to use each tool
 
-### Download
+Open Hyper-Suite and click **Tools** at the left. Every tool has a button there. After installing, they are in the Start menu of Windows as well. All details, options and keys are in [docs/TOOLS.md](docs/TOOLS.md).
 
-Get the zip from the [latest release](https://github.com/swung-dev/Hyper/releases/latest), unpack it and run `HyperDesktop.exe`. It isn't signed, so SmartScreen will warn you: *More info* > *Run anyway*. The SHA-256 is in the release notes.
+### Debloater
 
-```powershell
-Get-FileHash .\Hyper-1.41.0.zip
-```
+![The list of changes before anything happens](docs/images/plan.png)
 
-Nothing is removed from Windows until you start the debloater yourself. If you quit Hyper, the normal taskbar comes back.
+1. Click **Debloat** at the left.
+2. Choose a level at the top. Each one includes the levels before it.
 
-## Debloater
+   | Level | Changes | What it covers |
+   |---|---|---|
+   | Light | 24 | Ads, suggestions and telemetry. Nothing you use stops working |
+   | Recommended | 60 more | Also AI, widgets and preinstalled apps that few people open |
+   | Strong | 38 more | Also background services and features that some people use |
+   | Maximum | 27 more | Also apps and comforts you may miss |
+   | Bare | 20 more | As little Windows as possible: also Edge, built-in apps, printing, shared folders and indexing. Some of it cannot be undone. Not for most people |
 
-<img src="docs/images/debloat.png" alt="Debloater" width="820">
+   Another 111 changes belong to no level. They are only made if you pick them by hand.
 
-There are [299 entries](docs/DEBLOAT.md). Pick a level, then change whatever you want:
+3. Or tick single changes. Each one says how risky it is and what you lose. Red text means that something can break.
+4. Go on as in steps 6 to 9 of the [quick start](#quick-start).
 
-| Level | |
-|---|---|
-| Light | Ads, suggestions, telemetry. No feature stops working |
-| Recommended | Also AI, widgets and preinstalled apps hardly anyone opens |
-| Strong | Also background services and features some people use |
-| Maximum | Also apps and conveniences you might miss |
-| X-Lite | As few processes as Windows allows, and they stay off: also Edge, the built-in apps, Gaming Services, printing, shared folders, indexing, Defender, SmartScreen, UAC and updates. Not recommended for most people |
+Changes that do not fit your version of Windows are not shown. Levels leave alone what you use: the print service if you have a printer, apps you have opened in the last half year, and apps that may hold work saved nowhere else, such as notes or an unfinished video. An app is removed for every account of the PC, so the list names those before you start. The full list is in [docs/DEBLOAT.md](docs/DEBLOAT.md).
 
-- Every entry says what you lose. Entries that can break something are red and need a second confirmation. Only X-Lite includes them.
-- The previous value of each setting is saved, and undo restores exactly that value.
-- Things you use are left alone, for example the Xbox services if you play Xbox games, or the print spooler if you have a printer.
-- What it switches off also stops right away: services, leftovers of removed apps and helper processes. Processes that Windows needs and programs with an open window are never ended.
-- Each change is read back after it was made. You get a list of what didn't work.
-- After a Windows update, Hyper tells you what came back. With X-Lite, a scheduled task also looks once after each sign-in, switches off again what Windows has switched on, and ends. It leaves your own settings, apps and protection alone, and removes itself when Hyper is gone.
-- The firewall and the update services are never touched. There's a test for that.
-- Defender's real-time protection, SmartScreen and UAC can be turned off and updates can be paused, but I recommend keeping all of them on. They need an extra confirmation, and a setup file can't include them. For Defender you have to turn off Tamper Protection in Windows Security yourself first.
+**Browsers** does the same for Edge, Chrome, Brave and Firefox. **Optimise** chooses for a goal: everyday use, games or a weak PC. **Startup** shows what starts with Windows. **Background** (under **Optimise**) shows what runs without a window: programs, and the services and tasks that other programs have left running. It looks at your PC and says for each one why nobody needs it here, for example because its program is gone, or because it is made for laptops. *Recommended* and higher levels take those along.
 
-<img src="docs/images/careful.png" alt="Second confirmation for red entries" width="820">
+### Clean up
 
-The settings come from Microsoft's [policy documentation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-configuration-service-provider), its [guidance on services](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services), and from comparing Win11Debloat, WinUtil, Sophia Script, RemoveWindowsAI, CrapFixer, privacy.sexy, Winhance, Optimizer, Atlas, ReviOS, SlimBrave Neo, BraveDebloater, Just the Browser and the feature list of X-Lite. Registry tweaks that only claim to improve performance aren't included.
+1. Click **Clean up**. It looks for temporary files, caches and old logs, and shows how much room each place takes.
+2. Tick what may go. Passwords, cookies and chats are never part of it.
+3. Click the button at the top. The result says how much was freed.
 
-### Browsers
+### Graphics driver
 
-<img src="docs/images/browsers.png" alt="The page Browsers with Edge, Chrome, Brave and Firefox" width="820">
+1. Click **This PC**, then **Graphics**. You see your card and the driver it has now.
+2. Click **Check now**. For cards of NVIDIA, NVIDIA is asked. For all others, Windows Update is asked, which has drivers of every maker.
+3. If there is a newer one, you can download and install it. Save your work and close games first: the screen flickers, and can be black for some seconds.
+4. If something looks wrong afterwards, restart the PC once. If that does not help, use the restore point.
 
-One page for Edge, Chrome, Brave and Firefox, with three levels:
+### Smooth screen
 
-- **Recommended:** no shopping offers, sponsored sites, surveys or "make this your default browser", no Copilot, Gemini, Leo or AI models on the disk, no usage data, and nothing keeps running after you close the browser
-- **Strong:** tabs you don't look at give their memory back, and Rewards, News, Talk and VPN offers of Brave go
-- **Maximum:** also the wallet of Brave, the menu on selected text, search in pictures and similar extras
+Windows has one process that draws everything on the screen (dwm.exe). When a PC runs for days, it can become slow, and dragging a window stutters.
 
-It uses the policies that the browsers have for this, like SlimBrave, Just the Browser and other tools do. Two things are different:
+1. Click **This PC**, then **Screens**.
+2. At **Keep the screen smooth by itself** choose **When it is slow** or **Every hour**. Windows asks for permission once.
 
-- **Secure DNS stays on.** Chrome and Edge switch it off as soon as any policy is set, and Firefox takes back the one Mozilla has switched on. Hyper writes down your mode and your server first, so nothing changes for you.
-- **Every policy is checked** against the current templates of Google, Microsoft and Brave. Policies that were removed, or that a browser ignores on private PCs, are not in the list.
+*When it is slow* looks for a second every half hour, and starts the drawing afresh when it has become slow and nobody has used the PC for 5 minutes. *Every hour* does it about once an hour, as soon as nobody has touched the PC for 20 seconds. The screen is black for a moment. Neither does it during a game, a video, a call or a film of hClip; the replay of hClip begins anew by itself. Your windows stay open. In rare cases Windows signs you out, and what was not saved is lost. Leave it off if you do not want that risk.
 
-A Brave wallet or Rewards account in use is left alone. Safe Browsing, updates, passwords, bookmarks and extensions are never touched.
+### Cursor
 
-### Optimize
+![The page Cursor with its shapes](docs/images/cursor.png)
 
-<img src="docs/images/optimize.png" alt="The page Optimize with the goal Games" width="820">
+1. Click **Look**, then **Cursor**.
+2. Choose a shape: a plus, a crosshair, a dot, a ring and others, or one of four arrows. It changes at once in all of Windows.
+3. Below, choose a colour, the outline and the size. **Your own file** takes a pointer (`.cur`, `.ani`) or a picture.
+4. **Yours** brings back what you had before.
 
-Instead of a level you pick a goal, and Hyper suggests the one that fits the PC:
+### Files
 
-| Goal | |
-|---|---|
-| Everyday | Fewer processes and less work in the background |
-| Games | Also Game Mode, the newer way to show games in a window, and no recording in the background |
-| Weak PC | For 8 GB of memory or less, or four threads: browsers give the memory of old tabs back, no effects |
+![Files](docs/images/files.png)
 
-All goals keep the number of processes low and make the scans of Defender quieter without switching anything off in it. What has a cost, such as memory integrity or hardware-accelerated GPU scheduling, is listed but never chosen for you.
+1. Open a folder at the left, or click the path at the top and type one.
+2. **Ctrl + T** opens a tab, **F8** shows two folders side by side.
+3. The right mouse button has everything else: copy, rename, pack, compare, find duplicates, show what takes the room.
+4. **Ctrl + Z** takes back moving, renaming and deleting.
 
-**Boost while you play** is off until you switch it on. While a game is in front:
+### Notepad
 
-- Programs behind it run at a lower priority, on the efficient cores if there are any, and Windows takes their memory first when it gets short
-- Windows uses its power mode "Best performance", if the PC is plugged in and has the Balanced plan
-- Programs that play or record sound, recorders, overlays, tools for mouse, keyboard and controller, and anti-cheat are left alone. The boost never touches the game, nor services or programs that run as administrator
-- What was there before is written down first. It comes back as soon as another window is in front, and after a crash at the next start
+![Notepad](docs/images/notepad.png)
 
-It is a part of the desktop and not a process of its own, so there is nothing more in the background. Not included, because I found no reliable measurement that shows a gain on current Windows: memory cleaners, network tweaks, timer resolution, `Win32PrioritySeparation` and "ultimate" power plans.
+1. Write. Tabs and unsaved text are still there the next time.
+2. **Ctrl + S** saves, **Ctrl + F** finds, **Ctrl + H** replaces.
+3. **Ctrl + Shift + P** lists everything it can do.
 
-There are also pages for leftovers of uninstalled programs, app permissions, autostart, and a setup file to repeat everything on another PC.
+### Viewer
 
-**Clean up** covers 20 places: temporary files, logs and old updates of Windows, caches of all browsers and of programs like Discord and Spotify, game launchers, driver installers, and downloads of npm, pip or cargo. Passwords, cookies, history and chats stay, programs that are open are left out, and crypto wallets and password managers are never touched. Your own files are never part of it. You can look through old installers, large files and duplicates yourself, and what you tick goes to the Recycle Bin. There's no registry cleaner, because those don't free anything worth the risk.
+![Viewer](docs/images/viewer.png)
 
-**Get apps** installs about 200 programs through winget, one by one or as a set (Basics, Gaming, Code, Create, AI). Claude and ChatGPT come with their command line tools, Claude Code and Codex.
+1. Open a picture, a video or a song in Files.
+2. The arrow keys show the next one. The mouse wheel zooms.
+3. In a video, press **X** to edit: drag over what nobody should see, or cut the start and the end. **Save a copy** writes a new file.
 
-## Desktop
+A blur can sometimes be made readable again. Use black for passwords, names and addresses.
 
-<img src="docs/images/templates.jpg" alt="The two templates: WinLix and Windows 11" width="820">
+### Task Manager
 
-- Two templates, WinLix and Windows 11, and room for your own (see below)
-- 20 colour themes, including Catppuccin, Nord, Gruvbox, Everforest, Rosé Pine, Tokyo Night and Dracula, and an accent colour of your own. A theme reaches everything, or only the accents if you want black to stay black. Your own accent only changes marks, switches and buttons
-- Bar at the top or bottom, whole, floating or in pieces, with the clock at the side or in the middle, media, tray, weather, load, or the output of your own script
-- Dock at the bottom or the sides, floating or from corner to corner, with previews, folders, unread counts and drag and drop
-- Dark and light mode by hand or by time, also for Windows and other apps
-- Live activities in the bar for timers, volume, file copies, and microphone or camera use
-- Window overview, Alt + Tab replacement, snap zones, hot corners
-- Scenes that switch look, volume, VPN and open apps together
-- Snipping tool: rectangle, window, whole screen or freehand, copied and saved at once, with an editor. Also OCR, colour picker, ruler and screen recording
-- Share your setup as one line of text
-- Settings in eleven areas, with a search that finds every option and debloat entry
+![Task Manager](docs/images/tasks.png)
 
-### Background
+1. *Processes* shows what runs and what it uses. Click a column to sort.
+2. To end a program, choose it and click **End**. Text that is not saved in it is lost.
+3. The page *Why is it slow* says in plain words what holds the PC up.
 
-<img src="docs/images/background.png" alt="The page Background with programs that nobody needs and programs you decide about" width="820">
+### Screenshot
 
-Every program that runs without a window, what it uses, and whether anybody needs it. **End** ends it once. **Keep closed** ends it whenever it has been quiet and without a window for ten minutes.
-
-**End what nobody needs by itself** does that for launchers without a game (Riot, Epic, EA, Ubisoft, GOG, Battle.net) and for leftovers of programs that are gone. It is off until you switch it on, waits while something is being downloaded, and does nothing while a game is open.
-
-Windows, services, programs that run as administrator, guards of games, virus scanners, what you hear, and what runs your scripts are never listed and never ended.
-
-### Templates
-
-| | |
-|---|---|
-| **WinLix** | Linux on Windows: a clear bar with music and load, code letters, no icons |
-| **Windows 11** | Icons in the middle of a frosted bar, Start above them, soft corners, and a wallpaper of its own |
-
-A template sets the bar, the dock, Start, colours, corners, material and font. Light or dark and your apps stay as they are. If it brings a wallpaper, yours is noted and comes back. You find them in Settings > Look > *Templates*, or type the name in Start.
-
-Everything can be changed afterwards. Save your own under a name, change it, or copy it as one line of text for another PC. *Go back* returns to what you had before you tried a template.
-
-### Wallpapers
-
-<img src="docs/images/walls.jpg" alt="Generated wallpapers: black hole, planet, rings, moon, liquid metal, silk, mountains, dunes, smoke, particles, ridges" width="820">
-
-Hyper can pick your wallpaper and change it every few minutes, hours or days. With the dark theme you get black ones, with the light theme white ones. Choose from 18 categories like anime, nature, space, cyberpunk, Japan or cars, or add your own search. The tags of each picture are checked, so that anime is anime and nature is nature. They come from [wallhaven.cc](https://wallhaven.cc), SFW only. If you'd rather stay offline, your graphics card draws eleven kinds of its own.
-
-Or pick one yourself: *Browse* shows the most liked pictures of each category, has a search, and keeps your favourites and the last twelve.
-
-Turn on *Animated* and they move. Pictures get depth that follows the pointer, and an effect that suits them: rain, snow, petals, embers, stars, fireflies, water, mist or neon. Generated ones are animated scenes. You can also play a video or a folder of videos.
-
-If you own Wallpaper Engine on Steam, what you have from its Workshop appears under *Browse*, sorted into the same categories. Videos play, and scenes are shown as a picture with an effect. Websites and programs as wallpapers aren't supported.
-
-All of this runs in its own process with 8 to 24 pictures a second, more only while the pointer moves it. It stands still while windows cover the desktop, in games, when the processor is busy, after three minutes without input, when the PC is locked and on battery.
-
-Your previous wallpaper is restored when you turn this off or quit.
-
-### Widgets
-
-<img src="docs/images/things.jpg" alt="Clock, weather, song with lyrics, photo and countdown on the wallpaper" width="820">
-
-Clock, song and lyrics, weather, calendar, load, photos, countdown, notes and an audio visualiser. All off by default.
-
-### Start
-
-<img src="docs/images/start.png" alt="Start as a calculator and emoji picker" width="820">
-
-| Input | Result |
-|---|---|
-| `15% of 80`, `5 ft in cm`, `14:30 + 95 min`, `days until 24 dec` | The answer, Enter copies it |
-| `10 min`, `pizza 12 min` | Timer |
-| `nord`, `tray icons`, `theme light` | Hyper's own settings |
-| `lock`, `next song`, `mute`, `restart` | Runs the command |
-| `:heart`, `:rocket`, `:euro` | Emoji and symbols |
-| `yt cats`, `gh rust`, `w berlin` | Web search |
-| `vpn malmö` | Changes the Mullvad location |
-| `note buy milk` | Quick note |
-| `clip`, `snip` | Clipboard history (off by default) and text snippets |
-
-### Music, Discord, Mullvad
-
-<img src="docs/images/music.png" alt="Music page with visualiser" width="620">
-
-The panel drops down from the bar. The Music page works with any player. With [Spicetify](https://spicetify.app) it also controls Spotify's volume and shows likes, queue and lyrics.
-
-<img src="docs/images/calls.png" alt="Two Discord calls in the panel" width="620">
-
-The Call page shows who is in your Discord call and lets you mute, deafen, leave or change someone's volume. It reads Discord's window through UI Automation, the interface screen readers use. No token is involved.
-
-<img src="docs/images/mullvad.png" alt="Mullvad page" width="620">
-
-If you use Mullvad, you can connect and switch locations without opening its app.
-
-## Apps
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/files.png" alt="Files"></td>
-<td width="50%"><img src="docs/images/notepad.png" alt="Notepad"></td>
-</tr>
-<tr>
-<td><b>Files</b>: as clear as File Explorer, with tabs, split view, groups that fold, selecting with the mouse, search, previews, undo, batch rename, duplicate finder, disk usage map</td>
-<td><b>Notepad</b>: over 40 languages, multiple cursors, regex search, command palette, Markdown preview, diff. Opens a 300 MB file in half a second and restores unsaved tabs</td>
-</tr>
-<tr>
-<td><img src="docs/images/tasks.png" alt="Task Manager"></td>
-<td><img src="docs/images/viewer.png" alt="Viewer"></td>
-</tr>
-<tr>
-<td><b>Task Manager</b>: everything Windows' has, plus network connections and a page that explains why the PC is slow</td>
-<td><b>Viewer</b>: images, video and music. Crop and compare pictures, blur and cut clips</td>
-</tr>
-</table>
-
-<img src="docs/images/space.png" alt="Disk usage map" width="820">
-
-### hBrowser
-
-<img src="docs/images/web.png" alt="hBrowser with its start page: a search field and the sites that are visited most" width="820">
-
-A browser for every day, in the look of everything else. It runs on Gecko, Mozilla's engine, in the version with long support. On the first start your PC loads it from Mozilla (90 MB, 320 MB on the disk). Hyper checks the signature, takes out what nobody needs (reports, the updater, the AI runtime) and puts its own part in. New versions come by themselves, once a day at most. hBrowser is not made or endorsed by Mozilla.
-
-- **Limits you set.** How much memory it may take, how many tabs are loaded, and how much of the processor. Tabs you don't look at go first and come back when you press them. A tab that plays, is in a call or has something typed in it stays. In a game all others rest.
-- **Ads, trackers and cookie banners** are blocked by uBlock Origin, which is loaded from Mozilla's store.
-- **How private** is one choice: *Everyday*, *Strict* or *Maximum*. Strict forgets a site a minute after you have closed it, keeps nothing of a page on the disk and never looks a name up unencrypted. Sites you sign in to are kept. Maximum also looks like everybody else, and turns off what attacks like to use.
-- **Leak Guard** stops pages from sending what you type to other companies before you press send. **Straight links** skip redirects that only count you. The **photo cleaner** takes place, time and camera out of pictures you upload. The **home network shield** keeps sites away from your router and your devices.
-- **Airlock** cuts one tab off from the internet while its page keeps working. The **privacy receipt** lists whom a page has contacted, and **Burn this site** erases everything about it. The **Glass box** lists every connection the browser itself makes.
-- **Spaces** have sign-ins of their own, for two accounts of one site, and if you like a proxy and a VPN lock.
-- **Hyper Private** keeps everything in memory, is black in screenshots and shared screens, and locks itself.
-- **Fingerprint** protection has four levels, and a lab shows what a site can read about your PC.
-- **Warnings** before it is too late: addresses that only look like one you know, downloads in disguise, commands a page has put into your clipboard, weak and leaked passwords.
-- **Ctrl + Alt + H** hides the browser and its sound at once. The same key brings it back after the sign-in of Windows.
-- **Find everything** with Ctrl + Alt + F, or say what to do: "close all youtube tabs", "focus 25 min", "save as pdf". The words are compared with a list on your PC, nothing is sent.
-- **My page, my rules**: hide parts of a site for good, change its size, width or colours, add styles and scripts of your own.
-- **Nothing gets lost**: typed text comes back, Ctrl + Alt + Z undoes what was closed or deleted, notes stay with their page.
-- **Save a page** as PDF, Markdown, EPUB or Excel, or as a screenshot with addresses and numbers covered.
-- Trick spotter, reminders before a trial ends, watched pages, focus with daily limits, night comfort, split view, peek, mouse gestures, a second account for a site, a mode for old computers, and sync through an encrypted folder of your own.
-- Sites never get your location. The engine's part for it is locked off. "Pretend" gives them a place you typed in.
-- Bring over bookmarks, history and more from Chrome, Brave, Edge, Opera, Vivaldi or Firefox. Extensions of Firefox work.
-
-Good to know:
-
-- It needs more memory than Brave as soon as many sites are open, because every site runs in a process of its own. The limits are there for that.
-- Passwords of other browsers have to be exported there as a CSV file first. They lock them to themselves.
-- Saved passwords, and cookies while the browser is closed, are locked with your Windows account. Export the passwords before you reset the password of that account.
-- Leak Guard finds plain, encoded and hashed text. It can't see what a page has garbled in a way of its own.
-- Names of sites are looked up encrypted at Quad9. You can choose Mullvad, Cloudflare or Windows instead.
-- Harmful sites are recognised by lists on your PC. For a program you download the engine asks Google, with its name, its address and a sum of it. One switch turns both off.
-- "Find what I read" is off until you switch it on, because it keeps the words of pages. "Never lose text" is on. Both are locked with your Windows account, and private windows are left out.
-- Watched pages are looked at without your sign-ins and without scripts, so pages that need those can't be watched.
-- Portable: put an empty file `portable.txt` beside HyperDesktop.exe and start `HyperDesktop.exe --web`. Nothing can be locked with an account then, so keep that stick safe.
-- Some films need DRM. The engine loads that part from Google when a site asks for it.
-
-### hCord
-
-<img src="docs/images/cord.png" alt="hCord with a made-up server: servers at the left, channels, a conversation and its people" width="820">
-
-Discord in our design and in a window of its own, without the Discord app. It runs on the engine of hBrowser with a profile of its own and shows Discord's own page. That is on purpose: clients that sign in by themselves can get your account closed.
-
-- **One calm look.** Cards instead of lines, one title bar instead of two, our letters, and your accent instead of blue. It follows the colours of Hyper, light and dark.
-- **Without the shop.** Gifts, stickers, Nitro, quests, boosts and windows that point at new features are hidden. GIFs, emoji, threads, forums, calls and all settings stay.
-- Stays beside the clock when you close it, and gives most of its memory back there. The icon tells how many messages are unread and whether you are muted.
-- Ctrl + Shift + M mutes and Ctrl + Shift + D deafens from every program, but only while you are in a call.
-- **Your voice in stereo**, if you like: two channels, at least 128 kbit/s, without echo cancelling, noise filter and automatic volume. Discord's page does the same by itself when a screen is shared with sound. Wear headphones, or the others hear themselves. No file of Discord is changed.
-- Discord's reports about how you use it are stopped. Links open in your browser.
-- On request it is black in shared screens and screenshots, or opens PTB or Canary. All of this is in the menu of the icon.
-
-Good to know:
-
-- Discord's terms do not allow changes to its app. hCord only puts other styles over the page and presses nothing by itself, but nobody can promise what Discord thinks of that. "Our design" in the menu of the icon switches it off.
-- What Discord's page can't do, and its app can: push to talk while another window is in front, an overlay in games, sound when you share a screen, and the noise filter Krisp. If you need those, keep the app. Hyper's call page reads the app, not hCord.
-
-### hMusic
-
-<img src="docs/images/music.png" alt="hMusic with looks for Spotify and a small Spotify that shows the chosen one" width="820">
-
-Another look for the Spotify that is installed, the one from spotify.com. Songs, signing in and spoken adverts stay Spotify's.
-
-- **Looks.** Eight to begin with. Colours, glass, rounding, fonts and motion can be changed one by one, and a small Spotify beside them shows the result first.
-- **Behind everything:** a picture, a GIF, a film, a folder that takes turns, the cover of the song, or two colours. Drop a file on the window.
-- **Plugins** of [Spicetify](https://github.com/spicetify/cli) and its [Marketplace](https://github.com/spicetify/marketplace), each with a switch. They are loaded from their official releases when you ask for them, and their checksum is compared. Other people wrote them, and they can do in Spotify what you can.
-- **Take it out** puts Spotify back bit by bit. Spotify closes for a moment for both.
-- After an update of Spotify the look is put in again the next time Spotify is closed.
-
-Good to know: Spotify does not support changed versions. If it redesigns its pages, a look can be wrong in places until Hyper follows. The idea and the styles come from Kify, a part of [K Suite](https://github.com/orangeapple5021621/ksuite).
-
-### hClip
-
-<img src="docs/images/hclip.png" alt="hClip with clips of today and yesterday" width="820">
-
-Instant replay and recording without OBS. Turn *Replay* on once. From then on the last 30 seconds of a game are kept in memory, and F8 writes them to the disk. Alt + F9 starts and ends a recording.
-
-- **Takes over your OBS setup** on the first start: keys, length, quality, devices and folder.
-- **The graphics card does the work.** On an i5-12400 with a GTX 1650 a replay in 1080p with 60 pictures a second takes about 1 % of one core. It needs memory for the last seconds, about 180 MB for 30 seconds in the best quality.
-- **Nothing is injected into the game.** The picture comes from Windows' own screen capture.
-- **Only games, unless you say otherwise.** It starts with the game and ends with it. If you switch to a chat on the same screen, the clip shows a still picture of the game.
-- The microphone is off by default. It can be mixed in, or go on its own track.
-
-Clips are plain MP4 files. A recording is lost if the PC crashes before it ends, as with MP4 in OBS.
+1. Click **Open** beside *Screenshot* on the page **Tools**. The screen gets a little darker.
+2. Pull a frame, or click a window. **Esc** stops it.
+3. The picture is in the clipboard and saved. Click the small picture in the corner to draw on it.
 
 ### hTerm
 
-<img src="docs/images/term.png" alt="hTerm with two tabs and three splits" width="820">
+![hTerm](docs/images/term.png)
 
-A terminal for PowerShell, Command Prompt, Git Bash and WSL, with tabs, splits, search and links. It uses the same colours as the rest of Hyper, or one of eleven looks such as Dracula, Nord or Campbell. Full-screen programs, mouse support, true colour and emoji work. The menu beside + also starts Claude Code, Codex, Gemini and OpenCode when they are installed, and Shift + Enter is a new line in them. Every window is its own process and ends when you close it.
+1. Type a command and press Enter, as in any terminal.
+2. **Ctrl + Shift + T** opens a tab, **Ctrl + Shift + D** splits the window.
+3. The menu beside **+** chooses PowerShell, Command Prompt, Git Bash or WSL.
 
-Windows itself still opens its own console when another program starts one. Hyper doesn't register as the default terminal.
+### hClip
+
+![hClip](docs/images/hclip.png)
+
+1. Turn on **Replay**. While a game is open, the last 30 seconds are kept in memory.
+2. Press **F8** in the game. The clip is saved in *Videos\hClip*.
+3. **Alt + F9** starts and ends a longer recording.
+
+The microphone is off until you turn it on.
 
 ### hBoard
 
-<img src="docs/images/board.png" alt="hBoard with ten sounds" width="820">
+![hBoard](docs/images/board.png)
 
-A soundboard with keys that work in games. It needs no driver of its own: choose the input of Voicemeeter or VB-CABLE as the device for the others, and its output as the microphone in Discord. Your real microphone and the sound of one program can be mixed in.
+1. Drop sound files on the window. Click one to hear it.
+2. Give a sound a key. It works in games too.
+3. For calls you need a virtual cable such as VB-CABLE or Voicemeeter: choose its input in hBoard, and its output as the microphone in Discord.
 
-### This PC
+### hBrowser
 
-Screens, sound, network, Bluetooth, power, mouse and keyboard in the same settings window as everything else. A change of the picture goes back by itself after 15 seconds unless you keep it.
+![hBrowser](docs/images/web.png)
 
-### Files in other programs
+1. Open it. The first time it asks to download its engine from Mozilla, about 90 MB. Mozilla's signature is checked.
+2. Use it like any browser. On the first page you choose whether uBlock Origin blocks ads and trackers, and whether Privacy Badger helps as a second net. Extensions of Firefox work.
+3. The button with the two sliders at the upper right has the rest: how private it is, and how much memory it may use.
+4. **Ctrl + Alt + H** hides the browser at once.
 
-Turn on *Files as the window to open and save* under Settings > Files, and every program opens and saves with Files. Windows' own dialog stays hidden behind it and gets the answer as if you had typed it in, so nothing is loaded into other programs. Programs that run as administrator, and those that add controls of their own to the dialog, keep the one of Windows. Some programs only tell the name of a file type and not its endings. Then Files shows everything.
+It is not made or approved by Mozilla.
 
-### Blur a clip
+### hCord
 
-<img src="docs/images/clip.png" alt="A clip with a round blurred area that follows something" width="820">
+![hCord](docs/images/cord.png)
 
-Open a video in the viewer and press the pencil, or X. Drag over what nobody should see: a face, a name, a chat. Each area can be a blur, pixels or black, square or round, for the whole clip or only a part of it. With *Follow* it moves along. *Whole picture* blurs everything. You can also cut the start and the end and leave out the sound.
+hCord is installed together with Hyper-Suite. It is a client of its own: a Discord you already have stays as it is, and both can be open at once.
 
-*Save a copy* writes an MP4 beside the original, which stays as it is. A blur can sometimes be undone, so use black for passwords, names and addresses.
+1. Press Start, type `hCord` and open it.
+2. Click **Download with updates**. It gets Discord's new native program from Discord, about 230 MB, and checks Discord's signature. *Without updates* works too, but Discord closes security holes in its updates.
+3. Sign in, with the QR code or your password.
+4. Click the button with the sound bars at the top of the window. Press **Hear yourself** and speak: that is what the others get, in stereo, without Discord's filters. Set volume, width, tone and boost as you like them. They save themselves.
+5. Open Discord's settings and click **Plugins** below *hCord*. Switch on what you want. Nothing needs a restart.
 
-## Resource use
+People on hCord see a badge at each other, and hCord's icon instead of "Desktop". For that your status says "Playing hCord". Turn it off in the settings of the plugin *HCordBadge* if you do not want that.
 
-On an i5-12400 with music playing: 0.05 % CPU, 0.1 % GPU and 24 MB of memory, including the watchdog process that restores the taskbar if Hyper crashes. The other windows are separate processes and end when you close them.
+**"No Access"?** Discord decides which accounts may use its new program. Open Hyper-Suite, click **Tools**, and turn off **hCord on Discord's new program**. hCord then uses the program most people have, with stereo but without the plugins.
+
+Discord's terms do not allow changed clients, and it may close an account for it. hCord has its own page with everything else: [github.com/swung-dev/hCord](https://github.com/swung-dev/hCord).
+
+### hMusic
+
+![hMusic](docs/images/music.png)
+
+1. You need the Spotify from spotify.com. The one from the Microsoft Store cannot be changed.
+2. Choose a look, or change colours, background, panels and text yourself. The small Spotify at the right shows the result.
+3. Click **Apply to Spotify**. Spotify closes for a moment.
+4. **Remove from Spotify** puts Spotify back as it was.
+
+Spotify does not support changed versions, and its terms may not allow them. After an update of Spotify you may have to apply the look again.
+
+### Desktop
+
+![The desktop with bar and dock](docs/images/desktop.jpg)
+
+1. Click **Desktop** at the left and turn it on. The taskbar of Windows goes, a bar and a dock come.
+2. Press the Windows key and type: an app, a file, a sum such as `15% of 80`, or `10 min` for a timer.
+3. Right-click the bar for its settings.
+4. To get the taskbar back, turn the desktop off on the same page.
+
+## How to undo everything
+
+**One change, one run, or all of them:**
+
+1. Open Hyper-Suite and click **History and undo**. It lists every change that is in effect, with the value from before.
+2. Click **Undo** beside a change, **Undo this run** for everything from one time, or **Undo everything** at the top.
+3. Windows asks for permission. Click **Yes**.
+4. Restart the PC if the page offers it.
+
+A value that somebody else has changed since then is left alone, and the page tells you.
+
+**With the restore point,** if Hyper-Suite no longer starts:
+
+1. Press Start, type `restore point`, and open **Create a restore point**.
+2. Click **System Restore**, choose the point named *Hyper-Suite*, and follow the steps. Your own files stay.
+
+**The tools:**
+
+- *hMusic:* click **Remove from Spotify**.
+- *Smooth screen:* turn the switch off again on the page **Screens**.
+- *Desktop:* turn it off on the page **Desktop**.
+- *Everything:* undo the changes to Windows first. Then remove Hyper-Suite under Windows Settings, Apps. It asks whether to keep what you have saved, and tells you if changes to Windows are still in effect.
+
+**What cannot be undone completely:**
+
+- **Removed apps** are installed again from the Microsoft Store. If the Store no longer has an app, it does not come back. Settings and data inside a removed app are gone. The list says so before you start.
+- **Deleted files** of *Clean up* are gone. Windows and your programs make new ones when they need them.
+- **A new graphics driver** has no undo button. The restore point from before the installation brings the old one back.
+
+## What you need
+
+- Windows 11, or Windows 10 22H2 (build 19045), on a normal Intel or AMD PC (64 bit).
+- About 50 MB of room, 40 of them for hCord's part. hBrowser needs about 320 MB more for its engine, hCord about 680 MB for Discord's program. Both are only loaded when you open them.
+- No other program, no account, no .NET.
+
+**Really tested on:**
+
+- **Windows 11 Enterprise 26H2** (build 26300) in a virtual PC: the strongest level with all below it, 148 changes with 312 single steps. None failed. After a restart, Defender, the firewall, the internet, sound, the Store and Windows Update still worked. After undo and another restart, every setting was back at its old value. Windows had no copy left of the 32 removed apps, so they have to come from the Store again.
+- **Windows 11 Home 26H2** on a normal PC: the tools, the desktop, the update from version 2.1.0, and the refresh of the screen every hour while hClip keeps its replay.
+
+**Not tested:** a real Windows 10 (the settings only in a stand-in), the 111 changes by hand on a real Windows, removing Hyper-Suite again, and installing a graphics driver from the page. No PC with a card of AMD or Intel was there to try it.
+
+Windows on ARM and Windows in S mode are not supported.
 
 ## Privacy
 
-Hyper makes no connections on its own. These features do, once you turn them on:
+Hyper-Suite sends nothing by default. It has no account, no telemetry and no adverts.
 
-| Feature | Connects to |
+| What can go online | When |
 |---|---|
-| Weather | open-meteo.com, with the place you typed in |
-| Update checks, for Hyper and Spicetify | api.github.com |
-| Wallpapers | wallhaven.cc, when Hyper chooses them or you open *Browse* |
+| Weather, wallpapers from the internet, the check for new versions | Off until you turn it on |
+| A newer graphics driver, new apps, *Download Spicetify*, a web search | Only when you press it |
+| hBrowser and hCord | Only while you use them. hBrowser asks you first about everything it does beyond the sites you open. hCord is Discord's program without its reports. If you chose updates, it asks GitHub and Discord once a day for newer versions |
 
-Settings > Hyper > *What it touches* lists every change, file and connection.
+Each switch says beside it who is asked and what is sent. Nothing ever asks where you are.
 
-The option *Windows' own parts as well* loads a DLL into Explorer to theme it. It's off by default. Leave it off if you play games with anti-cheat.
-
-## Shortcuts
-
-| Key | |
+| What is stored | Where |
 |---|---|
-| Win | Start |
-| Alt + Space | Panel |
-| Ctrl + Shift + Esc | Task Manager |
-| Ctrl + T | Files, unless the active program uses it |
-| Ctrl + E | Search (Linux layout) |
-| Shift + Left / Right | Switch desktop (Linux layout) |
-| Win + R | Run a program, a folder or an address |
-| F8 | Save the last seconds of a game, with hClip turned on |
-| Alt + F9 | Start and end a recording, once hClip was opened |
-| Win + Shift + S | Screenshot, copied and saved. Only if the Snipping Tool is gone |
-| Win + V, Win + Tab, Alt + Tab, Print, Win + N | Clipboard history, overview, window switcher, screenshot, note (optional) |
+| Settings, notes, open tabs, what you used last, the log | `%APPDATA%\Hyper Desktop` |
+| Data of hBrowser and hCord, looks for Spotify | `%LOCALAPPDATA%\Hyper Desktop` |
+| The list of changes to Windows, for undo | `C:\ProgramData\Hyper Desktop` |
 
-All of them can be changed in Settings > Windows and keys > *Keys*.
+To see or delete it, click **Hyper-Suite** at the left and open **Privacy**. Every connection and every file is listed in [docs/PRIVACY.md](docs/PRIVACY.md).
 
-<details>
-<summary>Files, Notepad, viewer, Task Manager</summary>
+## How much it uses
 
-**Files:** Space preview, F2 rename (several files: batch rename), F8 split view, F5 / F6 copy / move to the other side, Tab switch side, Ctrl + T new tab, Ctrl + W close, Ctrl + L path, Ctrl + F search, Ctrl + Shift + N new folder, Ctrl + Z undo, Ctrl + H hidden files, Alt + arrows navigate, F11 full screen. Pull a frame from the free strip at the right or the empty part of a row to select, with Ctrl to turn the selection around, with Shift to add
+Measured with the finished program on an ordinary PC (Intel Core i5-12400, 16 GB, Windows 11 26H2, 1920 x 1080), over 12 to 30 seconds while the PC was in use:
 
-**Notepad:** Ctrl + Shift + P commands, Ctrl + P go to file, Ctrl + Shift + F search in files, Ctrl + B folder tree, Ctrl + F find, Ctrl + H replace, Ctrl + G go to line, Ctrl + D select next match, Alt + F3 select all matches, Ctrl + click add cursor, Alt + drag column selection, Alt + Up / Down move line, Ctrl + Shift + D duplicate, Ctrl + Shift + K delete line, Ctrl + J join lines, Ctrl + / comment, Ctrl + Shift + T reopen tab, F8 diff, F9 Markdown preview, Ctrl + M minimap, Alt + Z word wrap, F5 date and time, F11 full screen
+| Part | Memory | Processor, of one core |
+|---|---|---|
+| Hyper-Suite, the window with all pages | 25 MB | 0 to 2 % |
+| The desktop: bar, dock and Start, with music playing | 30 MB | 1 to 2 % |
+| Task Manager, open | 34 MB | 0.4 to 1.8 % |
+| hClip, keeping the last 30 seconds of the whole screen at 60 pictures a second | 129 MB | 0.9 % |
 
-**Default app:** in Files the viewer opens music, videos and pictures by itself. For File Explorer and other programs, choose *Hyper Viewer* once for each type, under Settings, Files, Default app. Windows lets no program do that for you.
+hCord is heavier, because it is Discord's own program. But it needs far less than the Discord most people have. All did the same kind of things with a made-up account: channels full of pictures, the emoji list and the settings, then minimized. The native ones went through six channels twice, the others through twelve.
 
-**Viewer:** arrows previous / next, Space play, + / - / wheel zoom, 0 fit, 1 actual size, R rotate, H flip, X crop, C compare, G thumbnails, I details, M mute, L loop, F5 slideshow, F11 full screen, Del recycle
+| | Discord | hCord | The other hCord |
+|---|---|---|---|
+| In memory after use | 870 to 920 MB | 112 MB | 590 to 600 MB |
+| In memory while minimized | 550 to 600 MB | 103 MB | 50 to 60 MB |
+| Processor at rest, of one core | 0.3 % | about 1 % | 0.2 % |
+| Processor for the browsing | 27 s | 6 s | 33 s |
+| Processes | 6 | 1, and a guard of 1 MB | 6 |
 
-**Clips in the viewer:** X edit, drag a new area, Space play, Left / Right one picture, Ctrl + Left / Right 5 seconds, I / O the clip or the chosen area starts / ends here, Tab next area, Del remove it, Ctrl + Z undo, Enter save a copy, Esc back. The right mouse button has everything too
+hCord uses Discord's native program, and its plugins are included in the numbers. A real account with many servers needs more: about 320 MB after a call, and up to 590 MB while it shares the screen. Both were measured before hCord learned to save there: in the test, sharing the screen now takes about 40 MB less memory, 40 MB less of the graphics card's, and no video decoder, and ten servers full of pictures add 11 MB instead of 35. At rest it uses no measurable part of the graphics card. The other hCord is described in [Tools](docs/TOOLS.md#the-other-hcord).
 
-**hBrowser:** Ctrl + T new tab, Ctrl + W close, Ctrl + Shift + T open it again, Ctrl + Tab next, Ctrl + 1 to 8 go to a tab, Ctrl + N window, Ctrl + Shift + P private, Ctrl + L address, Ctrl + F find, Ctrl + D bookmark, Ctrl + H history, Ctrl + J downloads, Ctrl + plus / minus / 0 zoom, F5 load again, F9 reader, F11 full screen, F12 developer tools, Ctrl + Alt + F find everything, Ctrl + Alt + Z undo, Ctrl + Alt + H hide everything. A middle click opens in or closes a tab
+On a new Windows 11 in a virtual PC, the first window took 17 MB and no processor time at rest, and nothing kept running after it was closed. hBrowser needs far more, as every browser does: about 250 MB when empty, 466 MB with ten tabs in our test.
 
-**hCord:** Ctrl + Shift + M mute, Ctrl + Shift + D deafen, both from every program during a call
+## Problems and what helps
 
-**hClip:** arrows choose, Enter play, Ctrl + E edit, Ctrl + C copy, Del recycle, Ctrl + Tab clips / settings
+**"Windows protected your PC".** This is SmartScreen. It warns about programs that are not signed or that few people have opened yet. Hyper-Suite is not signed, because a certificate costs money every year. The warning does not say that something was found. Compare the checksum as in step 2 of the [quick start](#quick-start). If it is the same, the file is the one from the release page. Then click **More info** and **Run anyway**. If you would rather not trust a finished file, [build it yourself](#build-it-yourself).
 
-**hTerm:** Ctrl + Shift + T new tab, Ctrl + Shift + W close, Ctrl + Tab next tab, Ctrl + Shift + D split, Alt + Shift + plus / minus split beside / below, Alt + arrows go to a split, Alt + Shift + arrows resize it, Ctrl + Shift + F find, Ctrl + Shift + N new window, Ctrl + Shift + K clear, Ctrl + plus / minus / 0 size, Ctrl + V paste, F11 full screen. Alt while marking marks a block
+**My antivirus reports it.** A program that changes many settings of Windows can look suspicious to a scanner. Do not turn your antivirus off. Compare the checksum first. If it is not the same, delete the file. If it is the same, you can have the file looked at on [virustotal.com](https://www.virustotal.com), and please [report it](https://github.com/swung-dev/Hyper-Suite/issues).
 
-**Task Manager:** type to search, Del end task, Shift + Del end process tree, Ctrl + 1 to 9 pages, Ctrl + N run
+**The question for administrator rights says "Unknown publisher".** That is because the program is not signed. Only click **Yes** if you have just started something in Hyper-Suite. More about this is in [SECURITY.md](SECURITY.md).
 
-</details>
+**Something is missing after debloating.** Open **History and undo**, find the change, click **Undo**, and restart the PC.
 
-## FAQ
+**Something came back after a Windows update.** Windows does that. The page **Home** tells you what came back, with a button to remove it again.
 
-<details>
-<summary>The taskbar is gone and Hyper isn't running</summary>
+**Dragging windows stutters.** Open **This PC**, **Screens**. The page measures what a picture costs Windows, and has a button to refresh the drawing at once.
 
-Press Ctrl + Shift + Esc, choose *Run new task* and enter the full path of `HyperDesktop.exe` followed by `--restore`, or just `explorer.exe`.
-</details>
+**hCord says "No Access".** See [hCord](#hcord): one switch on the page **Tools** helps.
 
-<details>
-<summary>How do I uninstall it?</summary>
+**No taskbar.** Open `HyperDesktop.exe` again: while the desktop runs, that opens the settings, and you can turn it off there. If there is nothing on the screen at all, press **Ctrl + Shift + Esc**, choose *Run new task*, and type `explorer.exe`.
 
-If you want your Windows changes reverted, do that first in Settings > Debloat > *History and undo*. Then quit Hyper from the bar's context menu and uninstall it like any other app.
-</details>
+**Files or hClip cannot save something.** "Controlled folder access" of Windows Security blocks programs it does not know. The page **Hyper-Suite** says so and has a button to allow Hyper-Suite.
 
-<details>
-<summary>Where are the files?</summary>
+**Spotify looks wrong or stays empty.** Open hMusic and click **Remove from Spotify**.
 
-| Path | Content |
-|---|---|
-| `%APPDATA%\Hyper Desktop` | Settings, log, notes, snippets, wallpapers, app usage, unsaved Notepad tabs |
-| `C:\ProgramData\Hyper Desktop` | Journal of the debloater, writable by administrators only |
-| `%LOCALAPPDATA%\Hyper Desktop\Waiting` | Files that Windows Security did not let Hyper save yet |
-| `%LOCALAPPDATA%\Programs\Hyper Desktop` | The program, if installed |
-</details>
+Something else? [Open an issue](https://github.com/swung-dev/Hyper-Suite/issues). For security problems, please use the way described in [SECURITY.md](SECURITY.md).
 
-<details>
-<summary>Files can't change anything in Documents or Pictures</summary>
+## Build it yourself
 
-"Controlled folder access" of Windows Security is on. It keeps programs that Windows does not know from changing Documents, Pictures, Videos and Music, and Hyper is one of them.
+You need Git, and a lot of patience the first time: the build tools of Microsoft are several GB. Open PowerShell and enter:
 
-Press *Allow Hyper* where the message says so, or in Settings > *Hyper*. Windows asks once. Then these programs are on its list of allowed ones, and nothing else:
+```powershell
+winget install --exact --id Git.Git
+git clone https://github.com/swung-dev/Hyper-Suite
+cd Hyper-Suite
+.\scripts\build.cmd -Install
+```
 
-- `%LOCALAPPDATA%\Programs\Hyper Desktop\HyperDesktop.exe`
-- `hBrowser.exe` and `firefox.exe` in `%LOCALAPPDATA%\Hyper Desktop\Browser\engine\*`
+`-Install` gets Rust and Microsoft's C++ build tools if they are missing. If Git was new, open a new PowerShell window before the second line. The finished program is `dist\HyperDesktop.exe`. hCord's part is not in it: hCord loads that from its own releases when you open it the first time, or you [build it](https://github.com/swung-dev/hCord#build-it-yourself) as well.
 
-The protection stays on, and *History and undo* takes it back. Screenshots, clips and pictures that could not be saved wait in `%LOCALAPPDATA%\Hyper Desktop\Waiting` and go to their place afterwards. Windows counts the permission for programs that start after it, so close hBrowser once and open it again.
-</details>
+To run the tests:
 
-## Known limits
+```powershell
+cargo test
+python tests/run.py
+```
 
-- Windows 11 on x64 only
-- Not tested yet with several monitors, HDR or on laptops
-- Removing Edge and OneDrive is implemented, but hasn't been tried on a real PC
-- Windows of elevated programs can't be moved
-- The Call page depends on Discord's page structure and can break with a Discord update
+The first line runs the tests in the code. The second one starts the built program, opens every tool, measures it and closes it. It needs [Python](https://www.python.org) 3.10 or newer. Both use an invisible desktop and change nothing on your PC. How the program is made is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and how to help in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
-Bug reports are welcome in the [issues](https://github.com/swung-dev/Hyper/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to work on it.
+## Licence and credits
 
-## Licence
+Hyper-Suite is under the [MIT licence](LICENSE). hCord, which comes along in the download, is a program of its own under the [GPL 3 or later](https://github.com/swung-dev/hCord/blob/main/LICENSE), with its source at [swung-dev/hCord](https://github.com/swung-dev/hCord). Hyper-Suite contains work of other people, among them Win11Debloat, K Suite and the libraries of the Rust project. All of them are named with their licences in [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).
 
-[MIT](LICENSE). Third party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Microsoft, Discord, Spotify, Mullvad, wallhaven or Wallpaper Engine.
+Windows, Discord, Spotify, Firefox and other names belong to their owners, who have nothing to do with this project.

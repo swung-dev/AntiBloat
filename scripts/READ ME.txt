@@ -1,0 +1,52 @@
+Hyper-Suite {version}
+Takes out of Windows what you do not need, and can put it back exactly as it was. It also brings light tools: a file manager, a notepad, a viewer, a terminal, a task manager, screenshots and more.
+
+START
+1. Unpack this folder anywhere and open HyperDesktop.exe.
+2. Windows may say "Windows protected your PC". It says that about every program that is not signed and that few people have loaded yet. To be sure that nobody has changed the file, compare the checksum of the zip with the one on the page you have it from. In PowerShell:
+       Get-FileHash Hyper-Suite-{version}.zip
+   If it is the same, click "More info" and "Run anyway".
+3. The home page opens. Nothing has been changed yet, nothing starts with Windows, and nothing is sent.
+4. To keep it: open Hyper-Suite in the list at the left, then press Install. It goes into your own user folder and into the Start menu, and hCord with it. No administrator rights needed.
+
+REMOVE WHAT YOU DO NOT NEED
+1. Open Home. The level "Light" is chosen: only ads, suggestions and reports, and nothing you use stops working.
+2. Press "See what will change" and look at the list. Untick what you want to keep. Leave "Make a Windows restore point first" ticked.
+3. Press Start. Windows asks once for administrator rights.
+4. To go back: History and undo. One line, one run, or everything.
+
+THE TOOLS
+Each one opens from the Start menu, in the folder Hyper-Suite, or from the page Tools. Each works alone and ends when you close its window.
+Files ......... file manager with tabs. Click the path and type cmd: it opens in this folder
+Notepad ....... text and code. Closing keeps tabs and unsaved text for next time
+Viewer ........ pictures, videos and music. Opens from Files
+Task Manager .. what runs, and what it costs
+Screenshot .... an area, a window or the whole screen, with drawing and reading of text
+hTerm ......... terminal with tabs
+hClip ......... replay and recording of games. The microphone is off until you turn it on
+hBoard ........ soundboard. To be heard in calls you need Voicemeeter or VB-CABLE
+hBrowser ...... browser on Mozilla's engine. The first start loads the engine from Mozilla (90 MB). Not made or endorsed by Mozilla
+hCord ......... Discord as a client of its own, with your voice in stereo and 280 plugins. The first start loads Discord's program from Discord (230 MB). Says "No Access"? Turn off "hCord on Discord's new program" on the page Tools. Not made or endorsed by Discord
+hMusic ........ another look for the Spotify from spotify.com, not for the one from the Store
+
+THE DESKTOP
+Off until you switch it on, on the page Desktop: a bar, a dock and a Start in place of the taskbar. The keys below only work while it is on, and each can be changed under Windows and keys.
+Windows key ......... Start
+Win + R ............. Run a program, a folder or an address
+Alt + Space ......... Panel
+Ctrl + Shift + Esc .. Task Manager
+Back to the taskbar: right click on the bar, "Quit". It is back at once.
+No bar and no menu? Open HyperDesktop.exe again: while the desktop runs, that opens the settings.
+No desktop at all? Ctrl + Shift + Esc, "Run new task", type: explorer.exe
+
+WHAT GOES ONLINE
+Nothing, until you switch it on or press a button for it. Beside every switch stands what is asked, and whom. There is no account, no telemetry and no advertising.
+
+REMOVE HYPER-SUITE
+Windows Settings, Apps, Installed apps, Hyper-Suite, Uninstall. If it has changed Windows, it offers to undo that first. Then it asks whether your settings and notes go as well.
+
+GOOD TO KNOW
+- The folder hCord belongs to the program. It is a project of its own (GPL 3 or later): github.com/swung-dev/hCord
+- For Windows 11 and Windows 10 on PCs with an Intel or AMD processor (64 bit).
+- Files cannot save in Pictures or Documents? Then "Controlled folder access" is on in Windows Security. Hyper-Suite in the list at the left has a button that asks Windows to allow it.
+- For the fastest file search, let the free program "Everything" run in the background.

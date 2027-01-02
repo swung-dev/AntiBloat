@@ -1,14 +1,34 @@
 # Security
 
-Please report security problems through [GitHub's private form](https://github.com/swung-dev/Hyper/security/advisories/new), not in a public issue. Only the latest version gets fixes.
+## Report a problem
 
-## Relevant parts
+Please use [GitHub's private security advisories](https://github.com/swung-dev/Hyper-Suite/security/advisories/new), not a public issue. Say which version you have, what happens, and how to repeat it. Only the newest version gets fixes.
 
-- `src/debloat/engine.rs` runs elevated. It accepts ids from the built-in catalogue, never commands.
-- `src/debloat/keep.rs` is the only other code that runs elevated: a scheduled task after signing in, if you chose "Keep it switched off". It repeats steps from the journal only if they are in the catalogue as well, and never those that turn off protection. Its program is a copy in `C:\ProgramData\Hyper Desktop`.
-- `src/debloat/never.rs` lists what the debloater never touches, such as the firewall and the update services. Defender, SmartScreen, UAC and updates are only turned off or paused after two confirmations.
-- `src/debloat/browsers.rs` reads the secure DNS setting of the user while it runs elevated. Only one of three modes and `https://` addresses get through.
-- The journal in `C:\ProgramData\Hyper Desktop` is writable by administrators only.
-- The Spicetify extension connects to 127.0.0.1 with a random key. Other origins are rejected.
-- `src/sys/net.rs` is the only code that uses the internet: HTTPS, with a list of allowed hosts.
-- The update check is off by default. It verifies the SHA-256 of the download.
+## What you should know before you use it
+
+**The program is not signed.** Windows cannot tell you who made it. SmartScreen may warn when you open it, and the question for administrator rights says that the publisher is unknown.
+
+**It is installed for your account only, without administrator rights.** So its program file lies in a folder that your account can write to: `%LOCALAPPDATA%\Programs\Hyper Desktop`. Many programs are installed this way, and all of them share one weakness: a harmful program that already runs under your account could replace the file before Windows asks you for administrator rights. Hyper-Suite cannot prevent that.
+
+What you can do:
+
+1. Compare the SHA-256 of the download with the one on the release page before you open it. In PowerShell: `Get-FileHash <the zip>`. This covers the download, not a file that was replaced later.
+2. Read what Windows asks. The question names the program, and "Show more details" shows the folder it lies in. Say no if you did not just start something that needs these rights.
+
+## What runs with administrator rights
+
+- **Changing and undoing changes to Windows.** Only this part of the debloater needs them. Windows asks each time, and the process ends when it is done. It only takes names: of entries and clean-up places that are built into the program, and of startup programs that Windows itself lists. It takes no commands. The code is `tools/debloat/engine.rs`.
+- **Two scheduled tasks, only if you turned them on.** You allow each one once. After that it runs with these rights without asking again. *Keep it switched off*, which belongs to the level Bare, works for a few seconds after you sign in and repeats only what is in your list of changes and also built into the program (`tools/debloat/keep.rs`). *Keep the screen smooth by itself* looks every half hour, or every quarter of an hour if you chose *Every hour*, and can do one thing: end the process of Windows that draws the screen, so that a new one starts (`shared/sys/care.rs`). Their copies of the program lie in `C:\ProgramData\Hyper Desktop`, where only administrators can write.
+- **Installing a graphics driver.** Windows asks each time. This part takes the place of one downloaded package or the number of one update, and checks the signature again before it starts anything (`shared/sys/driver.rs`).
+- **What you start as administrator yourself**, such as hTerm, the Task Manager or another program. Windows asks for that as well.
+
+Everything else runs with the rights of your account.
+
+## Other limits that are built in
+
+- `tools/debloat/never.rs` lists what the debloater never touches, such as the firewall and the update services. Turning off Defender's protection, SmartScreen or the question for administrator rights is not part of any level. It has to be picked by hand and confirmed twice.
+- The list of changes, which undo needs, lies in `C:\ProgramData\Hyper Desktop`. Only administrators can change it.
+- The part that connects Spotify with the bar only talks to this PC (127.0.0.1), with a random key.
+- Hyper-Suite never updates itself. If you turn the check for new versions on, it asks GitHub for the newest number and offers to open the page of the release. It downloads and runs nothing.
+- hCord does update itself, if you chose *Download with updates*: its own part comes from the releases of [swung-dev/hCord](https://github.com/swung-dev/hCord/releases) and has to match the SHA-256 GitHub names for it, and Discord's program has to carry Discord's signature. Both run with the rights of your account. Whoever could change the releases on GitHub could change what you get, so choose *Without updates* if you would rather load newer versions by hand.
+- What it loads when you ask for it comes over HTTPS from a fixed list of servers. The engine of hBrowser has to carry Mozilla's signature, a graphics driver that of its maker or of Microsoft, and Spicetify has to match a SHA-256 that is built in, before anything is unpacked.
